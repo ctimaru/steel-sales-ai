@@ -53,3 +53,27 @@ class AutoFeedTest(unittest.TestCase):
         self.assertEqual([i["domain"] for i in items], ["impianti.it", "officina.it"])
         self.assertEqual(items[0]["region_bucket"], "brescia_tile")
         self.assertNotIn("city", items[0])
+
+
+def test_mass11_national_audit_20261130_is_fully_accepted():
+    # NET-IT-AUTOFEED2: Overture 2026-11-18.0 national scans (MASS11 a/b/c)
+    # merged into one audit; sub-region tiles mapped to their macro-region,
+    # metal_supplier left out until the server whitelist accepts it.
+    from pathlib import Path
+    from app.net_it_autofeed import select_items, REGIONS, TAXONOMIES
+    path = Path(__file__).resolve().parents[1] / "audits/net_it_mass11_national_20261130_gers.csv"
+    lines = path.read_text().splitlines()
+    assert len(lines) - 1 == 3184
+    items, after = [], ""
+    while True:
+        batch = select_items(lines, release="2026-11-18.0", audit_url=AUDIT, after_domain=after)
+        if not batch:
+            break
+        items += batch
+        after = batch[-1]["domain"]
+    assert len(items) == 3184
+    assert {i["region_bucket"] for i in items} <= REGIONS
+    assert {i["taxonomy"] for i in items} <= TAXONOMIES
+    assert "metal_supplier" not in {i["taxonomy"] for i in items}
+    dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
+    assert "audits/net_it_mass11_national_20261130_gers.csv /app/audits/" in dockerfile
