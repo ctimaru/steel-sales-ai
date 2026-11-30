@@ -1,6 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  noteProfilePlanFreeClaimCta,
+  trackProfilePlanInterest,
+  trackProfilePlanRoleSelection,
+  trackProfilePlanView,
+} from "@/lib/smart-steel-profile-intent.client";
 
 import {
   SMART_STEEL_PROFILE_PLANS,
@@ -49,9 +55,32 @@ export function SmartSteelProfilePlans({ pilotGate }: { pilotGate: boolean }) {
   const [selected, setSelected] = useState<SmartSteelProfileRole>("processor_service_provider");
   const plan = roles.find((item) => item.key === selected) ?? roles[1];
   const free = plan.annualFromEuro === null;
+  const sectionRef = useRef<HTMLElement>(null);
+  const exposed = useRef(false);
+  const viewSent = useRef(false);
+
+  function recordVisibleSection() {
+    if (exposed.current && !viewSent.current) {
+      viewSent.current = trackProfilePlanView();
+    }
+  }
+
+  useEffect(() => {
+    const node = sectionRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) {
+        exposed.current = true;
+        if (!viewSent.current) viewSent.current = trackProfilePlanView();
+      }
+    }, { threshold: 0.25 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   return (
     <section
+      ref={sectionRef}
       id="profile-piani"
       aria-labelledby="ssp1b-heading"
       data-testid="ssp1b-role-pricing"
@@ -96,7 +125,11 @@ export function SmartSteelProfilePlans({ pilotGate }: { pilotGate: boolean }) {
                   data-testid={"ssp1b-role-" + item.key}
                   aria-pressed={active}
                   aria-controls="ssp1b-role-details"
-                  onClick={() => setSelected(item.key)}
+                  onClick={() => {
+                    setSelected(item.key);
+                    recordVisibleSection();
+                    trackProfilePlanRoleSelection(item.key);
+                  }}
                   className={
                     "group min-h-[130px] rounded-[22px] border p-4 text-left shadow-sm outline-offset-2 transition-colors focus-visible:outline-2 focus-visible:outline-[#21634e] sm:min-h-[142px] sm:p-5 " +
                     (active
@@ -142,7 +175,10 @@ export function SmartSteelProfilePlans({ pilotGate }: { pilotGate: boolean }) {
                 ))}
               </ul>
             </div>
-            <a href="#ricerca-azienda" className="mt-9 inline-flex min-h-12 w-full items-center justify-center gap-3 rounded-full bg-[#184a35] px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-[#226846] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#226846] sm:w-auto">
+            <a href="#ricerca-azienda" onClick={() => {
+              recordVisibleSection();
+              noteProfilePlanFreeClaimCta(plan.key);
+            }} className="mt-9 inline-flex min-h-12 w-full items-center justify-center gap-3 rounded-full bg-[#184a35] px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-[#226846] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#226846] sm:w-auto">
               Cerca e rivendica gratis <ArrowIcon />
             </a>
             <p className="mt-3 text-xs leading-5 text-[#5b6d61]">
@@ -181,6 +217,17 @@ export function SmartSteelProfilePlans({ pilotGate }: { pilotGate: boolean }) {
                       </li>
                     ))}
                   </ul>
+                  <a
+                    href={"mailto:hello@smartsteelsales.com?subject=" + encodeURIComponent("Smart Steel Sales - Interesse " + plan.plusName)}
+                    onClick={() => {
+                      recordVisibleSection();
+                      trackProfilePlanInterest(plan.key);
+                    }}
+                    className="mt-7 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-[#a0c9aa] bg-[#dcf0df] px-5 py-3 text-sm font-bold text-[#174832] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white sm:w-auto"
+                  >
+                    Mi interessa questo modulo <ArrowIcon />
+                  </a>
+                  <p className="mt-2 text-xs leading-5 text-[#c5dfcd]">Si apre una bozza email: il clic non invia automaticamente alcuna richiesta.</p>
                 </>
               )}
               <p className="mt-9 rounded-xl border border-[#88ad94]/35 bg-[#28523e]/75 px-4 py-3 text-xs leading-6 text-[#e2f0e6]">

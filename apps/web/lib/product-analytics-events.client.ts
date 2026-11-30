@@ -3,8 +3,9 @@
 import { track } from "@vercel/analytics";
 import { trackConsentedGa4FunnelEvent } from "@/lib/seo-growth1c-ga4-funnel.client";
 import type { InternationalRfqEventName } from "@/lib/international-rfq-funnel";
+import type { ProfilePlanEventName } from "@/lib/smart-steel-profile-intent";
 
-export type ProductAnalyticsEventName = InternationalRfqEventName
+export type ProductAnalyticsEventName = ProfilePlanEventName | InternationalRfqEventName
   | "calc_funnel_bill_line_added"
   | "calc_funnel_rfq_create_click"
   | "calc_funnel_guest_handoff"

@@ -11,6 +11,7 @@ import {
 import { trackProductEvent } from "@/lib/product-analytics-events.client";
 import { withCommercialReturnTo } from "@/lib/auth-next";
 import { companyAcquisitionChannel } from "@/lib/company-acquisition-channel";
+import { trackProfilePlanClaimStart, trackProfilePlanSearch } from "@/lib/smart-steel-profile-intent.client";
 
 function claimBadge(state: PublicCompanyLookupItem["claim_state"], locale: "it" | "en") {
   if (state === "claimable") {
@@ -39,7 +40,10 @@ function ResultAction({ item, locale, returnTo }: { item: PublicCompanyLookupIte
     return (
       <Link
         href={claimPath}
-        onClick={() => trackProductEvent("company_claim_start", { source: "company_lookup", channel: companyAcquisitionChannel(window.location.search) })}
+        onClick={() => {
+          trackProductEvent("company_claim_start", { source: "company_lookup", channel: companyAcquisitionChannel(window.location.search) });
+          trackProfilePlanClaimStart();
+        }}
         className="platform-primary inline-flex min-h-10 items-center justify-center rounded-xl px-3 text-xs font-semibold"
       >
         {locale === "en" ? "Claim this company" : "Rivendica questa azienda"}
@@ -126,6 +130,9 @@ export function PublicCompanyLookup({
         matches: payload.items.length,
         channel: companyAcquisitionChannel(window.location.search),
       });
+      if (payload.status === "ok" || payload.status === "not_found") {
+        trackProfilePlanSearch(payload.status);
+      }
       setState(payload);
     } catch {
       setState({ status: "error", mode: null, items: [] });
