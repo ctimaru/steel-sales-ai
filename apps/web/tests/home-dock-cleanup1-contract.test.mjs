@@ -9,7 +9,7 @@ const en = read("../app/(english)/en/page.tsx");
 const hero = read("../components/public-cinematic-hero.tsx");
 const proof = read("../components/public-steel-geometry-proof.tsx");
 const gallery = read("../components/home-cinematic-tools.tsx");
-const mobileAcceptance = read("../../.github/workflows/perf2-1-mobile-acceptance.yml");
+const mobileAcceptance = read("../../../.github/workflows/perf2-1-mobile-acceptance.yml");
 const visualAcceptance = read("home-cine2a8b-visual.mjs");
 
 test("HOME-DOCK-CLEANUP1 removes the obsolete IT/EN floating tool UI and its code", () => {
