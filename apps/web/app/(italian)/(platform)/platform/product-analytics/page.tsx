@@ -2,6 +2,7 @@ import Link from "next/link";
 import { appRoutes } from "@/lib/routes";
 
 import { ProductAnalyticsDashboard } from "@/components/product-analytics-dashboard";
+import { getAdminCompanyClaimQueue } from "@/lib/company-claims";
 import { getPlatformAnalyticsSnapshot } from "@/lib/platform-product-analytics";
 import { getRegistrationQueue, requirePlatformSuperadmin } from "@/lib/platform-admin";
 
@@ -14,7 +15,7 @@ export default async function PlatformProductAnalyticsPage({
 }) {
   await requirePlatformSuperadmin();
   const { range } = await searchParams;
-  const [snapshot, activation] = await Promise.all([
+  const [snapshot, activation, claims] = await Promise.all([
     getPlatformAnalyticsSnapshot(range),
     Promise.all([
       getRegistrationQueue(null, null),
@@ -27,7 +28,20 @@ export default async function PlatformProductAnalyticsPage({
       last7d: all.summary.activated_last_7d,
       ready: all.summary.ready_activation,
     })).catch(() => null),
+    Promise.all([
+      getAdminCompanyClaimQueue("requested"),
+      getAdminCompanyClaimQueue("under_review"),
+      getAdminCompanyClaimQueue("approved"),
+    ]).then(([requested, inReview, approved]) => ({
+      requested: requested.total,
+      inReview: inReview.total,
+      approved: approved.total,
+    })).catch(() => null),
   ]);
+
+  const inviteClicks = snapshot.ingestion.state === "receiving"
+    ? (snapshot.events.find((event) => event.name === "company_pilot_invite_click")?.count ?? 0)
+    : null;
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-4">
@@ -37,6 +51,37 @@ export default async function PlatformProductAnalyticsPage({
         </Link>
       </div>
       <ProductAnalyticsDashboard snapshot={snapshot} />
+      <section aria-labelledby="claim1b-acquisition" className="rounded-3xl border border-[#dce2df] bg-white p-5 sm:p-6">
+        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#1a5144]">COMPANY-CLAIM1.B · Acquisizione aziende</p>
+        <h2 id="claim1b-acquisition" className="mt-2 text-xl font-semibold text-[#173f35]">Dall’interesse alla gestione del profilo</h2>
+        <p className="mt-2 text-xs leading-5 text-[#52615b]">
+          I clic sugli inviti provengono da Analytics e seguono il periodo selezionato.
+          I claim sono invece conteggi attuali della coda Supabase: non sono attribuiti
+          ai clic e non rappresentano conversioni della stessa coorte.
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {([
+            ["Clic per richiedere un invito", inviteClicks, "Analytics, periodo selezionato"],
+            ["Claim richiesti", claims?.requested ?? null, "Coda attuale"],
+            ["Claim in revisione", claims?.inReview ?? null, "Coda attuale"],
+            ["Claim approvati", claims?.approved ?? null, "Coda attuale"],
+          ] as const).map(([label, count, source]) => (
+            <div key={label} className="rounded-xl border border-[#dfe8e2] bg-[#f8faf9] p-4">
+              <p className="text-2xl font-bold tabular-nums text-[#174b37]">{count === null ? "—" : count.toLocaleString("it-IT")}</p>
+              <p className="mt-1 text-xs font-semibold text-[#52615b]">{label}</p>
+              <p className="mt-1 text-[11px] text-[#718078]">{source}</p>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 flex flex-wrap gap-3 text-xs font-semibold">
+          <Link href="/platform/company-claims" className="text-[#175640] underline underline-offset-4">Apri coda claim</Link>
+          <Link href="/platform/registrations" className="text-[#175640] underline underline-offset-4">Apri registrazioni</Link>
+        </div>
+        <p className="mt-3 text-xs text-[#718078]">
+          Un clic sul link email non prova l’invio o la ricezione di una richiesta.
+          La registrazione resta su invito finché è attivo il gate legale.
+        </p>
+      </section>
       <section aria-labelledby="real-company-activation" className="rounded-3xl border border-[#dce2df] bg-white p-5 sm:p-6">
         <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#1a5144]">CALC-UX3.7 · Fonte canonica Supabase</p>
         <h2 id="real-company-activation" className="mt-2 text-xl font-semibold text-[#173f35]">Registrazioni e attivazioni aziendali reali</h2>
