@@ -64,6 +64,11 @@ export default async function CompanyClaimsPage({
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       <GovernanceWorkspaceNav current="claims" permissions={access?.permissions ?? []} />
+      {access?.is_platform_owner ? (
+        <Link href="/platform/company-acquisition" className="inline-flex min-h-11 items-center self-start rounded-xl border border-[#bbd4c7] bg-[#f0f7f2] px-4 text-sm font-semibold text-[#175640] hover:bg-[#e2f1e8]">
+          CLAIM1.B.2 · Inviti e priorità aziende →
+        </Link>
+      ) : null}
       <GovernanceQueueControls title="Company Claims" total={queue.total} readOnly={!hasMutationAccess} tabs={FILTERS.map(([value, label]) => ({ value, label }))} current={activeStatus ?? 'all'} baseHref="/platform/company-claims" priorityValues={["requested", "under_review"]} />
       <section className="platform-surface rounded-3xl p-6 sm:p-8">
         <p className="platform-kicker">P3.6 · Governance</p>
