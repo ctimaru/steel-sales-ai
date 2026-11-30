@@ -77,3 +77,22 @@ def test_mass11_national_audit_20261130_is_fully_accepted():
     assert "metal_supplier" not in {i["taxonomy"] for i in items}
     dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
     assert "audits/net_it_mass11_national_20261130_gers.csv /app/audits/" in dockerfile
+
+
+def test_metal_supplier_audit_20261130_is_accepted_on_both_sides():
+    # NET-IT-AUTOFEED3: traders/stockholders (Overture metal_supplier) enter
+    # the autofeed; the SQL whitelist and the client whitelist move together.
+    from pathlib import Path
+    from app.net_it_autofeed import select_items, TAXONOMIES
+    root = Path(__file__).resolve().parents[1]
+    lines = (root / "audits/net_it_mass11_metal_supplier_20261130_gers.csv").read_text().splitlines()
+    items, after = [], ""
+    while batch := select_items(lines, release="2026-11-18.0", audit_url=AUDIT, after_domain=after):
+        items += batch
+        after = batch[-1]["domain"]
+    assert len(items) == len(lines) - 1 == 368
+    assert {i["taxonomy"] for i in items} == {"metal_supplier"} and "metal_supplier" in TAXONOMIES
+    sql = (root.parents[1] / "supabase/migrations/20261130160000_net_it_autofeed_metal_supplier.sql").read_text()
+    assert "'turnery','metal_supplier'),false)" in sql
+    assert "v_queue>=100 OR v_today+v_received>1000 OR v_queue+v_received>500" in sql
+    assert "audits/net_it_mass11_metal_supplier_20261130_gers.csv /app/audits/" in (root / "Dockerfile").read_text()
