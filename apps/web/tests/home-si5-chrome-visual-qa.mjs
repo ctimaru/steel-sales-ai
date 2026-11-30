@@ -137,9 +137,12 @@ try {
              consentRect.x + consentRect.width <= actionRect.x)),
             "First-visit consent covers calculator CTA " + JSON.stringify({actionRect,consentRect}));
         }
-        const dock = page.getByTestId("home-floating-dock");
-        const position = await dock.evaluate(el => getComputedStyle(el).position);
-        check(position === "relative", "Mobile quick tools must follow hero in normal flow");
+        // HOME-DOCK-CLEANUP1: the duplicate floating controls have been
+        // retired; hero and technical-proof actions are verified above/below.
+        check(await page.getByTestId("home-floating-dock").count() === 0,
+          "Retired floating dock must not reappear on mobile");
+        check(await page.locator("#home-floating-weights, #home-floating-request").count() === 0,
+          "Retired tool dialogs must not reappear on mobile");
       }
       const geometryProof = page.locator("#steel-tools-proof");
       check(await geometryProof.count() === 1, "Technical geometry proof missing");

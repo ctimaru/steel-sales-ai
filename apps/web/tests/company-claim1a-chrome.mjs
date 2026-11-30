@@ -185,7 +185,7 @@ try {
     const { page, context } = run;
     try {
       await navigate(page, "/azienda");
-      await page.getByRole("heading", { level: 1, name: "Rivendica il profilo della tua azienda." }).waitFor();
+      await page.getByRole("heading", { level: 1, name: /La tua azienda/ }).waitFor();
       const consent = page.getByRole("dialog", { name: "Cookie e privacy", exact: true });
       await consent.waitFor({ state: "visible", timeout: 30000 });
       await capture(run, "landing-with-consent");
