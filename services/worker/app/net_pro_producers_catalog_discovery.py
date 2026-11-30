@@ -46,6 +46,25 @@ INDUSTRIAL = re.compile(r"tub[ioe]|tubes?|pip(?:e|ing)|hollow|steel|acciai|inox|
 UUID = re.compile(r"^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",re.I)
 
 
+# Mirrors the server check in netproducers_catalog_discovery('complete'):
+# a link the database would refuse must never be submitted, otherwise the
+# whole scheduled run crashed and the same producer was retried forever
+# (production, 28-30 Nov 2026: "Not first-party PDF/catalog source evidence").
+SERVER_PDF_URL = re.compile(
+    r"^https://[a-z0-9.-]+/[a-zA-Z0-9._~/%+-]+[.]pdf([?][A-Za-z0-9_=%&.-]{0,200})?$",
+    re.I)
+
+
+def _server_accepts(item:dict,domain:str)->bool:
+    url,title,page=item.get("url"),item.get("title"),item.get("discovery_page_url")
+    if not (isinstance(url,str) and isinstance(title,str) and isinstance(page,str)):
+        return False
+    hosts={domain,"www."+domain}
+    return (len(url)<=1200 and bool(SERVER_PDF_URL.fullmatch(url))
+        and 5<=len(title)<=220 and len(page)<=1200 and page.startswith("https://")
+        and url.split("/")[2].lower() in hosts and page.split("/")[2].lower() in hosts)
+
+
 class DiscoveryProblem(ValueError):
     def __init__(self,code: str):
         self.code=code
@@ -269,6 +288,7 @@ def _discover_one(lease:dict)->tuple[list[dict],str,str|None]:
         return [],"none_found",None
     unique={}
     for item in links:
+        if not _server_accepts(item,domain):continue
         unique.setdefault(item["url"],item)
         if len(unique)>=MAX_LINKS:break
     return list(unique.values()),"discovered" if unique else "none_found",None
@@ -305,6 +325,14 @@ async def run_catalogue_discovery(db:Any,*,limit:int=2)->dict:
             _rpc(db,"complete",{
                 "company_id":l["company_id"],"lease_token":l["lease_token"],
                 "status":"retry","error_code":exc.code,
+            })
+            failed+=1
+        except Exception:
+            # The server refused this producer's result: park it for a week
+            # instead of crashing the run and re-leasing it every 20 minutes.
+            _rpc(db,"complete",{
+                "company_id":l["company_id"],"lease_token":l["lease_token"],
+                "status":"blocked","error_code":"server_rejected",
             })
             failed+=1
     return {"contract":"netproducers-catalog-discovery-worker-v1",
