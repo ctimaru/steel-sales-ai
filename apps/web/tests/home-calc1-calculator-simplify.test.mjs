@@ -66,6 +66,7 @@ test("HOME-CALC1 secondary tasks are on demand; the input error appears once", (
   assert.match(calc, /open=\{commercialOpenInitially \|\| undefined\}/);
   assert.match(calc, /data-calc-length-other/);
   assert.match(calc, /inEmbeddedBuilder \|\| customLengthOpen/);
+  assert.match(calc, /customLengthOpen \|\| !\(lengthPresets as readonly string\[\]\)\.includes\(length\)\n\s*\? <span className="text-xs text-\[#52615b\]">m<\/span> : null/);
   assert.doesNotMatch(calc, /data-cinematic-product/);
   assert.match(calc, /\{!inEmbeddedBuilder && !values\.error \? \(\n\s*<div data-cinematic-stage/);
   assert.match(calc, /role="alert" data-calc-input-error/);
