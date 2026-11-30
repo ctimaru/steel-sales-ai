@@ -61,6 +61,11 @@ export const PLATFORM_IA_MODULES = [
     placement: "primary", rollout: "ready_for_plr2",
   },
   {
+    key: "companyAcquisition", href: "/platform/company-acquisition", label: "Acquisizione aziende",
+    area: "companies", access: { kind: "owner_only" },
+    placement: "secondary", rollout: "ready_for_plr2",
+  },
+  {
     key: "people", href: appRoutes.platform.people, label: "Persone e deleghe",
     area: "companies", access: { kind: "owner_only" },
     placement: "secondary", rollout: "ready_for_plr2",
@@ -148,6 +153,7 @@ export const PLATFORM_IA_ROUTE_INVENTORY = [
   { path: "/platform/notifications", module: "notifications" },
   { path: "/platform/registrations", module: "registrations" },
   { path: "/platform/registrations/[id]", module: "registrations" },
+  { path: "/platform/company-acquisition", module: "companyAcquisition" },
   { path: "/platform/network-activation", module: "registrations" },
   { path: "/platform/people", module: "people" },
   { path: "/platform/company-discovery", module: "discovery" },

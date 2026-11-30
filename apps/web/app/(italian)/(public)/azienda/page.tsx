@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { ProductBrand } from "@/components/product-brand";
+import { PilotInviteLink } from "@/components/pilot-invite-link";
 import { PublicCompanyLookup } from "@/components/public-company-lookup";
 import { publicIndexRobots } from "@/lib/seo";
 import { absoluteUrl } from "@/lib/site";
+import { registrationPilotGateActive } from "@/lib/registration-access";
 
 export const metadata: Metadata = {
   title: "Rivendica il profilo della tua azienda",
@@ -24,6 +26,7 @@ export const metadata: Metadata = {
 };
 
 export default function PublicCompanyAcquisitionPage() {
+  const pilotGate = registrationPilotGateActive();
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -95,6 +98,22 @@ export default function PublicCompanyAcquisitionPage() {
               </svg>
               Rivendicazione e gestione del profilo gratuite.
             </p>
+            {pilotGate ? (
+              <div className="mt-5 max-w-lg rounded-2xl border border-[#568577] bg-[#1d4b42] p-4 sm:mt-6">
+                <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#c5e1d4]">
+                  Accesso pilota su invito
+                </p>
+                <p className="mt-2 text-sm leading-6 text-[#f0f7f3]">
+                  Puoi già cercare la tua azienda. Per creare un nuovo account e richiederne
+                  la gestione durante il pilota serve un invito.
+                </p>
+                <PilotInviteLink
+                  locale="it"
+                  placement="company_landing"
+                  className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-white px-4 py-2 text-sm font-bold text-[#124033] hover:bg-[#e2f1e9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                />
+              </div>
+            ) : null}
           </div>
 
           <PublicCompanyLookup />

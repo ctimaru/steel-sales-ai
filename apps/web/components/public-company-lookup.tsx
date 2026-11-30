@@ -10,6 +10,7 @@ import {
 } from "@/lib/public-company-lookup-contract";
 import { trackProductEvent } from "@/lib/product-analytics-events.client";
 import { withCommercialReturnTo } from "@/lib/auth-next";
+import { companyAcquisitionChannel } from "@/lib/company-acquisition-channel";
 
 function claimBadge(state: PublicCompanyLookupItem["claim_state"], locale: "it" | "en") {
   if (state === "claimable") {
@@ -38,7 +39,7 @@ function ResultAction({ item, locale, returnTo }: { item: PublicCompanyLookupIte
     return (
       <Link
         href={claimPath}
-        onClick={() => trackProductEvent("company_claim_start", { source: "company_lookup" })}
+        onClick={() => trackProductEvent("company_claim_start", { source: "company_lookup", channel: companyAcquisitionChannel(window.location.search) })}
         className="platform-primary inline-flex min-h-10 items-center justify-center rounded-xl px-3 text-xs font-semibold"
       >
         {locale === "en" ? "Claim this company" : "Rivendica questa azienda"}
@@ -123,6 +124,7 @@ export function PublicCompanyLookup({
         context,
         result: payload.status,
         matches: payload.items.length,
+        channel: companyAcquisitionChannel(window.location.search),
       });
       setState(payload);
     } catch {

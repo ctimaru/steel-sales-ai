@@ -23,6 +23,7 @@ export type ProductAnalyticsEventName = InternationalRfqEventName
   | "school_funnel_rfq_created"
   | "company_search"
   | "company_claim_start"
+  | "company_pilot_invite_click"
   | "network_activation_registration_click"
   | "weight_calculation"
   | "rfq_calculator_line_added"
