@@ -74,6 +74,7 @@ export default async function PlatformProductAnalyticsPage({
           ))}
         </div>
         <div className="mt-4 flex flex-wrap gap-3 text-xs font-semibold">
+          <Link href="/platform/company-acquisition" className="text-[#175640] underline underline-offset-4">Gestisci inviti e priorità</Link>
           <Link href="/platform/company-claims" className="text-[#175640] underline underline-offset-4">Apri coda claim</Link>
           <Link href="/platform/registrations" className="text-[#175640] underline underline-offset-4">Apri registrazioni</Link>
         </div>
