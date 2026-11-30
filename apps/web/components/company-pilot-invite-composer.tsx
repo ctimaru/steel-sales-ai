@@ -115,7 +115,7 @@ export function CompanyPilotInviteComposer() {
         <button
           type="button"
           disabled
-          className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-[#aebdb6] px-5 py-3 text-center text-sm font-bold text-white opacity-70 sm:w-auto"
+          className="inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-[#aacabd] bg-[#e7eeea] px-5 py-3 text-center text-sm font-bold text-[#344b40] sm:w-auto"
         >
           Verifica la allowlist prima dell'invito
         </button>
