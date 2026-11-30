@@ -41,6 +41,9 @@ test("HOME-CALC1 typed sizes become a calculation, never a published reference",
   assert.match(ui, /parseTypedDimension\(query\)/);
   assert.match(ui, /data-typed-dimension/);
   assert.match(ui, /search:"Scrivi la misura"/);
+  // A new size replaces the applied one instead of being appended to its label.
+  assert.match(ui, /onPointerDown=\{event=>\{const el=event\.currentTarget;\n\s*if\(document\.activeElement!==el && el\.value\)\{event\.preventDefault\(\);el\.focus\(\);el\.select\(\);\}\}\}/);
+  assert.match(ui, /onFocus=\{event=>\{event\.currentTarget\.select\(\);/);
 });
 
 test("HOME-CALC1 one title, no badge, no step numbers and no second headline", () => {
