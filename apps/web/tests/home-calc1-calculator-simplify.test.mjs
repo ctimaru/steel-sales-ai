@@ -41,6 +41,9 @@ test("HOME-CALC1 typed sizes become a calculation, never a published reference",
   assert.match(ui, /parseTypedDimension\(query\)/);
   assert.match(ui, /data-typed-dimension/);
   assert.match(ui, /search:"Scrivi la misura"/);
+  // A new size replaces the applied one instead of being appended to its label.
+  assert.match(ui, /onPointerDown=\{event=>\{const el=event\.currentTarget;\n\s*if\(document\.activeElement!==el && el\.value\)\{event\.preventDefault\(\);el\.focus\(\);el\.select\(\);\}\}\}/);
+  assert.match(ui, /onFocus=\{event=>\{event\.currentTarget\.select\(\);/);
 });
 
 test("HOME-CALC1 one title, no badge, no step numbers and no second headline", () => {
@@ -66,6 +69,7 @@ test("HOME-CALC1 secondary tasks are on demand; the input error appears once", (
   assert.match(calc, /open=\{commercialOpenInitially \|\| undefined\}/);
   assert.match(calc, /data-calc-length-other/);
   assert.match(calc, /inEmbeddedBuilder \|\| customLengthOpen/);
+  assert.match(calc, /customLengthOpen \|\| !\(lengthPresets as readonly string\[\]\)\.includes\(length\)\n\s*\? <span className="text-xs text-\[#52615b\]">m<\/span> : null/);
   assert.doesNotMatch(calc, /data-cinematic-product/);
   assert.match(calc, /\{!inEmbeddedBuilder && !values\.error \? \(\n\s*<div data-cinematic-stage/);
   assert.match(calc, /role="alert" data-calc-input-error/);
