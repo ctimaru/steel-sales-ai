@@ -201,6 +201,17 @@ class PipelineTest(unittest.IsolatedAsyncioTestCase):
             outcome, candidate, _ = await inspect_site(None, item)
         self.assertEqual((outcome, candidate), ("no_candidate", None))
 
+    async def test_bare_domain_down_retries_www(self):
+        # NET-IT-SEED1-YIELD1: many sites answer only on www.
+        item = {"domain": "officinauno.it", "url": "https://officinauno.it/"}
+        fetch = AsyncMock(side_effect=[None, page("https://www.officinauno.it/")])
+        with patch("app.net_it_seed1_pipeline._fetch_page", new=fetch), \
+             patch("app.net_it_seed1_pipeline._it_priority_links", return_value=[]), \
+             patch("app.net_it_seed1_pipeline.extract_candidate", return_value=None):
+            outcome, _, detail = await inspect_site(None, item)
+        self.assertEqual(fetch.await_args_list[1].args[1], "https://www.officinauno.it/")
+        self.assertEqual((outcome, detail), ("no_candidate", "no steel role evidence on the site"))
+
     async def test_foreign_site_is_dropped(self):
         item = {"domain": "stahlwerk.de", "url": "https://www.stahlwerk.de/"}
         with patch("app.net_it_seed1_pipeline._fetch_page",

@@ -393,6 +393,7 @@ async def _assert_public_hostname(host: str) -> None:
 async def _request_public_url(
     client: httpx.AsyncClient,
     url: str,
+    accept: str = "text/html,application/xhtml+xml",
 ) -> tuple[httpx.Response, str]:
     current = canonicalize_seed_url(url)
     for _ in range(MAX_REDIRECTS + 1):
@@ -402,7 +403,7 @@ async def _request_public_url(
         async with client.stream(
             "GET",
             current,
-            headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
+            headers={"User-Agent": USER_AGENT, "Accept": accept},
             follow_redirects=False,
         ) as response:
             if response.status_code in {301, 302, 303, 307, 308}:
@@ -428,17 +429,33 @@ async def _robots_allows(client: httpx.AsyncClient, base_url: str, target_url: s
     parsed = urlsplit(base_url)
     robots_url = urlunsplit((parsed.scheme, parsed.netloc, "/robots.txt", "", ""))
     try:
-        response, _ = await _request_public_url(client, robots_url)
+        response, _ = await _request_public_url(client, robots_url, accept=ROBOTS_ACCEPT)
     except (httpx.HTTPError, CompanyDiscoveryError):
         return False
-    if response.status_code in {404, 410}:
-        return True
-    if response.status_code >= 400:
+    if not robots_status_allows_fetch(response.status_code):
         return False
+    if response.status_code >= 400:
+        return True
     parser = RobotFileParser()
     parser.set_url(robots_url)
     parser.parse(response.text.splitlines())
     return parser.can_fetch(USER_AGENT, target_url)
+
+
+# NET-IT-SEED1-YIELD1 (founder decision 30/11/2026): robots.txt is plain text;
+# asking for HTML only made some servers answer 406 and we read that as a ban.
+ROBOTS_ACCEPT = "text/plain,text/*;q=0.9,*/*;q=0.8"
+
+
+def robots_status_allows_fetch(status: int) -> bool:
+    """RFC 9309: an unavailable robots.txt (4xx) means no rules apply, while
+    a server error (5xx) means full disallow. Stricter than the RFC on purpose:
+    401/403 (access refused) and 429 (slow down) are still treated as a ban."""
+    if status < 400:
+        return True
+    if status in {401, 403, 429}:
+        return False
+    return status < 500
 
 
 async def robots_crawl_delay(client: httpx.AsyncClient, base_url: str) -> float:
@@ -447,7 +464,7 @@ async def robots_crawl_delay(client: httpx.AsyncClient, base_url: str) -> float:
     parsed = urlsplit(base_url)
     robots_url = urlunsplit((parsed.scheme, parsed.netloc, "/robots.txt", "", ""))
     try:
-        response, _ = await _request_public_url(client, robots_url)
+        response, _ = await _request_public_url(client, robots_url, accept=ROBOTS_ACCEPT)
     except (httpx.HTTPError, CompanyDiscoveryError):
         return 0.0
     if response.status_code >= 400:
@@ -969,8 +986,18 @@ def classify_company(
         "acciaio", "acciai", "steel", "inox", "metallic", "metalli", "lamiera",
         "lamiere", "ferro", "siderurg", "carpenteria metallica",
     )
+    # NET-IT-SEED1-YIELD1 (founder decision 30/11/2026): companies that machine
+    # steel bars and tubes (turning, milling, CNC, stamping) are part of the
+    # supply chain even when the site never says "acciaio". Explicit wording only.
+    machining_terms = (
+        "tornitura", "torneria", "fresatura", "lavorazioni meccaniche",
+        "lavorazione meccanica", "meccanica di precisione", "lavorazioni cnc",
+        "torni cnc", "tranciatura", "stampaggio lamiera", "stampaggio a freddo",
+        "imbutitura", "deformazione a freddo", "precision machining",
+        "cnc machining", "cnc turning", "cnc milling",
+    )
     has_tube = _has_any(lowered, tube_terms)
-    has_steel = _has_any(lowered, steel_terms)
+    has_steel = _has_any(lowered, steel_terms) or _has_any(lowered, machining_terms)
     if not has_tube and not has_steel:
         return [], [], [], {
             "producer": 0.0,
@@ -1128,6 +1155,29 @@ def classify_company(
         ("decapaggio", 4.0),
         ("elettrolucidatura", 4.0),
         ("cataforesi", 4.0),
+        # NET-IT-SEED1-YIELD1: machining of metal parts (asportazione e
+        # deformazione). "officina meccanica" alone also names car repair.
+        ("tornitura", 4.0),
+        ("torneria", 4.0),
+        ("fresatura", 4.0),
+        ("lavorazioni meccaniche", 4.0),
+        ("meccanica di precisione", 4.0),
+        ("lavorazione meccanica", 3.0),
+        ("lavorazioni cnc", 3.0),
+        ("torni cnc", 3.0),
+        ("centri di lavoro", 2.0),
+        ("rettifica", 2.0),
+        ("costruzioni meccaniche", 2.0),
+        ("officina meccanica", 1.0),
+        ("tranciatura", 4.0),
+        ("stampaggio lamiera", 4.0),
+        ("stampaggio a freddo", 4.0),
+        ("imbutitura", 4.0),
+        ("deformazione a freddo", 3.0),
+        ("precision machining", 4.0),
+        ("cnc machining", 4.0),
+        ("cnc turning", 4.0),
+        ("cnc milling", 4.0),
         ("verniciatura industriale", 4.0),
         ("verniciatura a polvere", 3.0),
         ("granigliatura", 3.0),
@@ -1216,6 +1266,8 @@ def classify_company(
             "piegatura", "bending",
         )):
             subtypes.append("fabricator")
+        if _has_any(lowered, machining_terms):
+            subtypes.append("machining_specialist")
     if "end_user" in roles:
         subtypes.append("mechanical_engineering")
 

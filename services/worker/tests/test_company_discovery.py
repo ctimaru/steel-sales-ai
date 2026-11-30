@@ -503,3 +503,27 @@ def test_treatment_words_without_steel_evidence_are_rejected() -> None:
     roles, _, _, _, flags = classify_company(
         "Verniciatura industriale e sabbiatura di mobili in legno e plastica.")
     assert roles == [] and flags == ["classification_no_steel_evidence"]
+
+
+def test_robots_status_follows_rfc9309_but_keeps_refusals() -> None:
+    # NET-IT-SEED1-YIELD1: 406/404/410 mean "no rules"; 401/403/429/5xx stay a ban.
+    from app.company_discovery import robots_status_allows_fetch, ROBOTS_ACCEPT
+    assert all(robots_status_allows_fetch(s) for s in (200, 404, 406, 410))
+    assert not any(robots_status_allows_fetch(s) for s in (401, 403, 429, 500, 503))
+    assert ROBOTS_ACCEPT.startswith("text/plain")
+
+
+def test_precision_machining_shop_is_a_processor() -> None:
+    from app.company_discovery import classify_company
+    roles, subtypes, products, _, _ = classify_company(
+        "Officina di tornitura e fresatura CNC conto terzi: lavorazioni meccaniche "
+        "di precisione su disegno del cliente.")
+    assert roles == ["processor_service_provider"]
+    assert "machining_specialist" in subtypes and products == []
+
+
+def test_car_repair_shop_is_not_a_processor() -> None:
+    from app.company_discovery import classify_company
+    roles, _, _, _, _ = classify_company(
+        "Autofficina e officina meccanica: tagliandi, freni, revisioni e rettifica motori in ferro.")
+    assert roles == []

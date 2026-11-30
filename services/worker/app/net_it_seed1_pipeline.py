@@ -26,7 +26,7 @@ import asyncio
 import json
 import os
 import re
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -394,7 +394,17 @@ async def inspect_site(web: httpx.AsyncClient, item: dict[str, object]) -> tuple
         seed = canonicalize_seed_url(str(item["url"]))
         if canonical_domain(seed) != domain:
             return "error", None, "claimed url is not on the claimed domain"
-        home = await _fetch_page(web, seed, seed)
+        try:
+            home = await _fetch_page(web, seed, seed)
+        except (CompanyDiscoveryError, httpx.TransportError):
+            home = None
+        if home is None and not urlsplit(seed).hostname.startswith("www."):
+            # NET-IT-SEED1-YIELD1: many Italian sites answer only on www.
+            alt = urlunsplit(urlsplit(seed)._replace(netloc="www." + urlsplit(seed).netloc))
+            try:
+                home = await _fetch_page(web, alt, alt)
+            except (CompanyDiscoveryError, httpx.TransportError):
+                home = None
         if home is None:
             return "unreachable", None, "robots refusal or no readable page"
         if canonical_domain(home.url) != domain:
