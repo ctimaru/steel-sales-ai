@@ -1254,7 +1254,9 @@ export function PublicTubeWeightCalculator({
                     <div>
                       <div className="mb-1 flex items-center justify-between gap-2">
                         <span className="text-[10px] font-bold text-[#52615b]">{t("Lunghezza barra")}</span>
-                        <span className="text-xs text-[#52615b]">m</span>
+                        {/* HOME-CALC1: the unit belongs to the free length field, shown only with it. */}
+                        {inEmbeddedBuilder || customLengthOpen || !(lengthPresets as readonly string[]).includes(length)
+                          ? <span className="text-xs text-[#52615b]">m</span> : null}
                       </div>
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                         <div className="flex flex-wrap gap-1" role="group" aria-label={ux4Copy.quickLengths}>

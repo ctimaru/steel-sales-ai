@@ -130,7 +130,11 @@ export function CalculatorDimensionDiscovery({
         <span className={compact ? "mb-1 block text-[10px] font-bold uppercase tracking-wide" : "sr-only"} data-discovery-label>{c.search}</span>
         <input type="search" autoComplete="off" value={query}
           onChange={event=>{setQuery(event.target.value);setActiveIndex(0);setExpandedResults(true);}}
-          onFocus={()=>{if(query.trim())setExpandedResults(true);}}
+          // HOME-CALC1: after a size is applied the box shows its label; selecting it on
+          // focus makes the next typed size replace it instead of being appended.
+          onPointerDown={event=>{const el=event.currentTarget;
+            if(document.activeElement!==el && el.value){event.preventDefault();el.focus();el.select();}}}
+          onFocus={event=>{event.currentTarget.select();if(query.trim())setExpandedResults(true);}}
           onKeyDown={event=>{
             if(event.key==="ArrowDown" && found.results.length && showResults){
               event.preventDefault();
