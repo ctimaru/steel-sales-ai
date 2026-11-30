@@ -96,3 +96,29 @@ def test_metal_supplier_audit_20261130_is_accepted_on_both_sides():
     assert "'turnery','metal_supplier'),false)" in sql
     assert "v_queue>=100 OR v_today+v_received>1000 OR v_queue+v_received>500" in sql
     assert "audits/net_it_mass11_metal_supplier_20261130_gers.csv /app/audits/" in (root / "Dockerfile").read_text()
+
+
+def test_mass12_full_scan_audit_20261130_is_fully_accepted():
+    # NET-IT-AUTOFEED4: uncapped Overture 2026-11-18.0 scan of the accepted
+    # taxonomies; domains of earlier audits removed, metal_supplier audit included.
+    import csv
+    from pathlib import Path
+    from app.net_it_autofeed import select_items, TAXONOMIES, REGIONS
+    root = Path(__file__).resolve().parents[1]
+    lines = (root / "audits/net_it_mass12_national_20261130_gers.csv").read_text().splitlines()
+    items, after = [], ""
+    while batch := select_items(lines, release="2026-11-18.0", audit_url=AUDIT, after_domain=after):
+        items += batch
+        after = batch[-1]["domain"]
+    assert len(items) == len(lines) - 1 == 18896
+    assert {i["taxonomy"] for i in items} <= TAXONOMIES
+    earlier = set()
+    for name in ("net_it_mass11_national_20261130_gers.csv", "net_it_lombardia1b_20261126_fresh_gers.csv",
+                 "net_it_lombardia1i_20261126_fresh_gers.csv", "net_it_carp_mass11j_a_20261124_gers.csv"):
+        earlier |= {r["domain"] for r in csv.DictReader((root / "audits" / name).open())}
+    domains = {i["domain"] for i in items}
+    assert not domains & earlier
+    metal = {r["domain"] for r in csv.DictReader((root / "audits/net_it_mass11_metal_supplier_20261130_gers.csv").open())}
+    assert metal <= domains
+    assert (root / "audits/net_it_mass12_national_20261130_gers.csv").stat().st_size < 4 * 1024 * 1024
+    assert "audits/net_it_mass12_national_20261130_gers.csv /app/audits/" in (root / "Dockerfile").read_text()
