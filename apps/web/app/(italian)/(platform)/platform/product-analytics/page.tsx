@@ -83,6 +83,64 @@ export default async function PlatformProductAnalyticsPage({
           La registrazione resta su invito finché è attivo il gate legale.
         </p>
       </section>
+      <section aria-labelledby="ssp1c-profile-plan-metrics" className="rounded-3xl border border-[#dce2df] bg-white p-5 sm:p-6">
+        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#1a5144]">SSP1.C · Smart Steel Profile</p>
+        <h2 id="ssp1c-profile-plan-metrics" className="mt-2 text-xl font-semibold text-[#173f35]">
+          Interesse per i piani Profile+
+        </h2>
+        <p className="mt-2 max-w-4xl text-xs leading-5 text-[#52615b]">
+          Fonte: eventi Vercel Analytics aggregati, nel periodo selezionato. Rilevazione soltanto con consenso analytics valido.
+          Le selezioni indicano ruoli <strong>esplorati da visitatori</strong>, non il ruolo verificato di un&apos;azienda.
+          Ricerca e avvio claim vengono attribuiti al piano solo dopo un clic esplicito su
+          &laquo;Cerca e rivendica gratis&raquo;, nella stessa pagina e per un massimo di 15 minuti.
+        </p>
+        {snapshot.profilePlanAnalytics.state === "unavailable" ? (
+          <p role="status" className="mt-4 rounded-xl border border-[#ead9ba] bg-[#fff9ef] px-4 py-3 text-xs leading-5 text-[#865b27]">
+            {snapshot.profilePlanAnalytics.note}
+          </p>
+        ) : null}
+        <div className="mt-4 rounded-2xl border border-[#d7e5da] bg-[#f0f7f1] p-4">
+          <p className="text-2xl font-bold tabular-nums text-[#164b34]">
+            {snapshot.profilePlanAnalytics.sectionViews === null
+              ? "—"
+              : snapshot.profilePlanAnalytics.sectionViews.toLocaleString("it-IT")}
+          </p>
+          <p className="mt-1 text-xs font-semibold text-[#315843]">Visualizzazioni misurate della sezione</p>
+          <p className="mt-1 text-[11px] leading-5 text-[#61776a]">La sezione entra nel viewport; non sono visitatori unici né tutte le visite senza consenso.</p>
+        </div>
+        <div className="mt-4 overflow-x-auto rounded-xl border border-[#dde8df]">
+          <table className="w-full min-w-[690px] text-left text-xs">
+            <thead className="bg-[#edf4ee] text-[#365745]">
+              <tr>
+                <th scope="col" className="px-4 py-3 font-semibold">Profilo esplorato</th>
+                <th scope="col" className="px-3 py-3 text-right font-semibold">Selezioni ruolo</th>
+                <th scope="col" className="px-3 py-3 text-right font-semibold">Interesse Profile+</th>
+                <th scope="col" className="px-3 py-3 text-right font-semibold">CTA claim gratis</th>
+                <th scope="col" className="px-3 py-3 text-right font-semibold">Ricerche</th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold">Avvii claim</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#e7eee8]">
+              {snapshot.profilePlanAnalytics.roles.map((row) => (
+                <tr key={row.key} className="text-[#244735]">
+                  <th scope="row" className="whitespace-nowrap px-4 py-3 font-semibold">{row.label}</th>
+                  {([row.selections, row.planInterest, row.freeClaimCtas, row.searches, row.claimStarts] as const).map((count, index) => (
+                    <td key={index} className="px-3 py-3 text-right tabular-nums">
+                      {count === null ? "—" : count.toLocaleString("it-IT")}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-4 text-xs leading-5 text-[#61776a]">
+          {snapshot.profilePlanAnalytics.note} Non usare questi conteggi per calcolare tassi di conversione individuali:
+          uno stesso browser può selezionare più ruoli o ripetere una ricerca. L&apos;avvio claim è un clic
+          verso la registrazione, <strong>non</strong> un claim approvato, una registrazione attivata o una vendita.
+          La richiesta di informazioni apre soltanto una bozza email, non prova un messaggio inviato.
+        </p>
+      </section>
       <section aria-labelledby="real-company-activation" className="rounded-3xl border border-[#dce2df] bg-white p-5 sm:p-6">
         <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#1a5144]">CALC-UX3.7 · Fonte canonica Supabase</p>
         <h2 id="real-company-activation" className="mt-2 text-xl font-semibold text-[#173f35]">Registrazioni e attivazioni aziendali reali</h2>

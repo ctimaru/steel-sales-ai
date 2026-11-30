@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ProductBrand } from "@/components/product-brand";
 import { PilotInviteLink } from "@/components/pilot-invite-link";
 import { PublicCompanyLookup } from "@/components/public-company-lookup";
+import { SmartSteelProfilePlans } from "@/components/smart-steel-profile-plans";
 import { publicIndexRobots } from "@/lib/seo";
 import { absoluteUrl } from "@/lib/site";
 import { registrationPilotGateActive } from "@/lib/registration-access";
@@ -143,6 +144,9 @@ export default function PublicCompanyAcquisitionPage() {
           <nav className="flex items-center gap-2 sm:gap-4" aria-label="Navigazione pubblica">
             <a href="#come-funziona" className="hidden text-sm font-semibold text-[#40594e] hover:text-[#123e32] lg:inline-flex">
               Come funziona
+            </a>
+            <a href="#profile-piani" className="hidden text-sm font-semibold text-[#40594e] hover:text-[#123e32] lg:inline-flex">
+              Piani Profile+
             </a>
             <a href="#profilo-azienda" className="hidden text-sm font-semibold text-[#40594e] hover:text-[#123e32] lg:inline-flex">
               Il profilo aziendale
@@ -325,6 +329,8 @@ export default function PublicCompanyAcquisitionPage() {
           ))}
         </ol>
       </section>
+
+      <SmartSteelProfilePlans pilotGate={pilotGate} />
 
       <section id="profilo-azienda" aria-labelledby="company-profile-visibility" className="scroll-mt-8 bg-[#eaf0eb] py-20 sm:py-24">
         <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 sm:px-7 lg:grid-cols-[0.93fr_1.07fr] lg:gap-16 lg:px-10">
