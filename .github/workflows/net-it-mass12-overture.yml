@@ -1,0 +1,45 @@
+name: "NET-IT-MASS12 — full Overture scan of Italian steel-chain sites (read-only)"
+on:
+  push:
+    branches: ["net-it-mass12-overture-20261130"]
+    paths:
+      - ".github/workflows/net-it-mass12-overture.yml"
+      - "services/worker/scripts/overture_mass12_national.py"
+permissions:
+  contents: write
+concurrency:
+  group: net-it-mass12-audit
+  cancel-in-progress: false
+jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: net-it-mass12-overture-20261130
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install public dataset query engine
+        run: python -m pip install "duckdb>=1.4,<2"
+      - name: Scan Overture Places (no Supabase access)
+        env:
+          AWS_EC2_METADATA_DISABLED: "true"
+        run: python services/worker/scripts/overture_mass12_national.py
+      - name: Keep the versioned audit files on this branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add services/worker/audits/net_it_mass12_national_20261130_part*_gers.csv
+          if ! git diff --cached --quiet; then
+            git commit -m "audit(MASS12): full Overture 2026-11-18.0 scan [skip ci]"
+            git pull --rebase origin net-it-mass12-overture-20261130
+            git push origin HEAD:refs/heads/net-it-mass12-overture-20261130
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: net-it-mass12-national-20261130
+          path: services/worker/audits/net_it_mass12_national_20261130_part*_gers.csv
+          if-no-files-found: error
