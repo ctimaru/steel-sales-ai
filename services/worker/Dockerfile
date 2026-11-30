@@ -17,6 +17,8 @@ COPY services/worker/audits/net_it_lombardia1i_20261126_fresh_gers.csv /app/audi
 COPY services/worker/audits/net_it_mass11_national_20261130_gers.csv /app/audits/net_it_mass11_national_20261130_gers.csv
 
 COPY services/worker/audits/net_it_mass11_metal_supplier_20261130_gers.csv /app/audits/net_it_mass11_metal_supplier_20261130_gers.csv
+# NET-IT-AUTOFEED4: full Overture scan MASS12, minus domains already in earlier audits.
+COPY services/worker/audits/net_it_mass12_national_20261130_gers.csv /app/audits/net_it_mass12_national_20261130_gers.csv
 
 RUN pip install --no-cache-dir .
 
