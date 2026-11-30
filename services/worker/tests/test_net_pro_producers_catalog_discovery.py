@@ -155,3 +155,62 @@ def test_sql_queue_service_role_only_and_all_published_producer_leads():
     assert "grant execute on function public.netproducers_catalog_discovery(text,jsonb)\n to service_role;" in SQL
     assert "to anon,authenticated;" not in SQL.split("grant execute on function public.netproducers_catalog_discovery(text,jsonb)")[-1]
     assert "PDF bytes" in SQL
+
+
+def test_crash_regression_30nov_links_the_server_refuses_are_never_submitted():
+    # 28-30 Nov 2026 production: a PDF with characters outside the server
+    # whitelist made 'complete' raise and the whole run crashed every 20 min.
+    import app.net_pro_producers_catalog_discovery as discovery
+    domain="tubificio.it"
+    ok={"url":"https://tubificio.it/files/catalogo-tubi.pdf","title":"catalogo tubi",
+        "discovery_page_url":"https://tubificio.it/"}
+    assert discovery._server_accepts(ok,domain)
+    for bad in (
+        {**ok,"url":"https://tubificio.it/files/catalogo(2024).pdf"},
+        {**ok,"url":"https://tubificio.it/files/scheda,tubi.pdf"},
+        {**ok,"url":"https://tubificio.it/files/a.pdf?x=1&y=(2)"},
+        {**ok,"url":"https://other.it/files/catalogo-tubi.pdf"},
+        {**ok,"title":"tub"},
+        {**ok,"discovery_page_url":"https://other.it/"},
+    ):
+        assert not discovery._server_accepts(bad,domain),bad
+    # The Python whitelist is the same as the SQL one.
+    assert "/[a-zA-Z0-9._~/%+-]+[.]pdf([?][A-Za-z0-9_=%&.-]{0,200})?$" in SQL
+    assert "/[a-zA-Z0-9._~/%+-]+[.]pdf([?][A-Za-z0-9_=%&.-]{0,200})?$" in discovery.SERVER_PDF_URL.pattern
+
+
+def test_server_refusal_parks_the_producer_instead_of_crashing_the_run(monkeypatch):
+    import asyncio
+    import app.net_pro_producers_catalog_discovery as discovery
+    lease={
+      "company_id":"00000000-0000-4000-8000-000000000001",
+      "lease_token":"00000000-0000-4000-8000-000000000002",
+      "canonical_domain":"tubificio.it","homepage":"https://tubificio.it/",
+    }
+    link={"url":"https://tubificio.it/files/catalogo-tubi.pdf","title":"catalogo tubi",
+          "discovery_page_url":"https://tubificio.it/"}
+    monkeypatch.setattr(discovery,"_discover_one",lambda _:([link],"discovered",None))
+    class Refused(Exception):pass
+    class FakeDB:
+      def __init__(self):self.calls=[]
+      def rpc(self,name,args):
+        self.calls.append(args)
+        op=args["p_operation"];payload=args["p_payload"]
+        if op=="seed":data={"contract":discovery.CONTRACT,"operation":"seed","added":0}
+        elif op=="claim":data={"contract":discovery.CONTRACT,"operation":"claim","count":1,"items":[lease]}
+        elif op=="complete" and payload["status"]=="discovered":
+          raise Refused("Not first-party PDF/catalog source evidence")
+        elif op=="complete":
+          assert payload["status"]=="blocked" and payload["error_code"]=="server_rejected"
+          assert "links" not in payload
+          data={"contract":discovery.CONTRACT,"operation":"complete","added":0}
+        else:raise AssertionError(op)
+        class Result:
+          def execute(self):
+            self.data=data
+            return self
+        return Result()
+    db=FakeDB()
+    asyncio.run(discovery.run_catalogue_discovery(db,limit=1))
+    assert [(x["p_operation"],x["p_payload"].get("status")) for x in db.calls]==[
+      ("seed",None),("claim",None),("complete","discovered"),("complete","blocked")]
