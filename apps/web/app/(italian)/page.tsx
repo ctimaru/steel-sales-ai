@@ -1,6 +1,5 @@
 import { PublicHomeHeader } from "@/components/public-home-header";
 import { PublicCinematicHero } from "@/components/public-cinematic-hero";
-import { HomeFloatingTools } from "@/components/home-floating-tools";
 import { PublicSteelGeometryProof } from "@/components/public-steel-geometry-proof";
 import cineStyles from "@/components/public-cinematic-continuity.module.css";
 import mobilePolish from "@/components/home-mobile-polish.module.css";
@@ -94,7 +93,7 @@ export default function PublicHomePage() {
   };
 
   return (
-    <main className={`${mobilePolish.home} min-h-screen bg-[#f2f4f3] pb-20 text-[#1d2824] sm:pb-16`}>
+    <main className={`${mobilePolish.home} min-h-screen bg-[#f2f4f3] text-[#1d2824]`}>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }}
@@ -107,8 +106,6 @@ export default function PublicHomePage() {
       <PublicHomeHeader locale="it" />
 
       <PublicCinematicHero locale="it" />
-
-      <HomeFloatingTools locale="it" />
 
       {/* HOME-CALC1: five blocks — hero with quick weight and Network PRO, how it works,
           your company, contacts, footer. Role tabs, pillars, the five-tool shelf and the
