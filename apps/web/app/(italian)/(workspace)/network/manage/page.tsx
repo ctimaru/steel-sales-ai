@@ -303,7 +303,7 @@ export default async function ManagedNetworkProfilePage({
         </div>
         <div className="mt-2 grid min-w-0 gap-1 sm:grid-cols-2">
           {prioritizedChecklist.map((item) => (
-            <a key={item.label} href={"#" + item.id} className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-xs hover:bg-[#f3f6f4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a5144]">
+            <a key={item.label} href={"#" + item.id} className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-xs sm:min-h-9 hover:bg-[#f3f6f4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a5144]">
               <span aria-hidden="true" className={"flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] " + (item.done ? "border-[#bbd9cd] bg-[#e7f3ed] text-[#1a5144]" : "border-[#dce2df] text-[#66736e]")}>{item.done ? "✓" : "○"}</span>
               <span className="min-w-0 flex-1 font-medium text-[#34453e]">{item.label}</span>
               <span className="shrink-0 text-[11px] text-[#66736e]">{item.done ? "Completo" : "Da completare"}</span>
@@ -353,7 +353,7 @@ export default async function ManagedNetworkProfilePage({
 
       <CompanyProfileVisibility publicationStatus={publicationStatus} audience={profileAccess.audience} />
 
-      <CompanyWorkspaceNavigation primaryIndustrialRole={state.roles.find((role) => role.is_primary)?.key} panels={{
+      <CompanyWorkspaceNavigation panels={{
         summary,
         overview: (
           <section className="space-y-5 rounded-3xl border border-[#dce2df] bg-white p-4 sm:p-8">
@@ -1340,7 +1340,7 @@ export default async function ManagedNetworkProfilePage({
       </section>
         ),
         stock: (<NetworkInventoryManager key={managed.organization_id + ":" + companyId} organizationId={managed.organization_id} companyId={companyId} inventory={inventory} canPublish={state.company.publication_status === "published"} />),
-      }} />
+      }} primaryIndustrialRole={state.roles.find((role) => role.is_primary)?.key} />
 
       <section className="rounded-xl border border-[#dce2df] bg-white p-4">
         <p className="text-sm font-semibold text-[#33445e]">Governance del profilo</p>
