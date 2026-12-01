@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveCompanyInventory } from "@/app/(workspace)/network/actions";
+import { StockCsvPilotImport } from "@/components/stock-csv-pilot-import";
 import { networkInventoryDate } from "@/components/network-profile-inventory";
 import {
   filterCompanyInventory,
@@ -157,11 +158,12 @@ function StockForm({ organizationId, companyId, item, canPublish, onSaved, onCan
 
 type StockEditor = { key: number; item?: NetworkInventoryItem };
 
-export function NetworkInventoryManager({ organizationId, companyId, inventory, canPublish }: {
+export function NetworkInventoryManager({ organizationId, companyId, inventory, canPublish, stockCsvPilotEnabled = false }: {
   organizationId: string;
   companyId: string;
   inventory: ManagedNetworkInventory;
   canPublish: boolean;
+  stockCsvPilotEnabled?: boolean;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -273,6 +275,10 @@ export function NetworkInventoryManager({ organizationId, companyId, inventory, 
 
           {notice ? <p ref={noticeRef} tabIndex={-1} role="status" data-testid="stock-feedback" className="rounded-xl border border-[#cddfd3] bg-[#edf6ef] px-4 py-3 text-sm leading-6 text-[#175640] outline-none">{notice}</p> : null}
           {refreshing ? <p role="status" className="text-xs text-[#52665a]">Aggiornamento dell’elenco…</p> : null}
+
+          {stockCsvPilotEnabled ? (
+            <StockCsvPilotImport companyId={companyId} disabled={Boolean(editor) || refreshing} onSaved={saved} />
+          ) : null}
 
           {editor ? (
             <div ref={editorRef} tabIndex={-1} role="region" data-testid="stock-editor" aria-labelledby="stock-editor-heading" className="min-w-0 scroll-mt-24 rounded-2xl border border-[#afc9bb] bg-white p-3 outline-none ring-2 ring-[#edf4ef] sm:p-5">
