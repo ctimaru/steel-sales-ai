@@ -7,7 +7,7 @@ const ui=read("../components/network-compact-experience.tsx");
 const save=read("../components/network-save-toggle.tsx");
 
 test("NET-UX-ROWS1 explains Salva vs Connetti above the list, only for users who can act in Pro",()=>{
-  assert.match(ui,/\{accessMode==="pro"&&canCompose\?<NetworkSaveConnectGuide\/>:null\}/);
+  assert.match(ui,/\{accessMode==="pro"&&canCompose\?<div className="flex flex-wrap items-center gap-2">[\s\S]*?data-testid="network-shortlist-link"[\s\S]*?<NetworkSaveConnectGuide\/>[\s\S]*?<\/div>:null\}/);
   const guide=ui.slice(ui.indexOf("function NetworkSaveConnectGuide"));
   assert.match(guide,/data-testid="network-save-connect-guide"/);
   assert.match(guide,/Le vedi solo tu e l’azienda non riceve nulla/);

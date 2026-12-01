@@ -18,7 +18,7 @@ test("NET-UX3.A Producer PRO entry remains accessible after the primary discover
   assert.match(entry,/Esplora produttori/);
   assert.match(entry,/min-h-11/);
   assert.match(entry,/focus-visible:outline/);
-  assert.match(compact,/<NetworkProducersEntry country=\{filters\.country\|\|"IT"\}\s*\/>/);
+  assert.match(compact,/<NetworkProducersEntry country=\{filters\.country\|\|"IT"\} context=\{\{access:proAccess,role:filters.role,persona\}\}\/>/);
   assert.match(compact,/accessMode:"free"\|"pro"/);
   assert.ok(compact.indexOf("<NetworkProducersEntry country=")>compact.indexOf("<NetworkCountryTicker"),"Premium entry follows country counts");
   assert.ok(compact.indexOf("<NetworkProducersEntry country=")>compact.indexOf('id="network-results"'),"Search and results come before the premium promotion");

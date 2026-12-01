@@ -78,7 +78,7 @@ export function NetworkRfqSelectionBar({userId,organizationId,specSummary,compar
         Distinta / RFQ →
       </button>
     </div>
-    {showComparison&&selectedDetails.length>=2?<section id="network-supplier-comparison" data-testid="network-supplier-comparison" aria-label="Confronto fornitori selezionati" className="w-full min-w-0 overflow-x-auto rounded-lg border border-[#dce8e0]">
+    {showComparison&&selectedDetails.length>=2?<section id="network-supplier-comparison" data-testid="network-supplier-comparison" aria-label="Confronto fornitori selezionati" className="max-h-[40svh] w-full min-w-0 overflow-auto rounded-lg border border-[#dce8e0]">
       <table className="w-full min-w-[380px] text-left text-xs text-[#315d4a]">
         <thead className="bg-[#f4f8f5]"><tr><th scope="col" className="p-2">Azienda</th><th scope="col" className="p-2">Attività e località</th><th scope="col" className="p-2">Contatto</th></tr></thead>
         <tbody className="divide-y divide-[#e3ebe5]">{selectedDetails.slice(0,NETWORK_RFQ_HANDOFF_MAX_SUPPLIERS).map(company=><tr key={company.id}>

@@ -170,7 +170,10 @@ function CompactCompanyRow({company,capabilities=[],specMatch,status,selectable,
           {visibleOffer.join(" · ")}
           {moreOffer?<span className="ml-1 font-semibold text-[#175640]">+{moreOffer}</span>:null}
         </p>:<p className="mt-0.5 text-xs text-[#65746c]" data-testid="network-row-offer">Prodotti e lavorazioni non dichiarati</p>}
-        {domain?<p className="mt-0.5 truncate text-[11px] text-[#65746c]" title={domain}>{domain}</p>:null}
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-[#52615b]" data-testid="network-profile-quality">
+          {domain?<span className="min-w-0 truncate" title={domain}>{domain}</span>:null}
+          <span className={company.verification_status==="verified"&&!company.discovery_status?"font-semibold text-[#175640]":"text-[#52615b]"}>{company.discovery_status?"Profilo censito":company.verification_status==="verified"?"Profilo verificato":"Profilo non verificato"}</span>
+        </p>
         {roleReason?<p className="mt-0.5 truncate text-[11px] text-[#315d4a]" data-testid="network-role-reason">{roleReason}</p>:null}
         {specMatch?<SpecMatchLine match={specMatch} name={name}/>:null}
         {company.steel_priority?<p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-4 text-[#43524c]">
@@ -470,6 +473,7 @@ export async function NetworkCompactExperience({
           </div>
       {directory.specLocked?<div className="px-4 py-9 text-center text-sm text-[#52615b]" data-testid="network-spec-locked">
           La ricerca per norma, grado e misure è inclusa nel Network Pro. Puoi continuare a cercare per nome, ruolo e regione.
+          <div className="mt-3"><Link href="/network/pro" className="ui-action ui-action-secondary inline-flex min-h-10 items-center rounded-lg px-3 text-xs font-semibold">Scopri i moduli PRO</Link></div>
         </div>:
       directory.items.length?directory.items.map((company,index)=><Fragment key={company.id}>
           {index===firstUndeclared?<p className="border-b border-[#e8eeeb] bg-[#f9fbfa] px-4 py-2 text-[11px] font-semibold text-[#43524c]" data-testid="network-spec-undeclared-divider">
