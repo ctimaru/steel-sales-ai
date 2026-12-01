@@ -102,3 +102,35 @@ test("snapshot projections do not mutate source records or invent quantity total
   assert.ok(output.metrics.every((metric) => typeof metric.value === "number"));
   assert.ok(output.metrics.every((metric) => /^#/.test(metric.href)));
 });
+
+
+test("industrial navigation prioritizes declared roles without removing any panel or breaking neutral fallback", async () => {
+  const navigation = readFileSync(new URL("../components/company-workspace-navigation.tsx", import.meta.url), "utf8");
+  const start = navigation.indexOf("export const companyWorkspaceSections");
+  const end = navigation.indexOf("function sectionFromHash");
+  assert.ok(start >= 0 && end > start, "role ordering must be a pure mapping");
+  const pureNavigation = ts.transpileModule(navigation.slice(start, end), {
+    compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const { companyWorkspaceSections, orderedCompanyWorkspaceSections } = await import(
+    "data:text/javascript;base64," + Buffer.from(pureNavigation).toString("base64")
+  );
+  const ids = companyWorkspaceSections.map((section) => section.id);
+  for (const [role, preferred] of [
+    ["producer", "products"],
+    ["trader_distributor", "stock"],
+    ["processor_service_provider", "facilities"],
+    ["end_user", "inquiries"],
+  ]) {
+    const ordered = orderedCompanyWorkspaceSections(role);
+    assert.deepEqual(ordered.slice(0, 3).map((section) => section.id), ["summary", "overview", "positioning"]);
+    assert.deepEqual(new Set(ordered.map((section) => section.id)), new Set(ids));
+    // Priorities apply inside each existing sidebar group, keeping all grouped panels.
+    const group = ordered.find((section) => section.id === preferred)?.group;
+    assert.equal(ordered.find((section) => section.group === group && !["summary", "overview", "positioning"].includes(section.id))?.id, preferred);
+  }
+  assert.deepEqual(orderedCompanyWorkspaceSections("unexpected").map((section) => section.id), ids);
+  assert.deepEqual(orderedCompanyWorkspaceSections().map((section) => section.id), ids);
+  assert.match(navigation, /companyWorkspaceSections\.map\(\(section\) =>/);
+  assert.match(navigation, /min-h-11[\s\S]*lg:min-h-9/);
+});
