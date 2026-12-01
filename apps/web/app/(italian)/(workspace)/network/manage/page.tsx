@@ -5,6 +5,7 @@ import { CompanyProfileVisibility } from "@/components/company-profile-visibilit
 import { CompanyRoleSummary } from "@/components/company-role-summary";
 import { CompanyWorkspaceNavigation } from "@/components/company-workspace-navigation";
 import { CompanyProductCatalog } from "@/components/company-product-catalog";
+import { CompanyCatalogueWorkspace } from "@/components/company-catalogue-workspace";
 import { CompanyIndustrialFootprint, IndustrialRoleMark } from "@/components/company-industrial-footprint";
 import { CompanyMarkets, CompanyCertifications, CertificationVerificationBadge, companyRelationSource } from "@/components/company-markets-certifications";
 import { NetworkInventoryManager } from "@/components/network-inventory-manager";
@@ -346,7 +347,7 @@ export default async function ManagedNetworkProfilePage({
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             {publicationStatus === "published" ? <Link href={"/network/" + companyId} className={primaryButton + " max-w-full text-center"}>Vedi profilo nel Network</Link> : <span className="flex min-h-10 items-center text-sm font-medium text-[#52645b]">Scheda non ancora pubblicata</span>}
-            <Link href="/network/manage/cataloghi" className={secondaryButton + " max-w-full text-center"}>Cataloghi produttore</Link>
+            <a href="#products-catalogues" className={secondaryButton + " max-w-full text-center"}>Cataloghi tecnici</a>
           </div>
         </div>
       </header>
@@ -573,8 +574,8 @@ export default async function ManagedNetworkProfilePage({
         <SectionHeader
           id="products"
           eyebrow="03 · Prodotti"
-          title="Prodotti e relazione commerciale"
-          description="Definisci cosa produce, distribuisce o tiene a stock l'azienda e, dove disponibile, collega norme, gradi/materiali e range dimensionali canonici. Questo scope prepara il profilo al matching Marketplace."
+          title="Prodotti e cataloghi"
+          description="Presenta le famiglie di prodotto, gestisci le specifiche e segui i cataloghi tecnici della tua azienda."
         />
 
         <CompanyIndustrialAssistant
@@ -583,6 +584,10 @@ export default async function ManagedNetworkProfilePage({
           action={decideManagedCompanyIndustrialData}
         />
         <CompanyProductCatalog state={state} relationshipLabels={relationshipLabels} />
+        <CompanyCatalogueWorkspace
+          key={"catalogues:" + context.organizationId + ":" + companyId}
+          companyId={companyId} companyName={companyName}
+        />
 
         <div className="space-y-4">
           {state.products.map((product) => {
