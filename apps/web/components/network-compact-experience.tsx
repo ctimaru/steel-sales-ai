@@ -9,6 +9,9 @@ import {NetworkAiSearchDock} from "@/components/network-ai-search-dock";
 import {NetworkConversation} from "@/components/network-conversation";
 import Link from "next/link";
 import {NetworkProducersEntry} from "@/components/network-producers-entry";
+import {getNetworkProAccess} from "@/lib/network-pro-coverage";
+import {activeNetworkPersona,networkRoleLabels,networkRoleReason,networkRoleValue,suggestedNetworkRoles,validNetworkPersona} from "@/lib/network-role-discovery";
+import {NETWORK_COMPANY_ROLES} from "@/lib/network-experience";
 import {safeNetworkWebsiteUrl, type FreeCompany} from "@/lib/network-free";
 import type {CompactNetworkFilters,CompactNetworkPage} from "@/lib/network-compact-directory";
 import {NetworkEuropeanMap} from "@/components/network-europe-map";
@@ -129,10 +132,10 @@ function ContactCell({company,name,status,emailReachable,canAct}:{
   // NET-UX touch-up: no label when there is nothing to do (most companies are not yet active).
   return null;
 }
-function CompactCompanyRow({company,capabilities=[],specMatch,status,selectable,emailReachable,saved,returnTo,canAct}:{
+function CompactCompanyRow({company,capabilities=[],specMatch,status,selectable,emailReachable,saved,returnTo,canAct,roleReason}:{
   company:FreeCompany;capabilities?:string[];specMatch?:SpecMatch;
   status?:RecipientReadinessStatus;selectable?:boolean;emailReachable?:boolean;
-  saved?:boolean;returnTo?:string;canAct?:boolean;
+  saved?:boolean;returnTo?:string;canAct?:boolean;roleReason?:string|null;
 }){
   const name=company.trading_name||company.legal_name;
   const role=company.roles[0];
@@ -168,6 +171,7 @@ function CompactCompanyRow({company,capabilities=[],specMatch,status,selectable,
           {moreOffer?<span className="ml-1 font-semibold text-[#175640]">+{moreOffer}</span>:null}
         </p>:<p className="mt-0.5 text-xs text-[#65746c]" data-testid="network-row-offer">Prodotti e lavorazioni non dichiarati</p>}
         {domain?<p className="mt-0.5 truncate text-[11px] text-[#65746c]" title={domain}>{domain}</p>:null}
+        {roleReason?<p className="mt-0.5 truncate text-[11px] text-[#315d4a]" data-testid="network-role-reason">{roleReason}</p>:null}
         {specMatch?<SpecMatchLine match={specMatch} name={name}/>:null}
         {company.steel_priority?<p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-4 text-[#43524c]">
           <span className="font-semibold text-[#175640]">{company.steel_reason}</span>
@@ -221,10 +225,13 @@ export async function NetworkCompactExperience({
   accessMode,directory,filters,userId,organizationId,canCompose,europeCoverage,additionalFilters,capabilityLabels={},
 }:Props){
   // The ticker census is global; directory.total is scoped to the active search.
-  const [networkCountries,publishedCounts]=await Promise.all([
+  const [networkCountries,publishedCounts,proAccess]=await Promise.all([
     getNetworkCountryStats(organizationId,accessMode),
     getPublicNetworkCounts(),
+    getNetworkProAccess(organizationId).catch(()=>null),
   ]);
+  const persona=activeNetworkPersona(filters.persona,directory.viewerRole);
+  const suggestedRoles=suggestedNetworkRoles(persona).slice(0,2);
   // The Home and the Network headline share the SAME published-only RPC.
   // Provisional records remain visible in search, but never inflate published totals.
   const globalCount=publishedCounts?.total??null;
@@ -234,6 +241,19 @@ export async function NetworkCompactExperience({
   const specMode=Boolean(directory.specMode);
   // NET-AUDIT1.3: off until the RFQ Hub receiver (lane B) exists.
   const rfqSelection=networkRfqSelectionEnabled();
+  const canSelectRfq=rfqSelection&&accessMode==="pro"&&canCompose;
+  const comparable=canSelectRfq?directory.items
+    .filter(company=>!company.discovery_status&&isRfqReachable(directory.recipientStatus?.[company.id],directory.rfqChannel?.[company.id]))
+    .map(company=>({
+      id:company.id,name:company.trading_name||company.legal_name,
+      role:company.roles.map(role=>keys[role.key]||role.name).join(" · ")||null,
+      location:[company.location?.city,company.location?.region].filter(Boolean).join(" · ")||networkCountryName(company.country_code)||company.country_code||null,
+      localityIndicative:company.geography_status==="sourced_unverified",
+      products:[...new Set(company.products.map(networkNameIt))].slice(0,4),
+      capabilities:[...new Set((capabilityLabels[company.id]||[]).map(networkNameIt))].slice(0,4),
+      channel:directory.rfqChannel?.[company.id]==="email"?"Email aziendale":"Piattaforma",
+      specStatus:directory.specMatches?.[company.id]?.status,
+    })):[];
   const specSummary=directory.spec?describeSpecFilters(directory.spec):"";
   const firstUndeclared=specMode?directory.items.findIndex(company=>directory.specMatches?.[company.id]?.status==="undeclared"):-1;
   const knownTotals=!directory.discoveryUnavailable;
@@ -284,6 +304,28 @@ export async function NetworkCompactExperience({
         assistant={<NetworkConversation userId={userId} organizationId={organizationId}
           canCompose={canCompose} embedded/>}/>
     </div>
+    <section aria-label="Prospettiva industriale" data-testid="network-compact-persona" className="mb-3 min-w-0 rounded-xl border border-[#dce8e0] bg-white px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="min-w-0 text-xs font-semibold text-[#173f35]">
+          {persona?networkRoleValue[persona].title:"Scegli una prospettiva commerciale"}
+        </p>
+        <span className="text-[11px] text-[#52615b]">
+          {directory.viewerRole?"Ruolo azienda: "+networkRoleLabels[directory.viewerRole]:"Ruolo azienda non disponibile"}
+        </span>
+        {validNetworkPersona(filters.persona)?<Link href={filterUrl(filters,{persona:null,role:null,np:null},"#network-results")} className="text-xs font-semibold text-[#175640] underline underline-offset-2">Ripristina prospettiva</Link>:null}
+      </div>
+      <nav aria-label="Cambia prospettiva di ricerca" className="mt-1 flex min-w-0 flex-wrap gap-1">
+        {NETWORK_COMPANY_ROLES.map(role=><Link key={role} href={filterUrl(filters,{persona:role,role:null,np:null},"#network-results")}
+          aria-current={persona===role?"page":undefined}
+          className={"inline-flex min-h-9 items-center rounded-lg border px-2.5 text-xs font-semibold "+(persona===role?"ui-action ui-action-primary":"border-[#dce8e0] bg-[#f7faf8] text-[#315d4a] hover:bg-[#e6f3ec]")}>{networkRoleLabels[role]}</Link>)}
+      </nav>
+      {persona?<div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#52615b]">
+        <span>Per la tua ricerca:</span>
+        {suggestedRoles.map(role=><Link key={role} href={filterUrl(filters,{role,np:null},"#network-results")}
+          className="inline-flex min-h-9 items-center rounded-lg px-2 font-semibold text-[#175640] underline underline-offset-2">{networkRoleLabels[role]} →</Link>)}
+        <span>La prospettiva non modifica il profilo o i permessi.</span>
+      </div>:null}
+    </section>
     <div data-testid="network-europe1d-one-screen-shell" className="grid items-start gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
       <aside aria-label="Mappa europea e regioni" className="min-w-0 lg:sticky lg:top-24" data-testid="network-side-column">
         {/* NET-UX-MAP1: the European map is always visible, including on mobile. */}
@@ -293,7 +335,10 @@ export async function NetworkCompactExperience({
         </div>
       </aside>
       <div className="min-w-0 space-y-3">
-        {accessMode==="pro"&&canCompose?<NetworkSaveConnectGuide/>:null}
+        {accessMode==="pro"&&canCompose?<div className="flex flex-wrap items-center gap-2">
+          <Link href="/network/saved" data-testid="network-shortlist-link" className="ui-action ui-action-secondary inline-flex min-h-10 items-center rounded-lg px-3 text-xs font-semibold">Shortlist · Salvate</Link>
+          <div className="min-w-0 flex-1"><NetworkSaveConnectGuide/></div>
+        </div>:null}
         <div data-testid="network-filter-toolbar" className="min-w-0 space-y-2">
           <NetworkFilterDrawer activeCount={activeFilterCount}>
             <section aria-label="Ricerca e filtri delle aziende"
@@ -434,7 +479,8 @@ export async function NetworkCompactExperience({
             status={directory.recipientStatus?.[company.id]}
             emailReachable={directory.rfqChannel?.[company.id]==="email"&&!["available","connected"].includes(directory.recipientStatus?.[company.id]??"")}
             saved={savedIds.has(company.id)} returnTo={accessMode==="pro"&&canCompose?returnTo:undefined} canAct={canCompose}
-            selectable={rfqSelection&&accessMode==="pro"&&isRfqReachable(directory.recipientStatus?.[company.id],directory.rfqChannel?.[company.id])}/>
+            roleReason={!filters.q&&!filters.role&&!specMode&&!technicalOnly?networkRoleReason(company.roles,persona):null}
+            selectable={canSelectRfq&&!company.discovery_status&&isRfqReachable(directory.recipientStatus?.[company.id],directory.rfqChannel?.[company.id])}/>
         </Fragment>):
         <div className="px-4 py-9 text-center text-sm text-[#52615b]">{specMode?"Nessuna azienda con scope tecnico compatibile o non dichiarato per "+specSummary+". Prova a togliere un criterio, ad esempio il grado o una misura.":
           directory.regionPublishedOnly?"Nessuna sede pubblicata mappata per questa selezione; la copertura geografica del Network è ancora parziale.":"Nessuna azienda trovata. Prova un altro nome o azzera i filtri."}</div>}
@@ -446,13 +492,13 @@ export async function NetworkCompactExperience({
             {directory.pages>1?pager("bottom"):null}
           </div>
         </section>
-        {rfqSelection&&accessMode==="pro"?<NetworkRfqSelectionBar userId={userId} organizationId={organizationId} specSummary={specSummary||undefined}/>:null}
+        {canSelectRfq?<NetworkRfqSelectionBar userId={userId} organizationId={organizationId} specSummary={specSummary||undefined} comparisons={comparable}/>:null}
       </div>
     </div>
     {/* Discovery and results lead; paid modules and country census stay discoverable afterward. */}
     <div className="mt-4 space-y-3" data-testid="network-discovery-secondary">
       <NetworkCountryTicker organizationId={organizationId} accessMode={accessMode} items={networkCountries}/>
-      <NetworkProducersEntry country={filters.country||"IT"}/>
+      <NetworkProducersEntry country={filters.country||"IT"} context={{access:proAccess,role:filters.role,persona}}/>
     </div>
   </main>;
 }

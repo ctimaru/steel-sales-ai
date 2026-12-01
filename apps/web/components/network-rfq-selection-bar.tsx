@@ -2,6 +2,13 @@
 
 import {useEffect,useState,type FormEvent} from "react";
 import {useRouter} from "next/navigation";
+import Link from "next/link";
+
+export type NetworkSupplierComparison={
+  id:string;name:string;role:string|null;location:string|null;
+  localityIndicative?:boolean;products?:string[];capabilities?:string[];
+  channel:string;specStatus?:string;
+};
 import {
   NETWORK_RFQ_HANDOFF_MAX_SUPPLIERS,NETWORK_RFQ_RECEIVER_PATH,
   networkRfqHandoffKey,serializeNetworkRfqHandoff,
@@ -19,12 +26,14 @@ function checkedSuppliers():string[]{
     'input[form="network-rfq-selection"][name="supplier"]:checked')).map(input=>input.value);
 }
 
-export function NetworkRfqSelectionBar({userId,organizationId,specSummary}:{
-  userId:string;organizationId:string;specSummary?:string;
+export function NetworkRfqSelectionBar({userId,organizationId,specSummary,comparisons=[]}:{
+  userId:string;organizationId:string;specSummary?:string;comparisons?:NetworkSupplierComparison[];
 }){
   const router=useRouter();
   const [selected,setSelected]=useState<string[]>([]);
   const [issue,setIssue]=useState("");
+  const [showComparison,setShowComparison]=useState(false);
+  const selectedDetails=comparisons.filter(company=>selected.includes(company.id));
   useEffect(()=>{
     const read=()=>setSelected(checkedSuppliers());
     document.addEventListener("change",read);
@@ -61,11 +70,29 @@ export function NetworkRfqSelectionBar({userId,organizationId,specSummary}:{
       {tooMany?<span className="ml-2 text-xs font-normal text-[#875117]">· massimo {NETWORK_RFQ_HANDOFF_MAX_SUPPLIERS}</span>:null}
     </p>
     <div className="flex items-center gap-2">
+      {selectedDetails.length>=2?<button type="button" aria-expanded={showComparison}
+        aria-controls="network-supplier-comparison" onClick={()=>setShowComparison(value=>!value)}
+        className="ui-action ui-action-secondary inline-flex min-h-10 items-center rounded-lg px-3 text-xs font-semibold">{showComparison?"Chiudi confronto":"Confronta"}</button>:null}
       <button type="submit" disabled={tooMany}
         className="ui-action ui-action-primary inline-flex min-h-10 items-center rounded-lg px-4 text-xs font-semibold disabled:opacity-50">
-        Prepara RFQ con i selezionati →
+        Distinta / RFQ →
       </button>
     </div>
+    {showComparison&&selectedDetails.length>=2?<section id="network-supplier-comparison" data-testid="network-supplier-comparison" aria-label="Confronto fornitori selezionati" className="w-full min-w-0 overflow-x-auto rounded-lg border border-[#dce8e0]">
+      <table className="w-full min-w-[380px] text-left text-xs text-[#315d4a]">
+        <thead className="bg-[#f4f8f5]"><tr><th scope="col" className="p-2">Azienda</th><th scope="col" className="p-2">Attività e località</th><th scope="col" className="p-2">Contatto</th></tr></thead>
+        <tbody className="divide-y divide-[#e3ebe5]">{selectedDetails.slice(0,NETWORK_RFQ_HANDOFF_MAX_SUPPLIERS).map(company=><tr key={company.id}>
+          <th scope="row" className="max-w-40 p-2 align-top font-semibold"><Link href={"/network/"+company.id} className="text-[#175640] underline underline-offset-2">{company.name}</Link></th>
+          <td className="p-2 align-top">
+            <p>{company.role||"Ruolo non disponibile"}</p><p>{company.location||"Località non disponibile"}{company.localityIndicative?" · indicativa":""}</p>
+            <p>{[...(company.products||[]),...(company.capabilities||[])].join(" · ")||"Prodotti e lavorazioni non disponibili nel confronto"}</p>
+            {company.specStatus?<p className="text-[11px]">{company.specStatus==="exact"?"Compatibilità dichiarata":company.specStatus==="undeclared"?"Scope non dichiarato":"Consultare lo scope nel profilo"}</p>:null}
+          </td>
+          <td className="p-2 align-top">{company.channel}</td>
+        </tr>)}</tbody>
+      </table>
+      <p className="p-2 text-[11px] text-[#52615b]">Dati disponibili nelle schede, non certificazione o conferma di stock. La lista è limitata alla selezione visibile.</p>
+    </section>:null}
     <p className="w-full text-[11px] text-[#52615b]">La selezione vale per i risultati mostrati. Nell&apos;RFQ Hub rivedi fornitori e distinta prima dell&apos;invio. Nessuna richiesta parte automaticamente.</p>
     {issue?<p role="alert" className="w-full text-[11px] text-[#875117]">{issue}</p>:null}
   </form>;

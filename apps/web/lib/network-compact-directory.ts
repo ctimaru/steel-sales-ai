@@ -1,7 +1,9 @@
 import "server-only";
 
-import {getNetworkCountryPage,getNetworkBrowsePage,getNetworkDiscoveredMarketPage,getNetworkSteelRelevancePage, type FreeCompany, type NetworkBrowsePage} from "@/lib/network-free";
+import {getNetworkCountryPage,getNetworkBrowsePage,getNetworkDiscoveredMarketPage,getNetworkSteelRelevancePage,getFreeNetworkViewerRole, type FreeCompany, type NetworkBrowsePage} from "@/lib/network-free";
 import {parseNetworkPage} from "@/components/network-pagination";
+import {activeNetworkPersona,validNetworkPersona} from "@/lib/network-role-discovery";
+import type {NetworkCompanyRole} from "@/lib/network-experience";
 import {searchNetwork} from "@/lib/network";
 import {withCompactGeoEvidence} from "@/lib/network-compact-geo";
 import {isSupportedNetworkCountry} from "@/lib/network-eu-countries";
@@ -45,6 +47,7 @@ export type CompactNetworkPage={
   rfqChannel?:Record<string,RfqChannel>;
   /** NET-UX LOT1B: companies on this page already in the user's private list. */
   savedIds?:string[];
+  viewerRole?:NetworkCompanyRole|null;
 };
 /** Normalize URL-originated geographic facets before any Free/Pro data query.
  * Region names here belong to Italy; never combine them with a foreign country.
@@ -57,7 +60,7 @@ export function normalizeCompactGeoFilters(filters:CompactNetworkFilters):Compac
   const rest:CompactNetworkFilters={...filters};
   for(const key of NETWORK_SPEC_PARAMS)delete rest[key];
   const spec=specFiltersToParams(normalizeSpecFilters(filters));
-  return {...rest,...spec,country,region:country&&country!=="IT"?filters.region?.trim().toUpperCase():filters.region};
+  return {...rest,...spec,country,persona:validNetworkPersona(filters.persona)??undefined,region:country&&country!=="IT"?filters.region?.trim().toUpperCase():filters.region};
 }
 
 export type SourceWindow={start:number;end:number};
@@ -97,7 +100,11 @@ async function sourceSlice(
 export async function getCompactNetworkPage(
   organizationId:string,access:"free"|"pro",filters:CompactNetworkFilters,
 ):Promise<CompactNetworkPage>{
-  const page=await buildCompactNetworkPage(organizationId,access,filters);
+  const viewerRole=await getFreeNetworkViewerRole(organizationId).catch(()=>null);
+  const persona=activeNetworkPersona(filters.persona,viewerRole);
+  // Only the existing server browse RPC receives the persona; explicit technical,
+  // steel and country ordering remain unchanged. Never re-sort a page locally.
+  const page=await buildCompactNetworkPage(organizationId,access,{...filters,persona:persona??undefined});
   const ids=page.items.map(company=>company.id);
   // NET-AUDIT1.3: same SQL-bound readiness used by connections; never optimistic.
   const readiness=getNetworkRecipientReadiness(organizationId,ids).catch(()=>undefined);
@@ -112,7 +119,7 @@ export async function getCompactNetworkPage(
     getSavedNetworkCompanyIds(organizationId,ids).catch(()=>[] as string[]),
   ]);
   const recipientStatus=readinessMap?Object.fromEntries(readinessMap) as Record<string,RecipientReadinessStatus>:undefined;
-  return {...page,capabilityLabels,recipientStatus,rfqChannel,savedIds};
+  return {...page,capabilityLabels,recipientStatus,rfqChannel,savedIds,viewerRole};
 }
 
 async function buildCompactNetworkPage(
