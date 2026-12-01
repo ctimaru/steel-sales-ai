@@ -101,15 +101,11 @@ const EMAIL_REACHABLE_LABEL="Contattabile via email";
 // relationship is discoverable. Readiness stays SQL-bound: only "available" links.
 const CONNECT_UNAVAILABLE_HINT="Connetti sarà disponibile quando l’azienda sarà attiva sulla piattaforma";
 function DisabledConnect({name,emailReachable}:{name:string;emailReachable?:boolean}){
-  return <span className="relative z-10 flex flex-col items-start gap-1">
-    <span role="button" aria-disabled="true" tabIndex={0} data-testid="network-row-connect-disabled"
-      aria-label={"Connetti con "+name+": non ancora disponibile"} title={CONNECT_UNAVAILABLE_HINT}
-      className="inline-flex min-h-10 cursor-not-allowed select-none items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#b9c9c0] bg-white px-3 text-xs font-semibold text-[#5b6b63]">
-      <UserPlusIcon/>Connetti
-    </span>
-    <span className="text-[10px] leading-3 text-[#5b6b63]">
-      {emailReachable?<span data-testid="network-email-reachable" title="Riceve la RFQ via email al contatto aziendale pubblico">{EMAIL_REACHABLE_LABEL}</span>:"Non ancora attiva"}
-    </span>
+  return <span className="relative z-10 flex flex-col items-start gap-1" data-testid="network-row-connect-disabled">
+    {emailReachable?<span className="text-[11px] font-semibold text-[#175640]" data-testid="network-email-reachable"
+      title="Riceve la RFQ via email al contatto aziendale pubblico">{EMAIL_REACHABLE_LABEL}</span>:
+      <span className="text-[11px] text-[#65746c]" title={CONNECT_UNAVAILABLE_HINT}
+        aria-label={"Connessione con "+name+" non disponibile: azienda non ancora attiva"}>Non ancora attiva</span>}
   </span>;
 }
 function ContactCell({company,name,status,emailReachable,canAct}:{
@@ -147,8 +143,9 @@ function CompactCompanyRow({company,capabilities=[],specMatch,status,selectable,
   const marketSource=safeNetworkWebsiteUrl(company.market_source_url);
   const countryCode=(company.country_code||"").toUpperCase();
   const countryLabel=networkCountryName(countryCode)||countryCode||"Paese non indicato";
-  const offer=[...company.products.slice(0,2).map(networkNameIt),...capabilities.slice(0,2).map(networkNameIt)];
-  const moreOffer=Math.max(0,company.products.length-2)+Math.max(0,capabilities.length-2);
+  const offer=[...new Set([...company.products.map(networkNameIt),...capabilities.map(networkNameIt)].filter(Boolean))];
+  const visibleOffer=offer.slice(0,3);
+  const moreOffer=Math.max(0,offer.length-visibleOffer.length);
   // NET-AUDIT1.4 / NET-UX LOT1: the whole row opens the profile through the
   // stretched name link; Connetti and source links sit above the overlay.
   const tone=(role&&roleTone[role.key])||neutralTone;
@@ -165,11 +162,12 @@ function CompactCompanyRow({company,capabilities=[],specMatch,status,selectable,
           <Link href={"/network/"+company.id} aria-label={"Apri profilo di "+name}
             className="after:absolute after:inset-0 after:content-[''] group-hover:text-[#0f5a3f] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">{name}</Link>
         </h3>
-        <p className="mt-0.5 truncate text-xs text-[#52615b]" data-testid="network-row-offer"
-          title={[domain,...offer].filter(Boolean).join(" · ")}>
-          {[domain,...offer].filter(Boolean).join(" · ")||"Offerta non indicata"}
+        {visibleOffer.length?<p className="mt-0.5 truncate text-xs font-medium text-[#315d4a]" data-testid="network-row-offer"
+          title={offer.join(" · ")}>
+          {visibleOffer.join(" · ")}
           {moreOffer?<span className="ml-1 font-semibold text-[#175640]">+{moreOffer}</span>:null}
-        </p>
+        </p>:<p className="mt-0.5 text-xs text-[#65746c]" data-testid="network-row-offer">Prodotti e lavorazioni non dichiarati</p>}
+        {domain?<p className="mt-0.5 truncate text-[11px] text-[#65746c]" title={domain}>{domain}</p>:null}
         {specMatch?<SpecMatchLine match={specMatch} name={name}/>:null}
         {company.steel_priority?<p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-4 text-[#43524c]">
           <span className="font-semibold text-[#175640]">{company.steel_reason}</span>
@@ -209,7 +207,7 @@ function CompactCompanyRow({company,capabilities=[],specMatch,status,selectable,
         {locationSource?<a href={locationSource} target="_blank" rel="noopener noreferrer"
           aria-label={"Fonte della località indicativa di "+name}
           className="relative z-10 font-semibold text-[#175640] underline underline-offset-2">Fonte ↗</a>:null}
-      </p>:!location?<p className="text-[10px] text-[#52615b]">Località da integrare</p>:null}
+      </p>:null}
     </div>
     <div className="flex min-w-0 items-start justify-end gap-2" data-testid="network-row-actions">
       <ContactCell company={company} name={name} status={status} emailReachable={emailReachable} canAct={canAct}/>
@@ -280,10 +278,12 @@ export async function NetworkCompactExperience({
       </div>
       {/* NET-PRO-UX2: "Moduli e prezzi" now lives in the PRO strip below, next to Intelligence Produttori. */}
     </header>
-    <div className="mb-3">
-      <NetworkProducersEntry country={filters.country||"IT"} />
+    {/* NET-UX3.A: search first; map, filters and results remain directly underneath. */}
+    <div className="mb-3" data-testid="network-primary-search">
+      <NetworkAiSearchDock search={<NetworkLiveSearch filters={filters}/>}
+        assistant={<NetworkConversation userId={userId} organizationId={organizationId}
+          canCompose={canCompose} embedded/>}/>
     </div>
-    <NetworkCountryTicker organizationId={organizationId} accessMode={accessMode} items={networkCountries}/>
     <div data-testid="network-europe1d-one-screen-shell" className="grid items-start gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
       <aside aria-label="Mappa europea e regioni" className="min-w-0 lg:sticky lg:top-24" data-testid="network-side-column">
         {/* NET-UX-MAP1: the European map is always visible, including on mobile. */}
@@ -295,9 +295,6 @@ export async function NetworkCompactExperience({
       <div className="min-w-0 space-y-3">
         {accessMode==="pro"&&canCompose?<NetworkSaveConnectGuide/>:null}
         <div data-testid="network-filter-toolbar" className="min-w-0 space-y-2">
-          <NetworkAiSearchDock search={<NetworkLiveSearch filters={filters}/>}
-            assistant={<NetworkConversation userId={userId} organizationId={organizationId}
-              canCompose={canCompose} embedded/>}/>
           <NetworkFilterDrawer activeCount={activeFilterCount}>
             <section aria-label="Ricerca e filtri delle aziende"
               data-testid="network-refined-filters"
@@ -451,6 +448,11 @@ export async function NetworkCompactExperience({
         </section>
         {rfqSelection&&accessMode==="pro"?<NetworkRfqSelectionBar userId={userId} organizationId={organizationId} specSummary={specSummary||undefined}/>:null}
       </div>
+    </div>
+    {/* Discovery and results lead; paid modules and country census stay discoverable afterward. */}
+    <div className="mt-4 space-y-3" data-testid="network-discovery-secondary">
+      <NetworkCountryTicker organizationId={organizationId} accessMode={accessMode} items={networkCountries}/>
+      <NetworkProducersEntry country={filters.country||"IT"}/>
     </div>
   </main>;
 }
