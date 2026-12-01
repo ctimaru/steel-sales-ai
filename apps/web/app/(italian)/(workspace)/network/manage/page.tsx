@@ -11,7 +11,7 @@ import { CompanyMarkets, CompanyCertifications, CertificationVerificationBadge, 
 import { NetworkInventoryManager } from "@/components/network-inventory-manager";
 import { getManagedNetworkInventory } from "@/lib/network-stock";
 import { buildCompanyRoleOverview } from "@/lib/company-role-overview";
-import { getCompanyEditorPriorities, prioritizeCompanyEditorItems } from "@/lib/company-role-editor-priority";
+import { getCompanyEditorPriorities, prioritizeCompanyEditorItems, getCompanyEditorCopy, getCompanyDeclaredActivities } from "@/lib/company-role-editor-priority";
 import { redirect } from "next/navigation";
 
 import {
@@ -259,6 +259,8 @@ export default async function ManagedNetworkProfilePage({
   ];
 
   const editorPriorities = getCompanyEditorPriorities(state.roles);
+  const editorCopy = getCompanyEditorCopy(state.roles);
+  const declaredActivities = getCompanyDeclaredActivities(state.roles);
   const editorProducts = editorPriorities.primaryRole
     ? prioritizeCompanyEditorItems(state.products, editorPriorities.productRelationships, (item) => item.relationship_type)
     : state.products;
@@ -602,15 +604,26 @@ export default async function ManagedNetworkProfilePage({
           id="products"
           eyebrow="03 · Prodotti"
           title="Prodotti e cataloghi"
-          description="Presenta le famiglie di prodotto, gestisci le specifiche e segui i cataloghi tecnici della tua azienda."
+          description={editorCopy.productsIntro}
         />
 
+        {declaredActivities.length > 1 ? (
+          <div data-testid="company-hybrid-editor-guide" className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-[#dce2df] bg-[#f7faf8] px-3 py-2 text-xs leading-5 text-[#52645b]">
+            <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-[#1a5144]">Attività dichiarate</span>
+            {declaredActivities.map((activity) => (
+              <span key={activity.roleKey} className="max-w-full break-words rounded-md border border-[#dae5df] bg-white px-2 py-0.5 text-xs text-[#34453e]">
+                {activity.roleName} · {relationshipLabels[activity.relationship]}{activity.isPrimary ? " (principale)" : ""}
+              </span>
+            ))}
+            <span className="text-[11px]">Un solo catalogo: scegli la relazione nel <a href="#products-add" className="font-semibold text-[#1a5144] underline underline-offset-2">modulo prodotto</a> per registrare anche le attività secondarie.</span>
+          </div>
+        ) : null}
         <CompanyIndustrialAssistant
           key={"industrial:" + context.organizationId + ":" + companyId + ":product"}
           companyId={companyId} kind="product" review={enrichmentReview} state={state}
           action={decideManagedCompanyIndustrialData}
         />
-        <CompanyProductCatalog state={state} relationshipLabels={relationshipLabels} products={editorProducts} />
+        <CompanyProductCatalog state={state} relationshipLabels={relationshipLabels} products={editorProducts} emptyMessage={editorCopy.productsEmpty} />
         {editorPriorities.catalogueFirst ? catalogueEditor : null}
 
         <div className="space-y-4">
@@ -904,7 +917,7 @@ export default async function ManagedNetworkProfilePage({
           id="facilities"
           eyebrow="04 · Sedi"
           title="Sedi, stabilimenti e capability"
-          description="Descrivi dove opera l'azienda e quali lavorazioni o servizi sono disponibili in ogni sede. Le entità verificate dalla piattaforma diventano read-only finché non vengono riesaminate."
+          description={editorCopy.facilitiesIntro}
         />
 
         <CompanyIndustrialAssistant
@@ -912,7 +925,7 @@ export default async function ManagedNetworkProfilePage({
           companyId={companyId} kind="capability" review={enrichmentReview} state={state}
           action={decideManagedCompanyIndustrialData}
         />
-        <CompanyIndustrialFootprint state={state} facilities={editorFacilities} />
+        <CompanyIndustrialFootprint state={state} facilities={editorFacilities} emptyMessage={editorCopy.facilitiesEmpty} />
 
         <div className="space-y-4">
           {editorFacilities.map((facility) => {
@@ -1032,14 +1045,14 @@ export default async function ManagedNetworkProfilePage({
           id="markets"
           eyebrow="05 · Mercati"
           title="Mercati e settori serviti"
-          description="Dichiara i settori nei quali opera l'azienda. Questi segnali alimenteranno filtri, discovery e matching commerciale."
+          description={editorCopy.marketsIntro}
         />
         <CompanyIndustrialAssistant
           key={"industrial:" + context.organizationId + ":" + companyId + ":market"}
           companyId={companyId} kind="market" review={enrichmentReview} state={state}
           action={decideManagedCompanyIndustrialData}
         />
-        <CompanyMarkets state={state} />
+        <CompanyMarkets state={state} emptyMessage={editorCopy.marketsEmpty} />
         <div className="space-y-2">
           {state.markets.map((market) => (
             <div key={market.id} id={"markets-item-" + market.id} tabIndex={-1} className="flex min-w-0 scroll-mt-24 flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dce2df] bg-[#fafbfa] p-3 focus:outline focus:outline-2 focus:outline-[#1a5144]">
@@ -1192,7 +1205,7 @@ export default async function ManagedNetworkProfilePage({
           id="contacts"
           eyebrow="07 · Contatti"
           title="Contatti pubblici"
-          description="Proponi i riferimenti che vuoi mostrare alle altre aziende. La pubblicazione richiede una revisione; una bozza resta privata. I contatti della Commercial Memory restano completamente separati."
+          description={editorCopy.contactsIntro}
         />
 
         <div className="space-y-4">
@@ -1285,7 +1298,7 @@ export default async function ManagedNetworkProfilePage({
             );
           })}
           {state.contacts.length === 0 ? (
-            <p className="text-sm text-[#8a98aa]">Nessun contatto pubblico configurato.</p>
+            <p data-testid="company-role-contacts-empty" className="text-xs leading-5 text-[#66736e]">{editorCopy.contactsEmpty}</p>
           ) : null}
         </div>
 
