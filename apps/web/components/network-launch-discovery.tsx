@@ -49,7 +49,7 @@ export function NetworkLaunchDiscovery({
    </div>
    {found.length ? <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
      {found.map(company=>{
-      return <article key={company.id} className="flex min-w-0 flex-col justify-between rounded-2xl border border-[#d6e4dc] bg-white p-4">
+      return <article key={company.id} id={"directory-company-discovery-" + company.id} className="flex min-w-0 flex-col justify-between rounded-2xl border border-[#d6e4dc] bg-white p-4">
        <div>
         <h3 className="mt-3 break-words text-sm font-bold text-[#173f35]">{company.legal_name}</h3>
         <p className="mt-1 text-xs text-[#64746a]">

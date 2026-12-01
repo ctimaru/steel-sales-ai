@@ -550,6 +550,7 @@ async function DirectoryResults({ searchParams }: NetworkDirectoryProps) {
               return (
                 <article
                   key={company.id}
+                  id={"directory-company-" + company.id}
                   className={[
                     "grid gap-4 p-4 transition hover:bg-[#f8faf9] lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center",
                     index > 0 ? "border-t border-[#edf1ef]" : "",

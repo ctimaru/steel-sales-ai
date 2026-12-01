@@ -76,6 +76,23 @@ for (const [rpc, args] of [
   const result = await ownerClient.rpc(rpc, args);
   assert.equal(result.error?.code, undefined, rpc + " local admin preflight: " + (result.error?.message ?? ""));
 }
+const directoryCompanies = Array.from({ length: 28 }, (_, index) => {
+  const num = String(index + 1).padStart(2, "0");
+  return {
+    id: "00000000-0000-4000-8000-0000000263" + num,
+    legal_name: "DEMONav " + num + " GmbH", country_code: "DE",
+    website_url: "https://directory-" + num + ".example.test",
+    website_domain: "directory-" + num + ".example.test",
+    publication_status: "published", claimed_status: "unclaimed", verification_status: "unverified",
+  };
+});
+const directorySeed = await service.from("network_companies").insert(directoryCompanies);
+assert.ifError(directorySeed.error);
+const pageTwo = await ownerClient.rpc("netux_filters3_country_page", {
+  p_organization_id: owner.org, p_access: "pro", p_country: "DE", p_query: "DEMONav", p_page: 2, p_limit: 18,
+});
+assert.ifError(pageTwo.error);
+assert.equal(pageTwo.data.items.length, 10, "The synthetic search has a real second page");
 const viewerClient = await signed(viewer);
 const denied = await viewerClient.rpc("m8_my_network_company");
 assert.ifError(denied.error);
@@ -304,10 +321,15 @@ try {
         console.error("COMPANY-UX2.A BROWSER DIAGNOSTIC " + new URL(page.url()).pathname + "\n" + diagnostic);
       });
       if (!populated && (width === 1440 || width === 390)) {
-        const searchPath = "/network?country=IT&np=2#network-results";
+        const searchPath = "/network?country=DE&q=DEMONav&np=2&p=2#network-results";
         await page.goto(base + searchPath);
-        const row = page.getByTestId("network-compact-company-row").first();
-        await row.waitFor();
+        const row = page.locator("article[id^='directory-company-']").filter({ hasText: "DEMONav" }).first();
+        try {
+          await row.waitFor({ timeout: 90000 });
+        } catch (error) {
+          console.error("Filtered directory entry", page.url(), (await page.locator("main").innerText()).slice(0, 2500), errors);
+          throw error;
+        }
         await row.evaluate(element => element.scrollIntoView({ block: "center" }));
         const top = await page.evaluate(() => window.scrollY);
         assert.ok(top > 0, "Start with a scrolled directory");
@@ -561,4 +583,8 @@ try {
     } finally { await context.close(); }
   }
   }
-} finally { await browser.close(); }
+} finally {
+  await browser.close();
+  const cleanup = await service.from("network_companies").delete().in("id", directoryCompanies.map(company => company.id));
+  assert.ifError(cleanup.error);
+}
