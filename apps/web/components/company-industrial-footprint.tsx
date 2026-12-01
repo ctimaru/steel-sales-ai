@@ -89,37 +89,37 @@ function source(capability: Capability) {
 }
 const manageLink = "inline-flex min-h-11 items-center justify-center rounded-xl border border-[#c5d5ce] px-3 py-2 text-center text-xs font-semibold text-[#1a5144] hover:bg-[#edf4f0] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a5144]";
 
-export function CompanyIndustrialFootprint({ state }: { state: State }) {
-  const count = state.facilities.reduce((total, site) => total + site.capabilities.length, 0);
-  const verified = state.facilities.filter((site) => site.verification_status === "verified").length;
+export function CompanyIndustrialFootprint({ state, facilities = state.facilities, emptyMessage }: { state: State; facilities?: State["facilities"]; emptyMessage?: string }) {
+  const count = facilities.reduce((total, site) => total + site.capabilities.length, 0);
+  const verified = facilities.filter((site) => site.verification_status === "verified").length;
   const role = state.roles.find((item) => item.is_primary);
   return (
     <section aria-label="Presenza industriale" data-testid="company-industrial-footprint" className="min-w-0 space-y-4 rounded-2xl border border-[#dce2df] bg-[#f7faf8] p-3 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#1a5144]">Presenza industriale</p>
-          <h3 className="mt-1 text-lg font-semibold text-[#1d2824]">Sedi e competenze</h3>
+          <h3 className="mt-1 text-base font-semibold text-[#1d2824]">Sedi e competenze</h3>
           {role ? <p className="mt-1 break-words text-sm text-[#52645b]">Ruolo principale: {role.name}</p> : <p className="mt-1 text-sm text-[#52645b]">Ruolo principale non definito</p>}
         </div>
         <a href="#facilities-add" className="inline-flex min-h-11 items-center rounded-xl bg-[#1a5144] px-4 text-sm font-semibold text-white hover:bg-[#226657] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a5144]">Aggiungi sede</a>
       </div>
       <dl className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#dce2df] bg-white p-2 text-center" data-testid="company-industrial-counts">
-        {([["Sedi", state.facilities.length], ["Lavorazioni", count], ["Sedi verificate", verified]] as const).map(([label, value]) => (
+        {([["Sedi", facilities.length], ["Lavorazioni", count], ["Sedi verificate", verified]] as const).map(([label, value]) => (
           <div key={label} className="min-w-0 px-1 py-1"><dt className="break-words text-[11px] leading-4 text-[#52645b]">{label}</dt><dd className="mt-1 text-xl font-semibold tabular-nums text-[#1d2824]">{value}</dd></div>
         ))}
       </dl>
-      {state.facilities.length === 0 ? (
+      {facilities.length === 0 ? (
         <div data-testid="company-facilities-empty" className="rounded-xl border border-[#dce2df] bg-white p-4 text-sm leading-6 text-[#43524c]">
-          Nessuna sede registrata. Aggiungi una sede reale e associa le lavorazioni o i servizi disponibili. Non vengono attribuiti stabilimenti o attrezzature automaticamente.
+          {emptyMessage ?? "Nessuna sede registrata. Aggiungi una sede reale e associa le lavorazioni o i servizi disponibili. Non vengono attribuiti stabilimenti o attrezzature automaticamente."}
         </div>
       ) : (
         <div className="grid min-w-0 gap-3 sm:grid-cols-2" data-testid="company-facility-cards">
-          {state.facilities.map((site) => {
+          {facilities.map((site) => {
             const location = [site.city, site.region, site.country_code].filter(Boolean).join(", ");
             return (
               <article key={site.id} data-testid="company-facility-card" className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[#dce2df] bg-white">
-                <div className="relative h-28 bg-[#edf4f0] px-4 py-2"><FacilityMark facilityType={site.facility_type}/></div>
-                <div className="flex flex-1 flex-col gap-3 p-3">
+                <div className="relative h-20 bg-[#edf4f0] px-4 py-1"><FacilityMark facilityType={site.facility_type}/></div>
+                <div className="flex flex-1 flex-col gap-2 p-3">
                   <div className="min-w-0">
                     <p className="break-words text-xs font-semibold text-[#1a5144]">{site.facility_type}</p>
                     <h4 className="mt-1 break-words text-base font-semibold text-[#1d2824]">{site.name}</h4>
