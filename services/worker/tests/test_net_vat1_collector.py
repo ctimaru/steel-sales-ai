@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from app.net_vat1_collector import MAX_BATCH, scan_company
+from app.net_vat1_collector import MAX_BATCH, database_headers, scan_company
 
 
 def company(domain="rossitubi.it", **changes):
@@ -47,6 +47,15 @@ class ScanCompanyTest(unittest.IsolatedAsyncioTestCase):
         with patch("app.net_vat1_collector._fetch_page", new=AsyncMock(return_value=page("Tubi"))):
             result = await scan_company(None, company())
         self.assertEqual(result, {"outcome": "not_found"})
+
+    def test_modern_secret_key_does_not_send_bearer(self):
+        headers = database_headers("sb_secret_example")
+        self.assertEqual(headers["apikey"], "sb_secret_example")
+        self.assertNotIn("Authorization", headers)
+
+    def test_legacy_jwt_service_role_sends_bearer(self):
+        headers = database_headers("legacy_jwt_test")
+        self.assertEqual(headers["Authorization"], "Bearer legacy_jwt_test")
 
     def test_batch_cap(self):
         self.assertEqual(MAX_BATCH, 50)

@@ -74,5 +74,5 @@ test("HOME-CONV1A is lightweight, readable and available at all breakpoints", ()
   assert.match(workflow, /apps\/web\/app\/\(italian\)\/\(public\)\/\*\*/);
   assert.match(workflow, /apps\/web\/app\/\(english\)\/en\/\*\*/);
   assert.match(read("./home-si5-chrome-visual-qa.mjs"), /HOME-CONV1A/);
-  assert.match(read("./home-si5-chrome-visual-qa.mjs"), /Mobile quick tools must follow hero in normal flow/);
+  assert.match(read("./home-si5-chrome-visual-qa.mjs"), /Retired floating dock must not reappear on mobile/);
 });

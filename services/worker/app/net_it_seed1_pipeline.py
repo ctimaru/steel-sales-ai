@@ -26,7 +26,8 @@ import asyncio
 import json
 import os
 import re
-from urllib.parse import urljoin, urlsplit
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -387,6 +388,35 @@ async def harvest(api: SeedApi, web: httpx.AsyncClient, *, max_sources: int,
     return report
 
 
+def _official_home_variants(seed: str, domain: str) -> tuple[str, ...]:
+    """Two original-host variants at most; no new scheme, port or domain.
+
+    Each candidate is still passed through the full robots, SSRF, DNS and
+    redirect-protected _fetch_page. This is not a robots/rights bypass.
+    """
+    parsed = urlsplit(seed)
+    host = parsed.hostname or ""
+    if parsed.scheme != "https" or canonical_domain(seed) != domain or (
+            host not in (domain, "www." + domain) or parsed.port not in (None, 443)):
+        return (seed,)
+    alternate = domain if host.startswith("www.") else "www." + domain
+    fallback = urlunsplit(parsed._replace(netloc=alternate))
+    return (seed, fallback) if fallback != seed else (seed,)
+
+
+def _transient_site_failure(errors: list[str], attempts: int) -> str | None:
+    """Return a retryable transport class only if every host attempt failed.
+
+    A robots refusal, HTTP error, or non-HTML page must not be reclassified
+    as a transient outage just because the other host timed out.
+    """
+    retryable = {"ReadTimeout", "ConnectTimeout", "PoolTimeout", "WriteTimeout",
+                 "ReadError", "RemoteProtocolError"}
+    if attempts and len(errors) == attempts and all(e in retryable for e in errors):
+        return errors[-1]
+    return None
+
+
 async def inspect_site(web: httpx.AsyncClient, item: dict[str, object]) -> tuple[str, dict | None, str | None]:
     """(outcome, candidate, detail) for one company website."""
     domain = str(item["domain"])
@@ -394,9 +424,23 @@ async def inspect_site(web: httpx.AsyncClient, item: dict[str, object]) -> tuple
         seed = canonicalize_seed_url(str(item["url"]))
         if canonical_domain(seed) != domain:
             return "error", None, "claimed url is not on the claimed domain"
-        home = await _fetch_page(web, seed, seed)
+        home = None
+        failed_transport: list[str] = []
+        variants = _official_home_variants(seed, domain)
+        for url in variants:
+            try:
+                home = await _fetch_page(web, url, url)
+            except httpx.TransportError as exc:
+                failed_transport.append(type(exc).__name__)
+            except (CompanyDiscoveryError, ValueError):
+                # Respect DNS, SSRF, redirect and other access denials;
+                # a separate official hostname is independently checked.
+                pass
+            if home is not None:
+                break
         if home is None:
-            return "unreachable", None, "robots refusal or no readable page"
+            detail = _transient_site_failure(failed_transport, len(variants))
+            return "unreachable", None, detail or "robots refusal or no readable page"
         if canonical_domain(home.url) != domain:
             return "no_candidate", None, "site redirects to another domain"
         pages = [home]
@@ -416,6 +460,45 @@ async def inspect_site(web: httpx.AsyncClient, item: dict[str, object]) -> tuple
         return "not_italian", None, "no first-party Italian VAT or postal locality on the site"
     return "candidate", candidate, None
 
+async def recover_stale_batches(api: SeedApi, *, older_than_hours: int = 6,
+                                max_runs: int = 5) -> dict[str, int]:
+    """Close abandoned SEED1 runs using the existing audited finish RPC.
+
+    This is service-role-only, bounded and intentionally separate from AUTO2
+    evidence and AUTO3 publication. Any unreported claimed domains are
+    requeued by the database's existing 3-attempt policy.
+    """
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=older_than_hours)).isoformat()
+    response = await api._client.get(
+        f"{api._url}/rest/v1/network_company_discovery_runs",
+        headers=api._headers,
+        params={
+            "select": "id",
+            "status": "eq.running",
+            "label": "eq.NET-IT-SEED1 first-party auto",
+            "started_at": f"lt.{cutoff}",
+            "order": "started_at.asc",
+            "limit": str(max_runs),
+        },
+    )
+    if response.status_code != 200:
+        raise RuntimeError(f"Stale SEED1 lookup returned HTTP {response.status_code}")
+    rows = response.json()
+    if not isinstance(rows, list) or len(rows) > max_runs:
+        raise RuntimeError("Unexpected stale SEED1 lookup result")
+    recovered = requeued = 0
+    for row in rows:
+        run_id = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(run_id, str) or not re.fullmatch(
+                r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", run_id, re.I):
+            raise RuntimeError("Unexpected stale SEED1 run id")
+        result = await api.call("net_it_seed1_finish_batch", {"p_run_id": run_id})
+        if result.get("contract") != "net-it-seed1-finish-v1" or result.get("published") != 0:
+            raise RuntimeError("Unexpected stale SEED1 finish contract")
+        recovered += 1
+        requeued += int(result.get("requeued", 0))
+    return {"runs_closed": recovered, "domains_requeued": requeued}
+
 
 async def crawl(api: SeedApi, web: httpx.AsyncClient, *, limit: int,
                 persist: bool) -> dict[str, object]:
@@ -427,6 +510,12 @@ async def crawl(api: SeedApi, web: httpx.AsyncClient, *, limit: int,
     report = {"mode": "crawl", "status": "ok", "batches": 0, "visited": 0,
               "candidates": 0, "no_candidate": 0, "not_italian": 0,
               "unreachable": 0, "error": 0, "published": 0}
+    # One bounded recovery pass before claiming new work. Failure is reported
+    # but must not stop new site acquisition or trigger a tight retry loop.
+    try:
+        report["stale_recovery"] = await recover_stale_batches(api)
+    except (RuntimeError, ValueError, httpx.HTTPError):
+        report["stale_recovery"] = {"status": "unavailable"}
     gate = asyncio.Semaphore(CRAWL_CONCURRENCY)
 
     async def one(run_id: str, item: dict[str, object]) -> None:

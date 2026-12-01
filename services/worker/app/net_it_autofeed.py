@@ -18,6 +18,8 @@ TAXONOMIES = frozenset({
     "metal_fabricator", "iron_fabricator", "steel_fabricator", "welder",
     "laser_cutting_service", "sheet_metal_contractor", "sheet_metal_fabricator",
     "machine_shop", "industrial_equipment_manufacturer", "machinery_and_tool_manufacturer", "turnery",
+    # NET-IT-AUTOFEED3: steel and metal traders/stockholders (commercio acciai).
+    "metal_supplier",
 })
 REGIONS = frozenset({
     "nord_ovest", "lombardia", "nord_est", "emilia_romagna",

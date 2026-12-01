@@ -53,3 +53,72 @@ class AutoFeedTest(unittest.TestCase):
         self.assertEqual([i["domain"] for i in items], ["impianti.it", "officina.it"])
         self.assertEqual(items[0]["region_bucket"], "brescia_tile")
         self.assertNotIn("city", items[0])
+
+
+def test_mass11_national_audit_20261130_is_fully_accepted():
+    # NET-IT-AUTOFEED2: Overture 2026-11-18.0 national scans (MASS11 a/b/c)
+    # merged into one audit; sub-region tiles mapped to their macro-region,
+    # metal_supplier left out until the server whitelist accepts it.
+    from pathlib import Path
+    from app.net_it_autofeed import select_items, REGIONS, TAXONOMIES
+    path = Path(__file__).resolve().parents[1] / "audits/net_it_mass11_national_20261130_gers.csv"
+    lines = path.read_text().splitlines()
+    assert len(lines) - 1 == 3184
+    items, after = [], ""
+    while True:
+        batch = select_items(lines, release="2026-11-18.0", audit_url=AUDIT, after_domain=after)
+        if not batch:
+            break
+        items += batch
+        after = batch[-1]["domain"]
+    assert len(items) == 3184
+    assert {i["region_bucket"] for i in items} <= REGIONS
+    assert {i["taxonomy"] for i in items} <= TAXONOMIES
+    assert "metal_supplier" not in {i["taxonomy"] for i in items}
+    dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
+    assert "audits/net_it_mass11_national_20261130_gers.csv /app/audits/" in dockerfile
+
+
+def test_metal_supplier_audit_20261130_is_accepted_on_both_sides():
+    # NET-IT-AUTOFEED3: traders/stockholders (Overture metal_supplier) enter
+    # the autofeed; the SQL whitelist and the client whitelist move together.
+    from pathlib import Path
+    from app.net_it_autofeed import select_items, TAXONOMIES
+    root = Path(__file__).resolve().parents[1]
+    lines = (root / "audits/net_it_mass11_metal_supplier_20261130_gers.csv").read_text().splitlines()
+    items, after = [], ""
+    while batch := select_items(lines, release="2026-11-18.0", audit_url=AUDIT, after_domain=after):
+        items += batch
+        after = batch[-1]["domain"]
+    assert len(items) == len(lines) - 1 == 368
+    assert {i["taxonomy"] for i in items} == {"metal_supplier"} and "metal_supplier" in TAXONOMIES
+    sql = (root.parents[1] / "supabase/migrations/20261130160000_net_it_autofeed_metal_supplier.sql").read_text()
+    assert "'turnery','metal_supplier'),false)" in sql
+    assert "v_queue>=100 OR v_today+v_received>1000 OR v_queue+v_received>500" in sql
+    assert "audits/net_it_mass11_metal_supplier_20261130_gers.csv /app/audits/" in (root / "Dockerfile").read_text()
+
+
+def test_mass12_full_scan_audit_20261130_is_fully_accepted():
+    # NET-IT-AUTOFEED4: uncapped Overture 2026-11-18.0 scan of the accepted
+    # taxonomies; domains of earlier audits removed, metal_supplier audit included.
+    import csv
+    from pathlib import Path
+    from app.net_it_autofeed import select_items, TAXONOMIES, REGIONS
+    root = Path(__file__).resolve().parents[1]
+    lines = (root / "audits/net_it_mass12_national_20261130_gers.csv").read_text().splitlines()
+    items, after = [], ""
+    while batch := select_items(lines, release="2026-11-18.0", audit_url=AUDIT, after_domain=after):
+        items += batch
+        after = batch[-1]["domain"]
+    assert len(items) == len(lines) - 1 == 18896
+    assert {i["taxonomy"] for i in items} <= TAXONOMIES
+    earlier = set()
+    for name in ("net_it_mass11_national_20261130_gers.csv", "net_it_lombardia1b_20261126_fresh_gers.csv",
+                 "net_it_lombardia1i_20261126_fresh_gers.csv", "net_it_carp_mass11j_a_20261124_gers.csv"):
+        earlier |= {r["domain"] for r in csv.DictReader((root / "audits" / name).open())}
+    domains = {i["domain"] for i in items}
+    assert not domains & earlier
+    metal = {r["domain"] for r in csv.DictReader((root / "audits/net_it_mass11_metal_supplier_20261130_gers.csv").open())}
+    assert metal <= domains
+    assert (root / "audits/net_it_mass12_national_20261130_gers.csv").stat().st_size < 4 * 1024 * 1024
+    assert "audits/net_it_mass12_national_20261130_gers.csv /app/audits/" in (root / "Dockerfile").read_text()

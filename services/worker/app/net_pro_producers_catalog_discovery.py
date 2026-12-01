@@ -24,7 +24,8 @@ from .net_pro_producers_catalog_b3c2b_issuer import _resolve_public_ip
 RPC = "netproducers_catalog_discovery"
 CONTRACT = "netproducers-catalog-discovery-v1"
 USER_AGENT = "SmartSteelSalesCatalogueDiscovery/1.0"
-MAX_HTML = 256_000
+MAX_HTML = 512_000  # bounded: fewer false oversize rejects, never parse PDFs
+MAX_REDIRECT_HOPS = 3
 MAX_PAGES = 3
 MAX_LINKS = 8
 
@@ -44,6 +45,25 @@ GOOD = re.compile(r"tub[ioe]|tubes?|pip(?:e|ing)|hollow|profil|stainless|acciai|
 PAGE = re.compile(r"catalog|brochure|download|prodot|product|tub|tube|pipe|specifi|technical|document|gamma|range",re.I)
 INDUSTRIAL = re.compile(r"tub[ioe]|tubes?|pip(?:e|ing)|hollow|steel|acciai|inox|profil|stainless|siderurg",re.I)
 UUID = re.compile(r"^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",re.I)
+
+
+# Mirrors the server check in netproducers_catalog_discovery('complete'):
+# a link the database would refuse must never be submitted, otherwise the
+# whole scheduled run crashed and the same producer was retried forever
+# (production, 28-30 Nov 2026: "Not first-party PDF/catalog source evidence").
+SERVER_PDF_URL = re.compile(
+    r"^https://[a-z0-9.-]+/[a-zA-Z0-9._~/%+-]+[.]pdf([?][A-Za-z0-9_=%&.-]{0,200})?$",
+    re.I)
+
+
+def _server_accepts(item:dict,domain:str)->bool:
+    url,title,page=item.get("url"),item.get("title"),item.get("discovery_page_url")
+    if not (isinstance(url,str) and isinstance(title,str) and isinstance(page,str)):
+        return False
+    hosts={domain,"www."+domain}
+    return (len(url)<=1200 and bool(SERVER_PDF_URL.fullmatch(url))
+        and 5<=len(title)<=220 and len(page)<=1200 and page.startswith("https://")
+        and url.split("/")[2].lower() in hosts and page.split("/")[2].lower() in hosts)
 
 
 class DiscoveryProblem(ValueError):
@@ -123,21 +143,34 @@ def _read_firstparty_bytes(url: str, domain: str, *, limit:int = MAX_HTML) -> tu
 
 
 def _fetch(url:str,domain:str,*,robots:bool=False)->tuple[bytes,str]:
-    """Only one first-party https:// canonical www/apex redirect."""
-    status,body,location=_read_firstparty_bytes(url,domain,limit=100_000 if robots else MAX_HTML)
-    if status in (301,302,307,308):
-        target=urljoin(url,location)
-        if not _official_url(target,domain):
-            raise DiscoveryProblem("redirect_non_firstparty")
-        status,body,next_location=_read_firstparty_bytes(target,domain,
-            limit=100_000 if robots else MAX_HTML)
-        if next_location or status in (301,302,307,308):
-            raise DiscoveryProblem("redirect_chain")
-        url=target
-    if status in (404,410) and robots:return b"",url
-    if status!=200:raise DiscoveryProblem("http_unavailable")
-    return body,url
+    """Resolve at most three first-party HTTPS redirects, with cycle checks.
 
+    Every hop passes the same DNS, public-IP pinning, certificate, response
+    size and official-domain checks. No external redirect is ever followed.
+    """
+    seen=set()
+    limit=100_000 if robots else MAX_HTML
+    for hop in range(MAX_REDIRECT_HOPS+1):
+        if not _official_url(url,domain):
+            raise DiscoveryProblem("redirect_non_firstparty")
+        if url in seen:
+            raise DiscoveryProblem("redirect_chain")
+        seen.add(url)
+        status,body,location=_read_firstparty_bytes(url,domain,limit=limit)
+        if status in (301,302,307,308):
+            if hop == MAX_REDIRECT_HOPS:
+                raise DiscoveryProblem("redirect_chain")
+            target=urljoin(url,location)
+            if not _official_url(target,domain):
+                raise DiscoveryProblem("redirect_non_firstparty")
+            url=target
+            continue
+        if status in (404,410) and robots:
+            return b"",url
+        if status!=200:
+            raise DiscoveryProblem("http_unavailable")
+        return body,url
+    raise DiscoveryProblem("redirect_chain")
 
 def _robots_allows(url:str,domain:str,cache:dict)->bool:
     host=urlsplit(url).hostname
@@ -269,6 +302,7 @@ def _discover_one(lease:dict)->tuple[list[dict],str,str|None]:
         return [],"none_found",None
     unique={}
     for item in links:
+        if not _server_accepts(item,domain):continue
         unique.setdefault(item["url"],item)
         if len(unique)>=MAX_LINKS:break
     return list(unique.values()),"discovered" if unique else "none_found",None
@@ -305,6 +339,14 @@ async def run_catalogue_discovery(db:Any,*,limit:int=2)->dict:
             _rpc(db,"complete",{
                 "company_id":l["company_id"],"lease_token":l["lease_token"],
                 "status":"retry","error_code":exc.code,
+            })
+            failed+=1
+        except Exception:
+            # The server refused this producer's result: park it for a week
+            # instead of crashing the run and re-leasing it every 20 minutes.
+            _rpc(db,"complete",{
+                "company_id":l["company_id"],"lease_token":l["lease_token"],
+                "status":"blocked","error_code":"server_rejected",
             })
             failed+=1
     return {"contract":"netproducers-catalog-discovery-worker-v1",
