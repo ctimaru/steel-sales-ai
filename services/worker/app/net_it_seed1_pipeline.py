@@ -26,6 +26,7 @@ import asyncio
 import json
 import os
 import re
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -427,6 +428,46 @@ async def inspect_site(web: httpx.AsyncClient, item: dict[str, object]) -> tuple
     return "candidate", candidate, None
 
 
+async def recover_stale_batches(api: SeedApi, *, older_than_hours: int = 6,
+                                max_runs: int = 5) -> dict[str, int]:
+    """Close abandoned SEED1 runs using the existing audited finish RPC.
+
+    This is service-role-only, bounded and intentionally separate from AUTO2
+    evidence and AUTO3 publication. Any unreported claimed domains are
+    requeued by the database's existing 3-attempt policy.
+    """
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=older_than_hours)).isoformat()
+    response = await api._client.get(
+        f"{api._url}/rest/v1/network_company_discovery_runs",
+        headers=api._headers,
+        params={
+            "select": "id",
+            "status": "eq.running",
+            "label": "eq.NET-IT-SEED1 first-party auto",
+            "started_at": f"lt.{cutoff}",
+            "order": "started_at.asc",
+            "limit": str(max_runs),
+        },
+    )
+    if response.status_code != 200:
+        raise RuntimeError(f"Stale SEED1 lookup returned HTTP {response.status_code}")
+    rows = response.json()
+    if not isinstance(rows, list) or len(rows) > max_runs:
+        raise RuntimeError("Unexpected stale SEED1 lookup result")
+    recovered = requeued = 0
+    for row in rows:
+        run_id = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(run_id, str) or not re.fullmatch(
+                r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", run_id, re.I):
+            raise RuntimeError("Unexpected stale SEED1 run id")
+        result = await api.call("net_it_seed1_finish_batch", {"p_run_id": run_id})
+        if result.get("contract") != "net-it-seed1-finish-v1" or result.get("published") != 0:
+            raise RuntimeError("Unexpected stale SEED1 finish contract")
+        recovered += 1
+        requeued += int(result.get("requeued", 0))
+    return {"runs_closed": recovered, "domains_requeued": requeued}
+
+
 async def crawl(api: SeedApi, web: httpx.AsyncClient, *, limit: int,
                 persist: bool) -> dict[str, object]:
     if not 1 <= limit <= MAX_BATCH * MAX_BATCHES_PER_RUN:
@@ -437,6 +478,12 @@ async def crawl(api: SeedApi, web: httpx.AsyncClient, *, limit: int,
     report = {"mode": "crawl", "status": "ok", "batches": 0, "visited": 0,
               "candidates": 0, "no_candidate": 0, "not_italian": 0,
               "unreachable": 0, "error": 0, "published": 0}
+    # One bounded recovery pass before claiming new work. Failure is reported
+    # but must not stop new site acquisition or trigger a tight retry loop.
+    try:
+        report["stale_recovery"] = await recover_stale_batches(api)
+    except (RuntimeError, ValueError, httpx.HTTPError):
+        report["stale_recovery"] = {"status": "unavailable"}
     gate = asyncio.Semaphore(CRAWL_CONCURRENCY)
 
     async def one(run_id: str, item: dict[str, object]) -> None:
