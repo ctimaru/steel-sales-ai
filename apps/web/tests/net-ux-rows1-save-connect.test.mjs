@@ -19,7 +19,9 @@ test("NET-UX-ROWS1 explains Salva vs Connetti above the list, only for users who
 
 test("NET-UX-ROWS1 Connetti states are visually distinct and keep their contracts",()=>{
   assert.match(ui,/<UserPlusIcon\/>Connetti\s*<\/Link>/);
-  assert.match(ui,/border-dashed[^"]*"[^>]*>\s*<UserPlusIcon\/>Connetti/);
+  assert.match(ui,/data-testid="network-row-connect-disabled"/);
+  assert.match(ui,/Non ancora attiva/);
+  assert.doesNotMatch(ui,/role="button" aria-disabled="true"/);
   assert.match(ui,/✓ Connessa/);
   assert.match(ui,/Richiesta inviata/);
   assert.match(ui,/data-testid="network-row-actions"/);

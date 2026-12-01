@@ -34,8 +34,8 @@ test("MAP1: European map is first in the sidebar, outside the mobile filter draw
   assert.doesNotMatch(ui,/<details className="rounded-xl border[^\n]*network-compact-mobile-map/);
 });
 
-test("MAP1: banner precedes the two-column layout and retains safe motion",()=>{
-  assert.ok(ui.indexOf("<NetworkCountryTicker ")<ui.indexOf('data-testid="network-europe1d-one-screen-shell"'));
+test("NET-UX3.A country banner follows discovery and retains safe motion",()=>{
+  assert.ok(ui.indexOf("<NetworkCountryTicker ")>ui.indexOf('id="network-results"'),"ticker follows results");
   assert.match(ticker,/getNetworkCountryStats\(organizationId,accessMode\)/);
   assert.match(ticker,/encodeURIComponent\(item.countryCode\)/);
   assert.match(ticker,/<strong className="text-\[#173f35\]">\{name\}<\/strong>/);

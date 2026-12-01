@@ -11,7 +11,7 @@ const producers=read("app/(italian)/(workspace)/network/pro/producers/page.tsx")
 const technical=read("lib/network-producer-technical.ts");
 const catalog=read("lib/network-producer-catalogs.ts");
 
-test("NET-PRO-PRODUCERS1.NAV: visible first-screen entry links to real Producer PRO route",()=>{
+test("NET-UX3.A Producer PRO entry remains accessible after the primary discovery section",()=>{
   assert.match(entry,/data-testid="network-producers-entry"/);
   assert.match(entry,/aria-label="Intelligence Produttori"/);
   assert.match(entry,/href=\{"\/network\/pro\/producers\?country=/);
@@ -20,7 +20,8 @@ test("NET-PRO-PRODUCERS1.NAV: visible first-screen entry links to real Producer 
   assert.match(entry,/focus-visible:outline/);
   assert.match(compact,/<NetworkProducersEntry country=\{filters\.country\|\|"IT"\}\s*\/>/);
   assert.match(compact,/accessMode:"free"\|"pro"/);
-  assert.ok(compact.indexOf("<NetworkProducersEntry country=")<compact.indexOf("<NetworkCountryTicker"),"Place before country ticker and map");
+  assert.ok(compact.indexOf("<NetworkProducersEntry country=")>compact.indexOf("<NetworkCountryTicker"),"Premium entry follows country counts");
+  assert.ok(compact.indexOf("<NetworkProducersEntry country=")>compact.indexOf('id="network-results"'),"Search and results come before the premium promotion");
   assert.match(free,/<NetworkProducersEntry\s*\/>/);
   assert.match(network,/<NetworkProducersEntry\s*\/>/);
 });
