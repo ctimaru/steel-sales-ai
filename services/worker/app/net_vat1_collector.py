@@ -75,6 +75,15 @@ async def scan_batch(companies: list[dict], *, pause_seconds: float = 0.3) -> li
         return list(await asyncio.gather(*(one(i, c) for i, c in enumerate(companies))))
 
 
+def database_headers(key: str) -> dict[str, str]:
+    """Authenticate with both JWT-era and modern Supabase secret keys."""
+    headers = {"apikey": key, "Content-Type": "application/json"}
+    # Modern sb_secret_ keys are not JWTs; JWT-era service keys need Bearer.
+    if not key.startswith("sb_secret_"):
+        headers["Authorization"] = f"Bearer {key}"
+    return headers
+
+
 async def execute(*, limit: int = 40, dry_run: bool = False) -> dict:
     if limit not in range(1, MAX_BATCH + 1):
         raise ValueError("limit must be 1..50")
@@ -82,11 +91,7 @@ async def execute(*, limit: int = 40, dry_run: bool = False) -> dict:
     key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
     if not url or not key:
         raise RuntimeError("server-side database credential unavailable")
-    headers = {"apikey": key, "Content-Type": "application/json"}
-    # Modern sb_secret_ keys are not JWTs: sending them as Bearer causes
-    # authentication failures. Legacy service-role JWTs still need Bearer.
-    if not key.startswith("sb_secret_"):
-        headers["Authorization"] = f"Bearer {key}"
+    headers = database_headers(key)
     summary: dict[str, object] = {"version": VERSION, "dry_run": dry_run}
     async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as db:
         if not dry_run:
