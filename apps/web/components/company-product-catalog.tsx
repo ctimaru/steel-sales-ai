@@ -101,10 +101,11 @@ function relationSource(product: Relation) {
   return "Curato dalla piattaforma";
 }
 
-export function CompanyProductCatalog({ state, relationshipLabels, products = state.products }: {
+export function CompanyProductCatalog({ state, relationshipLabels, products = state.products, emptyMessage }: {
   state: CatalogState;
   relationshipLabels: Record<string, string>;
   products?: CatalogState["products"];
+  emptyMessage?: string;
 }) {
   const families = new Set(products.map((product) => product.key));
   const empty = products.length === 0;
@@ -122,7 +123,7 @@ export function CompanyProductCatalog({ state, relationshipLabels, products = st
       </div>
       {empty ? (
         <div data-testid="company-product-catalog-empty" className="space-y-3">
-          <p className="rounded-xl border border-[#dce2df] bg-white p-3 text-sm leading-6 text-[#43524c]">Non hai ancora associato prodotti al profilo. Seleziona le famiglie che l’azienda produce, distribuisce, lavora o utilizza.</p>
+          <p className="rounded-xl border border-[#dce2df] bg-white p-3 text-sm leading-6 text-[#43524c]">{emptyMessage ?? "Non hai ancora associato prodotti al profilo. Seleziona le famiglie che l’azienda produce, distribuisce, lavora o utilizza."}</p>
           {examples.length > 0 ? (
             <>
               <p className="text-xs font-semibold text-[#52645b]">Esempi dalla tassonomia disponibile · non associati alla tua azienda</p>
