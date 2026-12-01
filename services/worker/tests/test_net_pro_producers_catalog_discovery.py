@@ -14,6 +14,57 @@ SQL=(ROOT/"supabase/migrations"/
      "20261118195000_net_producers_all_catalog_discovery_queue.sql").read_text()
 
 
+
+def test_catalogue_bounded_firstparty_redirect_chain(monkeypatch):
+    import app.net_pro_producers_catalog_discovery as module
+    domain="tubificio.it"
+    hits=[]
+    def fake_read(url, requested_domain, *, limit):
+        hits.append((url,requested_domain,limit))
+        replies={
+            "https://tubificio.it/": (301,b"","https://www.tubificio.it/it"),
+            "https://www.tubificio.it/it": (302,b"","/it/catalogo"),
+            "https://www.tubificio.it/it/catalogo": (200,b"<h1>Steel tubes</h1>",""),
+        }
+        return replies[url]
+    monkeypatch.setattr(module,"_read_firstparty_bytes",fake_read)
+    body,url=module._fetch("https://tubificio.it/",domain)
+    assert body==b"<h1>Steel tubes</h1>"
+    assert url=="https://www.tubificio.it/it/catalogo"
+    assert len(hits)==3
+    assert all(host==domain and budget==module.MAX_HTML for _,host,budget in hits)
+
+
+def test_catalogue_redirect_never_follows_official_domain_boundary(monkeypatch):
+    import app.net_pro_producers_catalog_discovery as module
+    hits=[]
+    def fake_read(url,domain,*,limit):
+        hits.append(url)
+        return 301,b"","https://unrelated.example/catalogue"
+    monkeypatch.setattr(module,"_read_firstparty_bytes",fake_read)
+    with pytest.raises(DiscoveryProblem, match="redirect_non_firstparty"):
+        module._fetch("https://tubificio.it/","tubificio.it")
+    assert hits==["https://tubificio.it/"]
+
+
+def test_catalogue_redirect_loop_stops_at_bounded_attempts(monkeypatch):
+    import app.net_pro_producers_catalog_discovery as module
+    hits=[]
+    def fake_read(url,domain,*,limit):
+        hits.append(url)
+        return 302,b"","/"
+    monkeypatch.setattr(module,"_read_firstparty_bytes",fake_read)
+    with pytest.raises(DiscoveryProblem, match="redirect_chain"):
+        module._fetch("https://tubificio.it/","tubificio.it")
+    assert len(hits)==1
+
+
+def test_catalogue_html_budget_larger_but_strictly_bounded():
+    import app.net_pro_producers_catalog_discovery as module
+    assert module.MAX_HTML==512_000
+    assert module.MAX_REDIRECT_HOPS==3
+
+
 def test_official_url_rejects_cross_domain_and_private_network_and_creds():
     domain="tubificio.it"
     assert _official_url("https://tubificio.it/files/specs.pdf",domain)

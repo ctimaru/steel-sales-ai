@@ -24,7 +24,8 @@ from .net_pro_producers_catalog_b3c2b_issuer import _resolve_public_ip
 RPC = "netproducers_catalog_discovery"
 CONTRACT = "netproducers-catalog-discovery-v1"
 USER_AGENT = "SmartSteelSalesCatalogueDiscovery/1.0"
-MAX_HTML = 256_000
+MAX_HTML = 512_000  # bounded: fewer false oversize rejects, never parse PDFs
+MAX_REDIRECT_HOPS = 3
 MAX_PAGES = 3
 MAX_LINKS = 8
 
@@ -142,21 +143,34 @@ def _read_firstparty_bytes(url: str, domain: str, *, limit:int = MAX_HTML) -> tu
 
 
 def _fetch(url:str,domain:str,*,robots:bool=False)->tuple[bytes,str]:
-    """Only one first-party https:// canonical www/apex redirect."""
-    status,body,location=_read_firstparty_bytes(url,domain,limit=100_000 if robots else MAX_HTML)
-    if status in (301,302,307,308):
-        target=urljoin(url,location)
-        if not _official_url(target,domain):
-            raise DiscoveryProblem("redirect_non_firstparty")
-        status,body,next_location=_read_firstparty_bytes(target,domain,
-            limit=100_000 if robots else MAX_HTML)
-        if next_location or status in (301,302,307,308):
-            raise DiscoveryProblem("redirect_chain")
-        url=target
-    if status in (404,410) and robots:return b"",url
-    if status!=200:raise DiscoveryProblem("http_unavailable")
-    return body,url
+    """Resolve at most three first-party HTTPS redirects, with cycle checks.
 
+    Every hop passes the same DNS, public-IP pinning, certificate, response
+    size and official-domain checks. No external redirect is ever followed.
+    """
+    seen=set()
+    limit=100_000 if robots else MAX_HTML
+    for hop in range(MAX_REDIRECT_HOPS+1):
+        if not _official_url(url,domain):
+            raise DiscoveryProblem("redirect_non_firstparty")
+        if url in seen:
+            raise DiscoveryProblem("redirect_chain")
+        seen.add(url)
+        status,body,location=_read_firstparty_bytes(url,domain,limit=limit)
+        if status in (301,302,307,308):
+            if hop == MAX_REDIRECT_HOPS:
+                raise DiscoveryProblem("redirect_chain")
+            target=urljoin(url,location)
+            if not _official_url(target,domain):
+                raise DiscoveryProblem("redirect_non_firstparty")
+            url=target
+            continue
+        if status in (404,410) and robots:
+            return b"",url
+        if status!=200:
+            raise DiscoveryProblem("http_unavailable")
+        return body,url
+    raise DiscoveryProblem("redirect_chain")
 
 def _robots_allows(url:str,domain:str,cache:dict)->bool:
     host=urlsplit(url).hostname
