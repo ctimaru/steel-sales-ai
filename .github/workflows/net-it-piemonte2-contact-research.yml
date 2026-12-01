@@ -22,7 +22,7 @@ on:
     paths:
       - "services/worker/app/net_it_piemonte2_contact_research.py"
       - "services/worker/app/net_geo3b_contact_recovery.py"
-      - "supabase/migrations/20261201143000_net_geo3b_official_contact_recovery.sql"
+      - "supabase/migrations/20261201150157_net_geo3b_official_contact_recovery.sql"
       - "supabase/migrations/20261116173000_net_it_piemonte2_contact_research.sql"
       - ".github/workflows/net-it-piemonte2-contact-research.yml"
   schedule:

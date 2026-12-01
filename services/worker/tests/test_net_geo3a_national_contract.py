@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 SQL = (Path(__file__).resolve().parents[3] / "supabase/migrations/"
-       "20261201132500_net_geo3_national_evidence_cycle.sql").read_text()
+       "20261201150136_net_geo3_national_evidence_cycle.sql").read_text()
 
 
 def test_company_uniqueness_is_national_before_regional_selection():

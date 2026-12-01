@@ -99,7 +99,7 @@ def test_single_contact_source_is_preserved_and_preview_is_readonly(monkeypatch)
 def test_sql_is_bounded_private_and_publishing_uses_existing_guarded_maintenance():
     root = Path(__file__).resolve().parents[3]
     migration = (root / "supabase/migrations/"
-        "20261201143000_net_geo3b_official_contact_recovery.sql").read_text()
+        "20261201150157_net_geo3b_official_contact_recovery.sql").read_text()
     for gate in (
         "ENABLE ROW LEVEL SECURITY", "daily_claim_cap",
         "proof.identity_confidence>=0.94", "proof.reviewed_at",
