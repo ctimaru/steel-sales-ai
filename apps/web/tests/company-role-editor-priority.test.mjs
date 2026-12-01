@@ -7,7 +7,7 @@ const compiled = ts.transpileModule(
   readFileSync(new URL("../lib/company-role-editor-priority.ts", import.meta.url), "utf8"),
   { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } },
 ).outputText;
-const { getCompanyEditorPriorities, prioritizeCompanyEditorItems } = await import(
+const { getCompanyEditorPriorities, prioritizeCompanyEditorItems, getCompanyEditorCopy, getCompanyDeclaredActivities } = await import(
   "data:text/javascript;base64," + Buffer.from(compiled).toString("base64")
 );
 
@@ -100,4 +100,85 @@ test("C.1 existing workspace uses sorted views and the original governed forms",
   assert.match(page, /action=\{upsertManagedPublicContact\}/);
   assert.match(catalogue, /products = state\.products/);
   assert.match(footprint, /facilities = state\.facilities/);
+});
+
+
+test("C.3 hybrid distributor + processor prioritizes both declared product activities", () => {
+  const focus = getCompanyEditorPriorities([role("trader_distributor"), role("processor_service_provider", false)]);
+  assert.deepEqual(focus.productRelationships.slice(0, 3), ["distributes", "processes", "stocks"]);
+  assert.deepEqual(focus.facilityTypes, ["warehouse", "plant", "office"]);
+  assert.deepEqual(focus.contactTypes.slice(0, 3), ["sales", "technical", "logistics"]);
+  assert.equal(focus.newProductRelationship, "distributes", "secondary role cannot replace primary default");
+  const mixed = [
+    { id: 1, relationship_type: "stocks" },
+    { id: 2, relationship_type: "uses" },
+    { id: 3, relationship_type: "processes" },
+    { id: 4, relationship_type: "distributes" },
+  ];
+  const sorted = prioritizeCompanyEditorItems(mixed, focus.productRelationships, (item) => item.relationship_type);
+  assert.deepEqual(sorted.map((item) => item.id), [4, 3, 1, 2]);
+  assert.equal(sorted.length, mixed.length);
+});
+
+test("C.3 declared activities describe all supported roles without duplicates or authorization changes", () => {
+  const roles = [
+    { key: "processor_service_provider", name: "Lavorazioni", is_primary: false },
+    { key: "trader_distributor", name: "Commerciante", is_primary: true },
+    { key: "processor_service_provider", name: "Lavorazioni bis", is_primary: false },
+    { key: "future_role", name: "Ruolo futuro", is_primary: false },
+  ];
+  const original = JSON.stringify(roles);
+  const activities = getCompanyDeclaredActivities(roles);
+  assert.deepEqual(activities.map((activity) => activity.roleName), ["Commerciante", "Lavorazioni"]);
+  assert.deepEqual(activities.map((activity) => activity.relationship), ["distributes", "processes"]);
+  assert.deepEqual(activities.map((activity) => activity.isPrimary), [true, false]);
+  assert.equal(JSON.stringify(roles), original);
+  assert.deepEqual(getCompanyDeclaredActivities([{ key: "producer", name: "Produttore", is_primary: false }])
+    .map((activity) => activity.isPrimary), [false], "a secondary-only role is never promoted");
+});
+
+test("C.2 all four primary roles supply explicit factual editor guidance and empty states", () => {
+  const cases = [
+    ["producer", /produci/, /famiglia prodotta/, /stabilimenti/, /ufficio commerciale/i],
+    ["trader_distributor", /commercializzate/, /famiglia commercializzata/, /magazzini/, /vendite/i],
+    ["processor_service_provider", /lavori/, /famiglia lavorata/, /lavorazioni/, /tecnico/i],
+    ["end_user", /materiali/, /materiale utilizzato/, /operative/, /acquisti/i],
+  ];
+  for (const [roleKey, productIntro, productEmpty, facilitiesIntro, contactsEmpty] of cases) {
+    const copy = getCompanyEditorCopy([role(roleKey)]);
+    assert.match(copy.productsIntro, productIntro);
+    assert.match(copy.productsEmpty, productEmpty);
+    assert.match(copy.facilitiesIntro, facilitiesIntro);
+    assert.match(copy.contactsEmpty, contactsEmpty);
+    for (const key of ["productsIntro", "productsEmpty", "facilitiesIntro", "facilitiesEmpty", "marketsIntro", "marketsEmpty", "contactsIntro", "contactsEmpty"]) {
+      assert.ok(copy[key].length > 20, roleKey + " missing guidance for " + key);
+    }
+  }
+  assert.equal(getCompanyEditorCopy([]).productsIntro, getCompanyEditorCopy([role("producer", false)]).productsIntro);
+  assert.notEqual(getCompanyEditorCopy([role("producer")]).productsIntro, getCompanyEditorCopy([role("end_user")]).productsIntro);
+});
+
+test("C.2/C.3 reuse a single governed editor per field, with contextual copy and hybrid hash links", () => {
+  const page = readFileSync(new URL("../app/(italian)/(workspace)/network/manage/page.tsx", import.meta.url), "utf8");
+  const products = readFileSync(new URL("../components/company-product-catalog.tsx", import.meta.url), "utf8");
+  const facilities = readFileSync(new URL("../components/company-industrial-footprint.tsx", import.meta.url), "utf8");
+  const markets = readFileSync(new URL("../components/company-markets-certifications.tsx", import.meta.url), "utf8");
+  assert.match(page, /getCompanyEditorCopy\(state\.roles\)/);
+  assert.match(page, /getCompanyDeclaredActivities\(state\.roles\)/);
+  assert.match(page, /data-testid="company-hybrid-editor-guide"/);
+  assert.match(page, /href="#products-add"/);
+  assert.match(page, /description=\{editorCopy\.productsIntro\}/);
+  assert.match(page, /description=\{editorCopy\.facilitiesIntro\}/);
+  assert.match(page, /description=\{editorCopy\.marketsIntro\}/);
+  assert.match(page, /description=\{editorCopy\.contactsIntro\}/);
+  assert.match(page, /emptyMessage=\{editorCopy\.productsEmpty\}/);
+  assert.match(page, /emptyMessage=\{editorCopy\.facilitiesEmpty\}/);
+  assert.match(page, /emptyMessage=\{editorCopy\.marketsEmpty\}/);
+  assert.match(page, /\{editorCopy\.contactsEmpty\}/);
+  assert.match(products, /emptyMessage \?\?/);
+  assert.match(facilities, /emptyMessage \?\?/);
+  assert.match(markets, /emptyMessage \?\?/);
+  assert.equal((page.match(/<CompanyCatalogueWorkspace\b/g) || []).length, 1);
+  assert.equal((page.match(/id="products-add"/g) || []).length, 1);
+  assert.equal((page.match(/action=\{setManagedCompanyProduct\}/g) || []).length, 2);
 });
