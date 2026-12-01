@@ -345,7 +345,7 @@ export function WorkspaceContextNavigation({
   return (
     <nav aria-label="Sezioni workspace"
       className="border-t border-[#eef1ef] bg-white">
-      <div className="workspace-context-scroll mx-auto flex max-w-[1280px] items-center gap-1 overflow-x-auto px-3 sm:px-5 lg:px-8">
+      <div data-space={current} className="workspace-context-scroll mx-auto flex max-w-[1280px] items-center gap-1 overflow-x-auto px-3 sm:px-5 lg:px-8">
         {items.map((item) => (
           <ContextLink
             key={item.contextKey}

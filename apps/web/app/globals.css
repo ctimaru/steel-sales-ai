@@ -664,6 +664,26 @@ textarea {
   display: none;
 }
 
+/* Keep every Network tab directly tappable while browsing a scrolled result list. */
+@media (max-width: 639px) {
+  .workspace-context-scroll[data-space="network"] {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0;
+    padding-inline: 0.25rem;
+  }
+
+  .workspace-context-scroll[data-space="network"] > a {
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding-inline: 0.125rem;
+    text-align: center;
+    line-height: 1rem;
+  }
+}
+
 .app-section-header {
   min-height: 3.25rem;
 }

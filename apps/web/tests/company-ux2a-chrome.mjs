@@ -341,11 +341,10 @@ try {
         const offset = await row.evaluate(element => element.getBoundingClientRect().top);
         await page.evaluate(() => { window.networkDirectoryProbe = true; });
         const tabs = page.getByRole("navigation", { name: "Sezioni workspace" });
-        await row.evaluate(element => {
-          document.addEventListener("click", () => {
-            window.networkDeparture = { scroll: window.scrollY, row: element.getBoundingClientRect().top };
-          }, { capture: true, once: true });
-        });
+        assert.ok(await tabs.getByRole("link").evaluateAll(links => links.every(link => {
+          const rect = link.getBoundingClientRect();
+          return rect.left >= 0 && rect.right <= document.documentElement.clientWidth;
+        })), "Every Network tab is visible before clicking");
         await tabs.getByRole("link", { name: "Il mio profilo" }).click();
         await page.getByTestId("company-workspace").waitFor();
         assert.equal(new URL(page.url()).pathname, "/network/manage");
@@ -363,7 +362,7 @@ try {
         } catch (error) {
           console.error("Directory return", width, { rowId, offset, top }, await page.evaluate(id => ({
             url: location.href, scroll: window.scrollY, row: document.getElementById(id)?.getBoundingClientRect().top,
-            departure: window.networkDeparture, documentPreserved: window.networkDirectoryProbe,
+            documentPreserved: window.networkDirectoryProbe,
           }), rowId));
           throw error;
         }
