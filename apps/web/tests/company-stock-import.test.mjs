@@ -56,6 +56,19 @@ test("D.3 import preview accepts locale quantities, technical data and dates", (
   assert.equal(result.ready[0].grade, "S355J2H");
 });
 
+test("D.3 explicit number format prevents silent 1.250 vs 1,250 misinterpretation", () => {
+  const values = [
+    ["Tubo italiano", "1.250", "t", "stock", "", "", "", "", ""],
+    ["Tubo internazionale", "1,250", "kg", "stock", "", "", "", "", ""],
+    ["Tubo grande IT", "1.234,500", "pcs", "stock", "", "", "", "", ""],
+  ];
+  const italian = previewStockImport([headers, ...values], mapping, "stock", "it");
+  assert.deepEqual(italian.ready.map(x => x.quantity), [1250, 1.25, 1234.5]);
+  const english = previewStockImport([headers, values[0], values[1]], mapping, "stock", "en");
+  assert.deepEqual(english.ready.map(x => x.quantity), [1.25, 1250]);
+  assert.equal(italian.invalid, 0);
+});
+
 test("D.3 duplicate uploaded rows are skipped even when their quantity changes", () => {
   const result = preview([
     ["Tubo", "1", "t", "stock", "", "", "", "Milano", ""],
@@ -126,6 +139,9 @@ test("D.3 UI and server action use existing managed Stock auth and private write
   const actions = readFileSync(new URL("../app/(italian)/(workspace)/network/actions.ts", import.meta.url), "utf8");
   const migration = readFileSync(new URL("../../../supabase/migrations/20261201122900_company_ux2d3_stock_import.sql", import.meta.url), "utf8");
   assert.match(component, /read-excel-file\/browser/);
+  assert.match(component, /stock-import-number-locale/);
+  assert.match(component, /Quantità letta/);
+  assert.match(component, /stock-import-errors/);
   assert.match(component, /previewStockImport/);
   assert.match(component, /type="checkbox" checked=\{acknowledged\}/);
   assert.match(component, /Importa .* bozze private/);

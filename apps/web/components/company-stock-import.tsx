@@ -15,6 +15,7 @@ import {
   type StockImportKind,
   type StockImportMapping,
   type StockImportPreview,
+  type StockImportNumberLocale,
 } from "@/lib/company-stock-import";
 
 const inputClass = "mt-1 min-h-11 w-full min-w-0 rounded-lg border border-[#ceddd3] bg-white px-2.5 py-2 text-xs text-[#263e33] outline-none focus:border-[#1a7651] focus:ring-2 focus:ring-[#e5efeb] sm:min-h-9";
@@ -33,6 +34,7 @@ export function CompanyStockImport({ companyId, onSaved, onCancel }: {
   const [table, setTable] = useState<string[][] | null>(null);
   const [mapping, setMapping] = useState<StockImportMapping>({});
   const [defaultKind, setDefaultKind] = useState<StockImportKind>("stock");
+  const [numberLocale, setNumberLocale] = useState<StockImportNumberLocale>("it");
   const [fileError, setFileError] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -44,11 +46,11 @@ export function CompanyStockImport({ companyId, onSaved, onCancel }: {
   const preview = useMemo((): { value: StockImportPreview | null; error: string } => {
     if (!table) return { value: null, error: "" };
     try {
-      return { value: previewStockImport(table, mapping, defaultKind), error: "" };
+      return { value: previewStockImport(table, mapping, defaultKind, numberLocale), error: "" };
     } catch (error) {
       return { value: null, error: error instanceof Error ? error.message : "Impossibile leggere l'anteprima." };
     }
-  }, [table, mapping, defaultKind]);
+  }, [table, mapping, defaultKind, numberLocale]);
 
   async function handleFile(file: File | undefined) {
     if (!file || saving.current) return;
@@ -171,6 +173,13 @@ export function CompanyStockImport({ companyId, onSaved, onCancel }: {
                 </label>
               ))}
             </div>
+            <label className={labelClass + " mt-3 max-w-xs"}>Formato quantità nel file
+              <select data-testid="stock-import-number-locale" value={numberLocale} disabled={busy}
+                onChange={(e) => { setNumberLocale(e.target.value as StockImportNumberLocale); setAcknowledged(false); setResultMessage(""); }} className={inputClass}>
+                <option value="it">Italiano: 1.234,500 = 1234,5</option>
+                <option value="en">Internazionale: 1,234.500 = 1234,5</option>
+              </select>
+            </label>
             <details className="mt-3" data-testid="stock-import-more-columns">
               <summary className="min-h-9 cursor-pointer py-2 text-xs font-semibold text-[#175640]">Altri campi: norma, grado, dimensioni, località, date e tipo</summary>
               <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-3">
@@ -206,17 +215,29 @@ export function CompanyStockImport({ companyId, onSaved, onCancel }: {
               </div>
               <div className="max-w-full overflow-x-auto rounded-lg border border-[#d9e3dd] bg-white">
                 <table data-testid="stock-import-preview" className="w-full min-w-[380px] text-left text-xs">
-                  <thead><tr className="bg-[#f3f7f4] text-[#415c4b]"><th className="px-3 py-2">Riga</th><th className="px-3 py-2">Prodotto</th><th className="px-3 py-2">Esito</th></tr></thead>
+                  <thead><tr className="bg-[#f3f7f4] text-[#415c4b]"><th className="px-3 py-2">Riga</th><th className="px-3 py-2">Prodotto</th><th className="px-3 py-2">Quantità letta</th><th className="px-3 py-2">Esito</th></tr></thead>
                   <tbody>{preview.value.rows.slice(0, 15).map((row) => (
                     <tr key={row.line} className="border-t border-[#edf1ed]">
                       <td className="px-3 py-2 tabular-nums">{row.line}</td>
                       <td className="max-w-[200px] break-words px-3 py-2">{row.description || "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">{row.draft ? row.draft.quantity.toLocaleString("it-IT", { maximumFractionDigits: 3 }) + " " + row.draft.unit : "—"}</td>
                       <td className={"px-3 py-2 " + (row.state === "error" ? "text-red-700" : row.state === "duplicate" ? "text-amber-800" : "text-[#175640]")}>{row.message}</td>
                     </tr>
                   ))}</tbody>
                 </table>
               </div>
               {preview.value.rows.length > 15 ? <p className="text-[11px] text-[#52665a]">Anteprima: prime 15 righe su {preview.value.rows.length}. Il conteggio considera l'intero file.</p> : null}
+              {preview.value.invalid > 0 ? (
+                <details data-testid="stock-import-errors" className="rounded-lg border border-amber-200 bg-white p-3 text-xs">
+                  <summary className="min-h-9 cursor-pointer font-semibold text-amber-900">Esamina {preview.value.invalid} righe da correggere nel file</summary>
+                  <ul className="mt-2 space-y-1">
+                    {preview.value.rows.filter((row) => row.state === "error").slice(0, 20).map((row) => (
+                      <li key={row.line} className="break-words text-[#785c26]">Riga {row.line}: {row.description || "prodotto assente"} — {row.message}</li>
+                    ))}
+                  </ul>
+                  {preview.value.invalid > 20 ? <p className="mt-2 text-[11px] text-[#785c26]">Mostrati 20 errori su {preview.value.invalid}. Correggi il file e ricaricalo per riesaminare tutti.</p> : null}
+                </details>
+              ) : null}
               <p className="text-xs leading-5 text-[#52665a]">Anche i duplicati già presenti nel database (incluse posizioni non visibili tra le ultime 100) saranno ignorati. Le quantità differenti non sovrascrivono giacenze: usa l'editor per aggiornarle.</p>
               <label className="flex min-w-0 items-start gap-2 text-xs leading-5 text-[#334c3c]">
                 <input type="checkbox" checked={acknowledged} disabled={busy || count === 0}

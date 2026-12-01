@@ -14,6 +14,7 @@ export type StockImportField = (typeof stockImportFields)[number];
 export type StockImportMapping = Partial<Record<StockImportField, number>>;
 export type StockImportKind = "stock" | "incoming" | "production";
 export type StockImportUnit = "t" | "kg" | "m" | "bars" | "pcs";
+export type StockImportNumberLocale = "it" | "en";
 
 export type StockImportDraft = {
   kind: StockImportKind;
@@ -148,15 +149,28 @@ export function normalizeStockImportSheet(values: unknown): string[][] {
   return rows;
 }
 
-function parseQuantity(raw: string): number | null {
+function parseQuantity(raw: string, locale: StockImportNumberLocale = "it"): number | null {
   let value = normalize(raw).replace(/\u00a0/g, "").replace(/ /g, "");
-  if (!/^[0-9.,]+$/.test(value)) return null;
-  const lastDot = value.lastIndexOf("."), lastComma = value.lastIndexOf(",");
-  if (lastDot >= 0 && lastComma >= 0) {
-    const decimal = lastDot > lastComma ? "." : ",";
-    const thousands = decimal === "." ? "," : ".";
-    value = value.split(thousands).join("").replace(decimal, ".");
-  } else value = value.replace(",", ".");
+  if (!/^\d[\d.,]*$/.test(value)) return null;
+  const decimal = locale === "it" ? "," : ".";
+  const grouping = locale === "it" ? "." : ",";
+  const groups = (text: string) => {
+    const parts = text.split(grouping);
+    return parts.length > 1 && /^[1-9]\d{0,2}$/.test(parts[0]) &&
+      parts.slice(1).every((part) => /^\d{3}$/.test(part));
+  };
+  if (value.includes(".") && value.includes(",")) {
+    const split = value.split(decimal);
+    if (split.length !== 2 || !groups(split[0]) || !/^\d{1,3}$/.test(split[1])) return null;
+    value = split[0].split(grouping).join("") + "." + split[1];
+  } else if (value.includes(grouping)) {
+    if (groups(value)) value = value.split(grouping).join("");
+    else if (value.split(grouping).length === 2) value = value.replace(grouping, ".");
+    else return null;
+  } else if (value.includes(decimal)) {
+    if (value.split(decimal).length > 2) return null;
+    value = value.replace(decimal, ".");
+  }
   if (!/^\d+(?:\.\d{1,3})?$/.test(value)) return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 && parsed <= 1000000000 ? parsed : null;
@@ -204,6 +218,7 @@ export function previewStockImport(
   table: readonly string[][],
   mapping: StockImportMapping,
   defaultKind: StockImportKind,
+  numberLocale: StockImportNumberLocale = "it",
 ): StockImportPreview {
   if (table.length < 2 || table.length - 1 > STOCK_IMPORT_MAX_ROWS) {
     throw new Error("Il file deve contenere da 1 a 500 righe.");
@@ -224,7 +239,7 @@ export function previewStockImport(
       return col === undefined || col < 0 ? "" : normalize(cells[col] ?? "");
     };
     const product = cell("product_name");
-    const quantity = parseQuantity(cell("quantity"));
+    const quantity = parseQuantity(cell("quantity"), numberLocale);
     const unit = parseUnit(cell("unit"));
     const kind = mapping.kind === undefined ? defaultKind : parseKind(cell("kind"));
     const errors: string[] = [];
