@@ -54,7 +54,7 @@ export function CertificationVerificationBadge({ status }: { status: string }) {
   return <span data-testid="company-certification-verification" data-verification-status={status} className={badgeClass + " " + tone}>{display.label}</span>;
 }
 
-export function CompanyMarkets({ state }: { state: MarketState }) {
+export function CompanyMarkets({ state, emptyMessage }: { state: MarketState; emptyMessage?: string }) {
   return (
     <section aria-label="Settori serviti" data-testid="company-markets-overview" className={panelClass}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -67,7 +67,7 @@ export function CompanyMarkets({ state }: { state: MarketState }) {
       </div>
       {state.markets.length === 0 ? (
         <div data-testid="company-markets-empty" className="rounded-xl border border-[#dce2df] bg-white p-4 text-sm leading-6 text-[#43524c]">
-          Nessun settore registrato. Aggiungi i settori nei quali opera la tua azienda per descrivere il suo posizionamento industriale.
+          {emptyMessage ?? "Nessun settore registrato. Aggiungi i settori nei quali opera la tua azienda per descrivere il suo posizionamento industriale."}
         </div>
       ) : (
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
