@@ -101,9 +101,13 @@ function relationSource(product: Relation) {
   return "Curato dalla piattaforma";
 }
 
-export function CompanyProductCatalog({ state, relationshipLabels }: { state: CatalogState; relationshipLabels: Record<string, string> }) {
-  const families = new Set(state.products.map((product) => product.key));
-  const empty = state.products.length === 0;
+export function CompanyProductCatalog({ state, relationshipLabels, products = state.products }: {
+  state: CatalogState;
+  relationshipLabels: Record<string, string>;
+  products?: CatalogState["products"];
+}) {
+  const families = new Set(products.map((product) => product.key));
+  const empty = products.length === 0;
   const examples = ["tubes_pipes", "hollow_sections", "plates", "beams_sections"]
     .flatMap((key) => state.taxonomy.products.filter((family) => family.key === key));
   return (
@@ -111,8 +115,8 @@ export function CompanyProductCatalog({ state, relationshipLabels }: { state: Ca
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#1a5144]">Identità industriale</p>
-          <h3 className="mt-1 text-lg font-semibold text-[#1d2824]">Il tuo catalogo prodotti</h3>
-          <p className="mt-1 text-sm text-[#52645b]">{families.size} famiglie associate · {state.products.length} relazioni industriali</p>
+          <h3 className="mt-1 text-base font-semibold text-[#1d2824]">Il tuo catalogo prodotti</h3>
+          <p className="mt-1 text-sm text-[#52645b]">{families.size} famiglie associate · {products.length} relazioni industriali</p>
         </div>
         <a href="#products-add" className="inline-flex min-h-11 items-center rounded-xl bg-[#1a5144] px-4 text-sm font-semibold text-white hover:bg-[#226657] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a5144]">Aggiungi famiglia</a>
       </div>
@@ -135,15 +139,15 @@ export function CompanyProductCatalog({ state, relationshipLabels }: { state: Ca
         </div>
       ) : (
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="company-product-cards">
-          {state.products.map((product) => {
+          {products.map((product) => {
             const facility = state.facilities.find((item) => item.id === product.facility_id);
             const standards = state.technical_scope.standard_scopes.filter((scope) => scope.company_product_id === product.id).length;
             const grades = state.technical_scope.grade_scopes.filter((scope) => scope.company_product_id === product.id).length;
             const dimensions = state.technical_scope.dimension_scopes.filter((scope) => scope.company_product_id === product.id).length;
             return (
               <article key={product.id} data-testid="company-product-card" data-product-key={product.key} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[#dce2df] bg-white">
-                <div className="h-28 bg-[#edf4f0] px-4 py-2"><IndustrialFamilyMark familyKey={product.key}/></div>
-                <div className="flex flex-1 flex-col gap-3 p-3">
+                <div className="h-20 bg-[#edf4f0] px-4 py-1"><IndustrialFamilyMark familyKey={product.key}/></div>
+                <div className="flex flex-1 flex-col gap-2 p-3">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-[#1a5144]">{relationshipLabels[product.relationship_type] ?? product.relationship_type}</p>
                     <h4 className="mt-1 break-words text-base font-semibold text-[#1d2824]">{product.name}</h4>
@@ -155,7 +159,7 @@ export function CompanyProductCatalog({ state, relationshipLabels }: { state: Ca
                       <div key={label} className="min-w-0"><dt className="text-[11px] text-[#52645b]">{label}</dt><dd className="mt-0.5 font-semibold tabular-nums text-[#1d2824]">{count}</dd></div>
                     ))}
                   </dl>
-                  <a href={"#products-item-" + product.id} className="mt-auto inline-flex min-h-11 items-center justify-center rounded-xl border border-[#c5d5ce] px-2 text-center text-xs font-semibold text-[#1a5144] hover:bg-[#edf4f0] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a5144]">Gestisci specifiche <span aria-hidden="true" className="ml-1">→</span></a>
+                  <a href={"#products-item-" + product.id} className="mt-auto inline-flex min-h-11 items-center justify-center rounded-lg border border-[#c5d5ce] px-2 text-center text-xs sm:min-h-9 font-semibold text-[#1a5144] hover:bg-[#edf4f0] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a5144]">Gestisci specifiche <span aria-hidden="true" className="ml-1">→</span></a>
                 </div>
               </article>
             );
