@@ -152,7 +152,8 @@ test("D.3 UI and server action use existing managed Stock auth and private write
   assert.match(component, /stock-import-errors/);
   assert.match(component, /previewStockImport/);
   assert.match(component, /type="checkbox" checked=\{acknowledged\}/);
-  assert.match(component, /Importa .* bozze private/);
+  assert.match(component, /count === 1 \? " bozza privata" : " bozze private"/);
+  assert.match(component, /count === 1 \? "riga valida" : "righe valide"/);
   assert.match(manager, /<CompanyStockImport/);
   assert.match(manager, /id="stock"/);
   assert.match(actions, /await requireWorkspaceAdmin\(\)/);

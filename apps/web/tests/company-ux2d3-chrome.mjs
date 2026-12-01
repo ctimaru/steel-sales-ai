@@ -107,16 +107,16 @@ try {
         product+";18,500;t;magazzino;EN 10219;S355J2H;100x100x6;Brescia\n"+
         "D3 invalid;0;t;stock;;;;\n";
       await panel.getByTestId("stock-import-file").setInputFiles({name:"synthetic.csv",mimeType:"text/csv",buffer:Buffer.from(csv)});
-      await panel.getByTestId("stock-import-counts").getByText("1 righe valide").waitFor({state:"visible"});
-      assert.match(await panel.getByTestId("stock-import-counts").innerText(),/1 con errori/);
-      assert.match(await panel.getByTestId("stock-import-counts").innerText(),/1 duplicate/);
+      await panel.getByTestId("stock-import-counts").getByText("1 riga valida").waitFor({state:"visible"});
+      assert.match(await panel.getByTestId("stock-import-counts").innerText(),/1 riga con errori/);
+      assert.match(await panel.getByTestId("stock-import-counts").innerText(),/1 riga duplicata nel file/);
       assert.equal(await panel.getByTestId("stock-import-confirm").isDisabled(),true,"explicit consent required");
       const widths=await page.evaluate(()=>({viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
       assert.ok(widths.scroll<=widths.viewport+1,"D.3 horizontal overflow "+width+": "+JSON.stringify(widths));
       await page.screenshot({path:path.join(output,"company-ux2d3-import-"+width+".png"),fullPage:true,animations:"disabled",caret:"initial"});
       await panel.locator('input[type="checkbox"]').check();
       await panel.getByTestId("stock-import-confirm").click();
-      await manager.getByTestId("stock-feedback").getByText(/1 bozze private create/).waitFor({state:"visible",timeout:40000});
+      await manager.getByTestId("stock-feedback").getByText(/1 bozza privata creata/).waitFor({state:"visible",timeout:40000});
       const imported=(await rpcRows()).filter(x=>x.product_name===product);
       assert.equal(imported.length,1,"only the validated unique CSV row is saved");
       assert.equal(imported[0].publication_status,"draft");
@@ -125,7 +125,7 @@ try {
 
       // Re-uploading after an uncertain network response must not make duplicates.
       await panel.getByTestId("stock-import-file").setInputFiles({name:"repeat.csv",mimeType:"text/csv",buffer:Buffer.from(csv)});
-      await panel.getByTestId("stock-import-counts").getByText("1 righe valide").waitFor({state:"visible"});
+      await panel.getByTestId("stock-import-counts").getByText("1 riga valida").waitFor({state:"visible"});
       await panel.locator('input[type="checkbox"]').check();
       await panel.getByTestId("stock-import-confirm").click();
       await manager.getByTestId("stock-feedback").getByText(/0 bozze private create/).waitFor({state:"visible",timeout:40000});
@@ -138,10 +138,10 @@ try {
           mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
           buffer:xlsxFile(excelProduct)
         });
-        await panel.getByTestId("stock-import-counts").getByText("1 righe valide").waitFor({state:"visible",timeout:25000});
+        await panel.getByTestId("stock-import-counts").getByText("1 riga valida").waitFor({state:"visible",timeout:25000});
         await panel.locator('input[type="checkbox"]').check();
         await panel.getByTestId("stock-import-confirm").click();
-        await manager.getByTestId("stock-feedback").getByText(/1 bozze private create/).waitFor({state:"visible",timeout:40000});
+        await manager.getByTestId("stock-feedback").getByText(/1 bozza privata creata/).waitFor({state:"visible",timeout:40000});
         assert.equal((await rpcRows()).filter(x=>x.product_name===excelProduct&&x.publication_status==="draft").length,1);
       }
       await panel.getByRole("button",{name:"Chiudi"}).click();

@@ -802,7 +802,8 @@ export async function saveCompanyStockImport(
     if (created > 0) revalidateManagedProfile(companyId);
     return {
       status: "saved", created, skipped,
-      message: created + " bozze private importate; " + skipped + " duplicati già presenti ignorati.",
+      message: created + " " + (created === 1 ? "bozza privata importata" : "bozze private importate") + "; " +
+        skipped + " " + (skipped === 1 ? "duplicato già presente ignorato" : "duplicati già presenti ignorati") + ".",
     };
   } catch {
     return fail(uncertain);

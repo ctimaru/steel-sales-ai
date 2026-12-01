@@ -110,7 +110,7 @@ export function CompanyStockImport({ companyId, onSaved, onCancel }: {
           setResultMessage(
             "Importazione interrotta al lotto " + (Math.floor(offset / STOCK_IMPORT_BATCH_ROWS) + 1) +
             ". " + outcome.message + " Confermate fino a ora: " + created +
-            " bozze private. Prima di riprovare controlla le disponibilità aggiornate."
+            " " + (created === 1 ? "bozza privata" : "bozze private") + ". Prima di riprovare controlla le disponibilità aggiornate."
           );
           setAcknowledged(false);
           statusRef.current?.focus();
@@ -120,8 +120,10 @@ export function CompanyStockImport({ companyId, onSaved, onCancel }: {
         skipped += outcome.skipped;
         setProgress(Math.min(offset + batch.length, rows.length));
       }
-      const message = "Importazione conclusa: " + created + " bozze private create, " +
-        skipped + " duplicati già presenti ignorati. Nessuna posizione pubblicata.";
+      const message = "Importazione conclusa: " + created + " " +
+        (created === 1 ? "bozza privata creata" : "bozze private create") + ", " + skipped + " " +
+        (skipped === 1 ? "duplicato già presente ignorato" : "duplicati già presenti ignorati") +
+        ". Nessuna posizione pubblicata.";
       setResultMessage(message);
       setAcknowledged(false);
       setTable(null);
@@ -210,9 +212,9 @@ export function CompanyStockImport({ companyId, onSaved, onCancel }: {
           {preview.value ? (
             <>
               <div data-testid="stock-import-counts" className="flex flex-wrap gap-2 text-xs">
-                <span className="rounded-lg bg-[#e6f4ea] px-2 py-1 font-semibold text-[#175640]">{count} righe valide</span>
-                <span className="rounded-lg bg-[#fff4e3] px-2 py-1 text-[#806127]">{preview.value.invalid} con errori</span>
-                <span className="rounded-lg bg-[#e9edf0] px-2 py-1 text-[#53636a]">{preview.value.duplicate} duplicate nel file</span>
+                <span className="rounded-lg bg-[#e6f4ea] px-2 py-1 font-semibold text-[#175640]">{count} {count === 1 ? "riga valida" : "righe valide"}</span>
+                <span className="rounded-lg bg-[#fff4e3] px-2 py-1 text-[#806127]">{preview.value.invalid} {preview.value.invalid === 1 ? "riga con errori" : "righe con errori"}</span>
+                <span className="rounded-lg bg-[#e9edf0] px-2 py-1 text-[#53636a]">{preview.value.duplicate} {preview.value.duplicate === 1 ? "riga duplicata nel file" : "righe duplicate nel file"}</span>
               </div>
               <div className="max-w-full overflow-x-auto rounded-lg border border-[#d9e3dd] bg-white">
                 <table data-testid="stock-import-preview" className="w-full min-w-[380px] text-left text-xs">
@@ -230,7 +232,7 @@ export function CompanyStockImport({ companyId, onSaved, onCancel }: {
               {preview.value.rows.length > 15 ? <p className="text-[11px] text-[#52665a]">Anteprima: prime 15 righe su {preview.value.rows.length}. Il conteggio considera l'intero file.</p> : null}
               {preview.value.invalid > 0 ? (
                 <details data-testid="stock-import-errors" className="rounded-lg border border-amber-200 bg-white p-3 text-xs">
-                  <summary className="min-h-9 cursor-pointer font-semibold text-amber-900">Esamina {preview.value.invalid} righe da correggere nel file</summary>
+                  <summary className="min-h-9 cursor-pointer font-semibold text-amber-900">Esamina {preview.value.invalid} {preview.value.invalid === 1 ? "riga da correggere" : "righe da correggere"} nel file</summary>
                   <ul className="mt-2 space-y-1">
                     {preview.value.rows.filter((row) => row.state === "error").slice(0, 20).map((row) => (
                       <li key={row.line} className="break-words text-[#785c26]">Riga {row.line}: {row.description || "prodotto assente"} — {row.message}</li>
@@ -243,11 +245,11 @@ export function CompanyStockImport({ companyId, onSaved, onCancel }: {
               <label className="flex min-w-0 items-start gap-2 text-xs leading-5 text-[#334c3c]">
                 <input type="checkbox" checked={acknowledged} disabled={busy || count === 0}
                   onChange={(e) => setAcknowledged(e.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-[#1a5144]" />
-                <span>Confermo di rappresentare l'azienda e di voler salvare <strong>{count} righe valide come bozze private</strong>. Le {preview.value.invalid + preview.value.duplicate} righe con errori o duplicate nel file saranno escluse. Nessuna pubblicazione automatica.</span>
+                <span>Confermo di rappresentare l'azienda e di voler salvare <strong>{count} {count === 1 ? "riga valida come bozza privata" : "righe valide come bozze private"}</strong>. {preview.value.invalid + preview.value.duplicate > 0 ? (preview.value.invalid + preview.value.duplicate === 1 ? "Una riga non valida o duplicata sarà esclusa." : (preview.value.invalid + preview.value.duplicate) + " righe non valide o duplicate saranno escluse.") : "Nessuna riga esclusa."} Nessuna pubblicazione automatica.</span>
               </label>
               <div className="flex flex-wrap items-center gap-2">
                 <button data-testid="stock-import-confirm" type="button" onClick={() => void confirmImport()} disabled={busy || !acknowledged || count === 0} className={primaryClass}>
-                  {busy ? "Importazione in corso…" : "Importa " + count + " bozze private"}
+                  {busy ? "Importazione in corso…" : "Importa " + count + (count === 1 ? " bozza privata" : " bozze private")}
                 </button>
                 {busy ? <span role="status" className="text-xs text-[#52665a]">Verificate {progress} / {count} righe, in lotti di 50</span> : null}
               </div>
