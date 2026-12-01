@@ -291,7 +291,9 @@ export function validStockImportDraft(value: unknown): value is StockImportDraft
   if (kind !== row.kind || unit !== row.unit ||
       typeof row.product_name !== "string" || normalize(row.product_name) !== row.product_name ||
       row.product_name.length < 2 || row.product_name.length > 180 ||
-      typeof row.quantity !== "number" || parseQuantity(String(row.quantity)) !== row.quantity) return false;
+      typeof row.quantity !== "number" || !Number.isFinite(row.quantity) ||
+      row.quantity <= 0 || row.quantity > 1000000000 ||
+      !/^\d+(?:\.\d{1,3})?$/.test(String(row.quantity))) return false;
   for (const [field, max] of [["standard",90],["grade",90],["dimensions",160],["location",180]] as const) {
     const v = row[field];
     if (v !== null && (typeof v !== "string" || normalize(v) !== v || v.length > max)) return false;

@@ -66,6 +66,7 @@ export function CompanyStockImport({ companyId, onSaved, onCancel }: {
     }
     const csv = /\.csv$/i.test(file.name);
     const xlsx = /\.xlsx$/i.test(file.name);
+    setNumberLocale(xlsx ? "en" : "it"); // Native XLSX numbers use a dot; CSV defaults to Italian notation.
     if (!csv && !xlsx) {
       setFileError("Seleziona un file .csv o .xlsx. I vecchi .xls non sono supportati.");
       return;

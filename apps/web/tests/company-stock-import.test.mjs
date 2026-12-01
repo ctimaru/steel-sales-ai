@@ -67,6 +67,10 @@ test("D.3 explicit number format prevents silent 1.250 vs 1,250 misinterpretatio
   const english = previewStockImport([headers, values[0], values[1]], mapping, "stock", "en");
   assert.deepEqual(english.ready.map(x => x.quantity), [1.25, 1250]);
   assert.equal(italian.invalid, 0);
+  assert.ok(validStockImportDraft(italian.ready[1]), "1,250 locale IT is a valid 1.25 draft");
+  const threeDecimals = previewStockImport([headers, ["Tubo esatto", "1,234", "t", "stock", "", "", "", "", ""]], mapping, "stock", "it").ready[0];
+  assert.equal(threeDecimals.quantity, 1.234);
+  assert.ok(validStockImportDraft(threeDecimals), "server numeric validation must not reinterpret a normalized decimal as thousands");
 });
 
 test("D.3 duplicate uploaded rows are skipped even when their quantity changes", () => {
@@ -111,6 +115,10 @@ test("D.3 Excel dates are normalized and invalid workbooks are rejected", () => 
   const rows = normalizeStockImportSheet([headers, ["Tubo", 5, "bars", "arrivo", "", "", "", "", new Date("2026-12-31T00:00:00Z")]]);
   assert.equal(rows[1][8], "2026-12-31");
   assert.equal(previewStockImport(rows, mapping, "stock").ready[0].available_on, "2026-12-31");
+  const numericExcel = normalizeStockImportSheet([headers, ["Tubo XLSX", 1.234, "t", "stock", "", "", "", "", ""]]);
+  const importedExcel = previewStockImport(numericExcel, mapping, "stock", "en").ready[0];
+  assert.equal(importedExcel.quantity, 1.234);
+  assert.ok(validStockImportDraft(importedExcel));
   assert.throws(() => normalizeStockImportSheet([headers]), /intestazioni/);
 });
 
