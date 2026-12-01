@@ -334,7 +334,7 @@ export default async function ManagedNetworkProfilePage({
 
       <CompanyProfileVisibility publicationStatus={publicationStatus} audience={profileAccess.audience} />
 
-      <CompanyWorkspaceNavigation panels={{
+      <CompanyWorkspaceNavigation primaryIndustrialRole={state.roles.find((role) => role.is_primary)?.key} panels={{
         summary,
         overview: (
           <section className="space-y-5 rounded-3xl border border-[#dce2df] bg-white p-4 sm:p-8">
