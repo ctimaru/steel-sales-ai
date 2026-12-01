@@ -169,7 +169,7 @@ BEGIN
       GROUP BY v.candidate_id,v.source_run_id,v.company_id,v.source_domain
       -- Do not silently pick one of several plants or an ambiguous address.
       HAVING count(DISTINCT v.istat_code)=1
-    )
+    ),
     -- Never let duplicate promoted candidate rows consume two slots or
     -- present one company twice in dry-run.
     distinct_company AS (
