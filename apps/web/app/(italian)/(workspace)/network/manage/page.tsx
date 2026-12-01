@@ -259,9 +259,15 @@ export default async function ManagedNetworkProfilePage({
   ];
 
   const editorPriorities = getCompanyEditorPriorities(state.roles);
-  const editorProducts = prioritizeCompanyEditorItems(state.products, editorPriorities.productRelationships, (item) => item.relationship_type);
-  const editorFacilities = prioritizeCompanyEditorItems(state.facilities, editorPriorities.facilityTypes, (item) => item.facility_type);
-  const editorContacts = prioritizeCompanyEditorItems(state.contacts, editorPriorities.contactTypes, (item) => item.contact_type);
+  const editorProducts = editorPriorities.primaryRole
+    ? prioritizeCompanyEditorItems(state.products, editorPriorities.productRelationships, (item) => item.relationship_type)
+    : state.products;
+  const editorFacilities = editorPriorities.primaryRole
+    ? prioritizeCompanyEditorItems(state.facilities, editorPriorities.facilityTypes, (item) => item.facility_type)
+    : state.facilities;
+  const editorContacts = editorPriorities.primaryRole
+    ? prioritizeCompanyEditorItems(state.contacts, editorPriorities.contactTypes, (item) => item.contact_type)
+    : state.contacts;
   const catalogueEditor = (
     <CompanyCatalogueWorkspace
       key={"catalogues:" + context.organizationId + ":" + companyId}
