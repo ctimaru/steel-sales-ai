@@ -1,8 +1,8 @@
-"""GEO3.C: one targeted contract check for priority publication with fairness."""
+"""GEO3.C: priority publication security and fairness contract."""
 from pathlib import Path
 
 MIGRATION=(Path(__file__).resolve().parents[3] / "supabase" / "migrations" /
-    "20261201154000_net_geo3c_priority_official_cycle.sql").read_text()
+    "20261201153632_net_geo3c_priority_official_cycle.sql").read_text()
 
 
 def test_priority_scheduler_preserves_security_bounds_and_fairness():
