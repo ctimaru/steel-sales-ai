@@ -11,6 +11,7 @@ import { CompanyMarkets, CompanyCertifications, CertificationVerificationBadge, 
 import { NetworkInventoryManager } from "@/components/network-inventory-manager";
 import { getManagedNetworkInventory } from "@/lib/network-stock";
 import { buildCompanyRoleOverview } from "@/lib/company-role-overview";
+import { getCompanyEditorPriorities, prioritizeCompanyEditorItems } from "@/lib/company-role-editor-priority";
 import { redirect } from "next/navigation";
 
 import {
@@ -67,6 +68,15 @@ const relationshipLabels: Record<string, string> = {
   stocks: "Tiene a stock",
   processes: "Lavora / trasforma",
   uses: "Utilizza",
+};
+
+const contactTypeLabels: Record<string, string> = {
+  general: "Generale",
+  sales: "Commerciale",
+  purchasing: "Acquisti",
+  technical: "Tecnico",
+  quality: "Qualità",
+  logistics: "Logistica",
 };
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
@@ -247,6 +257,17 @@ export default async function ManagedNetworkProfilePage({
     { label: "Certificazioni", id: "certifications", done: completeness.certifications },
     { label: "Disponibilità alle richieste", id: "inquiries", done: completeness.inquiry_readiness },
   ];
+
+  const editorPriorities = getCompanyEditorPriorities(state.roles);
+  const editorProducts = prioritizeCompanyEditorItems(state.products, editorPriorities.productRelationships, (item) => item.relationship_type);
+  const editorFacilities = prioritizeCompanyEditorItems(state.facilities, editorPriorities.facilityTypes, (item) => item.facility_type);
+  const editorContacts = prioritizeCompanyEditorItems(state.contacts, editorPriorities.contactTypes, (item) => item.contact_type);
+  const catalogueEditor = (
+    <CompanyCatalogueWorkspace
+      key={"catalogues:" + context.organizationId + ":" + companyId}
+      companyId={companyId} companyName={companyName}
+    />
+  );
 
   const roleOverview = buildCompanyRoleOverview({
     roles: state.roles,
@@ -583,14 +604,11 @@ export default async function ManagedNetworkProfilePage({
           companyId={companyId} kind="product" review={enrichmentReview} state={state}
           action={decideManagedCompanyIndustrialData}
         />
-        <CompanyProductCatalog state={state} relationshipLabels={relationshipLabels} />
-        <CompanyCatalogueWorkspace
-          key={"catalogues:" + context.organizationId + ":" + companyId}
-          companyId={companyId} companyName={companyName}
-        />
+        <CompanyProductCatalog state={state} relationshipLabels={relationshipLabels} products={editorProducts} />
+        {editorPriorities.catalogueFirst ? catalogueEditor : null}
 
         <div className="space-y-4">
-          {state.products.map((product) => {
+          {editorProducts.map((product) => {
             const facility = state.facilities.find((item) => item.id === product.facility_id);
             const productStandards = state.technical_scope.standard_scopes.filter(
               (scope) => scope.company_product_id === product.id,
@@ -854,8 +872,8 @@ export default async function ManagedNetworkProfilePage({
           </div>
           <div>
             <FieldLabel>Relazione</FieldLabel>
-            <select name="relationship_type" required className={inputClass} defaultValue="distributes">
-              {Object.entries(relationshipLabels).map(([key, label]) => (
+            <select name="relationship_type" required className={inputClass} defaultValue={editorPriorities.newProductRelationship}>
+              {prioritizeCompanyEditorItems(Object.entries(relationshipLabels), editorPriorities.productRelationships, ([key]) => key).map(([key, label]) => (
                 <option key={key} value={key}>{label}</option>
               ))}
             </select>
@@ -864,13 +882,14 @@ export default async function ManagedNetworkProfilePage({
             <FieldLabel>Sede opzionale</FieldLabel>
             <select name="facility_id" className={inputClass}>
               <option value="">Intera azienda</option>
-              {state.facilities.map((facility) => (
+              {editorFacilities.map((facility) => (
                 <option key={facility.id} value={facility.id}>{facility.name}</option>
               ))}
             </select>
           </div>
           <button className={primaryButton}>Aggiungi prodotto</button>
         </form>
+        {!editorPriorities.catalogueFirst ? catalogueEditor : null}
       </section>
         ),
         facilities: (
@@ -887,10 +906,10 @@ export default async function ManagedNetworkProfilePage({
           companyId={companyId} kind="capability" review={enrichmentReview} state={state}
           action={decideManagedCompanyIndustrialData}
         />
-        <CompanyIndustrialFootprint state={state} />
+        <CompanyIndustrialFootprint state={state} facilities={editorFacilities} />
 
         <div className="space-y-4">
-          {state.facilities.map((facility) => {
+          {editorFacilities.map((facility) => {
             const locked = facility.verification_status !== "unverified";
             return (
               <article key={facility.id} id={"facilities-item-" + facility.id} tabIndex={-1} className="min-w-0 scroll-mt-28 rounded-2xl border border-[#dfe7f1] bg-[#fafbfa] p-3 outline-offset-2 sm:p-5">
@@ -987,7 +1006,7 @@ export default async function ManagedNetworkProfilePage({
           <form action={upsertManagedFacility} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <input type="hidden" name="network_company_id" value={companyId} />
             <div><FieldLabel>Nome sede</FieldLabel><input name="name" required placeholder="Es. Stabilimento Torino" className={inputClass} /></div>
-            <div><FieldLabel>Tipo</FieldLabel><input name="facility_type" required placeholder="plant / warehouse / office" className={inputClass} /></div>
+            <div><FieldLabel>Tipo</FieldLabel><input name="facility_type" required list="company-facility-types" placeholder={editorPriorities.facilityTypes.join(" / ")} className={inputClass} /><datalist id="company-facility-types">{editorPriorities.facilityTypes.map((type) => <option key={type} value={type} />)}</datalist></div>
             <div><FieldLabel>Indirizzo</FieldLabel><input name="address_line_1" className={inputClass} /></div>
             <div><FieldLabel>Indirizzo 2</FieldLabel><input name="address_line_2" className={inputClass} /></div>
             <div><FieldLabel>CAP</FieldLabel><input name="postal_code" className={inputClass} /></div>
@@ -1171,7 +1190,7 @@ export default async function ManagedNetworkProfilePage({
         />
 
         <div className="space-y-4">
-          {state.contacts.map((contact) => {
+          {editorContacts.map((contact) => {
             const visibility = companyContactPublication(contact.publication_status);
             const editable =
               contact.ownership_type === "company_managed" &&
@@ -1216,12 +1235,9 @@ export default async function ManagedNetworkProfilePage({
                     <div>
                       <FieldLabel>Tipo</FieldLabel>
                       <select name="contact_type" defaultValue={contact.contact_type} required className={inputClass}>
-                        <option value="general">Generale</option>
-                        <option value="sales">Commerciale</option>
-                        <option value="purchasing">Acquisti</option>
-                        <option value="technical">Tecnico</option>
-                        <option value="quality">Qualità</option>
-                        <option value="logistics">Logistica</option>
+                        {prioritizeCompanyEditorItems(Object.entries(contactTypeLabels), editorPriorities.contactTypes, ([key]) => key).map(([key, label]) => (
+                          <option key={key} value={key}>{label}</option>
+                        ))}
                       </select>
                     </div>
                     <div><FieldLabel>Nome / reparto</FieldLabel><input name="display_name" defaultValue={contact.display_name ?? ""} maxLength={200} className={inputClass} /></div>
@@ -1276,13 +1292,10 @@ export default async function ManagedNetworkProfilePage({
             <input type="hidden" name="network_company_id" value={companyId} />
             <div>
               <FieldLabel>Tipo</FieldLabel>
-              <select name="contact_type" defaultValue="general" required className={inputClass}>
-                <option value="general">Generale</option>
-                <option value="sales">Commerciale</option>
-                <option value="purchasing">Acquisti</option>
-                <option value="technical">Tecnico</option>
-                <option value="quality">Qualità</option>
-                <option value="logistics">Logistica</option>
+              <select name="contact_type" defaultValue={editorPriorities.newContactType} required className={inputClass}>
+                {prioritizeCompanyEditorItems(Object.entries(contactTypeLabels), editorPriorities.contactTypes, ([key]) => key).map(([key, label]) => (
+                  <option key={key} value={key}>{label}</option>
+                ))}
               </select>
             </div>
             <div><FieldLabel>Nome / reparto</FieldLabel><input name="display_name" maxLength={200} placeholder="Es. Ufficio commerciale" className={inputClass} /></div>
