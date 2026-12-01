@@ -101,7 +101,7 @@ function SectionHeader({
   return (
     <div id={id} className="uxf2-section-header scroll-mt-28">
       <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#1a5144]">{eyebrow}</p>
-      <h2 className="mt-1 text-xl font-semibold text-[#1d2824]">{title}</h2>
+      <h2 className="mt-1 text-base font-semibold leading-6 text-[#1d2824] sm:text-lg">{title}</h2>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-[#66736e]">{description}</p>
     </div>
   );
@@ -615,7 +615,7 @@ export default async function ManagedNetworkProfilePage({
                 {activity.roleName} · {relationshipLabels[activity.relationship]}{activity.isPrimary ? " (principale)" : ""}
               </span>
             ))}
-            <span className="text-[11px]">Un solo catalogo: scegli la relazione nel <a href="#products-add" className="font-semibold text-[#1a5144] underline underline-offset-2">modulo prodotto</a> per registrare anche le attività secondarie.</span>
+            <span className="text-[11px]">Un solo modulo: scegli la relazione nel <a href="#products-add" className="font-semibold text-[#1a5144] underline underline-offset-2">modulo prodotto</a> per registrare anche le attività secondarie.</span>
           </div>
         ) : null}
         <CompanyIndustrialAssistant
