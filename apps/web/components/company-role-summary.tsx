@@ -28,7 +28,7 @@ export function CompanyRoleSummary({ overview }: { overview: CompanyRoleOverview
         </div>
         <a
           href="#positioning"
-          className="inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[#d7dfdb] px-2.5 py-1.5 text-xs font-semibold text-[#1a5144] hover:bg-[#f3f6f4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a5144]"
+          className="inline-flex min-h-11 sm:min-h-9 shrink-0 items-center rounded-lg border border-[#d7dfdb] px-2.5 py-1.5 text-xs font-semibold text-[#1a5144] hover:bg-[#f3f6f4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a5144]"
         >
           Modifica ruolo
         </a>
@@ -59,7 +59,7 @@ export function CompanyRoleSummary({ overview }: { overview: CompanyRoleOverview
             <a
               key={item.href}
               href={item.href}
-              className="inline-flex min-h-9 max-w-full items-center rounded-lg border border-[#cfddd5] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1a5144] hover:bg-[#edf5f1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a5144]"
+              className="inline-flex min-h-11 sm:min-h-9 max-w-full items-center rounded-lg border border-[#cfddd5] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1a5144] hover:bg-[#edf5f1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a5144]"
             >
               {item.label}
             </a>
