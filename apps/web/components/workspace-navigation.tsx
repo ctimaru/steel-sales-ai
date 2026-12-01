@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { NetworkWorkspaceLink } from "@/components/network-directory-return";
 import { NetworkSavedCountBadge } from "@/components/network-save-feedback";
 import { appRoutes } from "@/lib/routes";
 import {
@@ -295,7 +296,7 @@ function ContextLink({
   savedCount?: number | null;
 }) {
   return (
-    <Link
+    <NetworkWorkspaceLink
       href={item.href}
       aria-current={selected ? "page" : undefined}
       className={[
@@ -307,7 +308,7 @@ function ContextLink({
     >
       {item.label}
       {item.contextKey === "network:saved" && savedCount !== undefined ? <NetworkSavedCountBadge initial={savedCount} /> : null}
-    </Link>
+    </NetworkWorkspaceLink>
   );
 }
 

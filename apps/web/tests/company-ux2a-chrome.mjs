@@ -303,6 +303,33 @@ try {
         consoleIssues.push(diagnostic);
         console.error("COMPANY-UX2.A BROWSER DIAGNOSTIC " + new URL(page.url()).pathname + "\n" + diagnostic);
       });
+      if (!populated && (width === 1440 || width === 390)) {
+        const searchPath = "/network?country=IT&np=2#network-results";
+        await page.goto(base + searchPath);
+        const row = page.getByTestId("network-compact-company-row").first();
+        await row.waitFor();
+        await row.evaluate(element => element.scrollIntoView({ block: "center" }));
+        const top = await page.evaluate(() => window.scrollY);
+        assert.ok(top > 0, "Start with a scrolled directory");
+        const rowId = await row.getAttribute("id");
+        const offset = await row.evaluate(element => element.getBoundingClientRect().top);
+        await page.evaluate(() => { window.networkDirectoryProbe = true; });
+        const tabs = page.getByRole("navigation", { name: "Sezioni workspace" });
+        await tabs.getByRole("link", { name: "Il mio profilo" }).click();
+        await page.getByTestId("company-workspace").waitFor();
+        assert.equal(new URL(page.url()).pathname, "/network/manage");
+        assert.equal(await tabs.getByRole("link", { name: "Il mio profilo" }).getAttribute("aria-current"), "page");
+        const directory = tabs.getByRole("link", { name: "Cerca aziende" });
+        assert.equal(await directory.getAttribute("href"), searchPath);
+        if (width === 1440) await directory.click();
+        else await page.goBack();
+        await page.waitForURL(base + searchPath);
+        await page.waitForFunction(({ rowId, offset }) => {
+          const restored = document.getElementById(rowId);
+          return restored && Math.abs(restored.getBoundingClientRect().top - offset) <= 2;
+        }, { rowId, offset });
+        assert.equal(await page.evaluate(() => window.networkDirectoryProbe), true, "Navigation preserves the document");
+      }
       const response = await page.goto(base + "/company/profile", { waitUntil: "domcontentloaded", timeout: 90000 });
       assert.equal(response?.status(), 200);
       const workspace = page.getByTestId("company-workspace");

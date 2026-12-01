@@ -1,3 +1,4 @@
+import { RestoreNetworkDirectoryScroll } from "@/components/network-directory-return";
 import {NetworkCompactExperience} from "@/components/network-compact-experience";
 import {getCompactNetworkPage,normalizeCompactGeoFilters} from "@/lib/network-compact-directory";
 import {getEuropeRegionCoverage} from "@/lib/network-europe-regional";
@@ -84,9 +85,7 @@ function compactList(items: { name: string }[], limit = 2) {
   return items.slice(0, limit);
 }
 
-export default async function NetworkDirectoryPage({
-  searchParams,
-}: {
+type NetworkDirectoryProps = {
   searchParams: Promise<{
     q?: string;
     role?: string;
@@ -110,7 +109,18 @@ export default async function NetworkDirectoryPage({
     std?: string; grade?: string; shape?: string; od?: string; wt?: string; side?: string;
     side2?: string; stock?: string;
   }>;
-}) {
+};
+
+export default function NetworkDirectoryPage(props: NetworkDirectoryProps) {
+  return (
+    <>
+      <DirectoryResults {...props} />
+      <RestoreNetworkDirectoryScroll />
+    </>
+  );
+}
+
+async function DirectoryResults({ searchParams }: NetworkDirectoryProps) {
   if (!isNetworkFrontendEnabled()) redirect("/dashboard");
 
   const context = await getWorkspaceContext();

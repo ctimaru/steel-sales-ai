@@ -153,7 +153,7 @@ function CompactCompanyRow({company,capabilities=[],specMatch,status,selectable,
   // stretched name link; Connetti and source links sit above the overlay.
   const tone=(role&&roleTone[role.key])||neutralTone;
   return <article className={"group relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-[#edf2ef] px-3 py-3.5 transition-colors last:border-b-0 hover:bg-[#f5faf7] sm:px-4 "+"has-[[aria-pressed=true]]:bg-[#fffbf2] "+COMPANY_COLUMNS}
-    data-testid="network-compact-company-row">
+    id={"directory-company-" + company.id} data-testid="network-compact-company-row">
     <div className="flex min-w-0 items-center gap-3">
       {selectable?<input type="checkbox" form="network-rfq-selection" name="supplier" value={company.id}
         aria-label={"Seleziona "+name+" per una RFQ"} className="relative z-10 h-5 w-5 shrink-0 accent-[#175640]"/>:null}

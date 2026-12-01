@@ -4,6 +4,7 @@ import { logout } from "@/app/(workspace)/actions";
 import { ContextSwitchLink } from "@/components/context-switch-link";
 import { WorkspaceCommercialDirectorShell } from "@/components/workspace-commercial-director-shell";
 import { HeaderMenuDismissController } from "@/components/header-menu-dismiss-controller";
+import { NetworkDirectoryReturnProvider } from "@/components/network-directory-return";
 import { NetworkSaveToaster } from "@/components/network-save-feedback";
 import { WorkspaceNotificationBell } from "@/components/workspace-notification-bell";
 import { ProductBrand } from "@/components/product-brand";
@@ -39,7 +40,7 @@ const networkNav: NavItem[] = [
   // NET-UX LOT1B: private list to work on later (founder decision 2 Nov 2026).
   { href: appRoutes.network.saved, label: "Salvate", contextKey: "network:saved" },
   // NET-UX LOT1: the company's own Network profile, previously reachable only from scattered links.
-  { href: appRoutes.network.manage, label: "Il mio profilo", contextKey: "network:profile" },
+  { href: appRoutes.network.manage, label: "Il mio profilo", contextKey: "network:profile", adminOnly: true },
 ];
 
 // RFQ Hub and its historical URLs remain private, directly addressable
@@ -130,7 +131,7 @@ export function AppShell({
   const organizationLabel = workspaceOrganizationLabel(organizationName);
 
   return (
-    <><HeaderMenuDismissController /><div className="min-h-screen bg-[#f2f4f3] pb-[calc(5rem+env(safe-area-inset-bottom))] text-[#1d2824] lg:pb-0">
+    <NetworkDirectoryReturnProvider key={organizationId ?? "demo"}><HeaderMenuDismissController /><div className="min-h-screen bg-[#f2f4f3] pb-[calc(5rem+env(safe-area-inset-bottom))] text-[#1d2824] lg:pb-0">
       <a href="#main-content" className="skip-link">
         Vai al contenuto principale
       </a>
@@ -214,6 +215,6 @@ export function AppShell({
         networkEntitled={networkEntitled || networkFreeEnabled}
         commercialHref={commercialHref}
       />
-    </div></>
+    </div></NetworkDirectoryReturnProvider>
   );
 }

@@ -69,7 +69,6 @@ const nextConfig: NextConfig = {
       },
       { source: "/alerts", destination: "/operations/alerts", permanent: false },
 
-      { source: "/network/manage", destination: "/company/profile", permanent: false },
       { source: "/data-sources", destination: "/company/data-sources", permanent: false },
       { source: "/pilot-analytics", destination: "/company/pilot-analytics", permanent: false },
     ];
