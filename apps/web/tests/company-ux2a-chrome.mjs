@@ -330,13 +330,22 @@ try {
           console.error("Filtered directory entry", page.url(), (await page.locator("main").innerText()).slice(0, 2500), errors);
           throw error;
         }
-        await row.evaluate(element => element.scrollIntoView({ block: "center" }));
+        await row.evaluate(async element => {
+          await document.fonts.ready;
+          element.scrollIntoView({ block: "center", behavior: "instant" });
+          await new Promise(requestAnimationFrame);
+        });
         const top = await page.evaluate(() => window.scrollY);
         assert.ok(top > 0, "Start with a scrolled directory");
         const rowId = await row.getAttribute("id");
         const offset = await row.evaluate(element => element.getBoundingClientRect().top);
         await page.evaluate(() => { window.networkDirectoryProbe = true; });
         const tabs = page.getByRole("navigation", { name: "Sezioni workspace" });
+        await row.evaluate(element => {
+          document.addEventListener("click", () => {
+            window.networkDeparture = { scroll: window.scrollY, row: element.getBoundingClientRect().top };
+          }, { capture: true, once: true });
+        });
         await tabs.getByRole("link", { name: "Il mio profilo" }).click();
         await page.getByTestId("company-workspace").waitFor();
         assert.equal(new URL(page.url()).pathname, "/network/manage");
@@ -346,10 +355,18 @@ try {
         if (width === 1440) await directory.click();
         else await page.goBack();
         await page.waitForURL(base + searchPath);
-        await page.waitForFunction(({ rowId, offset }) => {
-          const restored = document.getElementById(rowId);
-          return restored && Math.abs(restored.getBoundingClientRect().top - offset) <= 2;
-        }, { rowId, offset });
+        try {
+          await page.waitForFunction(({ rowId, offset }) => {
+            const restored = document.getElementById(rowId);
+            return restored && Math.abs(restored.getBoundingClientRect().top - offset) <= 2;
+          }, { rowId, offset });
+        } catch (error) {
+          console.error("Directory return", width, { rowId, offset, top }, await page.evaluate(id => ({
+            url: location.href, scroll: window.scrollY, row: document.getElementById(id)?.getBoundingClientRect().top,
+            departure: window.networkDeparture, documentPreserved: window.networkDirectoryProbe,
+          }), rowId));
+          throw error;
+        }
         assert.equal(await page.evaluate(() => window.networkDirectoryProbe), true, "Navigation preserves the document");
       }
       const response = await page.goto(base + "/company/profile", { waitUntil: "domcontentloaded", timeout: 90000 });

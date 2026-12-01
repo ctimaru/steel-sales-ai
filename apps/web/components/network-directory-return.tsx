@@ -2,24 +2,30 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { createContext, useContext, useEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type RefObject, type ComponentProps, type ReactNode } from "react";
 import { appRoutes } from "@/lib/routes";
 
 type DirectoryVisit = { href: string; top: number; row?: { id: string; offset: number } };
 const DirectoryReturn = createContext<{
   visit: DirectoryVisit | null;
+  visitedProfile: RefObject<boolean>;
   remember: (visit: DirectoryVisit) => void;
 } | null>(null);
 
 export function NetworkDirectoryReturnProvider({ children }: { children: ReactNode }) {
   const [visit, remember] = useState<DirectoryVisit | null>(null);
   const pathname = usePathname();
+  const visitedProfile = useRef(false);
 
   useEffect(() => {
-    if (pathname !== appRoutes.network.manage && pathname !== appRoutes.network.directory) remember(null);
+    if (pathname === appRoutes.network.manage) visitedProfile.current = true;
+    else if (pathname !== appRoutes.network.directory) {
+      visitedProfile.current = false;
+      remember(null);
+    }
   }, [pathname]);
 
-  return <DirectoryReturn.Provider value={{ visit, remember }}>{children}</DirectoryReturn.Provider>;
+  return <DirectoryReturn.Provider value={{ visit, remember, visitedProfile }}>{children}</DirectoryReturn.Provider>;
 }
 
 export function NetworkWorkspaceLink({ href, ...props }: Omit<ComponentProps<typeof Link>, "href" | "onNavigate"> & { href: string }) {
@@ -47,19 +53,46 @@ export function NetworkWorkspaceLink({ href, ...props }: Omit<ComponentProps<typ
     }} />;
 }
 
-// The directory and its loading fallback share a URL. Restore after the results
-// mount, including on browser Back, rather than scrolling the loading screen.
+// Results, the map and Next's hash scrolling can settle on different frames.
+// Keep the original row in place until the user next interacts with the list.
 export function RestoreNetworkDirectoryScroll() {
-  const visit = useContext(DirectoryReturn)?.visit;
+  const pathname = usePathname();
+  const context = useContext(DirectoryReturn);
+  const visit = context?.visit;
+  const visitedProfile = context?.visitedProfile;
   useEffect(() => {
-    const { pathname, search, hash } = window.location;
-    if (!visit || visit.href !== pathname + search + hash) return;
-    const frame = requestAnimationFrame(() => {
+    if (pathname !== appRoutes.network.directory || !visit || !visitedProfile?.current) return;
+    const main = document.getElementById("main-content");
+    if (!main) return;
+
+    let frame = 0;
+    const listeners = new AbortController();
+    const observer = new ResizeObserver(schedule);
+
+    function restore() {
+      const current = window.location;
+      if (!visit || visit.href !== current.pathname + current.search + current.hash) return;
       const row = visit.row && document.getElementById(visit.row.id);
       const top = row && visit.row ? window.scrollY + row.getBoundingClientRect().top - visit.row.offset : visit.top;
-      window.scrollTo({ top, behavior: "instant" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [visit]);
+      if (Math.abs(window.scrollY - top) > 1) window.scrollTo({ top, behavior: "instant" });
+    }
+    function schedule() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(restore);
+    }
+    function stop() {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      listeners.abort();
+    }
+
+    observer.observe(main);
+    window.addEventListener("scroll", schedule, { passive: true, signal: listeners.signal });
+    for (const event of ["pointerdown", "wheel", "touchstart", "keydown"]) {
+      window.addEventListener(event, stop, { capture: true, passive: true, signal: listeners.signal });
+    }
+    schedule();
+    return stop;
+  }, [pathname, visit, visitedProfile]);
   return null;
 }
