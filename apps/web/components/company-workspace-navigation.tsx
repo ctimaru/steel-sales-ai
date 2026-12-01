@@ -30,7 +30,7 @@ const roleSectionPriority: Record<string, readonly SectionId[]> = {
 export function orderedCompanyWorkspaceSections(primaryIndustrialRole?: string | null) {
   const priority = roleSectionPriority[primaryIndustrialRole ?? ""] ?? [];
   const rank = (id: SectionId) => priority.indexOf(id);
-  // Riepilogo, identita e scelta del ruolo stay fixed; other items are only reordered.
+  // Summary, identity and role selection remain fixed; all other sections are only reordered.
   const fixed: SectionId[] = ["summary", "overview", "positioning"];
   return [...companyWorkspaceSections].sort((a, b) => {
     const fixedA = fixed.indexOf(a.id), fixedB = fixed.indexOf(b.id);
@@ -119,7 +119,7 @@ export function CompanyWorkspaceNavigation({
                     event.preventDefault();
                     select(section.id);
                   }}
-                  className={"flex min-h-9 min-w-0 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-semibold outline-offset-2 transition lg:whitespace-normal " + (active === section.id ? "bg-[#e5f0eb] text-[#1a5144]" : "text-[#52625b] hover:bg-[#f2f6f3] hover:text-[#1a5144]")}
+                  className={"flex min-h-11 min-w-0 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-semibold lg:min-h-9 outline-offset-2 transition lg:whitespace-normal " + (active === section.id ? "bg-[#e5f0eb] text-[#1a5144]" : "text-[#52625b] hover:bg-[#f2f6f3] hover:text-[#1a5144]")}
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0" aria-hidden="true"><path d={section.icon} /></svg>
                   <span>{section.label}</span>
