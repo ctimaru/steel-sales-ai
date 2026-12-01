@@ -1,5 +1,6 @@
 """NET-IT-SEED1 test: index pages are pointers only; nothing is published."""
 import unittest
+import httpx
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -211,6 +212,33 @@ class PipelineTest(unittest.IsolatedAsyncioTestCase):
             outcome, _, detail = await inspect_site(None, item)
         self.assertEqual(fetch.await_args_list[1].args[1], "https://www.officinauno.it/")
         self.assertEqual((outcome, detail), ("no_candidate", "no steel role evidence on the site"))
+
+    async def test_www_site_down_retries_apex_once(self):
+        item = {"domain": "officinauno.it", "url": "https://www.officinauno.it/"}
+        fetch = AsyncMock(side_effect=[None, page("https://officinauno.it/")])
+        with patch("app.net_it_seed1_pipeline._fetch_page", new=fetch), \
+             patch("app.net_it_seed1_pipeline._it_priority_links", return_value=[]), \
+             patch("app.net_it_seed1_pipeline.extract_candidate", return_value=None):
+            outcome, _, _ = await inspect_site(None, item)
+        self.assertEqual(fetch.await_count, 2)
+        self.assertEqual(fetch.await_args_list[1].args[1], "https://officinauno.it/")
+        self.assertEqual(outcome, "no_candidate")
+
+    async def test_transient_errors_record_retryable_class_only_after_both_fail(self):
+        item = {"domain": "officinauno.it", "url": "https://officinauno.it/"}
+        with patch("app.net_it_seed1_pipeline._fetch_page",
+                   new=AsyncMock(side_effect=[httpx.ReadTimeout("timeout"),
+                                              httpx.ReadTimeout("timeout")])):
+            outcome, candidate, detail = await inspect_site(None, item)
+        self.assertEqual((outcome, candidate, detail), ("unreachable", None, "ReadTimeout"))
+
+    async def test_robots_refusal_not_relabelled_transient(self):
+        item = {"domain": "officinauno.it", "url": "https://officinauno.it/"}
+        with patch("app.net_it_seed1_pipeline._fetch_page",
+                   new=AsyncMock(side_effect=[httpx.ReadTimeout("timeout"), None])):
+            outcome, candidate, detail = await inspect_site(None, item)
+        self.assertEqual((outcome, candidate, detail),
+                         ("unreachable", None, "robots refusal or no readable page"))
 
     async def test_foreign_site_is_dropped(self):
         item = {"domain": "stahlwerk.de", "url": "https://www.stahlwerk.de/"}
