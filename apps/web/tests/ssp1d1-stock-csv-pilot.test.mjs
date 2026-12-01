@@ -110,6 +110,7 @@ test("SSP1.D1 batch is owner-checked and guarded, always saves private drafts", 
   assert.match(fn, /parseStockCsvImport\(csv, companyId\)/);
   assert.match(fn, /await getManagedNetworkInventory\(context\.organizationId, companyId\)/);
   assert.match(fn, /current\.items\.length >= 100/);
+  assert.match(fn, /current\.items\.length \+ newRows > 100/);
   assert.match(fn, /existing\.has\(signature\)/);
   assert.match(fn, /rpc\("netprofile_ux1b_upsert"/);
   assert.match(fn, /p_organization_id: context\.organizationId/);
@@ -129,6 +130,6 @@ test("SSP1.D1 pilot UI previews data and imports only after explicit user action
   assert.match(component, /onClick=\{\(\) => void saveDrafts\(\)\}/);
   assert.match(component, /await importStockPilotCsv\(companyId, csv\)/);
   assert.match(component, /Conferma e crea/);
-  assert.match(component, /Nessuna disponibilità/);
+  assert.match(component, /non invia automaticamente prezzi, clienti o disponibilità pubbliche/);
   assert.doesNotMatch(component, /localStorage|sessionStorage|fetch\(|service_role|useEffect\(/);
 });

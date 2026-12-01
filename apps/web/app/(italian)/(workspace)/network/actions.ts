@@ -780,6 +780,10 @@ export async function importStockPilotCsv(companyId: string, csv: string): Promi
     location: row.location,
     availableOn: row.available_on,
   })));
+  const newRows = parsed.rows.filter(({ signature }) => !existing.has(signature)).length;
+  if (current.items.length + newRows > 100) {
+    return fail("Il lotto supera la vista di 100 posizioni gestite: riduci il CSV prima di importare.");
+  }
   const supabase = await createClient();
   let imported = 0;
   let skipped = 0;
