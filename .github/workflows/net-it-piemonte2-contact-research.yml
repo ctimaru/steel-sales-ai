@@ -1,4 +1,4 @@
-name: "NET-IT-PIEMONTE2 — Autonomous first-party contact geography"
+name: "NET-GEO3 — First-party contact locality backfill (Piemonte + Italy)"
 
 # The worker never publishes companies/facilities. It only stages sourced
 # private locality facts. The maintenance-only geo agent publishes after
@@ -21,6 +21,8 @@ on:
     branches: ["main"]
     paths:
       - "services/worker/app/net_it_piemonte2_contact_research.py"
+      - "services/worker/app/net_geo3b_contact_recovery.py"
+      - "supabase/migrations/20261201150157_net_geo3b_official_contact_recovery.sql"
       - "supabase/migrations/20261116173000_net_it_piemonte2_contact_research.sql"
       - ".github/workflows/net-it-piemonte2-contact-research.yml"
   schedule:
@@ -38,7 +40,7 @@ jobs:
     name: "Bounded first-party contact research; no profile publishing"
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,4 +77,17 @@ jobs:
             python -m app.net_it_piemonte2_contact_research --limit "$LIMIT" --persist
           else
             python -m app.net_it_piemonte2_contact_research --limit "$LIMIT"
+          fi
+      - name: Recover official-city evidence for already published unlocated companies
+        working-directory: services/worker
+        env:
+          PERSIST: ${{ github.event_name != 'workflow_dispatch' || inputs.persist }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ "$PERSIST" = "true" ]; then
+            python -m app.net_geo3b_contact_recovery --limit 20 --persist
+          else
+            python -m app.net_geo3b_contact_recovery --limit 20
           fi
