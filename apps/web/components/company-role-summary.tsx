@@ -22,7 +22,7 @@ export function CompanyRoleSummary({ overview }: { overview: CompanyRoleOverview
           </p>
           {overview.secondaryRoleNames.length > 0 ? (
             <p className="mt-2 text-xs leading-5 text-[#52645b]" data-testid="company-secondary-roles">
-              <span className="font-semibold">Altre attività:</span> {overview.secondaryRoleNames.join(" · ")}
+              <span className="font-semibold">{overview.primaryRoleName ? "Altre attività:" : "Ruoli associati:"}</span> {overview.secondaryRoleNames.join(" · ")}
             </p>
           ) : null}
         </div>
