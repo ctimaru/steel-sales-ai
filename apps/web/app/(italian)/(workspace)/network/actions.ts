@@ -10,6 +10,9 @@ import { requireNetworkAccess } from "@/lib/network-access";
 import { descriptionDecisionInput, isDescriptionFingerprint, parseDescriptionAssistantDecision, type DescriptionAssistantActionState } from "@/lib/company-description-assistant";
 import { industrialDecisionInput, parseIndustrialDecision, type IndustrialActionState } from "@/lib/company-industrial-assistant";
 import { companyInventoryInput, type CompanyInventorySaveResult } from "@/lib/company-inventory-workspace";
+import { getManagedNetworkInventory } from "@/lib/network-stock";
+import { parseStockCsvImport, stockCsvSignature } from "@/lib/ssp1d-stock-csv";
+import { ssp1dStockImportPilotEnabled } from "@/lib/ssp1d-stock-import-pilot";
 import { companyContactSaveMessage } from "@/lib/company-contact-publication";
 import { createClient } from "@/lib/supabase/server";
 import { requireWorkspaceAdmin, requireWorkspaceWriteRole } from "@/lib/workspace-context";
@@ -733,6 +736,104 @@ export async function saveCompanyInventory(formData: FormData): Promise<CompanyI
       message: unconfirmedMessage,
     };
   }
+}
+
+export type StockCsvImportPilotResult = {
+  status: "saved" | "error" | "partial";
+  message: string;
+  imported: number;
+  skipped: number;
+};
+
+/**
+ * SSP1.D.1 controlled Stock+ pilot. Reuses the existing owner guard and
+ * authorized per-item RPC; each row is private (draft). No bulk publication,
+ * no paid entitlements and no new grants. Individual writes are NOT atomic:
+ * errors stop the batch and report the count already confirmed.
+ */
+export async function importStockPilotCsv(companyId: string, csv: string): Promise<StockCsvImportPilotResult> {
+  const context = await requireWorkspaceAdmin();
+  const fail = (message: string): StockCsvImportPilotResult => ({
+    status: "error", message, imported: 0, skipped: 0,
+  });
+
+  if (!ssp1dStockImportPilotEnabled(context.organizationId)) {
+    return fail("L'importazione guidata è riservata alle aziende abilitate al pilota.");
+  }
+  const parsed = parseStockCsvImport(csv, companyId);
+  if (!parsed.ok) return fail(parsed.message);
+
+  // The reader is claim-gated and returns only the managed company's rows.
+  const current = await getManagedNetworkInventory(context.organizationId, companyId);
+  if (!current.ready) return fail("Impossibile verificare il magazzino aziendale. Nessuna riga importata.");
+  // A 100-row view can be truncated; never claim it contains the complete key set.
+  if (current.items.length >= 100) {
+    return fail("Il magazzino supera la vista del pilota (100 righe). Usa l'editor manuale, senza importare duplicati.");
+  }
+  const existing = new Set(current.items.map((row) => stockCsvSignature({
+    kind: row.kind,
+    productName: row.product_name,
+    standard: row.standard,
+    grade: row.grade,
+    dimensions: row.dimensions,
+    unit: row.unit,
+    location: row.location,
+    availableOn: row.available_on,
+  })));
+  const newRows = parsed.rows.filter(({ signature }) => !existing.has(signature)).length;
+  if (current.items.length + newRows > 100) {
+    return fail("Il lotto supera la vista di 100 posizioni gestite: riduci il CSV prima di importare.");
+  }
+  const supabase = await createClient();
+  let imported = 0;
+  let skipped = 0;
+  for (const { input, signature } of parsed.rows) {
+    if (existing.has(signature)) {
+      skipped++;
+      continue;
+    }
+    try {
+      const { error } = await supabase.rpc("netprofile_ux1b_upsert", {
+        p_organization_id: context.organizationId,
+        p_company_id: input.companyId,
+        p_item_id: null,
+        p_kind: input.kind,
+        p_product_name: input.productName,
+        p_standard: input.standard,
+        p_grade: input.grade,
+        p_dimensions: input.dimensions,
+        p_quantity: input.quantity,
+        p_unit: input.unit,
+        p_location: input.location,
+        p_available_on: input.availableOn,
+        p_publication_status: "draft",
+      });
+      if (error) {
+        if (imported) revalidateManagedProfile(companyId);
+        return {
+          status: imported ? "partial" : "error",
+          imported, skipped,
+          message: "Importazione interrotta alla riga " + (imported + skipped + 2) +
+            ". Confermate " + imported + " nuove bozze. Verifica l'elenco aggiornato prima di riprovare il file: il salvataggio non è atomico.",
+        };
+      }
+    } catch {
+      if (imported) revalidateManagedProfile(companyId);
+      return {
+        status: imported ? "partial" : "error", imported, skipped,
+        message: "Connessione interrotta: " + imported +
+          " salvataggi confermati, ma l'ultima richiesta potrebbe essere arrivata. Verifica l'elenco prima di ripetere l'importazione.",
+      };
+    }
+    imported++;
+    existing.add(signature);
+  }
+  if (imported) revalidateManagedProfile(companyId);
+  return {
+    status: "saved", imported, skipped,
+    message: "CSV elaborato: " + imported + " nuove bozze private, " + skipped +
+      " posizioni già presenti ignorate. Nessuna disponibilità è stata pubblicata.",
+  };
 }
 
 /** Legacy redirect entry point shares the same validation, context and SQL writer. */

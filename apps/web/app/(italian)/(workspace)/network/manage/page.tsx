@@ -8,6 +8,7 @@ import { CompanyIndustrialFootprint, IndustrialRoleMark } from "@/components/com
 import { CompanyMarkets, CompanyCertifications, CertificationVerificationBadge, companyRelationSource } from "@/components/company-markets-certifications";
 import { NetworkInventoryManager } from "@/components/network-inventory-manager";
 import { getManagedNetworkInventory } from "@/lib/network-stock";
+import { ssp1dStockImportPilotEnabled } from "@/lib/ssp1d-stock-import-pilot";
 import { redirect } from "next/navigation";
 
 import {
@@ -1320,7 +1321,7 @@ export default async function ManagedNetworkProfilePage({
         </div>}
       </section>
         ),
-        stock: (<NetworkInventoryManager key={managed.organization_id + ":" + companyId} organizationId={managed.organization_id} companyId={companyId} inventory={inventory} canPublish={state.company.publication_status === "published"} />),
+        stock: (<NetworkInventoryManager key={managed.organization_id + ":" + companyId} organizationId={managed.organization_id} companyId={companyId} inventory={inventory} canPublish={state.company.publication_status === "published"} stockCsvPilotEnabled={ssp1dStockImportPilotEnabled(managed.organization_id)} />),
       }} />
 
       <section className="rounded-xl border border-[#dce2df] bg-white p-4">
