@@ -184,7 +184,7 @@ const roleCopy: Record<string, CompanyEditorCopy> = {
   end_user: {
     productsIntro: "Registra i materiali effettivamente utilizzati. Non vengono dedotti volumi d'acquisto, richieste o fabbisogni.",
     productsEmpty: "Nessun materiale utilizzato dichiarato. Indica le famiglie realmente impiegate, senza stimare consumi o acquisti.",
-    facilitiesIntro: "Descrivi le sedi nelle quali opera l'azienda e le eventuali competenze esplicitamente dichiarate.",
+    facilitiesIntro: "Descrivi le sedi operative dell'azienda e le eventuali competenze esplicitamente dichiarate.",
     facilitiesEmpty: "Nessuna sede registrata. Aggiungi solo le sedi operative reali, senza dedurre impianti o capacità.",
     marketsIntro: "Dichiara i settori in cui opera l'azienda, indipendentemente da eventuali esigenze d'acquisto.",
     marketsEmpty: "Nessun settore operativo dichiarato. Registra il contesto industriale reale dell'azienda.",

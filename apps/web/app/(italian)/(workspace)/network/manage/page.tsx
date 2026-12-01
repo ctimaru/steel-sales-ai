@@ -1207,6 +1207,9 @@ export default async function ManagedNetworkProfilePage({
           title="Contatti pubblici"
           description={editorCopy.contactsIntro}
         />
+        <p data-testid="company-public-private-boundary" className="text-xs leading-5 text-[#66736e]">
+          I contatti della Commercial Memory restano completamente separati.
+        </p>
 
         <div className="space-y-4">
           {editorContacts.map((contact) => {
