@@ -89,7 +89,7 @@ function source(capability: Capability) {
 }
 const manageLink = "inline-flex min-h-11 items-center justify-center rounded-xl border border-[#c5d5ce] px-3 py-2 text-center text-xs font-semibold text-[#1a5144] hover:bg-[#edf4f0] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a5144]";
 
-export function CompanyIndustrialFootprint({ state, facilities = state.facilities }: { state: State; facilities?: State["facilities"] }) {
+export function CompanyIndustrialFootprint({ state, facilities = state.facilities, emptyMessage }: { state: State; facilities?: State["facilities"]; emptyMessage?: string }) {
   const count = facilities.reduce((total, site) => total + site.capabilities.length, 0);
   const verified = facilities.filter((site) => site.verification_status === "verified").length;
   const role = state.roles.find((item) => item.is_primary);
@@ -110,7 +110,7 @@ export function CompanyIndustrialFootprint({ state, facilities = state.facilitie
       </dl>
       {facilities.length === 0 ? (
         <div data-testid="company-facilities-empty" className="rounded-xl border border-[#dce2df] bg-white p-4 text-sm leading-6 text-[#43524c]">
-          Nessuna sede registrata. Aggiungi una sede reale e associa le lavorazioni o i servizi disponibili. Non vengono attribuiti stabilimenti o attrezzature automaticamente.
+          {emptyMessage ?? "Nessuna sede registrata. Aggiungi una sede reale e associa le lavorazioni o i servizi disponibili. Non vengono attribuiti stabilimenti o attrezzature automaticamente."}
         </div>
       ) : (
         <div className="grid min-w-0 gap-3 sm:grid-cols-2" data-testid="company-facility-cards">
