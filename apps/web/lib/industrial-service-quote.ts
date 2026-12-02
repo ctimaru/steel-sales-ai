@@ -6,6 +6,8 @@ export type ServiceLine = {
   description: string; unit: ServiceUnit; quantity: string;
   sourceLineIds: readonly string[];
 };
+// Processor sees only the explicitly released service scope, not private source IDs.
+export type ServicePriceLine = Omit<ServiceLine, "sourceLineIds">;
 export type ServiceRequest = {
   sourceSnapshotId: string; materialOwnership: "customer_supplied";
   lines: readonly ServiceLine[];
@@ -42,20 +44,29 @@ export function priceServiceOffer(source: ServiceSource, request: ServiceRequest
   const sourceIds = new Set(source.lineIds);
   requireValid(sourceIds.size > 0 && sourceIds.size === source.lineIds.length && source.lineIds.every(validId), "Invalid source lines");
   requireValid(request.lines.length > 0 && request.lines.length <= 200, "Invalid request size");
-  requireValid(offer.responses.length === request.lines.length, "Every service line needs an explicit response");
+  for (const line of request.lines) {
+    requireValid(line.sourceLineIds.length > 0 && new Set(line.sourceLineIds).size === line.sourceLineIds.length && line.sourceLineIds.every(id => sourceIds.has(id)), "Service must reference lines of the source snapshot");
+  }
+  return priceServiceRows(request.lines, offer);
+}
+
+/** Price only the authorized released scope; caller and SQL still enforce authorization. */
+export function priceServiceRows(requestLines: readonly ServicePriceLine[], offer: ServiceOffer) {
+  requireValid(offer.currency === "EUR", "Unsupported currency");
+  requireValid(requestLines.length > 0 && requestLines.length <= 200, "Invalid request size");
+  requireValid(offer.responses.length === requestLines.length, "Every service line needs an explicit response");
   const seen = new Set<string>();
   const responses = new Map(offer.responses.map(r => [r.lineId, r]));
   requireValid(responses.size === offer.responses.length, "Duplicate response");
   let subtotal = BigInt(0);
   let covered = 0;
-  const lines = request.lines.map(line => {
+  const lines = requestLines.map(line => {
     requireValid(validId(line.id) && !seen.has(line.id), "Invalid or duplicate service line");
     seen.add(line.id);
     requireValid((line.kind === "operation" || line.kind === "setup") && units.has(line.unit), "Unsupported service kind or unit");
     requireValid(line.kind !== "setup" || line.unit === "lot", "Setup must be priced per lot");
     requireValid(typeof line.capabilityKey === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(line.capabilityKey), "Invalid capability key");
     requireValid(typeof line.description === "string" && line.description.trim().length > 0 && line.description.length <= 1000, "Invalid service description");
-    requireValid(line.sourceLineIds.length > 0 && new Set(line.sourceLineIds).size === line.sourceLineIds.length && line.sourceLineIds.every(id => sourceIds.has(id)), "Service must reference lines of the source snapshot");
     const requested = quantity(line.quantity, line.unit);
     const response = responses.get(line.id);
     requireValid(response, "Missing service response");
