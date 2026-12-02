@@ -10,6 +10,7 @@ import { requireNetworkAccess } from "@/lib/network-access";
 import { descriptionDecisionInput, isDescriptionFingerprint, parseDescriptionAssistantDecision, type DescriptionAssistantActionState } from "@/lib/company-description-assistant";
 import { industrialDecisionInput, parseIndustrialDecision, type IndustrialActionState } from "@/lib/company-industrial-assistant";
 import { companyInventoryInput, type CompanyInventorySaveResult } from "@/lib/company-inventory-workspace";
+import { STOCK_IMPORT_BATCH_ROWS, validStockImportDraft, type StockImportDraft } from "@/lib/company-stock-import";
 import { companyContactSaveMessage } from "@/lib/company-contact-publication";
 import { createClient } from "@/lib/supabase/server";
 import { requireWorkspaceAdmin, requireWorkspaceWriteRole } from "@/lib/workspace-context";
@@ -732,6 +733,80 @@ export async function saveCompanyInventory(formData: FormData): Promise<CompanyI
       status: "error",
       message: unconfirmedMessage,
     };
+  }
+}
+
+export type CompanyStockImportSaveResult = {
+  status: "saved" | "error";
+  created: number;
+  skipped: number;
+  message: string;
+};
+
+/** D.3: import only private drafts using the same membership and SQL guards as Stock.
+ * The file itself never reaches Supabase. Each batch is atomic and repeat-safe.
+ */
+export async function saveCompanyStockImport(
+  companyId: string,
+  rows: unknown,
+): Promise<CompanyStockImportSaveResult> {
+  const fail = (message: string): CompanyStockImportSaveResult =>
+    ({ status: "error", created: 0, skipped: 0, message });
+  const uncertain = "L’esito dell’importazione non è confermato. Controlla l’elenco aggiornato prima di riprovare: il database salta i duplicati.";
+
+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > STOCK_IMPORT_BATCH_ROWS) {
+    return fail("Invia un lotto valido di massimo 50 righe.");
+  }
+  // Authentication is checked before invoking the writer; SQL also verifies
+  // the approved company claim and tenant on every batch.
+  const context = await requireWorkspaceAdmin();
+  const validated: StockImportDraft[] = [];
+  for (const raw of rows) {
+    if (!validStockImportDraft(raw)) return fail("Il file contiene dati non validi: correggi l'anteprima.");
+    const formData = new FormData();
+    for (const [key, value] of Object.entries(raw)) {
+      formData.set(key, value === null ? "" : String(value));
+    }
+    formData.set("network_company_id", companyId);
+    formData.set("item_id", "");
+    formData.set("intent", "draft");
+    const result = companyInventoryInput(formData);
+    if (!result.ok || result.input.publicationStatus !== "draft" || result.input.itemId !== null) {
+      return fail(result.ok ? "Importazione privata non valida." : result.message);
+    }
+    validated.push(raw);
+  }
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("company_ux2d3_import_drafts", {
+      p_organization_id: context.organizationId,
+      p_company_id: companyId,
+      p_rows: validated,
+    });
+    if (error) {
+      const issue = toUserFacingIssue(error, "Non è stato possibile importare il lotto. Verifica autorizzazioni e dati.");
+      return fail(issue.code === "temporary_unavailable" ? uncertain : issue.message);
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data)) return fail(uncertain);
+    const response = data as Record<string, unknown>;
+    const created = response.created;
+    const skipped = response.skipped_existing;
+    if (response.status !== "saved" || response.publication_status !== "draft" ||
+        response.requested !== validated.length ||
+        typeof created !== "number" || typeof skipped !== "number" ||
+        !Number.isInteger(created) || !Number.isInteger(skipped) ||
+        created < 0 || skipped < 0 || created + skipped !== validated.length) {
+      return fail(uncertain);
+    }
+    if (created > 0) revalidateManagedProfile(companyId);
+    return {
+      status: "saved", created, skipped,
+      message: created + " " + (created === 1 ? "bozza privata importata" : "bozze private importate") + "; " +
+        skipped + " " + (skipped === 1 ? "duplicato già presente ignorato" : "duplicati già presenti ignorati") + ".",
+    };
+  } catch {
+    return fail(uncertain);
   }
 }
 

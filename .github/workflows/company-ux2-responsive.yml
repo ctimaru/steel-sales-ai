@@ -24,6 +24,7 @@ on:
       - "apps/web/lib/company-description-assistant.ts"
       - "apps/web/lib/company-industrial-assistant.ts"
       - "apps/web/lib/company-inventory-workspace.ts"
+      - "apps/web/lib/company-stock-import.ts"
       - "apps/web/lib/company-catalogue-workspace.ts"
       - "apps/web/lib/company-claims.ts"
       - "apps/web/lib/company-claim-entry.ts"
@@ -35,11 +36,14 @@ on:
       - "apps/web/tests/company-ux2c2-chrome.mjs"
       - "apps/web/tests/company-ux2d1-chrome.mjs"
       - "apps/web/tests/company-ux2d2-chrome.mjs"
+      - "apps/web/tests/company-stock-import.test.mjs"
+      - "apps/web/tests/company-ux2d3-chrome.mjs"
       - "apps/web/tests/company-claim1a-chrome.mjs"
       - "supabase/tests/company_claim1a_*.sql"
       - "supabase/tests/company_ux2c1_*.sql"
       - "supabase/tests/company_ux2c2_*.sql"
       - "supabase/tests/company_ux2d2_*.sql"
+      - "supabase/tests/company_ux2d3_*.sql"
       - "supabase/migrations/**"
   workflow_dispatch:
 
@@ -104,14 +108,14 @@ jobs:
           cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
           supabase start > "$RUNNER_TEMP/network-visual-supabase-start.log" 2>&1
           supabase db reset --local > "$RUNNER_TEMP/network-visual-supabase-reset.log" 2>&1
-      - name: Verify Company review, claim and catalogue authorization contracts
+      - name: Verify Company review, claim, catalogue and stock import authorization contracts
         env:
           PGPASSWORD: postgres
         shell: bash
         run: |
           set -euo pipefail
           test "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:54321"
-          for test in company_ux2c1_description_review.sql company_ux2c1_public_description.sql company_ux2c2_industrial_review.sql company_claim1a_resolve_target.sql company_ux2d2_catalog_status.sql; do
+          for test in company_ux2c1_description_review.sql company_ux2c1_public_description.sql company_ux2c2_industrial_review.sql company_claim1a_resolve_target.sql company_ux2d2_catalog_status.sql company_ux2d3_stock_import.sql; do
             psql -h 127.0.0.1 -p 54322 -U postgres -d postgres \
               -v ON_ERROR_STOP=1 -f "supabase/tests/$test"
           done
@@ -215,6 +219,13 @@ jobs:
         run: |
           set -euo pipefail
           node tests/company-ux2d2-chrome.mjs
+      - name: Verify private CSV/XLSX stock import in Chrome 1440 / 390 / 320
+        working-directory: apps/web
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/company-ux2d3-chrome.mjs
       - name: Verify claim conversion and Free profile publication in Chrome 1440 / 390 / 320
         working-directory: apps/web
         timeout-minutes: 12
