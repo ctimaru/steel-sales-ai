@@ -166,7 +166,7 @@ export async function FreeNetworkDirectoryView({
           <div className="mt-4 divide-y divide-[#edf1ef] overflow-hidden rounded-2xl border border-[#dce2df] bg-white">
             {items.map((company) => {
               return (
-                <article key={company.id} className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                <article key={company.id} id={"directory-company-" + company.id} className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
                   <div className="min-w-0">
                     <Link href={"/network/" + company.id} className="text-base font-semibold text-[#173f35] hover:underline">
                       {company.trading_name || company.legal_name}

@@ -367,7 +367,7 @@ try {
   try {
     await login(viewerRun.page, viewer, "/dashboard");
     await viewerRun.page.waitForURL(url => url.pathname === "/dashboard", { timeout: 90000 });
-    for (const [target, screenshot] of [[claimPath, "viewer-claim-denied"], ["/company/profile", "viewer-profile-denied"]]) {
+    for (const [target, screenshot] of [[claimPath, "viewer-claim-denied"], ["/company/profile", "viewer-profile-denied"], ["/network/manage", "viewer-network-profile-denied"]]) {
       await navigate(viewerRun.page, target);
       // Claim sends non-admins to /company/profile; its role layout then sends
       // them to /dashboard. Wait for that final, rendered read-only workspace

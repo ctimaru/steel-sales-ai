@@ -138,6 +138,7 @@ function marketplaceContext(pathname: string): WorkspaceContextKey {
 }
 
 function networkContext(pathname: string): WorkspaceContextKey {
+  if (isPath(pathname, appRoutes.network.manage)) return "network:profile";
   if (isPath(pathname, appRoutes.network.connections)) return "network:connections";
   if (isPath(pathname, appRoutes.network.saved)) return "network:saved";
   if (isPath(pathname, appRoutes.network.following)) return "network:following";
