@@ -1,0 +1,137 @@
+-- Disposable fixture + real guarded publisher + review SQL must already be loaded.
+DO $$
+BEGIN
+ IF has_function_privilege('anon','public.net_ro_auto1_cycle(text,jsonb)','EXECUTE')
+    OR has_function_privilege('authenticated','public.net_ro_auto1_cycle(text,jsonb)','EXECUTE')
+    OR NOT has_function_privilege('service_role','public.net_ro_auto1_cycle(text,jsonb)','EXECUTE')
+    OR has_table_privilege('service_role','private.net_ro_auto1_policy','UPDATE')
+ THEN RAISE EXCEPTION 'cycle ACL failed'; END IF;
+END $$;
+SET ROLE service_role;
+DO $$
+BEGIN
+ IF public.net_ro_auto1_cycle('claim','{}')->>'status'<>'disabled'
+ OR public.net_ro_auto1_cycle('release','{}')->>'status'<>'disabled'
+ THEN RAISE EXCEPTION 'default must be disabled'; END IF;
+END $$;
+RESET ROLE;
+
+INSERT INTO private.network_web_research_seeds(id,country_code,canonical_domain,display_name,proposed_role,source_url,research_id)
+VALUES
+ ('00000000-0000-4000-8000-000000000001','RO','ready.test','Ready hint','processor_service_provider','https://ready.test/','ready'),
+ ('00000000-0000-4000-8000-000000000002','RO','held.test','Held hint','processor_service_provider','https://held.test/','held'),
+ ('00000000-0000-4000-8000-000000000003','RO','retry.test','Retry hint','processor_service_provider','https://retry.test/','retry'),
+ ('00000000-0000-4000-8000-000000000004','RO','duplicate.test','Duplicate hint','processor_service_provider','https://duplicate.test/','duplicate'),
+ ('00000000-0000-4000-8000-000000000005','RO','suppressed.test','Suppressed hint','processor_service_provider','https://suppressed.test/','suppressed'),
+ ('00000000-0000-4000-8000-000000000006','IT','italy.test','Italy hint','producer','https://italy.test/','italy');
+INSERT INTO public.network_netfast3_suppressed_domains VALUES ('suppressed.test');
+INSERT INTO public.network_companies(legal_name,country_code,website_domain,publication_status)
+VALUES ('Duplicate SRL','IT','duplicate.test','published');
+UPDATE private.net_ro_auto1_policy SET enabled=true,minimal_facts_attested=true,valid_until=now()+interval '1 day',
+  daily_crawl_cap=3,daily_publish_cap=1,attestation_note='Synthetic fixture narrow factual attestation only';
+SET ROLE service_role;
+DO $$
+DECLARE
+ r jsonb;
+ item jsonb;
+ valid_payload jsonb;
+ failed boolean:=false;
+BEGIN
+ r:=public.net_ro_auto1_cycle('claim','{"limit":50}');
+ IF jsonb_array_length(r->'items')<>3 OR r->>'published'<>'0' THEN RAISE EXCEPTION 'claim scope/cap failed'; END IF;
+ IF jsonb_array_length(public.net_ro_auto1_cycle('claim','{"limit":50}')->'items')<>0
+ THEN RAISE EXCEPTION 'duplicate claim or daily cap failed'; END IF;
+ FOR item IN SELECT value FROM jsonb_array_elements(r->'items') LOOP
+   IF item->>'domain'='ready.test' THEN
+     valid_payload:=jsonb_build_object('seed_id',item->>'seed_id','lease_token',item->>'lease_token',
+        'outcome','supported','legal_name','ATELIER READY SRL','role','processor_service_provider',
+        'source_url','https://ready.test/about','terms_checked',true,'restriction_detected',false,
+        'terms_source_url','https://ready.test/terms');
+     BEGIN
+       PERFORM public.net_ro_auto1_cycle('record',valid_payload||'{"source_url":"https://outside.test/"}');
+     EXCEPTION WHEN raise_exception THEN
+       IF SQLERRM<>'Invalid supported fact payload' THEN RAISE; END IF;
+       failed:=true;
+     END;
+     IF NOT failed THEN RAISE EXCEPTION 'foreign source accepted'; END IF;
+     IF public.net_ro_auto1_cycle('record',valid_payload)->>'status'<>'recorded'
+     THEN RAISE EXCEPTION 'valid fact not recorded'; END IF;
+     failed:=false;
+     BEGIN
+       PERFORM public.net_ro_auto1_cycle('record',valid_payload);
+     EXCEPTION WHEN raise_exception THEN
+       IF SQLERRM<>'Expired or invalid Romania lease' THEN RAISE; END IF;
+       failed:=true;
+     END;
+     IF NOT failed THEN RAISE EXCEPTION 'lease replay accepted'; END IF;
+   ELSIF item->>'domain'='held.test' THEN
+     PERFORM public.net_ro_auto1_cycle('record',jsonb_build_object('seed_id',item->>'seed_id','lease_token',item->>'lease_token',
+       'outcome','supported','legal_name','ATELIER HELD SRL','role','processor_service_provider',
+       'source_url','https://held.test/about','terms_checked',true,'restriction_detected',true,
+       'terms_source_url','https://held.test/terms'));
+   ELSIF item->>'domain'='retry.test' THEN
+     PERFORM public.net_ro_auto1_cycle('record',jsonb_build_object('seed_id',item->>'seed_id','lease_token',item->>'lease_token',
+       'outcome','source_unreachable'));
+   ELSE RAISE EXCEPTION 'noneligible claim';
+   END IF;
+ END LOOP;
+ IF public.net_ro_auto1_cycle('release','{}')->>'status'<>'publication_disabled'
+    OR EXISTS(SELECT 1 FROM public.network_companies WHERE country_code='RO')
+ THEN RAISE EXCEPTION 'evidence-only mode published'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM private.net_ro1_domain_verification_evidence
+    WHERE canonical_domain='ready.test' AND rights_checked AND permissions_checked AND NOT published)
+    OR EXISTS(SELECT 1 FROM private.net_ro1_domain_verification_evidence
+      WHERE canonical_domain='held.test' AND (rights_checked OR permissions_checked OR published))
+ THEN RAISE EXCEPTION 'rights check failed'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM private.net_ro_auto1_attempts a
+   JOIN private.network_web_research_seeds s ON s.id=a.seed_id
+   WHERE s.canonical_domain='retry.test' AND a.status='retry' AND a.attempts=1
+     AND a.next_attempt_at BETWEEN now()+interval '23 hours' AND now()+interval '25 hours')
+ THEN RAISE EXCEPTION 'retry backoff failed'; END IF;
+END $$;
+RESET ROLE;
+UPDATE private.net_ro_auto1_policy SET publication_enabled=true;
+SET ROLE service_role;
+DO $$
+DECLARE r jsonb;
+BEGIN
+ r:=public.net_ro_auto1_cycle('release','{}');
+ IF r->>'published'<>'1' THEN RAISE EXCEPTION 'guarded publication failed: %',r; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.network_companies c
+   JOIN private.network_ro14c_publication_links l ON l.company_id=c.id
+   JOIN public.network_company_role_assignments ra ON ra.company_id=c.id
+   WHERE c.website_domain='ready.test' AND c.country_code='RO'
+   AND c.publication_status='published' AND c.claimed_status='unclaimed' AND c.verification_status='unverified'
+   AND ra.is_primary AND l.publication_wave='NET-RO1-AUTO2')
+ THEN RAISE EXCEPTION 'canonical readback failed'; END IF;
+ IF EXISTS(SELECT 1 FROM public.network_companies WHERE website_domain='held.test')
+ THEN RAISE EXCEPTION 'restricted facts published'; END IF;
+ IF public.net_ro_auto1_cycle('release','{}')->>'status'<>'daily_cap' THEN RAISE EXCEPTION 'publication cap failed'; END IF;
+ UPDATE public.network_companies SET archived_at=now() WHERE website_domain='ready.test';
+ IF public.net_ro_auto1_cycle('release','{}')->>'status'<>'daily_cap' THEN RAISE EXCEPTION 'archive reset cap'; END IF;
+END $$;
+RESET ROLE;
+
+UPDATE private.net_ro_auto1_policy SET daily_crawl_cap=10;
+UPDATE private.net_ro_auto1_attempts SET next_attempt_at=now()-interval '1 minute'
+ WHERE seed_id='00000000-0000-4000-8000-000000000003';
+UPDATE private.net_ro1_domain_verification_evidence SET checked_at=now()-interval '2 days'
+ WHERE canonical_domain='retry.test';
+SET ROLE service_role;
+DO $$
+DECLARE r jsonb; item jsonb;
+BEGIN
+ r:=public.net_ro_auto1_cycle('claim','{"limit":50}');
+ IF jsonb_array_length(r->'items')<>1 OR r->'items'->0->>'domain'<>'retry.test'
+ THEN RAISE EXCEPTION 'retry selection failed: %',r; END IF;
+ item:=r->'items'->0;
+ PERFORM public.net_ro_auto1_cycle('record',jsonb_build_object('seed_id',item->>'seed_id',
+   'lease_token',item->>'lease_token','outcome','source_unreachable'));
+ IF NOT EXISTS(SELECT 1 FROM private.net_ro_auto1_attempts WHERE seed_id=(item->>'seed_id')::uuid
+   AND status='retry' AND attempts=2 AND next_attempt_at BETWEEN now()+interval '71 hours' AND now()+interval '73 hours')
+ THEN RAISE EXCEPTION 'second retry delay failed'; END IF;
+ IF jsonb_array_length(public.net_ro_auto1_cycle('claim','{"limit":50}')->'items')<>0
+ THEN RAISE EXCEPTION 'retry cooldown bypass'; END IF;
+END $$;
+RESET ROLE;
+SELECT 'NET-RO-AUTO1 SQL acceptance passed' AS result;
