@@ -11,12 +11,14 @@ from collections import Counter
 import concurrent.futures
 import json
 from pathlib import Path
+from html.parser import HTMLParser
 import re
 import time
 import unicodedata
 from urllib.parse import urljoin, urlsplit
 
-from .company_discovery import _extract_structured_data, _walk_structured_nodes, _PublicHTMLParser
+from .company_discovery import (_extract_structured_data, _walk_structured_nodes,
+                               _PublicHTMLParser, _OfficialContentEvidenceParser)
 from .net_pro_producers_catalog_discovery import (
     DiscoveryProblem, _read_firstparty_bytes, _official_url, _robots_allows, USER_AGENT,
 )
@@ -93,7 +95,7 @@ def official_organization(html: str, domain: str) -> list[tuple[str, str | None,
     return found
 
 
-def analyze(pages: list[tuple[str, str]], domain: str, terms_urls: set[str]) -> dict:
+def analyze_structured(pages: list[tuple[str, str]], domain: str, terms_urls: set[str]) -> dict:
     if not valid_domain(domain):
         raise ValueError("Invalid corporate domain")
     facts = {}
@@ -126,6 +128,165 @@ def analyze(pages: list[tuple[str, str]], domain: str, terms_urls: set[str]) -> 
             "terms_checked": terms_source is not None, "terms_source_url": terms_source,
             "restriction_detected": restricted,
             "rights_attested": False, "publication_eligible": False}
+
+
+
+# Fallback: an explicit legal notice, and independently source-backed,
+# first-person industrial prose. No footer/menu/keyword-only classification.
+_NOTICE_SKIP = {"nav","header","footer","aside","script","style","noscript","svg","template","form","a","button"}
+_NOTICE_BLOCKS = {"p","div","section","article","address","li","td","tr","h1","h2","h3","h4","h5","h6"}
+_NOTICE_VOID = {"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
+_NOTICE_CHROME = re.compile(r"(?:^|[-_ ])(?:menu|nav|footer|header|cookie|modal|sidebar|popup)(?:$|[-_ ])",re.I)
+_NOTICE_NAME_PREFIX = re.compile(r"^(?:(?:firma|anbieter|gesellschaft|unternehmen|betreiber)\s*:\s*)",re.I)
+_NOTICE_NON_NAME = re.compile(r"^(?:vertret|geschaftsfuhrer|verantwortlich|inhaber|register|handelsregister|amtsgericht|haftung|datenschutz|website|webdesign|hosting|design|realisation|realisierung|kontakt|anschrift|adresse|angaben|copyright|impressum)\b",re.I)
+_NOTICE_REGISTER = re.compile(r"\b(?:handelsregister|registergericht|amtsgericht|hr[ab]\s*[-:]?\s*\d+)\b",re.I)
+_NOTICE_COUNTRY = re.compile(r"^(?:deutschland|germany|(?:d|de)[-\s]+\d{5}\s+.+)$",re.I)
+_SELF = {
+    "processor_service_provider": r"\bwir\s+(?:sind|bieten|ubernehmen|realisieren|erbringen|fertigen|spezialisieren\s+uns)\b.{0,90}\b(?:stahlbau|metallbau|blechbearbeitung|blechverarbeitung|rohrbiegen|rohrlaser|laserschneiden|stahlverarbeitung|metallbearbeitung|schweissarbeiten|metallverarbeitung)\b",
+    "producer": r"\bwir\s+(?:sind.{0,35}\bhersteller|produzieren|fertigen|stellen)\b.{0,60}\b(?:stahlrohr\w*|stahlprofil\w*|hohlprofil\w*|stahlblech\w*)",
+    "trader_distributor": r"\bwir\s+(?:sind.{0,40}\b(?:stahlhandel|stahlhandler|stahlhaendler|stahlgrosshandler|rohrhandler|grosshandler)|handeln\s+mit|vertreiben|verkaufen)\b.{0,60}\b(?:stahl\w*|edelstahl\w*|metall\w*|rohr\w*)|\bwir\s+sind.{0,35}\b(?:stahlhandler|stahlhaendler|stahlgrosshandler|rohrhandler|stahlhandel)\b",
+    "end_user": r"\bwir\s+(?:sind.{0,35}\bhersteller|produzieren|fertigen|bauen|entwickeln\s+und\s+fertigen)\b.{0,65}\b(?:maschinen|industrieanlagen|fahrzeuge|anhanger|landmaschinen|nutzfahrzeuge|schienenfahrzeuge)\b",
+}
+_THIRD_PARTY = re.compile(r"\b(?:unser(?:e|en|er|em)?\s+kunden|unsere\s+partner|fur\s+hersteller|zulieferer\s+von|im\s+auftrag\s+von|arbeiten\s+mit)\b",re.I)
+
+
+class _NoticeLines(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack = []
+        self.parts = []
+        self.lines = []
+
+    def flush(self):
+        value = " ".join(" ".join(self.parts).split())
+        if value and len(value)<=400 and len(self.lines)<250:
+            self.lines.append(value)
+        self.parts = []
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        props = dict(attrs)
+        parent_blocked = bool(self.stack and self.stack[-1][1])
+        chrome = " ".join((props.get("class") or "",props.get("id") or ""))
+        blocked = (parent_blocked or tag in _NOTICE_SKIP or bool(_NOTICE_CHROME.search(chrome))
+                   or "hidden" in props or props.get("aria-hidden")=="true"
+                   or bool(re.search(r"display\s*:\s*none\b",(props.get("style") or ""),re.I)))
+        if tag in _NOTICE_BLOCKS or tag=="br" or (blocked and not parent_blocked):
+            self.flush()
+        if tag not in _NOTICE_VOID:
+            self.stack.append((tag,blocked))
+
+    def handle_startendtag(self,tag,attrs):
+        self.handle_starttag(tag,attrs)
+        if tag not in _NOTICE_VOID:
+            self.handle_endtag(tag)
+
+    def handle_endtag(self,tag):
+        if tag in _NOTICE_BLOCKS:
+            self.flush()
+        for i in range(len(self.stack)-1,-1,-1):
+            if self.stack[i][0]==tag:
+                del self.stack[i:]
+                break
+
+    def handle_data(self,data):
+        if self.stack and not self.stack[-1][1] and sum(map(len,self.parts))<500:
+            self.parts.append(data)
+
+
+def notice_names(html):
+    parser = _NoticeLines()
+    parser.feed(html)
+    parser.flush()
+    folded = [fold(x) for x in parser.lines]
+    if not any(re.search(r"\bimpressum\b|\banbieterkennzeichnung\b",x) for x in folded):
+        return set()
+    if not any(_NOTICE_REGISTER.search(x) for x in folded):
+        return set()
+    if not any(_NOTICE_COUNTRY.fullmatch(x) for x in folded):
+        return set()
+    names = set()
+    for line in parser.lines:
+        name = _NOTICE_NAME_PREFIX.sub("",line).strip()
+        n = fold(name)
+        if (5<=len(name)<=120 and LEGAL.search(n) and not BAD_NAME.search(name)
+                and not _NOTICE_NON_NAME.search(n)
+                and all(ch.isalnum() or ch in " .&'’()-," for ch in name)):
+            names.add(name)
+    return names
+
+
+def analyze(pages,domain,terms_urls):
+    structured = analyze_structured(pages,domain,terms_urls)
+    if structured["outcome"]=="supported":
+        # A visible conflicting corporate identity must never be overridden.
+        for url,html in pages:
+            if _official_url(url,domain) and IMPRESSUM.search(urlsplit(url).path):
+                names=notice_names(html)
+                if names and {fold(n) for n in names}!={fold(structured["legal_name"])}:
+                    return {"outcome":"insufficient_evidence"}
+        return structured
+    identities = {}
+    notice_url = None
+    facts = {}
+    restricted = False
+    terms_source = None
+    structured_names = set()
+    structured_roles = set()
+    for url,html in pages:
+        if not _official_url(url,domain) or urlsplit(url).query:
+            continue
+        for name,role,conflict in official_organization(html,domain):
+            if conflict:
+                return {"outcome":"insufficient_evidence"}
+            structured_names.add(fold(name))
+            if role:
+                structured_roles.add(role)
+        full = _PublicHTMLParser()
+        full.feed(html)
+        body=fold(" ".join(full._text))
+        restricted = restricted or bool(RESTRICT.search(body))
+        if url in terms_urls and len(body.strip())>=100 and TERMS_CONTENT.search(body):
+            terms_source=url
+        path=urlsplit(url).path
+        if IMPRESSUM.search(path):
+            for name in notice_names(html):
+                identities.setdefault(fold(name),name)
+                notice_url=url
+        elif not TERMS.search(path):
+            editorial=_OfficialContentEvidenceParser()
+            editorial.feed(html)
+            editorial.close()
+            for paragraph in editorial.blocks:
+                para=fold(paragraph)
+                if NEGATION.search(para) or _THIRD_PARTY.search(para):
+                    continue
+                roles=[role for role,pattern in _SELF.items() if re.search(pattern,para)]
+                for role in roles:
+                    facts.setdefault(role,url)
+    if (len(identities)!=1 or not notice_url or len(facts)!=1
+            or (structured_names and structured_names!=set(identities))
+            or (structured_roles and structured_roles!=set(facts))):
+        return {"outcome":"insufficient_evidence"}
+    name=next(iter(identities.values()))
+    role,source=next(iter(facts.items()))
+    return {"outcome":"supported","legal_name":name,"role":role,"country_code":"DE",
+            "source_url":source,"impressum_source_url":notice_url,
+            "terms_checked":terms_source is not None,"terms_source_url":terms_source,
+            "restriction_detected":restricted,"rights_attested":False,"publication_eligible":False}
+
+
+def prioritized_links(candidates):
+    """Preserve room for one legal notice, terms page and activity page."""
+    unique=sorted(set(candidates))
+    groups=[
+        [u for u in unique if IMPRESSUM.search(urlsplit(u).path)],
+        [u for u in unique if TERMS.search(urlsplit(u).path) and not IMPRESSUM.search(urlsplit(u).path)],
+        [u for u in unique if not IMPRESSUM.search(urlsplit(u).path) and not TERMS.search(urlsplit(u).path)],
+    ]
+    chosen=[group[0] for group in groups if group]
+    chosen.extend(u for u in unique if u not in chosen)
+    return chosen[:MAX_PAGES-1]
 
 
 def read_allowed_page(url: str, domain: str, robots: dict) -> tuple[bytes, str]:
@@ -182,7 +343,7 @@ def inspect(item: dict) -> dict:
                 candidates = [u for u in links if _official_url(u, domain)
                               and not urlsplit(u).query
                               and (TERMS.search(urlsplit(u).path) or PRIORITY.search(urlsplit(u).path))]
-                queue.extend(sorted(set(candidates), key=lambda u: (0 if IMPRESSUM.search(urlsplit(u).path) else 1 if TERMS.search(urlsplit(u).path) else 2, u))[:MAX_PAGES-1])
+                queue.extend(prioritized_links(candidates))
         except (DiscoveryProblem, ValueError, OSError):
             blocked = True
     if not pages:
