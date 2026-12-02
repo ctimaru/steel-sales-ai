@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Read only GitHub candidate selection. No DB secret present in this process."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+from net_de_staging_runner import FILES, require
+
+REPO = "ctimaru/steel-sales-ai"
+PR = 1672
+BASE = "main"
+BRANCH = "feat/net-de-auto1-integrated-release"
+GATES = {
+    "P0 Required Gate",
+    "COMPANY-UX2 Chrome Responsive Acceptance",
+    "NET-DE-AUTO1.B database acceptance",
+    "NET-DE-AUTO1.C first-party verifier acceptance",
+    "NET-DE-AUTO1.C2 cycle acceptance",
+    "NET-DE-AUTO1 - Germany discovery audit",
+}
+REVIEW_BOT = "chatgpt-codex-connector[bot]"
+OFFLINE_SHA = "d30e652bfef2aac15fd054a92be87630169ebcff"
+
+
+def api(path, *args):
+    p = subprocess.run(["gh","api",path,*args], text=True, capture_output=True,
+                       check=False, timeout=60)
+    require(p.returncode == 0, "GitHub API read failed")
+    return json.loads(p.stdout)
+
+
+def verify_pr(pr):
+    require(pr["head"]["repo"]["full_name"] == REPO
+            and pr["head"]["ref"] == BRANCH
+            and pr["base"]["ref"] == BASE
+            and pr["state"] == "open", "Unexpected DE pull request identity")
+    sha = pr["head"]["sha"]
+    require(re.fullmatch(r"[a-f0-9]{40}", sha), "Invalid PR SHA")
+    return sha
+
+
+def verify_runs(runs, sha):
+    latest = {}
+    for run in sorted(runs, key=lambda x: (x.get("created_at",""),
+                                          x.get("run_attempt",0),x.get("id",0))):
+        if run.get("head_sha") == sha and run.get("name") in GATES:
+            latest[run["name"]] = run
+    require(set(latest) == GATES
+            and all(x.get("status") == "completed" and x.get("conclusion") == "success"
+                    for x in latest.values()), "Required exact-head CI not green")
+
+
+def verify_review(comments, sha, threads):
+    states = []
+    for comment in comments:
+        if comment.get("user",{}).get("login") != REVIEW_BOT:
+            continue
+        for line in comment.get("body","").splitlines():
+            match = re.fullmatch(r"<!-- codex-review-state:v1 (.+) -->",line.strip())
+            if match:
+                states.append(json.loads(match.group(1)).get("code_review") or {})
+    require(states and states[-1].get("commit_sha") == sha
+            and states[-1].get("status") == "completed"
+            and states[-1].get("has_unresolved_findings") is False,
+            "Independent exact-head review not clean")
+    require(not threads.get("pageInfo",{}).get("hasNextPage")
+            and all(t.get("isResolved") is True for t in threads["nodes"]),
+            "Unresolved or uninspected review threads")
+
+
+def apply_gate(pr, sha):
+    require(not pr["draft"] and pr.get("mergeable") is True,
+            "DE PR must be ready and mergeable")
+    main = api("repos/"+REPO+"/git/ref/heads/main")["object"]["sha"]
+    comparison = api("repos/"+REPO+"/compare/"+main+"..."+sha)
+    require(comparison.get("behind_by") == 0, "DE candidate is behind protected main")
+    runs = api("repos/"+REPO+"/actions/runs?head_sha="+sha+"&event=pull_request&per_page=100")
+    require(runs.get("total_count",0) <= 100, "Incomplete CI inspection")
+    verify_runs(runs["workflow_runs"], sha)
+    pages = api("repos/"+REPO+"/issues/"+str(PR)+"/comments?per_page=100",
+                "--paginate","--slurp")
+    comments = sorted([c for page in pages for c in page],
+                      key=lambda x: (x.get("updated_at",""),x.get("id",0)))
+    graphql = api("graphql","-f",
+        "query=query { repository(owner: \"ctimaru\", name: \"steel-sales-ai\") "
+        "{ pullRequest(number: 1672) { reviewThreads(first: 100) "
+        "{ nodes { isResolved } pageInfo { hasNextPage } } } } }")
+    verify_review(comments,sha,graphql["data"]["repository"]["pullRequest"]["reviewThreads"])
+
+
+def fetch_files(sha, out):
+    out.mkdir(mode=0o700,parents=True,exist_ok=False)
+    for name,digest in FILES.items():
+        result = api("repos/"+REPO+"/contents/supabase/migrations/"+name+"?ref="+sha)
+        require(result.get("encoding")=="base64" and result.get("type")=="file",
+                "Unexpected candidate SQL source")
+        data = base64.b64decode(result["content"])
+        require(hashlib.sha256(data).hexdigest()==digest,"Pinned candidate SQL differs")
+        (out/name).write_bytes(data)
+
+
+def main():
+    mode = os.environ.get("MAINT_MODE","")
+    requested = os.environ.get("MAINT_REQUESTED_SHA","")
+    output = Path(os.environ["MAINT_CANDIDATE_DIR"])
+    require("STAGING_READY1_DB_URL" not in os.environ,
+            "Candidate inspection must not receive database secret")
+    if mode == "offline":
+        fetch_files(OFFLINE_SHA,output)
+        print("OFFLINE_PINNED_FILES=PASS")
+        return
+    require(mode in {"plan","apply"} and os.environ.get("GITHUB_REF")=="refs/heads/main"
+            and os.environ.get("GITHUB_EVENT_NAME")=="workflow_dispatch",
+            "Hosted candidate selection requires main manual dispatch")
+    pr = api("repos/"+REPO+"/pulls/"+str(PR))
+    sha = verify_pr(pr)
+    require(not requested or requested==sha,"Requested candidate no longer current")
+    if mode=="apply":
+        require(requested==sha,"Apply requires exact approved current candidate")
+        apply_gate(pr,sha)
+    fetch_files(sha,output)
+    # Recheck after fetch; never run code from the candidate checkout.
+    require(verify_pr(api("repos/"+REPO+"/pulls/"+str(PR)))==sha,"Candidate changed")
+    with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as handle:
+        handle.write("candidate_sha="+sha+"\n")
+        handle.write("review_gate="+("passed" if mode=="apply" else "not_required")+"\n")
+    print("CANDIDATE_FILES=PASS")
+
+
+if __name__=="__main__":
+    try:
+        main()
+    except (RuntimeError, ValueError, KeyError, OSError, subprocess.SubprocessError) as err:
+        print("CANDIDATE_STOP="+(str(err) if isinstance(err,RuntimeError) else "invalid API result"))
+        raise SystemExit(1) from None
