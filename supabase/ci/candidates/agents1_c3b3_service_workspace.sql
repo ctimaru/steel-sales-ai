@@ -98,6 +98,10 @@ begin
   end if;
   perform private.pa1_3_require_network_access(r.buyer_org_id);
   foreach c_id in array p_company_ids loop
+    -- Never bypass the private shortlist by directly invoking the public RPC.
+    if not exists(select 1 from public.network_saved_companies sc
+      where sc.organization_id=r.buyer_org_id and sc.user_id=auth.uid() and sc.network_company_id=c_id)
+      then raise exception 'Processor not in private shortlist' using errcode='42501'; end if;
     supplier_org:=industrial_service_private.eligible_processor_org(p_id,c_id);
     if supplier_org is null then raise exception 'Processor unavailable or lacks published capability' using errcode='42501'; end if;
     insert into industrial_service_private.recipients(request_id,company_id,processor_org_id,confirmed_by)

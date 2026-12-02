@@ -165,6 +165,14 @@ jobs:
             ${{ runner.temp }}/agents1-service-advisors.log
           if-no-files-found: error
           retention-days: 7
+      - name: Preserve synthetic component screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agents1-c3b3-synthetic-visual
+          path: ${{ runner.temp }}/agents1-service-visual/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Destroy local database and credentials
         if: always()
         shell: bash

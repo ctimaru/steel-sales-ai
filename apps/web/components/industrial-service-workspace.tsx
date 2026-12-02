@@ -50,14 +50,14 @@ export function IndustrialServiceDraftPanel({snapshotId,materials,capabilities,l
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-bold text-[#173f35]">Lavorazioni</h3>{canWrite&&<button type="button" className={secondary} disabled={!editable||!materials.length||!capabilities.length||lines.length>=200} onClick={add}>+ Lavorazione</button>}</div>
       {!lines.length&&<p className="mt-2 text-sm text-[#566b5f]">Aggiungi le operazioni da quotare, senza modificare la distinta dei materiali.</p>}
       <div className="mt-2 space-y-3">
-      {lines.map((l,i)=><fieldset key={l.id} disabled={!editable} className="min-w-0 rounded-lg border border-[#e2ebe5] bg-[#f9fcfa] p-3">
+      {lines.map((l,i)=><fieldset key={l.id} data-testid="industrial-service-operation-row" disabled={!editable} className="min-w-0 rounded-lg border border-[#e2ebe5] bg-[#f9fcfa] p-3">
         <legend className="px-1 text-xs font-semibold text-[#3b7257]">Operazione {i+1}</legend>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <label className={label}>Tipo<select className={field} value={l.kind} onChange={e=>patch(l.id,e.target.value==="setup"?{kind:"setup",unit:"lot"}:{kind:"operation"})}><option value="operation">Lavorazione</option><option value="setup">Attrezzaggio</option></select></label>
-          <label className={label}>Competenza<select className={field} value={l.capabilityKey} onChange={e=>patch(l.id,{capabilityKey:e.target.value})}><option value="">Seleziona</option>{capabilities.map(c=><option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
-          <label className={label}>Quantità<input className={field} inputMode="decimal" value={l.quantity} onChange={e=>patch(l.id,{quantity:e.target.value})}/></label>
-          <label className={label}>Unità<select className={field} value={l.unit} disabled={!editable||l.kind==="setup"} onChange={e=>patch(l.id,{unit:e.target.value as ServiceUnit})}>{Object.entries(unitLabel).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
-          <label className={label+" sm:col-span-2 lg:col-span-4"}>Descrizione operativa<textarea rows={2} maxLength={1000} className={field} value={l.description} onChange={e=>patch(l.id,{description:e.target.value})} placeholder="Operazione, quote e tolleranze da confermare"/></label>
+          <label className={label}>Tipo<select aria-label="Tipo" className={field} value={l.kind} onChange={e=>patch(l.id,e.target.value==="setup"?{kind:"setup",unit:"lot"}:{kind:"operation"})}><option value="operation">Lavorazione</option><option value="setup">Attrezzaggio</option></select></label>
+          <label className={label}>Competenza<select aria-label="Competenza" className={field} value={l.capabilityKey} onChange={e=>patch(l.id,{capabilityKey:e.target.value})}><option value="">Seleziona</option>{capabilities.map(c=><option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
+          <label className={label}>Quantità<input aria-label="Quantità" className={field} inputMode="decimal" value={l.quantity} onChange={e=>patch(l.id,{quantity:e.target.value})}/></label>
+          <label className={label}>Unità<select aria-label="Unità" className={field} value={l.unit} disabled={!editable||l.kind==="setup"} onChange={e=>patch(l.id,{unit:e.target.value as ServiceUnit})}>{Object.entries(unitLabel).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
+          <label className={label+" sm:col-span-2 lg:col-span-4"}>Descrizione operativa<textarea aria-label="Descrizione operativa" rows={2} maxLength={1000} className={field} value={l.description} onChange={e=>patch(l.id,{description:e.target.value})} placeholder="Operazione, quote e tolleranze da confermare"/></label>
         </div>
         <p className="mt-2 text-xs font-semibold text-[#405e4b]">Materiali collegati (selezione esplicita)</p>
         <div className="mt-1 grid gap-1 sm:grid-cols-2">
@@ -99,15 +99,15 @@ export function IndustrialServiceOfferPanel({lines,materials,rows,onChange,versi
         const r=rows.find(r=>r.lineId===l.id);
         const priced=prepared?.pricing.lines.find(x=>x.lineId===l.id);
         if(!r)return <p key={l.id} role="alert" className="text-xs text-[#982f21]">Risposta non disponibile.</p>;
-        return <fieldset key={l.id} disabled={!editable} className="min-w-0 rounded-lg border border-[#e2ebe5] bg-[#f9fcfa] p-3">
+        return <fieldset key={l.id} data-testid="industrial-service-quote-row" disabled={!editable} className="min-w-0 rounded-lg border border-[#e2ebe5] bg-[#f9fcfa] p-3">
           <legend className="px-1 text-xs font-semibold text-[#3b7257]">Riga {i+1}</legend>
           <p className="break-words text-sm font-semibold text-[#173f35]">{l.description}</p>
           <p className="text-xs text-[#566b5f]">Richiesti: {l.quantity} {unitLabel[l.unit]} · {rateLabel[l.unit]}</p>
           {materialsByLine?.[l.id]?.length?<details className="mt-1 text-xs text-[#405e4b]"><summary className="cursor-pointer">Materiali collegati alla lavorazione</summary><MaterialList materials={materialsByLine[l.id]}/></details>:null}
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
-            <label className={label}>Risposta<select value={r.status} className={field} onChange={e=>edit(l.id,{status:e.target.value as ServiceFormRow["status"]})}><option value="unanswered">Da compilare</option><option value="quoted">Quoto</option><option value="not_available">Non disponibile</option></select></label>
-            <label className={label}>Quantità offerta<input className={field} inputMode="decimal" disabled={!editable||r.status!=="quoted"} value={r.quantity} onChange={e=>edit(l.id,{quantity:e.target.value})}/></label>
-            <label className={label}>Prezzo ({rateLabel[l.unit]})<input className={field} inputMode="decimal" disabled={!editable||r.status!=="quoted"} value={r.rateEur} onChange={e=>edit(l.id,{rateEur:e.target.value})}/></label>
+            <label className={label}>Risposta<select aria-label="Risposta" value={r.status} className={field} onChange={e=>edit(l.id,{status:e.target.value as ServiceFormRow["status"]})}><option value="unanswered">Da compilare</option><option value="quoted">Quoto</option><option value="not_available">Non disponibile</option></select></label>
+            <label className={label}>Quantità offerta<input aria-label="Quantità offerta" className={field} inputMode="decimal" disabled={!editable||r.status!=="quoted"} value={r.quantity} onChange={e=>edit(l.id,{quantity:e.target.value})}/></label>
+            <label className={label}>Prezzo ({rateLabel[l.unit]})<input aria-label={"Prezzo ("+rateLabel[l.unit]+")"} className={field} inputMode="decimal" disabled={!editable||r.status!=="quoted"} value={r.rateEur} onChange={e=>edit(l.id,{rateEur:e.target.value})}/></label>
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-xs"><span className="text-[#566b5f]">{priced?.coverage==="full"?"Copertura completa":priced?.coverage==="partial"?"Copertura parziale":priced?.coverage==="none"?"Non disponibile":"Da completare"}</span><strong className="tabular-nums text-[#173f35]">{money(priced?.amountCents??null)}</strong></div>
         </fieldset>;

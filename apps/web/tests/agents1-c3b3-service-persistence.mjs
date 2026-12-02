@@ -82,12 +82,14 @@ try{
   assert.deepEqual(await call(processor,"processor_index",{p_org:processorOrg}),[]);
   const candidateArgs={p_org:owner.org,p_request:requestId};
   assert.deepEqual(await call(buyer,"candidates",candidateArgs),[],"No implicit recipient");
+  await denies(buyer,"release",{p_id:requestId,p_company_ids:[companies[0][1]],p_confirmed:true},"42501");
+  assert.equal((await call(buyer,"buyer_read",{p_id:requestId})).recipients.length,0,"Unsaved recipient cannot be released directly");
   await denies(second,"candidates",candidateArgs,"42501");
   for(const [,company] of companies)ok(await buyer.from("network_saved_companies").insert({organization_id:owner.org,user_id:owner.userId,network_company_id:company}),"Save local company");
   const eligible=await call(buyer,"candidates",candidateArgs);
   assert.deepEqual(eligible.map(x=>x.id).sort(),[companies[0][1],companies[1][1]].sort(),"Saved and eligible only, no material-only Producer");
   assert.ok(eligible.every(x=>Object.keys(x).sort().join(",")==="country,id,name"),"No private supplier data");
-  console.log("AGENTS1.C3B3 INDEX PASS",JSON.stringify({eligible:2,unsavedExcluded:true,foreignDenied:true}));
+  console.log("AGENTS1.C3B3 INDEX PASS",JSON.stringify({eligible:2,unsavedExcluded:true,unsavedReleaseDenied:true,foreignDenied:true}));
   stage="confirm-processor-scope";
   const release={p_id:requestId,p_company_ids:[companies[0][1],companies[1][1]],p_confirmed:true};
   await denies(buyer,"release",{...release,p_confirmed:false},"22023");
