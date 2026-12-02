@@ -85,7 +85,7 @@ BEGIN
   UPDATE private.net_de_review_jobs SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE domain=d;
   claim:=private.net_de_cycle_claim(1);
   IF (SELECT state FROM private.net_de_review_jobs WHERE domain=d)<>'retry'
-    OR (SELECT outcome FROM private.net_de_review_attempts WHERE token=(item->>'lease_token')::uuid)<>'lease_expired' THEN
+    OR (SELECT outcome FROM private.net_de_review_attempts a WHERE a.token=(item->>'lease_token')::uuid)<>'lease_expired' THEN
     RAISE EXCEPTION 'expired lease recovery failed';
   END IF;
   item:=claim->'items'->0;
