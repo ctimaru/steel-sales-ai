@@ -117,7 +117,20 @@ async function probe(s){
     assert.equal(pro.legacy_full_network,true,"Local PRO access mismatch: "+s.id);
     const view=await rpc(scoped,"netux11_free_directory",{...org,p_query:null,p_role:null,p_region:null,p_limit:1});
     assert.equal(view.viewer_role,s.key,"Actual role readback");
-    const browse=await rpc(scoped,"netlaunch4b_browse_page",{...org,p_access:"pro",p_source:"published",p_query:"DEMO Net Roadmap",p_role:null,p_region:null,p_persona:s.key,p_page:1,p_limit:18});
+    const browseArgs={...org,p_access:"pro",p_source:"published",p_query:"DEMO Net Roadmap",p_role:null,p_region:null,p_persona:s.key,p_page:1,p_limit:18};
+    // Restored production facade: actual JWT must still be checked in the private guard.
+    const foreign=specs.find(other=>other.id!==s.id);
+    for(const mode of ["free","pro"]){
+      const denied=await scoped.rpc("netlaunch4b_browse_page",{...browseArgs,p_access:mode,p_organization_id:foreign.person.org});
+      assert.equal(denied.error?.code,"42501","Foreign tenant must be denied: "+mode);
+    }
+    const anonymous=createClient(dbUrl,anon,options);
+    const denied=await anonymous.rpc("netlaunch4b_browse_page",browseArgs);
+    assert.ok(denied.error&&!denied.data,"Anonymous caller must not receive directory data");
+    const free=await rpc(scoped,"netlaunch4b_browse_page",{...browseArgs,p_access:"free"});
+    assert.equal(free.contract,"netlaunch4b-page-v1");
+    assert.ok(free.items.some(x=>x.id===s.company),"Own active tenant must retain Free browse");
+    const browse=await rpc(scoped,"netlaunch4b_browse_page",browseArgs);
     assert.equal(browse.contract,"netlaunch4b-page-v1");
     assert.equal(browse.source,"published");
     assert.equal(typeof browse.total,"number");
