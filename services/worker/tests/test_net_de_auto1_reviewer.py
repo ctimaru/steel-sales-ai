@@ -142,3 +142,54 @@ def test_prioritize_impressum_terms_and_activity():
     urls=[HOME+x for x in ("impressum","impressum-2","agb","agb-2","leistungen")]
     picked=de.prioritized_links(urls)
     assert len(picked)==3 and IMPRINT in picked and TERMS in picked and HOME+"leistungen" in picked
+
+
+# Integration regression: German legal notices do not always spell out the country.
+DOMESTIC_NOTICE=NOTICE.replace("<br>Deutschland","").replace(
+    "<p>Handelsregister: HRB 12345</p>",
+    "<p>Handelsregister: HRB 12345<br>Registergericht: Amtsgericht Musterstadt</p>"
+    "<p>Umsatzsteuer-Identifikationsnummer<br>DE 123 456 789</p>")
+
+@pytest.mark.parametrize("role,prose",[
+    ("processor_service_provider","Unser Leistungsspektrum umfasst Blechbearbeitung und Rohrlaserschneiden."),
+    ("processor_service_provider","Hier können wir in Stahl und Edelstahl jede Kontur schneiden."),
+    ("processor_service_provider","Muster Metall GmbH bietet Metallbearbeitung für die Industrie."),
+    ("producer","Unser Angebot umfasst die Herstellung von Stahlrohren."),
+    ("trader_distributor","Unser Leistungsspektrum umfasst Stahlhandel und Rohrhandel."),
+    ("end_user","Unser Angebot umfasst die Herstellung von Landmaschinen."),
+])
+def test_corroborated_domestic_notice_and_editorial_assertions(role,prose):
+    result=de.analyze([(HOME,"<main><p>"+prose+"</p></main>"),(IMPRINT,DOMESTIC_NOTICE)],DOMAIN,set())
+    assert result["outcome"]=="supported" and result["role"]==role
+    assert result["country_code"]=="DE" and result["publication_eligible"] is False
+    assert result["rights_attested"] is False
+
+@pytest.mark.parametrize("notice",[
+    DOMESTIC_NOTICE.replace("DE 123 456 789","AT 123 456 789"),
+    DOMESTIC_NOTICE.replace("DE 123 456 789","DE 123 456 78"),
+    DOMESTIC_NOTICE.replace("Registergericht: Amtsgericht Musterstadt","Kontakt"),
+    DOMESTIC_NOTICE.replace("HRB 12345","Eintrag"),
+    DOMESTIC_NOTICE.replace("12345 Musterstadt","Musterstadt"),
+    DOMESTIC_NOTICE.replace("Umsatzsteuer-Identifikationsnummer","Referenz"),
+    DOMESTIC_NOTICE.replace("12345 Musterstadt","AT-12345 Musterstadt"),
+    DOMESTIC_NOTICE+"<p>Österreich</p>",
+])
+def test_domestic_markers_are_corroborating_not_single_hints(notice):
+    assert de.analyze([(HOME,"<p>Wir bieten Metallbau an.</p>"),(IMPRINT,notice)],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+@pytest.mark.parametrize("prose",[
+    "Unser Leistungsspektrum umfasst keinen Metallbau.",
+    "Unsere Partner bieten Stahlhandel und Metallbau an.",
+    "Unser Angebot umfasst Produkte der Firma Metallbau GmbH.",
+    "Wir sind Zulieferer von Herstellern von Stahlrohren.",
+    "Wir fertigen Stahlrohrkonstruktionen für die Industrie.",
+    "Andere Metall GmbH bietet Metallbau für Unternehmen.",
+    "Metallbau Blechbearbeitung Stahlhandel",
+])
+def test_editorial_expansion_does_not_infer_roles_from_keywords_or_other_companies(prose):
+    assert de.analyze([(HOME,"<p>"+prose+"</p>"),(IMPRINT,DOMESTIC_NOTICE)],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+def test_prefer_activity_page_and_avoid_jobs_pdf():
+    urls=[HOME+x for x in ("impressum","agb","about","karriere/leistungen","downloads/leistungen.pdf","de/leistungen")]
+    picked=de.prioritized_links(urls)
+    assert set(picked)=={IMPRINT,TERMS,HOME+"de/leistungen"}
