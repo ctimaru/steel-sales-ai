@@ -4,6 +4,8 @@ on:
     paths:
       - 'docs/net-de-auto1-c2-cycle-review.sql'
       - 'services/worker/app/net_de_auto1_cycle.py'
+      - 'services/worker/app/net_de_auto1_reviewer.py'
+      - 'services/worker/tests/test_net_de_auto1_reviewer.py'
       - 'services/worker/tests/test_net_de_auto1_cycle.py'
       - 'services/worker/tests/sql/net_de_auto1_c2_acceptance.sql'
       - 'supabase/migrations/*_net_de_auto1_cycle.sql'
@@ -92,4 +94,4 @@ jobs:
       - working-directory: services/worker
         run: python -m pip install --disable-pip-version-check -e ".[test]"
       - working-directory: services/worker
-        run: python -m pytest -q tests/test_net_de_auto1_cycle.py
+        run: python -m pytest -q tests/test_net_de_auto1_cycle.py tests/test_net_de_auto1_reviewer.py
