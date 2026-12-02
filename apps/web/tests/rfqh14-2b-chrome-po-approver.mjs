@@ -127,35 +127,61 @@ try {
     deviceScaleFactor:2,locale:"it-IT"});
   const supplierPage=await supplierContext.newPage();
   await step("supplier PO response controls fail closed before hydration",async()=>{
-    // Hold external client scripts deterministically, as in BD15. No token or URL is logged.
-    let releaseScripts;
-    const scriptsReady = new Promise(resolve => { releaseScripts = resolve; });
-    const deferScript = async route => {
-      if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(route.request().url()).hostname)) {
-        await route.abort();
-        return;
-      }
-      if (route.request().resourceType() === "script") await scriptsReady;
-      await route.fallback();
-    };
-    await supplierPage.route("**/*", deferScript);
+    // A separate no-JS context proves native SSR protection without holding
+    // Next.js script requests or resolving labels while hydration is blocked.
+    // The local capability is used only in memory; this context performs GET only.
+    const ssrContext=await browser.newContext({
+      javaScriptEnabled:false,viewport:{width:430,height:932},isMobile:true,
+      deviceScaleFactor:2,locale:"it-IT",serviceWorkers:"block"
+    });
+    let ssrFieldsPresent=false,ssrFieldsetDisabled=false,ssrControlsDisabled=false;
     try {
-      const response = await supplierPage.goto(supplierUrl,{waitUntil:"commit",timeout:90000});
-      assert.ok(response && response.status() < 500,"Local PO portal failed");
-      const fields = supplierPage.locator("[data-po-response-ready]");
-      await fields.waitFor({state:"visible",timeout:60000});
-      assert.equal(await fields.getAttribute("data-po-response-ready"),"false");
-      for (const label of ["Decisione","Messaggio","Data consegna confermata","Riferimento ordine supplier"]) {
-        assert.equal(await supplierPage.getByLabel(label,{exact:true}).isEnabled(),false,
-          "Pre-hydration PO fields must be disabled");
+      await ssrContext.route("**/*",route=>{
+        const url=new URL(route.request().url());
+        if (url.origin!==origin || route.request().method()!=="GET") return route.abort();
+        return route.continue();
+      });
+      const ssrPage=await ssrContext.newPage();
+      const response=await ssrPage.goto(supplierUrl,{waitUntil:"domcontentloaded",timeout:90000});
+      assert.ok(response?.ok(),"Local PO SSR failed");
+      const fields=ssrPage.locator('fieldset[data-po-response-ready="false"]');
+      // Streaming SSR may attach a subtree before it is visually revealed;
+      // native disabled semantics must already apply to that HTML.
+      await fields.waitFor({state:"attached",timeout:60000});
+      ssrFieldsPresent=await fields.count()===1;
+      assert.ok(ssrFieldsPresent,"Expected one SSR PO fieldset");
+      ssrFieldsetDisabled=await ssrPage.locator('fieldset[data-po-response-ready="false"][disabled]').count()===1;
+      assert.ok(ssrFieldsetDisabled,"SSR PO fieldset must be natively disabled");
+      const selectors=["select","textarea",'input[type="date"]','input[maxlength="200"]','button[type="button"]'];
+      ssrControlsDisabled=true;
+      for (const selector of selectors) {
+        const present=await fields.locator(selector).count()===1;
+        const disabled=await fields.locator(selector+":disabled").count()===1;
+        ssrControlsDisabled=ssrControlsDisabled && present && disabled;
       }
-      assert.equal(await supplierPage.getByRole("button",{name:"Registra risposta",exact:true}).isEnabled(),false);
+      assert.ok(ssrControlsDisabled,"Every SSR PO input and submit button must be natively disabled");
     } finally {
-      releaseScripts();
-      await supplierPage.unrouteAll({behavior:"wait"});
+      console.log("RFQH14.2b SSR READINESS DIAGNOSTIC",JSON.stringify({
+        ssrFieldsPresent,ssrFieldsetDisabled,ssrControlsDisabled
+      }));
+      await ssrContext.close();
     }
-    await supplierPage.locator('[data-po-response-ready="true"]')
-      .waitFor({state:"visible",timeout:60000});
+    // A fresh JS-enabled context follows the genuine supplier journey.
+    await supplierPage.goto(supplierUrl,{waitUntil:"domcontentloaded",timeout:90000});
+    const ready=supplierPage.locator('fieldset[data-po-response-ready="true"]');
+    try {
+      await ready.waitFor({state:"visible",timeout:60000});
+      assert.equal(await ready.locator('input[maxlength="200"]:enabled').count(),1,
+        "Hydrated supplier reference must be editable");
+      assert.equal(await ready.locator('button[type="button"]:enabled').count(),1,
+        "Hydrated supplier confirmation must be enabled");
+    } finally {
+      console.log("RFQH14.2b HYDRATED READINESS DIAGNOSTIC",JSON.stringify({
+        readyVisible:await ready.isVisible().catch(()=>false),
+        referenceEnabled:await ready.locator('input[maxlength="200"]:enabled').count().then(n=>n===1).catch(()=>false),
+        submitEnabled:await ready.locator('button[type="button"]:enabled').count().then(n=>n===1).catch(()=>false)
+      }));
+    }
   });
   await step("supplier opens valid versioned PO without buyer credentials",async()=>{
     await supplierPage.getByRole("heading",{name:/^PO-/}).first()
