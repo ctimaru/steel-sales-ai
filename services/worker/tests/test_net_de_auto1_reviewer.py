@@ -250,3 +250,47 @@ def test_review_preserves_explicit_own_industrial_activity(role,description):
     result=de.analyze([(HOME,"<p>"+description+"</p>"),(IMPRINT,NOTICE)],DOMAIN,set())
     assert result["outcome"]=="supported" and result["role"]==role
     assert result["publication_eligible"] is False
+
+
+# Final review: a manufacturer noun is not an assertion about the operator.
+@pytest.mark.parametrize("prose",[
+    "Unser Lieferant ist Hersteller von Stahlrohren.",
+    "Unser Partner produziert Stahlrohre in Deutschland.",
+    "Ein anderes Unternehmen ist Hersteller von Stahlrohren.",
+    "Andere Metall GmbH ist Hersteller von Stahlrohren.",
+    "Wir sind Händler, unser Lieferant ist Hersteller von Stahlrohren.",
+    "Unser Angebot umfasst die Herstellung von Stahlrohren durch einen Lieferanten.",
+    "Wir lassen Stahlrohre fertigen.",
+    "Wir stellen Stahlrohre für Sie bereit.",
+    "Wir sind Hersteller von Stahlrohrkonstruktionen.",
+    "Hersteller von Stahlrohren ist unsere Muttergesellschaft.",
+    "Der Kunde erklärt: Wir produzieren Stahlrohre für die Industrie.",
+])
+def test_review_producer_subject_required_in_both_channels(prose):
+    assert de.analyze([(HOME,page(org(description=prose)))],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+    assert de.analyze([(HOME,"<p>"+prose+"</p>"),(IMPRINT,NOTICE)],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+@pytest.mark.parametrize("prose",[
+    "Wir sind Hersteller von Stahlrohren für industrielle Anwendungen.",
+    "Wir produzieren Stahlrohre für industrielle Anwendungen.",
+    "Wir stellen Stahlrohre her.",
+    "Unser Unternehmen produziert Stahlrohre.",
+    "Unser Angebot umfasst die Herstellung von Stahlrohren.",
+    "Muster Metall GmbH produziert Stahlrohre.",
+    "Muster Metall GmbH ist Hersteller von Stahlrohren.",
+])
+def test_review_producer_subject_preserves_own_assertions(prose):
+    name="Muster Metall GmbH"
+    for pages in ([(HOME,page(org(name=name,description=prose)))],
+                  [(HOME,"<p>"+prose+"</p>"),(IMPRINT,NOTICE)]):
+        result=de.analyze(pages,DOMAIN,set())
+        assert result["outcome"]=="supported" and result["role"]=="producer"
+        assert result["legal_name"]==name and result["publication_eligible"] is False
+        assert result["rights_attested"] is False
+
+
+def test_review_producer_exact_legal_name_with_abbreviation():
+    name="Muster Metall GmbH & Co. KG"
+    result=de.analyze([(HOME,page(org(name=name,description=name+" ist Hersteller von Stahlrohren.")))],DOMAIN,set())
+    assert result["outcome"]=="supported" and result["role"]=="producer"
