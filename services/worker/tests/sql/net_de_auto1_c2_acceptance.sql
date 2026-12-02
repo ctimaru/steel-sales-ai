@@ -4,7 +4,7 @@ DECLARE
   batch jsonb; x jsonb; claim jsonb; item jsonb; token uuid; d text;
   supported jsonb; n integer;
 BEGIN
-  SELECT jsonb_agg(jsonb_build_object('domain',d,'website','https://'||d||'/',
+  SELECT jsonb_agg(jsonb_build_object('domain',t.d,'website','https://'||t.d||'/',
     'gers_id',('10000000-0000-4000-8000-'||lpad(i::text,12,'0')),
     'source_dataset','Fixture','source_license','CDLA-Permissive-2.0',
     'source_release','2026-11-18.0','country_hint','DE',
