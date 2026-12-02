@@ -102,3 +102,43 @@ def test_dry_run_and_bounded_parallel_run():
     pool.assert_called_once_with(max_workers=8)
     assert inspect.call_count == 50
     assert report["attempted"] == 50 and report["published"] == report["staged"] == 0
+
+
+# C2: corporate legal notice and actual editorial prose, not generic keywords.
+NOTICE = ("<h1>Impressum</h1><p>Firma: Muster Metall GmbH<br>"
+          "Musterstraße 10<br>12345 Musterstadt<br>Deutschland</p>"
+          "<p>Handelsregister: HRB 12345</p>")
+
+@pytest.mark.parametrize("role,prose", [
+    ("processor_service_provider","Wir bieten Metallbau und Blechbearbeitung für die Industrie."),
+    ("producer","Wir produzieren Stahlrohre für industrielle Anwendungen."),
+    ("trader_distributor","Wir handeln mit Stahlrohren und Stahlprofilen."),
+    ("end_user","Wir fertigen Maschinen für industrielle Anwendungen."),
+])
+def test_visible_impressum_and_editorial_activity(role,prose):
+    result=de.analyze([(HOME,"<main><p>"+prose+"</p></main>"),(IMPRINT,NOTICE)],DOMAIN,set())
+    assert result["outcome"]=="supported" and result["role"]==role
+    assert result["legal_name"]=="Muster Metall GmbH"
+    assert result["source_url"]==HOME and result["impressum_source_url"]==IMPRINT
+    assert result["publication_eligible"] is False and result["rights_attested"] is False
+
+@pytest.mark.parametrize("notice,html",[
+    (NOTICE.replace("Deutschland","Österreich"),"<p>Wir bieten Metallbau für Unternehmen.</p>"),
+    (NOTICE.replace("Handelsregister: HRB 12345","Kontakt"),"<p>Wir bieten Metallbau für Unternehmen.</p>"),
+    (NOTICE+"<p>Andere Stahl GmbH</p>","<p>Wir bieten Metallbau für Unternehmen.</p>"),
+    (NOTICE,"<nav><p>Wir bieten Metallbau für Unternehmen.</p></nav>"),
+    (NOTICE,"<p>Wir bieten keinen Metallbau für Unternehmen.</p>"),
+    (NOTICE,"<p>Wir arbeiten mit Herstellern von Stahlrohren.</p>"),
+    (NOTICE,"<p>Wir bieten Metallbau für Unternehmen.</p><p>Wir handeln mit Stahlrohren.</p>"),
+])
+def test_visible_fallback_rejects_missing_or_conflicting_proof(notice,html):
+    assert de.analyze([(HOME,html),(IMPRINT,notice)],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+def test_visible_notice_does_not_override_foreign_structured_identity():
+    assert de.analyze([(HOME,page(org(country="Austria"))+"<p>Wir bieten Metallbau an.</p>"),
+                       (IMPRINT,NOTICE)],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+def test_prioritize_impressum_terms_and_activity():
+    urls=[HOME+x for x in ("impressum","impressum-2","agb","agb-2","leistungen")]
+    picked=de.prioritized_links(urls)
+    assert len(picked)==3 and IMPRINT in picked and TERMS in picked and HOME+"leistungen" in picked
