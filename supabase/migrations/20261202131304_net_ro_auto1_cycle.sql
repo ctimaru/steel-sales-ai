@@ -8,7 +8,7 @@ CREATE TABLE private.net_ro_auto1_policy (
   minimal_facts_attested boolean NOT NULL DEFAULT false,
   valid_until timestamptz NOT NULL DEFAULT now(),
   daily_crawl_cap integer NOT NULL DEFAULT 300 CHECK (daily_crawl_cap BETWEEN 1 AND 1000),
-  daily_publish_cap integer NOT NULL DEFAULT 25 CHECK (daily_publish_cap BETWEEN 1 AND 25),
+  daily_publish_cap integer NOT NULL DEFAULT 1000 CHECK (daily_publish_cap BETWEEN 1 AND 1000),
   attestation_note text,
   CHECK (NOT publication_enabled OR (enabled AND minimal_facts_attested
     AND char_length(btrim(coalesce(attestation_note,''))) >= 30))
@@ -233,6 +233,9 @@ BEGIN
   IF remaining=0 THEN
     RETURN jsonb_build_object('contract','net-ro-auto1-cycle-v1','status','daily_cap','published',0);
   END IF;
+  -- Daily capacity matches IT AUTO3, while each transaction retains the
+  -- existing RO AUTO2 maximum of 25 and the worker response contract.
+  remaining:=least(remaining,25);
   preview:=private.net_ro1_auto2_publish_verified(remaining,false);
   IF (preview->>'eligible')::integer=0 THEN
     RETURN jsonb_build_object('contract','net-ro-auto1-cycle-v1','status','empty','published',0);

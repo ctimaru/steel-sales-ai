@@ -6,7 +6,14 @@ BEGIN
     OR NOT has_function_privilege('service_role','public.net_ro_auto1_cycle(text,jsonb)','EXECUTE')
     OR has_table_privilege('service_role','private.net_ro_auto1_policy','UPDATE')
  THEN RAISE EXCEPTION 'cycle ACL failed'; END IF;
-END $$;
+ IF (SELECT daily_publish_cap FROM private.net_ro_auto1_policy WHERE singleton)<>1000
+ THEN RAISE EXCEPTION 'Romania daily cap must match Italy'; END IF;
+ BEGIN
+   UPDATE private.net_ro_auto1_policy SET daily_publish_cap=1001 WHERE singleton;
+   RAISE EXCEPTION 'daily cap upper bound failed';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+END $;
 SET ROLE service_role;
 DO $$
 BEGIN
@@ -133,5 +140,44 @@ BEGIN
  IF jsonb_array_length(public.net_ro_auto1_cycle('claim','{"limit":50}')->'items')<>0
  THEN RAISE EXCEPTION 'retry cooldown bypass'; END IF;
 END $$;
+RESET ROLE;
+-- Capacity parity: use only synthetic data in the disposable database.
+-- The earlier archived publication remains counted through its crosswalk.
+UPDATE private.net_ro_auto1_policy SET daily_publish_cap=1000,daily_crawl_cap=100;
+INSERT INTO public.network_companies(legal_name,country_code,website_domain,publication_status)
+SELECT 'SYNTHETIC PRIOR '||g||' SRL','RO','prior-'||g||'.test','published'
+FROM generate_series(1,970) g;
+INSERT INTO private.network_web_research_seeds(country_code,canonical_domain,display_name,proposed_role,source_url,research_id)
+SELECT 'RO','capacity-'||g||'.test','Capacity hint '||g,'processor_service_provider',
+       'https://capacity-'||g||'.test/','capacity-'||g
+FROM generate_series(1,30) g;
+SET ROLE service_role;
+DO $
+DECLARE r jsonb; item jsonb; domain_name text;
+BEGIN
+ r:=public.net_ro_auto1_cycle('claim','{"limit":30}');
+ IF jsonb_array_length(r->'items')<>30 OR r->>'published'<>'0'
+ THEN RAISE EXCEPTION 'capacity fixture claim failed: %',r; END IF;
+ FOR item IN SELECT value FROM jsonb_array_elements(r->'items') LOOP
+   domain_name:=item->>'domain';
+   r:=public.net_ro_auto1_cycle('record',jsonb_build_object(
+     'seed_id',item->>'seed_id','lease_token',item->>'lease_token','outcome','supported',
+     'legal_name','SYNTHETIC '||replace(domain_name,'.test','')||' SRL',
+     'role','processor_service_provider','source_url','https://'||domain_name||'/about',
+     'terms_checked',true,'restriction_detected',false,'terms_source_url','https://'||domain_name||'/terms'));
+   IF r->>'status'<>'recorded' OR r->>'published'<>'0'
+   THEN RAISE EXCEPTION 'capacity fixture record failed: %',r; END IF;
+ END LOOP;
+ r:=public.net_ro_auto1_cycle('release','{}');
+ IF r->>'published'<>'25' THEN RAISE EXCEPTION 'per-cycle cap failed: %',r; END IF;
+ r:=public.net_ro_auto1_cycle('release','{}');
+ IF r->>'published'<>'4' THEN RAISE EXCEPTION 'remaining daily budget failed: %',r; END IF;
+ r:=public.net_ro_auto1_cycle('release','{}');
+ IF r->>'status'<>'daily_cap' OR r->>'published'<>'0'
+ THEN RAISE EXCEPTION '1000/day cap failed: %',r; END IF;
+ IF (SELECT count(*) FROM public.network_companies WHERE country_code='RO' AND publication_status='published')<>1000
+ OR (SELECT count(*) FROM private.net_ro1_domain_verification_evidence WHERE canonical_domain LIKE 'capacity-%' AND NOT published)<>1
+ THEN RAISE EXCEPTION 'capacity publication readback failed'; END IF;
+END $;
 RESET ROLE;
 SELECT 'NET-RO-AUTO1 SQL acceptance passed' AS result;
