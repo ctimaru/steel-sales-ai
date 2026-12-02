@@ -1,0 +1,1167 @@
+{
+  "contract": "maint-access1-catalog-v1",
+  "source": "production metadata only, 2026-12-02",
+  "restore_order": [
+    "net_it_seed1_index_sources",
+    "net_it_seed1_domains",
+    "net_it_overture_provenance",
+    "network_web_research_seeds",
+    "net_ro_overture_leads",
+    "net_pipeline1b2k_bulk_intake_queue",
+    "net_pipeline1b2l_source_rights",
+    "net_pipeline1b2l_bulk_qualification",
+    "netfast_public_visible_records"
+  ],
+  "relations": [
+    {
+      "relname": "net_it_overture_provenance",
+      "relkind": "r",
+      "owner": "postgres",
+      "relrowsecurity": true,
+      "relforcerowsecurity": false,
+      "reloptions": null,
+      "acl": "{postgres=arwdDxtm/postgres,service_role=r/postgres}",
+      "view_sql": null,
+      "columns": [
+        {
+          "name": "source_id",
+          "type": "uuid",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "domain",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "overture_gers_id",
+          "type": "uuid",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "dataset_release",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "source_license",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "regional_bucket",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "place_taxonomy",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "source_audit_url",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        }
+      ],
+      "constraints": [
+        {
+          "name": "net_it_overture_domain_check",
+          "definition": "CHECK (domain ~ '^[a-z0-9][a-z0-9.-]*[.][a-z]{2,24}$'::text)"
+        },
+        {
+          "name": "net_it_overture_license_check",
+          "definition": "CHECK (source_license = ANY (ARRAY['CDLA-Permissive-2.0'::text, 'Apache-2.0'::text, 'CC0-1.0'::text]))"
+        },
+        {
+          "name": "net_it_overture_provenance_pk",
+          "definition": "PRIMARY KEY (source_id, domain)"
+        },
+        {
+          "name": "net_it_overture_provenance_source_id_fkey",
+          "definition": "FOREIGN KEY (source_id) REFERENCES private.net_it_seed1_index_sources(id) ON DELETE RESTRICT"
+        }
+      ],
+      "indexes": null
+    },
+    {
+      "relname": "net_it_seed1_domains",
+      "relkind": "r",
+      "owner": "postgres",
+      "relrowsecurity": true,
+      "relforcerowsecurity": false,
+      "reloptions": null,
+      "acl": "{postgres=arwdDxtm/postgres}",
+      "view_sql": null,
+      "columns": [
+        {
+          "name": "domain",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "proposed_url",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "source_id",
+          "type": "uuid",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "evidence_url",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "default": "'staged'::text",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "run_id",
+          "type": "uuid",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "attempts",
+          "type": "integer",
+          "default": "0",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "detail",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "staged_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        }
+      ],
+      "constraints": [
+        {
+          "name": "net_it_seed1_domains_attempts_check",
+          "definition": "CHECK (attempts >= 0 AND attempts <= 10)"
+        },
+        {
+          "name": "net_it_seed1_domains_detail_check",
+          "definition": "CHECK (detail IS NULL OR char_length(detail) <= 300)"
+        },
+        {
+          "name": "net_it_seed1_domains_domain_check",
+          "definition": "CHECK (domain = lower(domain) AND domain ~ '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?[.][a-z]{2,24}$'::text)"
+        },
+        {
+          "name": "net_it_seed1_domains_evidence_url_check",
+          "definition": "CHECK (char_length(evidence_url) <= 2000)"
+        },
+        {
+          "name": "net_it_seed1_domains_pkey",
+          "definition": "PRIMARY KEY (domain)"
+        },
+        {
+          "name": "net_it_seed1_domains_proposed_url_check",
+          "definition": "CHECK (proposed_url ~* '^https://'::text AND char_length(proposed_url) <= 2000)"
+        },
+        {
+          "name": "net_it_seed1_domains_run_id_fkey",
+          "definition": "FOREIGN KEY (run_id) REFERENCES network_company_discovery_runs(id)"
+        },
+        {
+          "name": "net_it_seed1_domains_source_id_fkey",
+          "definition": "FOREIGN KEY (source_id) REFERENCES private.net_it_seed1_index_sources(id)"
+        },
+        {
+          "name": "net_it_seed1_domains_status_check",
+          "definition": "CHECK (status = ANY (ARRAY['staged'::text, 'claimed'::text, 'candidate'::text, 'no_candidate'::text, 'not_italian'::text, 'unreachable'::text, 'error'::text]))"
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX net_it_seed1_domains_status_time ON private.net_it_seed1_domains USING btree (status, staged_at)",
+        "CREATE INDEX net_it_seed1_domains_run ON private.net_it_seed1_domains USING btree (run_id)"
+      ]
+    },
+    {
+      "relname": "net_it_seed1_index_sources",
+      "relkind": "r",
+      "owner": "postgres",
+      "relrowsecurity": true,
+      "relforcerowsecurity": false,
+      "reloptions": null,
+      "acl": "{postgres=arwdDxtm/postgres}",
+      "view_sql": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "source_url",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "source_kind",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "label",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "enabled",
+          "type": "boolean",
+          "default": "true",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "max_links",
+          "type": "integer",
+          "default": "300",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "min_interval_hours",
+          "type": "integer",
+          "default": "168",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "last_harvested_at",
+          "type": "timestamp with time zone",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "last_result",
+          "type": "jsonb",
+          "default": "'{}'::jsonb",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "added_by",
+          "type": "uuid",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "profile_path_pattern",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        }
+      ],
+      "constraints": [
+        {
+          "name": "net_it_seed1_index_sources_added_by_fkey",
+          "definition": "FOREIGN KEY (added_by) REFERENCES auth.users(id)"
+        },
+        {
+          "name": "net_it_seed1_index_sources_label_check",
+          "definition": "CHECK (label IS NULL OR char_length(label) <= 255)"
+        },
+        {
+          "name": "net_it_seed1_index_sources_last_result_check",
+          "definition": "CHECK (pg_column_size(last_result) <= 4096)"
+        },
+        {
+          "name": "net_it_seed1_index_sources_max_links_check",
+          "definition": "CHECK (max_links >= 1 AND max_links <= 1000)"
+        },
+        {
+          "name": "net_it_seed1_index_sources_min_interval_hours_check",
+          "definition": "CHECK (min_interval_hours >= 24 AND min_interval_hours <= 8760)"
+        },
+        {
+          "name": "net_it_seed1_index_sources_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "net_it_seed1_index_sources_profile_path_pattern_check",
+          "definition": "CHECK (profile_path_pattern IS NULL OR char_length(profile_path_pattern) >= 3 AND char_length(profile_path_pattern) <= 200)"
+        },
+        {
+          "name": "net_it_seed1_index_sources_source_kind_check",
+          "definition": "CHECK (source_kind = ANY (ARRAY['association'::text, 'trade_fair'::text, 'certification_list'::text, 'consortium'::text, 'public_register'::text, 'other'::text]))"
+        },
+        {
+          "name": "net_it_seed1_index_sources_source_url_check",
+          "definition": "CHECK (source_url ~* '^https://[^[:space:]]+$'::text AND char_length(source_url) <= 2000)"
+        },
+        {
+          "name": "net_it_seed1_index_sources_source_url_key",
+          "definition": "UNIQUE (source_url)"
+        }
+      ],
+      "indexes": null
+    },
+    {
+      "relname": "net_pipeline1b2k_bulk_intake_queue",
+      "relkind": "v",
+      "owner": "postgres",
+      "relrowsecurity": false,
+      "relforcerowsecurity": false,
+      "reloptions": [
+        "security_invoker=true"
+      ],
+      "acl": "{postgres=arwdDxtm/postgres}",
+      "view_sql": " WITH leads AS (\n         SELECT l.id AS lead_id,\n            l.company_name,\n            l.canonical_domain,\n            l.evidence_url,\n            l.status AS lead_status,\n            lower(regexp_replace(TRIM(BOTH FROM l.canonical_domain), '^www[.]'::text, ''::text)) AS domain,\n            lower(regexp_replace(split_part(regexp_replace(TRIM(BOTH FROM l.evidence_url), '^https?://'::text, ''::text), '/'::text, 1), '^www[.]'::text, ''::text)) AS source_host\n           FROM network_core_target_leads l\n        ), checks AS (\n         SELECT l.lead_id,\n            l.company_name,\n            l.canonical_domain,\n            l.evidence_url,\n            l.lead_status,\n            l.domain,\n            l.source_host,\n            (EXISTS ( SELECT 1\n                   FROM network_companies n\n                  WHERE lower(regexp_replace(COALESCE(n.website_domain, ''::text), '^www[.]'::text, ''::text)) = l.domain)) AS in_network,\n            (EXISTS ( SELECT 1\n                   FROM network_company_discovery_candidates d\n                  WHERE lower(regexp_replace(COALESCE(d.canonical_domain, ''::text), '^www[.]'::text, ''::text)) = l.domain)) AS in_discovery\n           FROM leads l\n        )\n SELECT lead_id,\n    company_name,\n    canonical_domain,\n    evidence_url,\n    lead_status,\n        CASE\n            WHEN COALESCE(TRIM(BOTH FROM company_name), ''::text) = ''::text OR COALESCE(TRIM(BOTH FROM domain), ''::text) = ''::text OR COALESCE(TRIM(BOTH FROM evidence_url), ''::text) = ''::text THEN 'missing_fields'::text\n            WHEN in_network THEN 'network_domain_collision'::text\n            WHEN in_discovery THEN 'discovery_domain_collision'::text\n            WHEN evidence_url !~* '^https://'::text THEN 'non_https_evidence'::text\n            WHEN domain <> source_host AND \"right\"(source_host, length(domain) + 1) <> ('.'::text || domain) THEN 'external_source'::text\n            WHEN lower(TRIM(BOTH FROM company_name)) ~ '^[[:alnum:]]+(srl|spa)[.]$'::text THEN 'malformed_name'::text\n            ELSE 'technical_prefilter_pass_rights_pending'::text\n        END AS classification\n   FROM checks;",
+      "columns": [
+        {
+          "name": "lead_id",
+          "type": "uuid",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "company_name",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "canonical_domain",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "evidence_url",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "lead_status",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "classification",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        }
+      ],
+      "constraints": null,
+      "indexes": null
+    },
+    {
+      "relname": "net_pipeline1b2l_bulk_qualification",
+      "relkind": "v",
+      "owner": "postgres",
+      "relrowsecurity": false,
+      "relforcerowsecurity": false,
+      "reloptions": [
+        "security_invoker=true"
+      ],
+      "acl": "{postgres=arwdDxtm/postgres}",
+      "view_sql": " SELECT q.lead_id,\n    q.company_name,\n    q.canonical_domain,\n    q.evidence_url,\n    q.classification,\n        CASE\n            WHEN q.classification <> 'technical_prefilter_pass_rights_pending'::text THEN 'technical_hold'::text\n            WHEN r.decision = 'blocked'::text THEN 'rights_blocked'::text\n            WHEN r.decision = 'allowed_minimal'::text AND r.reviewed_by IS NOT NULL AND r.reviewed_at IS NOT NULL THEN 'source_rights_pass_identity_pending'::text\n            ELSE 'rights_evidence_pending'::text\n        END AS qualification,\n    r.decision AS rights_decision,\n    r.evidence_url AS rights_evidence_url\n   FROM private.net_pipeline1b2k_bulk_intake_queue q\n     LEFT JOIN private.net_pipeline1b2l_source_rights r ON r.domain = lower(regexp_replace(TRIM(BOTH FROM q.canonical_domain), '^www[.]'::text, ''::text));",
+      "columns": [
+        {
+          "name": "lead_id",
+          "type": "uuid",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "company_name",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "canonical_domain",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "evidence_url",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "classification",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "qualification",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "rights_decision",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "rights_evidence_url",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        }
+      ],
+      "constraints": null,
+      "indexes": null
+    },
+    {
+      "relname": "net_pipeline1b2l_source_rights",
+      "relkind": "r",
+      "owner": "postgres",
+      "relrowsecurity": false,
+      "relforcerowsecurity": false,
+      "reloptions": null,
+      "acl": "{postgres=arwdDxtm/postgres}",
+      "view_sql": null,
+      "columns": [
+        {
+          "name": "domain",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "decision",
+          "type": "text",
+          "default": "'pending'::text",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "evidence_url",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "rationale",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "reviewed_by",
+          "type": "uuid",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "reviewed_at",
+          "type": "timestamp with time zone",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        }
+      ],
+      "constraints": [
+        {
+          "name": "net_pipeline1b2l_source_rights_decision_check",
+          "definition": "CHECK (decision = ANY (ARRAY['pending'::text, 'allowed_minimal'::text, 'blocked'::text]))"
+        },
+        {
+          "name": "net_pipeline1b2l_source_rights_pkey",
+          "definition": "PRIMARY KEY (domain)"
+        },
+        {
+          "name": "net_pipeline1b2l_source_rights_reviewed_by_fkey",
+          "definition": "FOREIGN KEY (reviewed_by) REFERENCES auth.users(id)"
+        },
+        {
+          "name": "rights_decision_proof",
+          "definition": "CHECK (decision <> 'allowed_minimal'::text OR evidence_url ~* '^https://'::text AND length(TRIM(BOTH FROM COALESCE(rationale, ''::text))) >= 12 AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL)"
+        }
+      ],
+      "indexes": null
+    },
+    {
+      "relname": "net_ro_overture_leads",
+      "relkind": "r",
+      "owner": "postgres",
+      "relrowsecurity": true,
+      "relforcerowsecurity": false,
+      "reloptions": null,
+      "acl": "{postgres=arwdDxtm/postgres,service_role=arw/postgres}",
+      "view_sql": null,
+      "columns": [
+        {
+          "name": "dataset_release",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "canonical_domain",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "gers_id",
+          "type": "uuid",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "place_label",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "place_category",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "source_dataset",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "source_license",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "source_audit_url",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "website_url",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "observed_lon",
+          "type": "numeric(9,6)",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "observed_lat",
+          "type": "numeric(9,6)",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "confidence",
+          "type": "numeric(4,3)",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "state",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "first_seen_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        }
+      ],
+      "constraints": [
+        {
+          "name": "net_ro_overture1_country_bbox",
+          "definition": "CHECK (observed_lon >= 20.0 AND observed_lon <= 30.3 AND observed_lat >= 43.5 AND observed_lat <= 48.4)"
+        },
+        {
+          "name": "net_ro_overture1_domain",
+          "definition": "CHECK (canonical_domain ~ '^[a-z0-9][a-z0-9.-]*[.][a-z]{2,24}$'::text AND canonical_domain !~ '[.][.]'::text)"
+        },
+        {
+          "name": "net_ro_overture1_evidence",
+          "definition": "CHECK (source_license = 'CDLA-Permissive-2.0'::text AND confidence >= 0.75 AND confidence <= 1.0 AND website_url ~ '^https://'::text AND source_audit_url ~ '^https://'::text AND char_length(place_label) >= 3 AND char_length(place_label) <= 180)"
+        },
+        {
+          "name": "net_ro_overture1_gers_unique",
+          "definition": "UNIQUE (dataset_release, gers_id)"
+        },
+        {
+          "name": "net_ro_overture1_pk",
+          "definition": "PRIMARY KEY (dataset_release, canonical_domain)"
+        },
+        {
+          "name": "net_ro_overture_leads_state_check",
+          "definition": "CHECK (state = ANY (ARRAY['needs_first_party'::text, 'already_in_queue'::text, 'already_published'::text, 'suppressed'::text]))"
+        }
+      ],
+      "indexes": null
+    },
+    {
+      "relname": "netfast_public_visible_records",
+      "relkind": "v",
+      "owner": "postgres",
+      "relrowsecurity": false,
+      "relforcerowsecurity": false,
+      "reloptions": [
+        "security_barrier=true"
+      ],
+      "acl": "{postgres=arwdDxtm/postgres}",
+      "view_sql": " SELECT id,\n    domain,\n    company_name,\n    website_url,\n    source_url,\n    role_key,\n    created_at,\n    origin,\n    finished_only\n   FROM private.netfast_discovered_records\n  WHERE false;",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "domain",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "company_name",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "website_url",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "source_url",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "role_key",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "origin",
+          "type": "text",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "finished_only",
+          "type": "boolean",
+          "default": null,
+          "notnull": false,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        }
+      ],
+      "constraints": null,
+      "indexes": null
+    },
+    {
+      "relname": "network_web_research_seeds",
+      "relkind": "r",
+      "owner": "postgres",
+      "relrowsecurity": true,
+      "relforcerowsecurity": false,
+      "reloptions": null,
+      "acl": "{postgres=arwdDxtm/postgres,service_role=arw/postgres}",
+      "view_sql": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "country_code",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "canonical_domain",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "display_name",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "proposed_role",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "source_url",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "source_summary",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "source_kind",
+          "type": "text",
+          "default": "'first_party_web'::text",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "review_lane",
+          "type": "text",
+          "default": "'web_profile_review_pending'::text",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "claim_status",
+          "type": "text",
+          "default": "'unclaimed'::text",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "verification_status",
+          "type": "text",
+          "default": "'web_sourced_unverified'::text",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "publication_status",
+          "type": "text",
+          "default": "'not_published'::text",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "research_id",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "batch_key",
+          "type": "text",
+          "default": null,
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "first_seen_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "notnull": true,
+          "identity": "",
+          "collation": null,
+          "generated": ""
+        }
+      ],
+      "constraints": [
+        {
+          "name": "network_web_research_seeds_canonical_domain_check",
+          "definition": "CHECK (canonical_domain ~ '^[a-z0-9][a-z0-9.-]*[.][a-z]{2,24}$'::text AND canonical_domain !~~ '%..%'::text)"
+        },
+        {
+          "name": "network_web_research_seeds_claim_status_check",
+          "definition": "CHECK (claim_status = ANY (ARRAY['unclaimed'::text, 'claim_pending'::text, 'claimed'::text]))"
+        },
+        {
+          "name": "network_web_research_seeds_country_code_check",
+          "definition": "CHECK (country_code ~ '^[A-Z]{2}$'::text)"
+        },
+        {
+          "name": "network_web_research_seeds_country_domain_unique",
+          "definition": "UNIQUE (country_code, canonical_domain)"
+        },
+        {
+          "name": "network_web_research_seeds_display_name_check",
+          "definition": "CHECK (length(btrim(display_name)) >= 3 AND length(btrim(display_name)) <= 255)"
+        },
+        {
+          "name": "network_web_research_seeds_never_published",
+          "definition": "CHECK (publication_status <> 'published'::text)"
+        },
+        {
+          "name": "network_web_research_seeds_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "network_web_research_seeds_proposed_role_check",
+          "definition": "CHECK (proposed_role = ANY (ARRAY['producer'::text, 'trader_distributor'::text, 'processor_service_provider'::text, 'end_user'::text]))"
+        },
+        {
+          "name": "network_web_research_seeds_publication_status_check",
+          "definition": "CHECK (publication_status = ANY (ARRAY['not_published'::text, 'withheld'::text, 'published'::text]))"
+        },
+        {
+          "name": "network_web_research_seeds_research_id_key",
+          "definition": "UNIQUE (research_id)"
+        },
+        {
+          "name": "network_web_research_seeds_source_summary_check",
+          "definition": "CHECK (length(btrim(source_summary)) >= 25 AND length(btrim(source_summary)) <= 1000)"
+        },
+        {
+          "name": "network_web_research_seeds_source_url_check",
+          "definition": "CHECK (source_url ~ '^https://[^[:space:]<>]+$'::text AND length(source_url) <= 2000)"
+        }
+      ],
+      "indexes": null
+    }
+  ],
+  "query": "SELECT c.relname,c.relkind,pg_get_userbyid(c.relowner) AS owner,c.relrowsecurity,c.relforcerowsecurity,c.reloptions,c.relacl::text AS acl,CASE WHEN c.relkind='v' THEN pg_get_viewdef(c.oid,true) END AS view_sql,(SELECT jsonb_agg(jsonb_build_object('name',a.attname,'type',format_type(a.atttypid,a.atttypmod),'notnull',a.attnotnull,'default',pg_get_expr(d.adbin,d.adrelid),'identity',a.attidentity,'generated',a.attgenerated,'collation',CASE WHEN a.attcollation<>t.typcollation THEN a.attcollation::regcollation::text END) ORDER BY a.attnum) FROM pg_attribute a JOIN pg_type t ON t.oid=a.atttypid LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped) AS columns,(SELECT jsonb_agg(jsonb_build_object('name',k.conname,'definition',pg_get_constraintdef(k.oid,true)) ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid=c.oid) AS constraints,(SELECT jsonb_agg(pg_get_indexdef(i.indexrelid) ORDER BY i.indexrelid) FROM pg_index i WHERE i.indrelid=c.oid AND NOT EXISTS(SELECT 1 FROM pg_constraint k WHERE k.conindid=i.indexrelid)) AS indexes FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='private' AND c.relname IN ('net_it_seed1_index_sources','net_it_seed1_domains','net_it_overture_provenance','network_web_research_seeds','net_ro_overture_leads','net_pipeline1b2k_bulk_intake_queue','net_pipeline1b2l_source_rights','net_pipeline1b2l_bulk_qualification','netfast_public_visible_records') ORDER BY c.relname;"
+}
