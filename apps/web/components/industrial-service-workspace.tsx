@@ -2,7 +2,7 @@
 import { useId, useState } from "react";
 import type { ServiceLine, ServiceOffer, ServicePriceLine, ServiceUnit } from "../lib/industrial-service-quote";
 import { combinedJobCost } from "../lib/industrial-service-quote";
-import { prepareServiceOffer, savedServiceOfferKey, validateServiceRequest, type SavedServiceDraft, type ServiceFormRow } from "../lib/industrial-service-workspace-model";
+import { prepareServiceOffer, savedServiceOfferKey, validateServiceRequest, serviceQuantityLabel, type SavedServiceDraft, type ServiceFormRow } from "../lib/industrial-service-workspace-model";
 
 export type MaterialReference = {
   id: string; description: string; standard?: string | null; grade?: string | null;
@@ -102,7 +102,7 @@ export function IndustrialServiceOfferPanel({lines,materials,rows,onChange,versi
         return <fieldset key={l.id} data-testid="industrial-service-quote-row" disabled={!editable} className="min-w-0 rounded-lg border border-[#e2ebe5] bg-[#f9fcfa] p-3">
           <legend className="px-1 text-xs font-semibold text-[#3b7257]">Riga {i+1}</legend>
           <p className="break-words text-sm font-semibold text-[#173f35]">{l.description}</p>
-          <p className="text-xs text-[#566b5f]">Richiesti: {l.quantity} {unitLabel[l.unit]} · {rateLabel[l.unit]}</p>
+          <p className="text-xs text-[#566b5f]">Richiesta: {serviceQuantityLabel(l.quantity,l.unit)} · {rateLabel[l.unit]}</p>
           {materialsByLine?.[l.id]?.length?<details className="mt-1 text-xs text-[#405e4b]"><summary className="cursor-pointer">Materiali collegati alla lavorazione</summary><MaterialList materials={materialsByLine[l.id]}/></details>:null}
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
             <label className={label}>Risposta<select aria-label="Risposta" value={r.status} className={field} onChange={e=>edit(l.id,{status:e.target.value as ServiceFormRow["status"]})}><option value="unanswered">Da compilare</option><option value="quoted">Quoto</option><option value="not_available">Non disponibile</option></select></label>

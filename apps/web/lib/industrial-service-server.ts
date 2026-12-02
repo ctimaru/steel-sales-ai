@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { networkLabelIt } from "@/lib/network-taxonomy-it";
 import type { WorkspaceContext } from "@/lib/workspace-context";
+import { getSavedNetworkCompanies } from "@/lib/network";
 import { decodeBuyerIndex,decodeBuyerDetail,decodeServiceCandidates,decodeProcessorInbox,decodeProcessorDetail,serviceId,type BuyerServiceWorkspace,type ProcessorServiceWorkspace } from "@/lib/industrial-service-api-model";
 export function industrialServiceLocalPreview(){
  return process.env.INDUSTRIAL_SERVICE_LOCAL_PREVIEW==="1"&&process.env.VERCEL!=="1"
@@ -22,6 +23,12 @@ export async function readBuyerServiceWorkspace(ctx:WorkspaceContext,snapshotId:
  if(detail.error)throw new Error("Service request unavailable");
  result.detail=decodeBuyerDetail(detail.data);
  if(result.detail.id!==selected||result.detail.sourceSnapshotId!==snapshotId)throw new Error("Service source mismatch");
+ // Resolve only the already authorized recipient IDs against the current private shortlist.
+ if(result.detail.status==="released"&&result.detail.recipients.length){
+   const saved=await getSavedNetworkCompanies(ctx.organizationId).catch(()=>[]);
+   const names=new Map(saved.filter(x=>x.company?.publication_status==="published").map(x=>[x.network_company_id,x.company.trading_name?.trim()||x.company.legal_name]));
+   result.detail.recipients=result.detail.recipients.map(r=>({...r,companyName:names.get(r.companyId)||undefined}));
+ }
  if(result.detail.status==="draft"&&!decoded.archived){
    const eligible=await db.rpc("ags_service_candidates",{p_org:ctx.organizationId,p_request:selected});
    if(!eligible.error){result.candidates=decodeServiceCandidates(eligible.data);result.candidatesAvailable=true;}

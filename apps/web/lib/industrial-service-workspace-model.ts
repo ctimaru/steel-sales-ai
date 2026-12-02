@@ -1,5 +1,5 @@
 /** UI-only validation; never a substitute for the guarded SQL API. */
-import { priceServiceOffer, priceServiceRows, type ServiceLine, type ServiceOffer, type ServicePriceLine, type ServiceSource } from "./industrial-service-quote.ts";
+import { priceServiceOffer, priceServiceRows, type ServiceLine, type ServiceOffer, type ServicePriceLine, type ServiceSource, type ServiceUnit } from "./industrial-service-quote.ts";
 
 export type ServiceFormRow = { lineId: string; status: "unanswered" | "quoted" | "not_available"; quantity: string; rateEur: string };
 export type SavedServiceDraft = { version: number; offer: ServiceOffer };
@@ -49,3 +49,11 @@ export function savedServiceOfferKey(lines: readonly ServicePriceLine[], offer: 
   const actual=serviceOfferKey(lines,offer),expected=serviceOfferKey(lines,saved.offer);
   return actual!==null&&actual===expected ? version+":"+actual : null;
 }
+
+/** Display only: retain exact canonical decimals in API payloads. */
+export function serviceQuantityLabel(quantity:string,unit:ServiceUnit){
+  const one=Number(quantity.replace(",", "."))===1;
+  const names:Record<ServiceUnit,[string,string]>={piece:["pezzo","pezzi"],lot:["lotto","lotti"],hour:["ora","ore"],meter:["metro","metri"]};
+  return quantity.replace(".",",")+" "+names[unit][one?0:1];
+}
+export function serviceCountLabel(count:number,singular:string,plural:string){return count+" "+(count===1?singular:plural);}

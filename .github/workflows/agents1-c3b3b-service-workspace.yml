@@ -3,7 +3,10 @@ on:
   push:
     branches: ['feat/agents1-c3b-service-ui']
     paths:
-      - 'supabase/ci/candidates/agents1_c3b3_service_workspace.sql'
+      - 'supabase/migrations/*_agents1_c3b2_service_persistence.sql'
+      - 'supabase/migrations/*_agents1_c3b3_service_workspace.sql'
+      - 'apps/web/components/industrial-service-workspace.tsx'
+      - 'apps/web/lib/industrial-service-workspace-model.ts'
       - 'supabase/tests/agents1_c3b3_service_acl.sql'
       - 'apps/web/tests/agents1-c3b3-service-persistence.mjs'
       - 'apps/web/tests/agents1-c3b3-service-browser.mjs'
@@ -61,26 +64,14 @@ jobs:
       - name: Typecheck integrated application
         working-directory: apps/web
         run: npm run typecheck
-      - name: Generate actual migration version with CLI (local only)
+      - name: Verify the exact versioned and tested migration bytes
         shell: bash
         run: |
           set -euo pipefail
           supabase --version
-          supabase migration new --help > /dev/null
-          # Reuse the exact version and bytes verified in successful B2 run.
-          b2=supabase/migrations/20261202124930_agents1_c3b2_service_persistence.sql
-          test ! -e "$b2"
-          cp supabase/ci/candidates/agents1_c3b2_service_persistence.sql "$b2"
-          printf '%s  %s\n' e32fa483c4209fced3efa08665eaf2316b8ec7ace3078c3119e465d98f39e9f5 "$b2" | sha256sum -c -
-          supabase migration new agents1_c3b3_service_workspace
-          shopt -s nullglob
-          files=(supabase/migrations/*_agents1_c3b3_service_workspace.sql)
-          test "${#files[@]}" -eq 1
-          cp supabase/ci/candidates/agents1_c3b3_service_workspace.sql "${files[0]}"
-          printf '%s\n' "${files[0]}" > "$RUNNER_TEMP/agents1-service-migration-path"
-          echo "Generated migration: ${files[0]}"
-          sha256sum "${files[0]}"
-      - name: Reset disposable database with generated migration
+          printf '%s  %s\n' e32fa483c4209fced3efa08665eaf2316b8ec7ace3078c3119e465d98f39e9f5 supabase/migrations/20261202124930_agents1_c3b2_service_persistence.sql | sha256sum -c -
+          printf '%s  %s\n' 6e0be9fcb44c61b47e407412ba5e1132d318a4734b951e4194203f5c15f44bf5 supabase/migrations/20261202130838_agents1_c3b3_service_workspace.sql | sha256sum -c -
+      - name: Reset disposable database with versioned migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -90,12 +81,10 @@ jobs:
           supabase start > "$RUNNER_TEMP/agents1-service-start.log" 2>&1 || { tail -n 35 "$RUNNER_TEMP/agents1-service-start.log"; exit 1; }
           supabase db reset --local > "$RUNNER_TEMP/agents1-service-reset.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/agents1-service-reset.log"; exit 1; }
           supabase migration list --local | grep agents1_c3b3_service_workspace || supabase migration list --local | tail -n 5
-          generated="$(cat "$RUNNER_TEMP/agents1-service-migration-path")"
-          version="$(basename "$generated" | cut -d_ -f1)"
-          [[ "$version" =~ ^[0-9]{14}$ ]]
+          version=20261202130838
           test "$(psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -At -c "select count(*) from supabase_migrations.schema_migrations where version='$version'")" = 1
           test "$(psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -At -c "select count(*) from supabase_migrations.schema_migrations where version='20261202124930'")" = 1
-          echo "Generated migration applied in disposable database: $version"
+          echo "Versioned migration applied in disposable database: $version"
       - name: Seed independent local GoTrue identities
         shell: bash
         run: |
@@ -155,7 +144,7 @@ jobs:
           supabase db advisors --help
           supabase db advisors --local > "$RUNNER_TEMP/agents1-service-advisors.log" 2>&1
           grep -Ei 'industrial_service_private|ags_service_' "$RUNNER_TEMP/agents1-service-advisors.log" || true
-      - name: Preserve generated migrations and advisor findings only
+      - name: Preserve verified migrations and advisor findings only
         uses: actions/upload-artifact@v4
         with:
           name: agents1-c3b3-tested-migrations

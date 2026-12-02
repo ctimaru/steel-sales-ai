@@ -37,6 +37,13 @@ async function login(person,width,target){
  if(await cookie.isVisible())await cookie.getByRole("button",{name:"Accetta necessari",exact:true}).click();
  return {p,context,errors};
 }
+async function captureAction(p,control,file){
+ await control.evaluate(el=>el.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"}));
+ await control.click({trial:true,timeout:30000});
+ const unobstructed=await control.evaluate(el=>{const r=el.getBoundingClientRect();const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.top>=0&&r.bottom<=innerHeight&&!!hit&&el.contains(hit);});
+ assert.ok(unobstructed,"Action visible above fixed navigation");
+ await p.screenshot({path:path.join(visualDir,file),animations:"disabled",fullPage:false});
+}
 async function fit(p){const dims=await p.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));assert.ok(dims.scroll<=dims.w+12,"Unexpected horizontal overflow");}
 try{
  const buyer=await login(owner,390,savedPath),p=buyer.p,scope=p.getByTestId("industrial-service-buyer-workspace");
@@ -80,8 +87,10 @@ try{
  await review.getByRole("checkbox",{name:/DEMO Service QA processor/}).check();
  const confirm=review.getByRole("button",{name:"Conferma richiesta lavorazioni",exact:true});
  assert.equal(await confirm.isEnabled(),false);
- await review.getByRole("checkbox",{name:/Confermo i 1 destinatari/}).check();
- await review.screenshot({path:path.join(visualDir,"buyer-recipient-review-390.png"),animations:"disabled"});
+ await review.getByRole("checkbox",{name:/Confermo il destinatario/}).check();
+ const disclosure=await scope.getByTestId("industrial-service-disclosure").innerText();
+ assert.ok(!disclosure.includes("cut_to_length")&&disclosure.includes("1 lotto"),"Localized operation labels");
+ await captureAction(p,confirm,"buyer-recipient-review-390.png");
  await confirm.click();
  await scope.getByRole("heading",{name:"Offerte ricevute · lavorazioni",exact:true}).waitFor({timeout:60000});
  assert.equal(await scope.getByTestId("industrial-service-received-offer").count(),1);
@@ -110,7 +119,8 @@ try{
  await editor.getByRole("button",{name:"Salva bozza",exact:true}).click();
  const checked=editor.getByRole("checkbox",{name:/Ho verificato la bozza salvata/});
  await checked.check({timeout:60000});
- await editor.screenshot({path:path.join(visualDir,"processor-confirmation-1440.png"),animations:"disabled"});
+ assert.ok((await editor.innerText()).includes("1 lotto"),"Localized setup unit");
+ await captureAction(q,submit,"processor-confirmation-1440.png");
  stage="processor-submit";
  await submit.click();
  await editor.getByRole("region",{name:"Storico revisioni",exact:true}).getByText("Revisione 1",{exact:true}).waitFor({timeout:60000});
@@ -121,7 +131,10 @@ try{
  await received.getByText(/Rev\. 1/).waitFor({timeout:60000});
  assert.match(await received.innerText(),/200,00/);
  assert.equal(await received.count(),1);
- await scope.screenshot({path:path.join(visualDir,"buyer-received-390.png"),animations:"disabled"});
+ assert.match(await received.innerText(),/DEMO Service QA processor/);
+ assert.match(await received.innerText(),/1 revisione/);
+ await received.evaluate(el=>el.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"}));
+ await p.screenshot({path:path.join(visualDir,"buyer-received-390.png"),animations:"disabled",fullPage:false});
  assert.deepEqual(buyer.errors,[]);
  assert.deepEqual(await source(),original);
  assert.deepEqual(await counts(),before);

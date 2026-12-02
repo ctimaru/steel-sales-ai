@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {priceServiceRows} from "../lib/industrial-service-quote.ts";
-import {initialServiceRows,prepareServiceOffer,validateServiceRequest,savedServiceOfferKey} from "../lib/industrial-service-workspace-model.ts";
+import {initialServiceRows,prepareServiceOffer,validateServiceRequest,savedServiceOfferKey,serviceQuantityLabel,serviceCountLabel} from "../lib/industrial-service-workspace-model.ts";
 const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const source={snapshotId:id(1),lineIds:[id(2),id(3)]};
 const lines=[{id:id(4),kind:"operation",capabilityKey:"cut_to_length",description:"Taglio",unit:"piece",quantity:"40",sourceLineIds:source.lineIds},{id:id(5),kind:"setup",capabilityKey:"cut_to_length",description:"Attrezzaggio",unit:"lot",quantity:"1",sourceLineIds:source.lineIds}];
@@ -39,4 +39,13 @@ test("Confirmation requires exact saved draft version and canonical prices",()=>
  assert.equal(savedServiceOfferKey(scope,equivalent,3,saved),savedServiceOfferKey(scope,saved.offer,3,saved));
  const dirty=prepareServiceOffer(scope,[{...rows[0],rateEur:"4.00"},rows[1]]).offer;
  assert.equal(savedServiceOfferKey(scope,dirty,3,saved),null);
+});
+
+test("Italian display labels preserve singular units and decimal meaning",()=>{
+ assert.equal(serviceQuantityLabel("1","lot"),"1 lotto");
+ assert.equal(serviceQuantityLabel("1.000","piece"),"1,000 pezzo");
+ assert.equal(serviceQuantityLabel("1.5","hour"),"1,5 ore");
+ assert.equal(serviceQuantityLabel("40","piece"),"40 pezzi");
+ assert.equal(serviceCountLabel(1,"revisione","revisioni"),"1 revisione");
+ assert.equal(serviceCountLabel(2,"revisione","revisioni"),"2 revisioni");
 });

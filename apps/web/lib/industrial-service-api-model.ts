@@ -17,7 +17,7 @@ function unit(x:unknown):ServiceUnit{check(x==="piece"||x==="lot"||x==="hour"||x
 export type ServiceMaterial = {position:number;description:string;standard:string|null;grade:string|null;finish:string|null;quantityLabel:string;sourceLineId?:string};
 export type ScopedServiceLine = ServicePriceLine & {position:number;materials:ServiceMaterial[]};
 export type ServiceRevision = {id:string;revisionNo:number;submittedAt:string;offer:ServiceOffer;fullServiceTotalCents:number|null;quotedSubtotalCents:number;coveredLines:number;requestedLines:number};
-export type ServiceRecipient = {id:string;companyId:string;revoked:boolean;revisions:ServiceRevision[]};
+export type ServiceRecipient = {id:string;companyId:string;companyName?:string;revoked:boolean;revisions:ServiceRevision[]};
 export type BuyerServiceDetail = {id:string;sourceSnapshotId:string;status:"draft"|"released";lines:ScopedServiceLine[];recipients:ServiceRecipient[]};
 export type ServiceRequestSummary = {id:string;status:"draft"|"released";createdAt:string;lineCount:number};
 export type ServiceCandidate = {id:string;name:string;country:string};
