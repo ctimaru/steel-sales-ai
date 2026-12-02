@@ -141,6 +141,32 @@ _NOTICE_NAME_PREFIX = re.compile(r"^(?:(?:firma|anbieter|gesellschaft|unternehme
 _NOTICE_NON_NAME = re.compile(r"^(?:vertret|geschaftsfuhrer|verantwortlich|inhaber|register|handelsregister|amtsgericht|haftung|datenschutz|website|webdesign|hosting|design|realisation|realisierung|kontakt|anschrift|adresse|angaben|copyright|impressum)\b",re.I)
 _NOTICE_REGISTER = re.compile(r"\b(?:handelsregister|registergericht|amtsgericht|hr[ab]\s*[-:]?\s*\d+)\b",re.I)
 _NOTICE_COUNTRY = re.compile(r"^(?:deutschland|germany|(?:d|de)[-\s]+\d{5}\s+.+)$",re.I)
+
+# A domestic corporate registry context is a second route to DE evidence.
+# A .de hostname, five-digit postal code, +49 or GmbH alone never establishes
+# country. Require all corroborating markers; do not retain tax/registry IDs.
+_NOTICE_POSTAL = re.compile(r"^(?:(?:d|de)\s*[-–]\s*)?\d{5}\s+[a-z][a-z .'-]{1,65}$",re.I)
+_NOTICE_COURT = re.compile(r"\b(?:amtsgericht|registergericht)\s*:?\s*[a-z][a-z .'-]{2,65}",re.I)
+_NOTICE_HR_NUMBER = re.compile(r"\bhr[ab]\s*[-:]?\s*\d(?:[\d ]{0,14}\d)?\b",re.I)
+_NOTICE_VAT_LABEL = re.compile(r"(?:umsatzsteuer(?:[- ]identifikationsnummer|[- ]id(?:nr)?[.]?)?|ust[.]?[- ]?id(?:nr)?[.]?|vat[- ](?:id|number))",re.I)
+_NOTICE_VAT_DE = re.compile(r"\bde\s*(?:\d\s*){9}(?!\d)",re.I)
+_NOTICE_FOREIGN = re.compile(r"^(?:osterreich|austria|schweiz|switzerland|suisse|liechtenstein|luxemburg|luxembourg|frankreich|france|italien|italy|polen|poland|niederlande|netherlands|belgien|belgium|tschechien|czechia|danemark|denmark|grossbritannien|united kingdom|romania|rumanien|(?:at|a|ch|fl|li|lu|fr|f|it|i|pl|nl|be|b|cz|dk|gb|uk|ro)\s*[-–]\s*\d{4,6}\s+.+)$",re.I)
+
+def notice_country(lines):
+    if any(_NOTICE_FOREIGN.fullmatch(line) for line in lines):
+        return False
+    if any(_NOTICE_COUNTRY.fullmatch(line) for line in lines):
+        return True
+    # Match the VAT value only within its explicit label or nearby lines.
+    # This avoids using an unrelated DE number anywhere in the legal text.
+    labelled_vat = any(_NOTICE_VAT_LABEL.search(line) and
+                       _NOTICE_VAT_DE.search(" ".join(lines[i:i+3]))
+                       for i,line in enumerate(lines))
+    return (any(_NOTICE_POSTAL.fullmatch(line) for line in lines)
+            and any(_NOTICE_COURT.search(line) for line in lines)
+            and any(_NOTICE_HR_NUMBER.search(line) for line in lines)
+            and labelled_vat)
+
 _SELF = {
     "processor_service_provider": r"\bwir\s+(?:sind|bieten|ubernehmen|realisieren|erbringen|fertigen|spezialisieren\s+uns)\b.{0,90}\b(?:stahlbau|metallbau|blechbearbeitung|blechverarbeitung|rohrbiegen|rohrlaser|laserschneiden|stahlverarbeitung|metallbearbeitung|schweissarbeiten|metallverarbeitung)\b",
     "producer": r"\bwir\s+(?:sind.{0,35}\bhersteller|produzieren|fertigen|stellen)\b.{0,60}\b(?:stahlrohr\w*|stahlprofil\w*|hohlprofil\w*|stahlblech\w*)",
@@ -148,6 +174,45 @@ _SELF = {
     "end_user": r"\bwir\s+(?:sind.{0,35}\bhersteller|produzieren|fertigen|bauen|entwickeln\s+und\s+fertigen)\b.{0,65}\b(?:maschinen|industrieanlagen|fahrzeuge|anhanger|landmaschinen|nutzfahrzeuge|schienenfahrzeuge)\b",
 }
 _THIRD_PARTY = re.compile(r"\b(?:unser(?:e|en|er|em)?\s+kunden|unsere\s+partner|fur\s+hersteller|zulieferer\s+von|im\s+auftrag\s+von|arbeiten\s+mit)\b",re.I)
+
+
+
+_OWN_SERVICES = re.compile(r"\b(?:unser(?:e|er|es)?\s+(?:leistungsspektrum|leistungen|kernkompetenz(?:en)?|spezialitat(?:en)?|angebot|fertigung|kompetenz(?:en)?)\s+(?:umfasst|umfassen|liegt|liegen|beinhaltet|beinhalten|ist|sind|reicht|reichen)|wir\s+(?:sind\s+spezialisiert\s+auf|haben\s+uns\s+auf|spezialisieren\s+uns\s+auf|konzentrieren\s+uns\s+auf))\b",re.I)
+_OWN_PROCESS = re.compile(r"\bwir\b.{0,105}\b(?:schneiden|biegen|schweissen|kanten|stanzen|bearbeiten|verarbeiten|formen|zerspanen|lasern)\b|\b(?:schneiden|biegen|schweissen|bearbeiten|verarbeiten|stanzen|kanten)\b.{0,45}\bwir\b",re.I)
+_MATERIAL = re.compile(r"\b(?:stahl|edelstahl|metall|blech(?:e|en|teile|bauteile)?|rohr(?:e|en|teile)?|stahlrohr(?:e|en)?|stahlprofil(?:e|en)?)\b",re.I)
+_PROCESS_SERVICE = re.compile(r"\b(?:stahlbau|metallbau|blechbearbeitung|blechverarbeitung|rohrbiegen|rohrlaser(?:schneiden)?|laser(?:schneiden|schweissen)|stahlverarbeitung|metallbearbeitung|schweissarbeiten|metallverarbeitung)\b",re.I)
+_PRIMARY_PRODUCER = re.compile(r"\b(?:hersteller|herstellung|produktion|fertigung)\s+(?:von\s+)?(?:stahlrohr(?:e|en|s)?|stahlprofil(?:e|en|s)?|hohlprofil(?:e|en|s)?|stahlblech(?:e|en|s)?)\b|\b(?:produzieren|fertigen|stellen)\b.{0,45}\b(?:stahlrohr(?:e|en|s)?|stahlprofil(?:e|en|s)?|hohlprofil(?:e|en|s)?|stahlblech(?:e|en|s)?)\b",re.I)
+_OWN_NAMED_PREDICATE = re.compile(r"^\s*(?:ist|bietet|fertigt|produziert|handelt|vertreibt|verarbeitet|bearbeitet|hat\s+sich|spezialisiert\s+sich)\b",re.I)
+_THIRD_PARTY_EXTRA = re.compile(r"\b(?:herstellern?\s+von|produkte\s+(?:der|von)\s+(?:firma|hersteller)|referenzen|kundenreferenz|stellenangebot|bewerbung|ausbildung|stellenanzeige|wir\s+suchen)\b",re.I)
+
+
+def editorial_roles(paragraph, name):
+    """Only independent, visible, corporate assertions. No concatenated blocks."""
+    roles = set()
+    for sentence in re.split(r"(?<=[.!?;])\s+",fold(paragraph)):
+        if not sentence or NEGATION.search(sentence) or _THIRD_PARTY.search(sentence) or _THIRD_PARTY_EXTRA.search(sentence):
+            continue
+        direct = {role for role,pattern in _SELF.items() if re.search(pattern,sentence)}
+        if "producer" in direct and not _PRIMARY_PRODUCER.search(sentence):
+            direct.discard("producer")
+        # A named assertion must start with the actual legal name recovered
+        # from the notice, then an active predicate. Never just a brand word.
+        full_name=fold(name)
+        named=(sentence.startswith(full_name+" ") and
+               bool(_OWN_NAMED_PREDICATE.search(sentence[len(full_name):])))
+        service=bool(_OWN_SERVICES.search(sentence))
+        if named or service:
+            assertion=sentence[len(full_name):] if named else sentence
+            for role,pattern in ROLE_PATTERNS.items():
+                if role=="producer":
+                    if _PRIMARY_PRODUCER.search(assertion):
+                        direct.add(role)
+                elif re.search(pattern,assertion):
+                    direct.add(role)
+        if _OWN_PROCESS.search(sentence) and _MATERIAL.search(sentence):
+            direct.add("processor_service_provider")
+        roles.update(direct)
+    return roles
 
 
 class _NoticeLines(HTMLParser):
@@ -203,7 +268,7 @@ def notice_names(html):
         return set()
     if not any(_NOTICE_REGISTER.search(x) for x in folded):
         return set()
-    if not any(_NOTICE_COUNTRY.fullmatch(x) for x in folded):
+    if not notice_country(folded):
         return set()
     names = set()
     for line in parser.lines:
@@ -229,6 +294,7 @@ def analyze(pages,domain,terms_urls):
     identities = {}
     notice_url = None
     facts = {}
+    activity_blocks = []
     restricted = False
     terms_source = None
     structured_names = set()
@@ -257,13 +323,12 @@ def analyze(pages,domain,terms_urls):
             editorial=_OfficialContentEvidenceParser()
             editorial.feed(html)
             editorial.close()
-            for paragraph in editorial.blocks:
-                para=fold(paragraph)
-                if NEGATION.search(para) or _THIRD_PARTY.search(para):
-                    continue
-                roles=[role for role,pattern in _SELF.items() if re.search(pattern,para)]
-                for role in roles:
-                    facts.setdefault(role,url)
+            activity_blocks.extend((url,paragraph) for paragraph in editorial.blocks)
+    if len(identities)==1:
+        name=next(iter(identities.values()))
+        for url,paragraph in activity_blocks:
+            for role in editorial_roles(paragraph,name):
+                facts.setdefault(role,url)
     if (len(identities)!=1 or not notice_url or len(facts)!=1
             or (structured_names and structured_names!=set(identities))
             or (structured_roles and structured_roles!=set(facts))):
@@ -278,7 +343,18 @@ def analyze(pages,domain,terms_urls):
 
 def prioritized_links(candidates):
     """Preserve room for one legal notice, terms page and activity page."""
-    unique=sorted(set(candidates))
+    def rank(url):
+        path=fold(urlsplit(url).path)
+        if re.search(r"(?:leistungen|fertigung|produkte|services|products)",path):
+            priority=0
+        elif re.search(r"(?:unternehmen|uber-uns|ueber-uns|about)",path):
+            priority=1
+        else:
+            priority=2
+        return priority,len(path),url
+    unique=sorted({u for u in candidates
+                   if not re.search(r"(?:karriere|jobs?|stellenangebote|downloads?|[.]pdf$|datenschutz|privacy)",urlsplit(u).path,re.I)},
+                  key=rank)
     groups=[
         [u for u in unique if IMPRESSUM.search(urlsplit(u).path)],
         [u for u in unique if TERMS.search(urlsplit(u).path) and not IMPRESSUM.search(urlsplit(u).path)],
