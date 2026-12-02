@@ -1,6 +1,7 @@
 """No live sites or database in these tests."""
 import json
 from unittest.mock import patch
+from uuid import UUID
 import pytest
 
 from app import net_ro_auto1_reviewer as ro
@@ -83,3 +84,31 @@ def test_dry_run_never_requires_credentials_or_calls_remote():
         assert ro.run(persist=False)["published"] == 0
         with pytest.raises(ValueError):
             ro.run(limit=51)
+
+
+def test_scaled_cycle_still_bounds_claims_and_publications(monkeypatch):
+    rows = [{"seed_id": str(UUID(int=i)), "lease_token": str(UUID(int=100+i)),
+             "domain": f"quota-{i}.test"} for i in range(1, 51)]
+    recorded = set()
+
+    def fake_rpc(client, base, op, payload):
+        if op == "claim":
+            assert payload == {"limit": 50}
+            return {"items": rows, "published": 0}
+        if op == "record":
+            assert payload["seed_id"] not in recorded
+            recorded.add(payload["seed_id"])
+            return {"status": "recorded", "published": 0}
+        assert op == "release" and len(recorded) == 50
+        return {"status": "released", "published": 25}
+
+    monkeypatch.setenv("CRAWL_IT65B_SUPABASE_URL", "https://ecrafjdummcdfycznitx.supabase.co")
+    monkeypatch.setenv("CRAWL_IT65B_SUPABASE_SECRET_KEY", "sb_secret_synthetic_test")
+    with patch.object(ro.httpx, "Client"), patch.object(ro, "rpc", side_effect=fake_rpc), \
+         patch.object(ro, "inspect", return_value={"outcome": "insufficient_evidence"}) as inspect, \
+         patch.object(ro.concurrent.futures, "ThreadPoolExecutor",
+                      wraps=ro.concurrent.futures.ThreadPoolExecutor) as executor:
+        report = ro.run(limit=50, persist=True)
+    executor.assert_called_once_with(max_workers=8)
+    assert inspect.call_count == 50
+    assert (report["claimed"], report["recorded"], report["published"]) == (50, 50, 25)

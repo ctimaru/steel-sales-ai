@@ -7,7 +7,7 @@ CREATE TABLE private.net_ro_auto1_policy (
   publication_enabled boolean NOT NULL DEFAULT false,
   minimal_facts_attested boolean NOT NULL DEFAULT false,
   valid_until timestamptz NOT NULL DEFAULT now(),
-  daily_crawl_cap integer NOT NULL DEFAULT 300 CHECK (daily_crawl_cap BETWEEN 1 AND 1000),
+  daily_crawl_cap integer NOT NULL DEFAULT 5000 CHECK (daily_crawl_cap BETWEEN 1 AND 5000),
   daily_publish_cap integer NOT NULL DEFAULT 1000 CHECK (daily_publish_cap BETWEEN 1 AND 1000),
   attestation_note text,
   CHECK (NOT publication_enabled OR (enabled AND minimal_facts_attested

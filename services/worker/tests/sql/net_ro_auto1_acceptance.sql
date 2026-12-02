@@ -6,6 +6,13 @@ BEGIN
     OR NOT has_function_privilege('service_role','public.net_ro_auto1_cycle(text,jsonb)','EXECUTE')
     OR has_table_privilege('service_role','private.net_ro_auto1_policy','UPDATE')
  THEN RAISE EXCEPTION 'cycle ACL failed'; END IF;
+ IF (SELECT daily_crawl_cap FROM private.net_ro_auto1_policy WHERE singleton)<>5000
+ THEN RAISE EXCEPTION 'Romania daily crawl cap must match Italy'; END IF;
+ BEGIN
+   UPDATE private.net_ro_auto1_policy SET daily_crawl_cap=5001 WHERE singleton;
+   RAISE EXCEPTION 'crawl cap upper bound failed';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
  IF (SELECT daily_publish_cap FROM private.net_ro_auto1_policy WHERE singleton)<>1000
  THEN RAISE EXCEPTION 'Romania daily cap must match Italy'; END IF;
  BEGIN
@@ -178,6 +185,57 @@ BEGIN
  IF (SELECT count(*) FROM public.network_companies WHERE country_code='RO' AND publication_status='published')<>1000
  OR (SELECT count(*) FROM private.net_ro1_domain_verification_evidence WHERE canonical_domain LIKE 'capacity-%' AND NOT published)<>1
  THEN RAISE EXCEPTION 'capacity publication readback failed'; END IF;
+END $$;
+RESET ROLE;
+-- Capacity boundary: model earlier terminal claims with synthetic domains
+-- and check two consecutive batches against one shared UTC daily quota.
+UPDATE private.net_ro_auto1_policy
+SET daily_crawl_cap=5000,publication_enabled=false WHERE singleton;
+INSERT INTO private.network_web_research_seeds(country_code,canonical_domain,display_name,proposed_role,source_url,research_id)
+SELECT 'RO','quota-prior-'||g||'.test','Prior quota fixture '||g,
+ 'processor_service_provider','https://quota-prior-'||g||'.test/','quota-prior-'||g
+FROM generate_series(1,4949-(SELECT count(*)::integer FROM private.net_ro_auto1_crawl_log
+ WHERE claimed_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')) g;
+INSERT INTO private.net_ro_auto1_attempts(seed_id,attempts,status,last_attempt_at,last_outcome)
+SELECT id,1,'terminal',now(),'insufficient_evidence'
+FROM private.network_web_research_seeds WHERE research_id LIKE 'quota-prior-%';
+INSERT INTO private.net_ro_auto1_crawl_log(lease_token,seed_id,claimed_at,finished_at,outcome)
+SELECT gen_random_uuid(),id,now(),now(),'insufficient_evidence'
+FROM private.network_web_research_seeds WHERE research_id LIKE 'quota-prior-%';
+-- A prior-day attempt must not consume today's quota.
+INSERT INTO private.net_ro_auto1_crawl_log(lease_token,seed_id,claimed_at,finished_at,outcome)
+SELECT gen_random_uuid(),id,now()-interval '1 day',now()-interval '1 day','insufficient_evidence'
+FROM private.network_web_research_seeds WHERE research_id='quota-prior-1';
+INSERT INTO private.network_web_research_seeds(country_code,canonical_domain,display_name,proposed_role,source_url,research_id)
+SELECT 'RO','quota-new-'||g||'.test','New quota fixture '||g,
+ 'processor_service_provider','https://quota-new-'||g||'.test/','quota-new-'||g
+FROM generate_series(1,52) g;
+SET ROLE service_role;
+DO $$
+DECLARE r jsonb;
+BEGIN
+ BEGIN
+   PERFORM public.net_ro_auto1_cycle('claim','{"limit":51}');
+   RAISE EXCEPTION 'oversized batch accepted';
+ EXCEPTION WHEN raise_exception THEN
+   IF SQLERRM<>'Invalid batch limit' THEN RAISE; END IF;
+ END;
+ r:=public.net_ro_auto1_cycle('claim','{"limit":50}');
+ IF jsonb_array_length(r->'items')<>50 OR r->>'published'<>'0'
+ THEN RAISE EXCEPTION 'quota first batch failed: %',r; END IF;
+ r:=public.net_ro_auto1_cycle('claim','{"limit":50}');
+ IF jsonb_array_length(r->'items')<>1 OR r->>'published'<>'0'
+ THEN RAISE EXCEPTION 'quota remainder failed: %',r; END IF;
+ r:=public.net_ro_auto1_cycle('claim','{"limit":50}');
+ IF jsonb_array_length(r->'items')<>0 OR r->>'published'<>'0'
+ THEN RAISE EXCEPTION '5000/day claim cap failed: %',r; END IF;
+ IF (SELECT count(*) FROM private.net_ro_auto1_crawl_log
+     WHERE claimed_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')<>5000
+ OR (SELECT count(*) FROM private.net_ro_auto1_attempts a
+     JOIN private.network_web_research_seeds s ON s.id=a.seed_id
+     WHERE s.research_id LIKE 'quota-new-%' AND a.status='leased')<>51
+ OR public.net_ro_auto1_cycle('release','{}')->>'status'<>'publication_disabled'
+ THEN RAISE EXCEPTION 'crawl quota readback or evidence-only gate failed'; END IF;
 END $$;
 RESET ROLE;
 SELECT 'NET-RO-AUTO1 SQL acceptance passed' AS result;

@@ -25,7 +25,7 @@ from .net_pro_producers_catalog_discovery import (
 )
 
 MAX_BATCH = 50
-MAX_CONCURRENCY = 4
+MAX_CONCURRENCY = 8
 MAX_PAGES = 4
 MAX_DELAY = 5
 RPC = "net_ro_auto1_cycle"
