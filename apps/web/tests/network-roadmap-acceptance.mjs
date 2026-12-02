@@ -100,6 +100,12 @@ const selection=p=>p.getByTestId("network-rfq-selection-bar");
 const compare=p=>p.getByTestId("network-supplier-comparison");
 const row=(p,s)=>p.locator('[id="directory-company-'+s.company+'"]');
 const checkbox=(p,s)=>p.locator('input[form="network-rfq-selection"][name="supplier"][value="'+s.company+'"]');
+// Default acceptance always covers all four. Buyer-only is an explicit QA follow-up,
+ // never a full-suite PASS. All four disposable companies remain seeded.
+const scope=process.env.NETWORK_AGENTS1_SCOPE??"all";
+assert.ok(["all","buyer"].includes(scope),"Unknown QA scope");
+const activeSpecs=scope==="buyer"?specs.filter(s=>s.id==="buyer"):specs;
+console.log("NETWORK-AGENTS1 SCOPE",scope,activeSpecs.length);
 let checkedRoles=0,commercialChecked=false;
 const reports=[];
 const ids=new Set(specs.map(s=>s.company));
@@ -229,7 +235,7 @@ async function verifyRole(page,s){
   assert.ok(metrics.scroll<=metrics.w+12,"Unexpected horizontal page overflow: "+s.id);
 }
 try{
-  for(const s of specs){
+  for(const s of activeSpecs){
     let run,stage="preflight";
     const started=Date.now();
     try{
@@ -281,10 +287,26 @@ try{
         const receiver=p.getByTestId("rfq-network-supplier-receiver");
         await receiver.waitFor({state:"visible",timeout:90000});
         for(const target of suppliers)await receiver.getByText(target.name,{exact:true}).waitFor({timeout:90000});
+        // A visible preview is not yet a selected draft or a completed transition.
+        // Select the actual fixture via the same UI a buyer uses; never inject state.
+        stage="buyer-select-own-draft";
+        const picker=receiver.getByRole("combobox");
+        await picker.locator('option[value="'+buyer.rfq+'"]').waitFor({state:"attached"});
+        const targets=await picker.locator("option").evaluateAll(options=>options.map(o=>o.value).filter(Boolean));
+        for(const other of specs.filter(x=>x.id!=="buyer")){
+          assert.ok(!targets.includes(other.person.rfq),"Foreign draft exposed to buyer");
+        }
+        await picker.selectOption({value:buyer.rfq});
+        assert.equal(await picker.inputValue(),buyer.rfq,"Buyer must select the known own draft");
         const add=receiver.getByRole("button",{name:"Aggiungi 2 fornitori",exact:true});
-        await add.waitFor({state:"visible"});
-        assert.equal(await add.isEnabled(),true,"Valid draft must allow explicit add");
+        stage="buyer-explicit-add-readiness";
+        // Trial checks real actionability after React completes its transition;
+        // it does not dispatch the click or mutate RFQ state.
+        await add.click({trial:true,timeout:20000});
+        assert.equal(await add.isEnabled(),true,"Valid selected draft must allow explicit add");
+        console.log("NETWORK-AGENTS1 BUYER PREVIEW PASS",JSON.stringify({targets:targets.length,selectedOwnDraft:true,suppliers:suppliers.length,actionable:true}));
         // Do not add suppliers, launch, send, email, or confirm any commercial operation.
+        stage="buyer-cancel-preview";
         await receiver.getByRole("button",{name:"Annulla selezione",exact:true}).click();
         await receiver.waitFor({state:"hidden"});
         commercialChecked=true;
@@ -305,8 +327,8 @@ try{
   assert.equal(await count("buyer_rfq_campaigns"),beforeCampaigns,"No RFQ created by the handoff");
   const campaign=ok(await service.from("buyer_rfq_campaigns").select("status").eq("id",buyer.rfq).single(),"buyer draft");
   assert.equal(campaign.status,"draft");
-  assert.equal(checkedRoles,4,"All four role/discovery journeys must pass");
+  assert.equal(checkedRoles,activeSpecs.length,"Every selected role/discovery journey must pass");
   assert.equal(commercialChecked,true,"Buyer RFQ preview/cancel must pass");
-  assert.equal(reports.filter(r=>r.result==="PASS").length,4,"Every agent must pass; no failures hidden");
-  console.log("NETWORK-AGENTS1.A PASS: four independent industrial actors, role-filtered discovery, owned workspace and public profile, private shortlist, supplier comparison, RFQ preview/cancellation, no RFQ mutations");
+  assert.equal(reports.filter(r=>r.result==="PASS").length,activeSpecs.length,"Every selected agent must pass; no failures hidden");
+  console.log(scope==="all"?"NETWORK-AGENTS1 FULL PASS":"NETWORK-AGENTS1 BUYER-ONLY PASS",JSON.stringify({scope,roles:checkedRoles,commercialChecked,rfqMutations:0}));
 }finally{await browser.close();}

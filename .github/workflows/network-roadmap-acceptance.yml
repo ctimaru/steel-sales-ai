@@ -2,7 +2,7 @@ name: NETWORK-AGENTS1 — isolated industrial actor acceptance
 
 on:
   push:
-    branches: ['qa/network-agents1-20261202']
+    branches: ['qa/network-agents1-20261202', 'qa/network-agents1-buyer-20261202']
     paths:
       - '.github/workflows/network-roadmap-acceptance.yml'
       - 'apps/web/tests/network-roadmap-acceptance.mjs'
@@ -19,11 +19,13 @@ concurrency:
 
 jobs:
   network-visual:
-    name: Four independent local-only industrial QA actors
+    name: Isolated industrial QA actors (full or explicit Buyer follow-up)
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
       CI: "true"
+      # Full suite remains the default; only the named follow-up branch is scoped.
+      NETWORK_AGENTS1_SCOPE: ${{ github.ref_name == 'qa/network-agents1-buyer-20261202' && 'buyer' || 'all' }}
       DEMOTEST23_WEB_URL: http://127.0.0.1:3000
       NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
