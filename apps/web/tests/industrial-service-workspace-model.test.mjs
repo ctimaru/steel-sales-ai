@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {servicePreviewEnabled} from "../lib/industrial-service-rollout.ts";
 import {priceServiceRows} from "../lib/industrial-service-quote.ts";
 import {initialServiceRows,prepareServiceOffer,validateServiceRequest,savedServiceOfferKey,serviceQuantityLabel,serviceCountLabel} from "../lib/industrial-service-workspace-model.ts";
 const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
@@ -48,4 +49,17 @@ test("Italian display labels preserve singular units and decimal meaning",()=>{
  assert.equal(serviceQuantityLabel("40","piece"),"40 pezzi");
  assert.equal(serviceCountLabel(1,"revisione","revisioni"),"1 revisione");
  assert.equal(serviceCountLabel(2,"revisione","revisioni"),"2 revisioni");
+});
+
+test("Service activation is local or explicit staging preview only; production stays closed",()=>{
+ const local={INDUSTRIAL_SERVICE_LOCAL_PREVIEW:"1",NEXT_PUBLIC_SUPABASE_URL:"http://127.0.0.1:54321",NEXT_PUBLIC_SITE_URL:"http://127.0.0.1:3000"};
+ const staging={INDUSTRIAL_SERVICE_STAGING_PREVIEW:"1",VERCEL:"1",VERCEL_ENV:"preview",NEXT_PUBLIC_SUPABASE_URL:"https://lwrrrphakpbjhbzljqhn.supabase.co"};
+ assert.equal(servicePreviewEnabled({}),false);
+ assert.equal(servicePreviewEnabled(local),true);
+ assert.equal(servicePreviewEnabled({...local,VERCEL:"1"}),false);
+ assert.equal(servicePreviewEnabled(staging),true);
+ assert.equal(servicePreviewEnabled({...staging,INDUSTRIAL_SERVICE_STAGING_PREVIEW:"0"}),false);
+ assert.equal(servicePreviewEnabled({...staging,VERCEL_ENV:"production"}),false);
+ assert.equal(servicePreviewEnabled({...staging,NEXT_PUBLIC_SUPABASE_URL:"https://ecrafjdummcdfycznitx.supabase.co"}),false);
+ assert.equal(servicePreviewEnabled({...staging,VERCEL_ENV:undefined}),false);
 });

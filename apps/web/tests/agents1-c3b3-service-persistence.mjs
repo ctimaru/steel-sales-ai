@@ -1,12 +1,14 @@
 /** AGENTS1.C3.B2: actual local GoTrue actors, no web or email provider. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { priceServiceOffer } from "../lib/industrial-service-quote.ts";
 const url=process.env.NEXT_PUBLIC_SUPABASE_URL;
 assert.equal(url,"http://127.0.0.1:54321");
 assert.equal(process.env.CI,"true");
+assert.equal(process.env.PGPASSWORD,"postgres");
 const key=process.env.DEMOTEST23_LOCAL_SERVICE_ROLE_KEY,anon=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 assert.ok(key&&anon&&process.env.RUNNER_TEMP);
 const options={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
@@ -26,6 +28,15 @@ const offer={currency:"EUR",responses:[{lineId:cutId,status:"quoted",unit:"piece
 const partial={...offer,responses:[{...offer.responses[0],quantity:"20"},offer.responses[1]]};
 const otherOffer={...offer,responses:[{...offer.responses[0],rateEur:"4.25"},offer.responses[1]]};
 const price=o=>priceServiceOffer({snapshotId:snapshot,lineIds:sourceIds},{sourceSnapshotId:snapshot,materialOwnership:"customer_supplied",lines},o);
+// Owner SQL is restricted to this disposable, exact loopback CI database.
+function admission(person,area,active){
+  assert.ok(person.email.endsWith("@example.test")&&/^[0-9a-f-]{36}$/.test(person.org));
+  assert.ok(["purchasing","commercial"].includes(area));
+  const approved=active?"statement_timestamp()":"statement_timestamp()-interval '2 hours'";
+  const expires=active?"statement_timestamp()+interval '2 hours'":"statement_timestamp()-interval '1 hour'";
+  const sql="insert into industrial_service_private.pilot_admissions(organization_id,area,approval_ref,approved_at,expires_at) values ('"+person.org+"'::uuid,'"+area+"','LOCAL SYNTHETIC CI',"+approved+","+expires+") on conflict(organization_id,area) do update set approved_at=excluded.approved_at,expires_at=excluded.expires_at,approval_ref=excluded.approval_ref";
+  execFileSync("psql",["-X","-h","127.0.0.1","-p","54322","-U","postgres","-d","postgres","-v","ON_ERROR_STOP=1","-c",sql],{stdio:["ignore","ignore","pipe"]});
+}
 let stage="login";
 try{
   for(const p of people){
@@ -59,6 +70,17 @@ try{
   const beforeCounts=await counts();
   stage="create-and-authorization";
   const args={p_id:requestId,p_snapshot:snapshot,p_lines:lines};
+  stage="rollout-default-deny";
+  const processorPerson=people.find(p=>p.id==="processor"),secondPerson=people.find(p=>p.id==="trader");
+  await denies(buyer,"create",args,"42501");
+  await denies(buyer,"buyer_index",{p_org:owner.org,p_snapshot:snapshot},"42501");
+  await denies(processor,"processor_index",{p_org:processorPerson.org},"42501");
+  admission(owner,"purchasing",true);
+  admission(processorPerson,"commercial",true);
+  admission(secondPerson,"commercial",false);
+  await denies(second,"processor_index",{p_org:secondPerson.org},"42501");
+  await denies(buyer,"processor_index",{p_org:owner.org},"42501");
+  stage="create-and-authorization";
   // PostgREST may hide non-granted functions rather than return 42501 for anon.
   const anonymous=await guest.rpc("ags_service_create",args);assert.ok(anonymous.error&&["42501","PGRST202"].includes(anonymous.error.code),"Anonymous create denied");
   await denies(viewer,"create",args,"42501");
@@ -86,6 +108,10 @@ try{
   assert.equal((await call(buyer,"buyer_read",{p_id:requestId})).recipients.length,0,"Unsaved recipient cannot be released directly");
   await denies(second,"candidates",candidateArgs,"42501");
   for(const [,company] of companies)ok(await buyer.from("network_saved_companies").insert({organization_id:owner.org,user_id:owner.userId,network_company_id:company}),"Save local company");
+  const limited=await call(buyer,"candidates",candidateArgs);
+  assert.deepEqual(limited.map(x=>x.id),[companies[0][1]],"Expired processor not eligible");
+  await denies(buyer,"release",{p_id:requestId,p_company_ids:[companies[1][1]],p_confirmed:true},"42501");
+  admission(secondPerson,"commercial",true);
   const eligible=await call(buyer,"candidates",candidateArgs);
   assert.deepEqual(eligible.map(x=>x.id).sort(),[companies[0][1],companies[1][1]].sort(),"Saved and eligible only, no material-only Producer");
   assert.ok(eligible.every(x=>Object.keys(x).sort().join(",")==="country,id,name"),"No private supplier data");
@@ -103,7 +129,7 @@ try{
   const inbox=await call(processor,"processor_index",{p_org:processorOrg});
   assert.deepEqual(inbox.map(x=>x.id),[a]);assert.equal(inbox[0].lineCount,2);
   assert.equal((await call(second,"processor_index",{p_org:people.find(p=>p.id==="trader").org}))[0].id,b);
-  assert.deepEqual(await call(producer,"processor_index",{p_org:people.find(p=>p.id==="producer").org}),[]);
+  await denies(producer,"processor_index",{p_org:people.find(p=>p.id==="producer").org},"42501");
   const proc=await call(processor,"processor_read",{p_recipient:a});
   assert.equal(proc.lines.length,2);assert.equal(proc.draftVersion,0);assert.equal(proc.revisions.length,0);
   for(const forbidden of ["sourceSnapshotId","sourceLineId","target_eur","targetEur","target_total","note","buyer_org_id","recipients"])assert.ok(!JSON.stringify(proc).includes('"'+forbidden+'"'),"No private source field "+forbidden);
@@ -143,6 +169,18 @@ try{
   assert.equal(revisions.length,2);assert.deepEqual(revisions[0],first);assert.equal(revisions[1].revisionNo,2);assert.equal(revisions[1].offer.fullServiceTotalCents,null);
   assert.equal(own.recipients.find(x=>x.id===b).revisions.length,1);
   console.log("AGENTS1.C3B2 PRICING PASS",JSON.stringify({fullCents:20000,partialCents:13000,partialFullTotal:null,revisions:3,sqlTsParity:true}));
+  stage="rollout-expiry";
+  admission(owner,"purchasing",false);
+  await denies(buyer,"buyer_read",{p_id:requestId},"42501");
+  await denies(processor,"processor_read",{p_recipient:a},"42501");
+  assert.deepEqual(await call(processor,"processor_index",{p_org:processorOrg}),[],"Buyer expiry removes shared scope");
+  admission(owner,"purchasing",true);
+  admission(secondPerson,"commercial",false);
+  await denies(second,"processor_read",{p_recipient:b},"42501");
+  await denies(second,"save",{p_recipient:b,p_expected_version:2,p_offer:otherOffer},"42501");
+  assert.equal((await call(buyer,"buyer_read",{p_id:requestId})).recipients.find(x=>x.id===b).revisions.length,1,"Buyer history preserved");
+  admission(secondPerson,"commercial",true);
+  console.log("AGENTS1.C3B5 ROLLOUT PASS",JSON.stringify({defaultDenied:true,wrongOfficeDenied:true,expiredRecipientDenied:true,buyerExpiryHidden:true,historyPreserved:true}));
   stage="revoke-and-safety";
   await denies(processor,"revoke",{p_request:requestId,p_recipient:a},"42501");
   assert.equal(await call(buyer,"revoke",{p_request:requestId,p_recipient:a}),true);

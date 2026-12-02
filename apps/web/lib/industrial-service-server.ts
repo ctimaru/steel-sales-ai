@@ -4,13 +4,12 @@ import { networkLabelIt } from "@/lib/network-taxonomy-it";
 import type { WorkspaceContext } from "@/lib/workspace-context";
 import { getSavedNetworkCompanies } from "@/lib/network";
 import { decodeBuyerIndex,decodeBuyerDetail,decodeServiceCandidates,decodeProcessorInbox,decodeProcessorDetail,serviceId,type BuyerServiceWorkspace,type ProcessorServiceWorkspace } from "@/lib/industrial-service-api-model";
-export function industrialServiceLocalPreview(){
- return process.env.INDUSTRIAL_SERVICE_LOCAL_PREVIEW==="1"&&process.env.VERCEL!=="1"
-   &&process.env.NEXT_PUBLIC_SUPABASE_URL==="http://127.0.0.1:54321"
-   &&process.env.NEXT_PUBLIC_SITE_URL==="http://127.0.0.1:3000";
+import { servicePreviewEnabled } from "@/lib/industrial-service-rollout";
+export function industrialServicePreviewEnabled(){
+ return servicePreviewEnabled(process.env);
 }
 export async function readBuyerServiceWorkspace(ctx:WorkspaceContext,snapshotId:string,requestId?:string|null):Promise<BuyerServiceWorkspace>{
- if(!industrialServiceLocalPreview()||!serviceId(snapshotId))throw new Error("Service preview unavailable");
+ if(!industrialServicePreviewEnabled()||!serviceId(snapshotId))throw new Error("Service preview unavailable");
  const db=await createClient();
  const index=await db.rpc("ags_service_buyer_index",{p_org:ctx.organizationId,p_snapshot:snapshotId});
  if(index.error)throw new Error("Service index unavailable");
@@ -36,7 +35,7 @@ export async function readBuyerServiceWorkspace(ctx:WorkspaceContext,snapshotId:
  return result;
 }
 export async function readProcessorServiceWorkspace(ctx:WorkspaceContext,recipientId?:string):Promise<ProcessorServiceWorkspace>{
- if(!industrialServiceLocalPreview())throw new Error("Service preview unavailable");
+ if(!industrialServicePreviewEnabled())throw new Error("Service preview unavailable");
  const db=await createClient();
  const index=await db.rpc("ags_service_processor_index",{p_org:ctx.organizationId});
  if(index.error)throw new Error("Service inbox unavailable");

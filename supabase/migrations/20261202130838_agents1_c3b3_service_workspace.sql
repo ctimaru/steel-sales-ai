@@ -5,7 +5,8 @@ create or replace function industrial_service_private.actor(p_org uuid,p_write b
 returns uuid language plpgsql stable security definer set search_path='' as $fn$
 declare u uuid := auth.uid();
 begin
-  if u is null or coalesce(auth.jwt()->>'is_anonymous','false')='true' or not exists(
+  if u is null or coalesce(auth.jwt()->>'is_anonymous','false')='true'
+    or not industrial_service_private.admitted(p_org,p_area) or not exists(
     select 1 from public.organization_memberships m
     join public.organizations o on o.id=m.organization_id
     where o.onboarding_status is distinct from 'suspended' and m.organization_id=p_org and m.user_id=u and m.status='active'
@@ -71,6 +72,7 @@ returns uuid language sql stable security definer set search_path='' as $fn$
   where r.id=p_request and r.buyer_user_id=auth.uid()
     and c.publication_status='published' and c.archived_at is null
     and l.organization_id<>r.buyer_org_id and o.onboarding_status is distinct from 'suspended'
+    and industrial_service_private.admitted(l.organization_id,'commercial')
     -- Ambiguous active company links must fail closed even if one org is inactive.
     and (select count(distinct lk.organization_id) from public.organization_network_company_links lk
       where lk.network_company_id=p_company and lk.link_status='active')=1
@@ -163,6 +165,7 @@ begin
       from industrial_service_private.recipients a join industrial_service_private.requests r on r.id=a.request_id
       join public.network_companies c on c.id=a.company_id
       where a.processor_org_id=p_org and a.revoked_at is null and r.status='released'
+        and industrial_service_private.admitted(r.buyer_org_id,'purchasing')
         and c.publication_status='published' and c.archived_at is null
         and exists(select 1 from public.organization_network_company_links l where l.organization_id=p_org and l.network_company_id=a.company_id and l.link_status='active')
       order by r.released_at desc,a.id limit 30) e),'[]'::jsonb);

@@ -13,6 +13,7 @@ on:
       - 'apps/web/components/industrial-service-integrated.tsx'
       - 'apps/web/lib/industrial-service-api-model.ts'
       - 'apps/web/lib/industrial-service-server.ts'
+      - 'apps/web/lib/industrial-service-rollout.ts'
       - 'apps/web/app/(italian)/(workspace)/commercial/service-actions.ts'
       - 'apps/web/app/(italian)/(workspace)/commercial/page.tsx'
       - 'apps/web/app/(italian)/(workspace)/rfq-hub/distinte/[distintaId]/page.tsx'
@@ -69,8 +70,8 @@ jobs:
         run: |
           set -euo pipefail
           supabase --version
-          printf '%s  %s\n' e32fa483c4209fced3efa08665eaf2316b8ec7ace3078c3119e465d98f39e9f5 supabase/migrations/20261202124930_agents1_c3b2_service_persistence.sql | sha256sum -c -
-          printf '%s  %s\n' 6e0be9fcb44c61b47e407412ba5e1132d318a4734b951e4194203f5c15f44bf5 supabase/migrations/20261202130838_agents1_c3b3_service_workspace.sql | sha256sum -c -
+          printf '%s  %s\n' dd3e7ed5a2589df6b5a6fea2fa9e0971c05af5cdc1746394246c32c1a28144c1 supabase/migrations/20261202124930_agents1_c3b2_service_persistence.sql | sha256sum -c -
+          printf '%s  %s\n' 39bbdfb5c5ad7ed3d698c63d19b8ef95b3213773d54e7a419e5a5492255f9f94 supabase/migrations/20261202130838_agents1_c3b3_service_workspace.sql | sha256sum -c -
       - name: Reset disposable database with versioned migrations
         shell: bash
         run: |

@@ -11,7 +11,7 @@ import { privateNoIndexRobots } from "@/lib/seo";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace-context";
 import { canWriteOffice } from "@/lib/office-profiles";
-import { industrialServiceLocalPreview,readBuyerServiceWorkspace } from "@/lib/industrial-service-server";
+import { industrialServicePreviewEnabled,readBuyerServiceWorkspace } from "@/lib/industrial-service-server";
 import { IndustrialServiceBuyerWorkspace } from "@/components/industrial-service-integrated";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +46,7 @@ export default async function SavedBuyerDistintaPage({
       .order("created_at", { ascending: false }).limit(15),
   ]);
 
-  const servicePreview=industrialServiceLocalPreview()&&snapshot.owner_user_id===context.userId&&!lineError&&Boolean(lines?.length);
+  const servicePreview=industrialServicePreviewEnabled()&&snapshot.owner_user_id===context.userId&&!lineError&&Boolean(lines?.length);
   const serviceWorkspace=servicePreview?await readBuyerServiceWorkspace(context,snapshot.id).catch(()=>null):null;
   const documents = formatBuyerDocumentRequirements(normalizeBuyerDocumentRequirements(snapshot.document_requirements));
   const canCreateRfq = canWriteWorkspace(context.role) && snapshot.owner_user_id === context.userId &&

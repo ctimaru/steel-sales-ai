@@ -2,18 +2,18 @@
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace-context";
 import { canWriteOffice } from "@/lib/office-profiles";
-import { industrialServiceLocalPreview,readBuyerServiceWorkspace,readProcessorServiceWorkspace } from "@/lib/industrial-service-server";
+import { industrialServicePreviewEnabled,readBuyerServiceWorkspace,readProcessorServiceWorkspace } from "@/lib/industrial-service-server";
 import { serviceId,type BuyerServiceWorkspace,type ProcessorServiceWorkspace,type ServiceActionResult } from "@/lib/industrial-service-api-model";
 import type { ServiceLine,ServiceOffer } from "@/lib/industrial-service-quote";
 const bad=(message="Operazione non eseguita. Verifica accesso e stato della richiesta."): {ok:false;message:string}=>({ok:false,message});
 function payloadBounded(value:unknown,limit:number){return JSON.stringify(value).length<=limit;}
 export async function loadServiceBuyer(snapshotId:string,requestId:string|null):Promise<ServiceActionResult<BuyerServiceWorkspace>>{
- if(!industrialServiceLocalPreview())return bad();
+ if(!industrialServicePreviewEnabled())return bad();
  const ctx=await getWorkspaceContext();
  try{return {ok:true,value:await readBuyerServiceWorkspace(ctx,snapshotId,requestId)};}catch{return bad();}
 }
 export async function createServiceBuyer(snapshotId:string,requestId:string,lines:ServiceLine[]):Promise<ServiceActionResult<BuyerServiceWorkspace>>{
- if(!industrialServiceLocalPreview()||!serviceId(snapshotId)||!serviceId(requestId)||!Array.isArray(lines)||lines.length<1||lines.length>200||!payloadBounded(lines,120000))return bad();
+ if(!industrialServicePreviewEnabled()||!serviceId(snapshotId)||!serviceId(requestId)||!Array.isArray(lines)||lines.length<1||lines.length>200||!payloadBounded(lines,120000))return bad();
  const ctx=await getWorkspaceContext();
  if(!canWriteOffice(ctx.role,ctx.businessRole,"purchasing"))return bad("Ufficio acquisti: sola lettura.");
  try{
@@ -26,7 +26,7 @@ export async function createServiceBuyer(snapshotId:string,requestId:string,line
  }catch{return bad();}
 }
 export async function releaseServiceBuyer(snapshotId:string,requestId:string,ids:string[],confirmed:boolean):Promise<ServiceActionResult<BuyerServiceWorkspace>>{
- if(!industrialServiceLocalPreview()||!serviceId(requestId)||confirmed!==true||!Array.isArray(ids)||ids.length<1||ids.length>10||new Set(ids).size!==ids.length||!ids.every(serviceId))return bad();
+ if(!industrialServicePreviewEnabled()||!serviceId(requestId)||confirmed!==true||!Array.isArray(ids)||ids.length<1||ids.length>10||new Set(ids).size!==ids.length||!ids.every(serviceId))return bad();
  const ctx=await getWorkspaceContext();
  if(!canWriteOffice(ctx.role,ctx.businessRole,"purchasing"))return bad("Ufficio acquisti: sola lettura.");
  try{
@@ -38,7 +38,7 @@ export async function releaseServiceBuyer(snapshotId:string,requestId:string,ids
  }catch{return bad();}
 }
 export async function revokeServiceBuyer(snapshotId:string,requestId:string,recipientId:string,confirmed:boolean):Promise<ServiceActionResult<BuyerServiceWorkspace>>{
- if(!industrialServiceLocalPreview()||!serviceId(requestId)||!serviceId(recipientId)||confirmed!==true)return bad();
+ if(!industrialServicePreviewEnabled()||!serviceId(requestId)||!serviceId(recipientId)||confirmed!==true)return bad();
  const ctx=await getWorkspaceContext();
  if(!canWriteOffice(ctx.role,ctx.businessRole,"purchasing"))return bad();
  try{
@@ -50,12 +50,12 @@ export async function revokeServiceBuyer(snapshotId:string,requestId:string,reci
  }catch{return bad();}
 }
 export async function loadServiceProcessor(recipientId:string):Promise<ServiceActionResult<ProcessorServiceWorkspace>>{
- if(!industrialServiceLocalPreview()||!serviceId(recipientId))return bad();
+ if(!industrialServicePreviewEnabled()||!serviceId(recipientId))return bad();
  const ctx=await getWorkspaceContext();
  try{return {ok:true,value:await readProcessorServiceWorkspace(ctx,recipientId)};}catch{return bad();}
 }
 export async function saveServiceProcessor(recipientId:string,offer:ServiceOffer,expectedVersion:number):Promise<ServiceActionResult<ProcessorServiceWorkspace>>{
- if(!industrialServiceLocalPreview()||!serviceId(recipientId)||!Number.isSafeInteger(expectedVersion)||expectedVersion<0||!offer||!payloadBounded(offer,120000))return bad();
+ if(!industrialServicePreviewEnabled()||!serviceId(recipientId)||!Number.isSafeInteger(expectedVersion)||expectedVersion<0||!offer||!payloadBounded(offer,120000))return bad();
  const ctx=await getWorkspaceContext();
  if(!canWriteOffice(ctx.role,ctx.businessRole,"commercial"))return bad("Ufficio commerciale: sola lettura.");
  try{
@@ -67,7 +67,7 @@ export async function saveServiceProcessor(recipientId:string,offer:ServiceOffer
  }catch{return bad();}
 }
 export async function submitServiceProcessor(recipientId:string,expectedVersion:number,confirmed:boolean):Promise<ServiceActionResult<ProcessorServiceWorkspace>>{
- if(!industrialServiceLocalPreview()||!serviceId(recipientId)||!Number.isSafeInteger(expectedVersion)||expectedVersion<0||confirmed!==true)return bad();
+ if(!industrialServicePreviewEnabled()||!serviceId(recipientId)||!Number.isSafeInteger(expectedVersion)||expectedVersion<0||confirmed!==true)return bad();
  const ctx=await getWorkspaceContext();
  if(!canWriteOffice(ctx.role,ctx.businessRole,"commercial"))return bad();
  try{

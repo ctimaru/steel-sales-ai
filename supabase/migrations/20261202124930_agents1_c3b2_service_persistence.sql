@@ -1,9 +1,21 @@
--- AGENTS1.C3.B2 candidate. Not a versioned migration yet.
--- Apply ONLY to a disposable local Supabase in CI. No external delivery.
+-- AGENTS1.C3.B2 pre-release migration: private pilot closed by default.
+-- No admissions are seeded; no external delivery. Hosted apply requires review.
 -- Tables are in a non-exposed schema. All writes are guarded transactional RPCs.
 create schema industrial_service_private;
 revoke all on schema industrial_service_private from public,anon,authenticated;
 grant usage on schema industrial_service_private to authenticated;
+
+-- Owner-managed, time-limited, explicit office admission. Empty on every new
+-- database, including the interval before the next migration commits.
+create table industrial_service_private.pilot_admissions (
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  area text not null check(area in ('purchasing','commercial')),
+  approval_ref text not null check(char_length(btrim(approval_ref)) between 1 and 200),
+  approved_at timestamptz not null default statement_timestamp(),
+  expires_at timestamptz not null,
+  primary key(organization_id,area),
+  check(expires_at>approved_at and expires_at<=approved_at+interval '24 hours')
+);
 
 create table industrial_service_private.requests (
   id uuid primary key,
@@ -70,6 +82,7 @@ create index ags_request_source_idx on industrial_service_private.requests(sourc
 create index ags_source_link_source_idx on industrial_service_private.source_links(source_line_id);
 create index ags_recipient_processor_idx on industrial_service_private.recipients(processor_org_id);
 create index ags_recipient_company_idx on industrial_service_private.recipients(company_id);
+alter table industrial_service_private.pilot_admissions enable row level security;
 alter table industrial_service_private.requests enable row level security;
 alter table industrial_service_private.request_lines enable row level security;
 alter table industrial_service_private.source_links enable row level security;
@@ -78,11 +91,22 @@ alter table industrial_service_private.offer_revisions enable row level security
 -- Intentionally no direct policies or grants: fail closed.
 revoke all on all tables in schema industrial_service_private from public,anon,authenticated,service_role;
 
+-- Internal predicate only: not executable by API roles.
+create function industrial_service_private.admitted(p_org uuid,p_area text)
+returns boolean language sql stable security definer set search_path='' as $fn$
+  select exists(
+    select 1 from industrial_service_private.pilot_admissions a
+    where a.organization_id=p_org and a.area=p_area
+      and a.approved_at<=statement_timestamp() and a.expires_at>statement_timestamp()
+  )
+$fn$;
+
 create function industrial_service_private.actor(p_org uuid,p_write boolean,p_area text)
 returns uuid language plpgsql stable security definer set search_path='' as $fn$
 declare u uuid := auth.uid();
 begin
-  if u is null or coalesce(auth.jwt()->>'is_anonymous','false')='true' or not exists(
+  if u is null or coalesce(auth.jwt()->>'is_anonymous','false')='true'
+    or not industrial_service_private.admitted(p_org,p_area) or not exists(
     select 1 from public.organization_memberships m
     where m.organization_id=p_org and m.user_id=u and m.status='active'
       and (not p_write or m.role::text in ('owner','admin','member'))
@@ -130,6 +154,7 @@ begin
   select * into a from industrial_service_private.recipients where id=p_recipient;
   if not found or a.revoked_at is not null or not exists(
     select 1 from industrial_service_private.requests r where r.id=a.request_id and r.status='released'
+      and industrial_service_private.admitted(r.buyer_org_id,'purchasing')
   ) or not exists (
     select 1 from public.organization_network_company_links l
     join public.network_companies c on c.id=l.network_company_id
@@ -214,9 +239,13 @@ begin
     select count(distinct l.organization_id), (array_agg(distinct l.organization_id))[1]
       into n,supplier_org from public.organization_network_company_links l
       where l.network_company_id=c_id and l.link_status='active';
-    if n<>1 or supplier_org=r.buyer_org_id or not exists(
+    if n<>1 or supplier_org=r.buyer_org_id
+      or not industrial_service_private.admitted(supplier_org,'commercial') or not exists(
       select 1 from public.organization_memberships m where m.organization_id=supplier_org and m.status='active'
     ) then raise exception 'Processor organization unavailable or ambiguous' using errcode='42501'; end if;
+    if not exists(select 1 from public.network_saved_companies sc
+      where sc.organization_id=r.buyer_org_id and sc.user_id=auth.uid() and sc.network_company_id=c_id)
+      then raise exception 'Processor not in private shortlist' using errcode='42501'; end if;
     insert into industrial_service_private.recipients(request_id,company_id,processor_org_id,confirmed_by)
       values(p_id,c_id,supplier_org,auth.uid());
   end loop;
