@@ -1,4 +1,4 @@
-/** NETWORK-UX3/COMM3: focused acceptance of the released code, ONLY in a disposable local DB.
+/** NETWORK-AGENTS1.A: four isolated industrial QA actors against released code, ONLY in a disposable local DB.
  * No hosted authentication, external requests, messages, RFQ sending or real entitlement changes.
  * Reuses DEMOTEST23 local synthetic identities and campaign fixtures.
  */
@@ -22,10 +22,10 @@ const options={auth:{persistSession:false,autoRefreshToken:false}};
 const service=createClient(dbUrl,secret,options);
 const people=JSON.parse(readFileSync(path.join(process.env.RUNNER_TEMP,"demotest23-personas.json"),"utf8"));
 const specs=[
-  {id:"buyer",key:"end_user",label:"Utilizzatori",title:"Scopri fornitori e terzisti",suggest:["Commercianti","Terzisti"],width:390},
-  {id:"producer",key:"producer",label:"Produttori",title:"Sviluppa nuovi canali e clienti",suggest:["Commercianti","Utilizzatori"],width:1440},
-  {id:"trader",key:"trader_distributor",label:"Commercianti",title:"Trova clienti e partner di lavorazione",suggest:["Utilizzatori","Terzisti"],width:390},
-  {id:"processor",key:"processor_service_provider",label:"Terzisti",title:"Fai incontrare capacità produttiva e domanda",suggest:["Commercianti","Utilizzatori"],width:1440},
+  {id:"buyer",agent:"Buyer Agent",section:"markets",key:"end_user",label:"Utilizzatori",title:"Scopri fornitori e terzisti",suggest:["Commercianti","Terzisti"],width:390},
+  {id:"producer",agent:"Producer Agent",section:"products",key:"producer",label:"Produttori",title:"Sviluppa nuovi canali e clienti",suggest:["Commercianti","Utilizzatori"],width:1440},
+  {id:"trader",agent:"Distributor Agent",section:"stock",key:"trader_distributor",label:"Commercianti",title:"Trova clienti e partner di lavorazione",suggest:["Utilizzatori","Terzisti"],width:390},
+  {id:"processor",agent:"Processor Agent",section:"facilities",key:"processor_service_provider",label:"Terzisti",title:"Fai incontrare capacità produttiva e domanda",suggest:["Commercianti","Utilizzatori"],width:1440},
 ].map((s,i)=>({...s,person:people.find(p=>p.id===s.id),
   company:"00000000-0000-4000-8000-0000000a920"+(i+1),
   name:"DEMO Net Roadmap "+s.label,
@@ -41,6 +41,7 @@ const now=new Date();
 for(const s of specs){
   const p=s.person;
   assert.ok(p&&p.org&&p.userId,"Missing synthetic identity");
+  assert.ok(p.email.endsWith("@example.test")&&s.domain.endsWith(".example.test"),"Synthetic accounts only");
   const existing=ok(await service.from("organization_network_company_links").select("id")
     .eq("organization_id",p.org).eq("link_status","active"),"existing link");
   assert.equal(existing.length,0,"Never replace an existing company link");
@@ -100,29 +101,109 @@ const compare=p=>p.getByTestId("network-supplier-comparison");
 const row=(p,s)=>p.locator('[id="directory-company-'+s.company+'"]');
 const checkbox=(p,s)=>p.locator('input[form="network-rfq-selection"][name="supplier"][value="'+s.company+'"]');
 let checkedRoles=0,commercialChecked=false;
+const reports=[];
+const ids=new Set(specs.map(s=>s.company));
+const roleByLabel=Object.fromEntries(specs.map(s=>[s.label,s]));
+// Probe precisely the same authorized SQL contracts used by the compact reader.
+// This distinguishes fixture/access failures from UI regressions without guessing.
+async function probe(s){
+  const scoped=createClient(dbUrl,anon,options);
+  assert.ifError((await scoped.auth.signInWithPassword({email:s.person.email,password:s.person.password})).error);
+  try{
+    const org={p_organization_id:s.person.org};
+    const access=await rpc(scoped,"pa1_3_network_access_state",org);
+    assert.equal(access.can_access_network,true,"Local Network access not entitled: "+s.id);
+    const pro=await rpc(scoped,"netpro1b_access_state",org);
+    assert.equal(pro.legacy_full_network,true,"Local PRO access mismatch: "+s.id);
+    const view=await rpc(scoped,"netux11_free_directory",{...org,p_query:null,p_role:null,p_region:null,p_limit:1});
+    assert.equal(view.viewer_role,s.key,"Actual role readback");
+    const browse=await rpc(scoped,"netlaunch4b_browse_page",{...org,p_access:"pro",p_source:"published",p_query:"DEMO Net Roadmap",p_role:null,p_region:null,p_persona:s.key,p_page:1,p_limit:18});
+    assert.equal(browse.contract,"netlaunch4b-page-v1");
+    assert.equal(browse.source,"published");
+    assert.equal(typeof browse.total,"number");
+    assert.equal(typeof browse.has_more,"boolean");
+    assert.ok(Number.isInteger(browse.page)&&Number.isInteger(browse.page_size));
+    assert.ok(Array.isArray(browse.items));
+    for(const id of ids)assert.ok(browse.items.some(x=>x.id===id),"Published synthetic fixture missing from browse: "+id);
+    console.log("NETWORK-AGENTS1 PREFLIGHT PASS",s.agent,JSON.stringify({role:view.viewer_role,pro:pro.legacy_full_network,total:browse.total,pageSize:browse.page_size}));
+  }finally{await scoped.auth.signOut();}
+}
+async function diagnose(run,s,stage){
+  if(!run)return;
+  const page=run.page;
+  const state=await page.evaluate(()=>({path:location.pathname,queryKeys:[...new URLSearchParams(location.search).keys()],title:document.title.slice(0,100),headings:[...document.querySelectorAll("h1")].map(e=>e.textContent?.trim().slice(0,100)).slice(0,4),compact:!!document.querySelector('[data-testid="network-compact-experience"]'),persona:!!document.querySelector('[data-testid="network-compact-persona"]'),alerts:document.querySelectorAll('[role="alert"]').length,login:!!document.querySelector('input[name="password"]')})).catch(()=>({unavailable:true}));
+  console.error("NETWORK-AGENTS1 DIAGNOSTIC",s.agent,stage,JSON.stringify({state,http:run.http.slice(-8),pageErrorCount:run.errors.length}));
+}
 async function dismiss(page){
   const dialog=page.getByRole("dialog",{name:"Cookie e privacy",exact:true});
   if(await dialog.isVisible())await dialog.getByRole("button",{name:"Accetta necessari",exact:true}).click();
 }
-async function login(s){
+async function session(s){
   const context=await browser.newContext({viewport:{width:s.width,height:900},locale:"it-IT",reducedMotion:"reduce",serviceWorkers:"block"});
-  await context.route("**/*",route=>["127.0.0.1","localhost"].includes(new URL(route.request().url()).hostname)?route.continue():route.abort());
+  await context.route("**/*",route=>{
+    const url=new URL(route.request().url());
+    return ["127.0.0.1","localhost"].includes(url.hostname)?route.continue():route.abort();
+  });
   const page=await context.newPage();
-  const errors=[];
-  page.on("pageerror",error=>errors.push(error.message));
-  await page.goto(base+"/login",{waitUntil:"domcontentloaded",timeout:90000});
+  const errors=[],http=[];
+  page.on("pageerror",error=>errors.push(error.name));
+  page.on("response",response=>{
+    const u=new URL(response.url());
+    if(response.request().isNavigationRequest())http.push({path:u.pathname,status:response.status()});
+  });
+  page.setDefaultTimeout(20000);
+  return {context,page,errors,http};
+}
+async function navigate(page,route){
+  const response=await page.goto(base+route,{waitUntil:"domcontentloaded",timeout:90000});
+  if(response)assert.ok(response.status()<400,"HTTP "+response.status()+" on "+new URL(response.url()).pathname);
+}
+async function login(run,s){
+  const page=run.page;
+  // Same explicit next-target sign-in contract as the accepted UX1.D browser test.
+  await navigate(page,"/login?next="+encodeURIComponent(search));
   await dismiss(page);
   await page.locator('input[name="email"]').fill(s.person.email);
   await page.locator('input[name="password"]').fill(s.person.password);
   await page.getByRole("button",{name:"Accedi",exact:true}).click();
-  await page.waitForURL(u=>u.pathname==="/dashboard",{timeout:90000});
-  await page.goto(base+search,{waitUntil:"domcontentloaded",timeout:90000});
+  await page.waitForURL(u=>u.pathname==="/network"&&u.searchParams.get("q")==="DEMO Net Roadmap",{timeout:90000});
   await dismiss(page);
-  return {context,page,errors};
+}
+async function verifySuggestedDiscovery(page,s){
+  const label=s.suggest[0],target=roleByLabel[label];
+  await rolePanel(page).getByRole("link",{name:label+" →",exact:true}).click();
+  await page.waitForURL(u=>u.searchParams.get("role")===target.key);
+  assert.equal(new URL(page.url()).searchParams.get("country"),"IT");
+  assert.equal(new URL(page.url()).searchParams.get("q"),"DEMO Net Roadmap");
+  await row(page,target).waitFor({state:"visible"});
+  for(const other of specs.filter(x=>x.key!==target.key))assert.equal(await row(page,other).count(),0,"Role filter leaked another synthetic role");
+  await page.goBack({waitUntil:"domcontentloaded"});
+  await page.waitForURL(u=>u.pathname==="/network"&&!u.searchParams.has("role"));
+  await verifyRole(page,s);
+}
+async function verifyOwnWorkspace(page,s){
+  await navigate(page,"/network/manage#summary");
+  await page.getByRole("heading",{level:1,name:s.name,exact:true}).waitFor();
+  const summary=page.getByTestId("company-role-summary");
+  await summary.waitFor();
+  assert.equal(await summary.getAttribute("data-industrial-role"),s.key);
+  const nav=page.getByRole("navigation",{name:"Gestione azienda",exact:true});
+  assert.equal(new Set(await nav.locator("a").evaluateAll(links=>links.map(a=>a.getAttribute("href")))).size,10);
+  const link=nav.locator('a[href="#'+s.section+'"]');
+  await link.click();
+  await page.locator("#company-panel-"+s.section).waitFor({state:"visible"});
+  assert.equal(await link.getAttribute("aria-current"),"page");
+  const publicLink=page.getByRole("link",{name:"Vedi profilo nel Network",exact:true});
+  assert.equal(await publicLink.getAttribute("href"),"/network/"+s.company);
+  await publicLink.click();
+  await page.waitForURL(u=>u.pathname==="/network/"+s.company);
+  await page.getByTestId("network-profile-ux1a").getByRole("heading",{level:1,name:s.name,exact:true}).waitFor();
+  const metrics=await page.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
+  assert.ok(metrics.scroll<=metrics.w+12,"Unexpected company profile horizontal overflow");
 }
 async function verifyRole(page,s){
   const panel=rolePanel(page);
-  await panel.waitFor({state:"visible",timeout:90000});
+  await panel.waitFor({state:"visible",timeout:30000});
   await panel.getByText(s.title,{exact:true}).waitFor();
   await panel.getByText("Ruolo azienda: "+s.label,{exact:true}).waitFor();
   const nav=panel.getByRole("navigation",{name:"Cambia prospettiva di ricerca"});
@@ -136,12 +217,17 @@ async function verifyRole(page,s){
 }
 try{
   for(const s of specs){
-    const run=await login(s);
+    let run,stage="preflight";
+    const started=Date.now();
     try{
+      await probe(s);
+      stage="login";run=await session(s);await login(run,s);
       const p=run.page;
-      await verifyRole(p,s);
+      stage="declared-role";await verifyRole(p,s);
+      stage="suggested-discovery";await verifySuggestedDiscovery(p,s);
       checkedRoles++;
       if(s.id==="buyer"){
+        stage="buyer-override-and-rfq-preview";
         const panel=rolePanel(p);
         await panel.getByRole("navigation").getByRole("link",{name:"Produttori",exact:true}).click();
         await p.waitForURL(u=>u.searchParams.get("persona")==="producer");
@@ -190,15 +276,24 @@ try{
         await receiver.waitFor({state:"hidden"});
         commercialChecked=true;
       }
+      stage="owned-workspace-and-public-profile";await verifyOwnWorkspace(p,s);
       assert.deepEqual(run.errors,[],"Browser runtime errors for "+s.id);
-      console.log("NETWORK-ROADMAP-QA ROLE PASS",s.key,s.width);
-    }finally{await run.context.close();}
+      reports.push({agent:s.agent,result:"PASS",width:s.width,elapsedMs:Date.now()-started});
+      console.log("NETWORK-AGENTS1 ROLE PASS",s.agent,s.key,s.width);
+    }catch(error){
+      reports.push({agent:s.agent,result:"FAIL",stage,errorType:error?.name??"Error",elapsedMs:Date.now()-started});
+      console.error("NETWORK-AGENTS1 ROLE FAIL",s.agent,stage,error?.name??"Error",String(error?.message??"").slice(0,1500));
+      await diagnose(run,s,stage);
+    }finally{if(run)await run.context.close();}
   }
-  assert.equal(checkedRoles,4);
-  assert.equal(commercialChecked,true);
+  // Always check the safety invariants, even when individual agents fail.
+  console.log("NETWORK-AGENTS1 REPORT",JSON.stringify(reports));
   assert.equal(await count("buyer_rfq_suppliers"),beforeSuppliers,"No supplier added before explicit confirmation");
   assert.equal(await count("buyer_rfq_campaigns"),beforeCampaigns,"No RFQ created by the handoff");
   const campaign=ok(await service.from("buyer_rfq_campaigns").select("status").eq("id",buyer.rfq).single(),"buyer draft");
   assert.equal(campaign.status,"draft");
-  console.log("NETWORK-ROADMAP-QA PASS: 4 declared roles, override/reset, private shortlist, real comparison, verified RFQ preview, cancellation; no RFQ changes or external requests");
+  assert.equal(checkedRoles,4,"All four role/discovery journeys must pass");
+  assert.equal(commercialChecked,true,"Buyer RFQ preview/cancel must pass");
+  assert.equal(reports.filter(r=>r.result==="PASS").length,4,"Every agent must pass; no failures hidden");
+  console.log("NETWORK-AGENTS1.A PASS: four independent industrial actors, role-filtered discovery, owned workspace and public profile, private shortlist, supplier comparison, RFQ preview/cancellation, no RFQ mutations");
 }finally{await browser.close();}
