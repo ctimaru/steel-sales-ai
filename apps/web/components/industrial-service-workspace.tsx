@@ -26,11 +26,11 @@ function MaterialList({materials}:{materials:readonly Omit<MaterialReference,"id
     </li>)}
   </ul>;
 }
-export function IndustrialServiceDraftPanel({snapshotId,materials,capabilities,lines,onChange,onSaveDraft,canWrite,pending,error}:{
+export function IndustrialServiceDraftPanel({snapshotId,materials,capabilities,lines,onChange,onSaveDraft,canWrite,pending,error,showMaterials=true}:{
   snapshotId:string; materials:readonly MaterialReference[]; capabilities:readonly CapabilityOption[];
   lines:readonly ServiceLine[]; onChange:(lines:ServiceLine[])=>void;
   onSaveDraft:(request:{sourceSnapshotId:string;materialOwnership:"customer_supplied";lines:readonly ServiceLine[]})=>void;
-  canWrite:boolean;pending:boolean;error?:string|null;
+  canWrite:boolean;pending:boolean;error?:string|null;showMaterials?:boolean;
 }) {
   const titleId=useId();
   const editable=canWrite&&!pending;
@@ -42,10 +42,10 @@ export function IndustrialServiceDraftPanel({snapshotId,materials,capabilities,l
       <div className="min-w-0"><h2 id={titleId} className="text-base font-bold text-[#173f35]">Commessa industriale</h2><p className="text-xs text-[#566b5f]">Una distinta, due componenti di costo.</p></div>
       <span className="rounded-full bg-[#eef5f0] px-2.5 py-1 text-[11px] font-semibold text-[#175640]">Bozza privata</span>
     </header>
-    <section className={panel} aria-label="Materiali">
+    {showMaterials&&<section className={panel} aria-label="Materiali">
       <div className="flex flex-wrap items-center justify-between gap-1"><h3 className="text-sm font-bold text-[#173f35]">Materiali</h3><span className="text-xs text-[#566b5f]">Forniti dal committente · sola lettura</span></div>
       <MaterialList materials={materials}/>
-    </section>
+    </section>}
     <section className={panel} aria-label="Lavorazioni">
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-bold text-[#173f35]">Lavorazioni</h3>{canWrite&&<button type="button" className={secondary} disabled={!editable||!materials.length||!capabilities.length||lines.length>=200} onClick={add}>+ Lavorazione</button>}</div>
       {!lines.length&&<p className="mt-2 text-sm text-[#566b5f]">Aggiungi le operazioni da quotare, senza modificare la distinta dei materiali.</p>}
@@ -73,10 +73,10 @@ export function IndustrialServiceDraftPanel({snapshotId,materials,capabilities,l
     </section>
   </section>;
 }
-export function IndustrialServiceOfferPanel({lines,materials,rows,onChange,version,savedDraft,revisions,onSave,onSubmit,canWrite,pending,error}:{
+export function IndustrialServiceOfferPanel({lines,materials,rows,onChange,version,savedDraft,revisions,onSave,onSubmit,canWrite,pending,error,materialsByLine}:{
   lines:readonly ServicePriceLine[];materials:readonly Omit<MaterialReference,"id">[];
   rows:readonly ServiceFormRow[];onChange:(rows:ServiceFormRow[])=>void;
-  version:number;savedDraft:SavedServiceDraft|null;revisions:readonly Revision[];
+  version:number;savedDraft:SavedServiceDraft|null;revisions:readonly Revision[];materialsByLine?:Readonly<Record<string,readonly Omit<MaterialReference,"id">[]>>;
   onSave:(offer:ServiceOffer,expectedVersion:number)=>void;onSubmit:(expectedVersion:number,confirmed:true)=>void;
   canWrite:boolean;pending:boolean;error?:string|null;
 }) {
@@ -103,6 +103,7 @@ export function IndustrialServiceOfferPanel({lines,materials,rows,onChange,versi
           <legend className="px-1 text-xs font-semibold text-[#3b7257]">Riga {i+1}</legend>
           <p className="break-words text-sm font-semibold text-[#173f35]">{l.description}</p>
           <p className="text-xs text-[#566b5f]">Richiesti: {l.quantity} {unitLabel[l.unit]} · {rateLabel[l.unit]}</p>
+          {materialsByLine?.[l.id]?.length?<details className="mt-1 text-xs text-[#405e4b]"><summary className="cursor-pointer">Materiali collegati alla lavorazione</summary><MaterialList materials={materialsByLine[l.id]}/></details>:null}
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
             <label className={label}>Risposta<select value={r.status} className={field} onChange={e=>edit(l.id,{status:e.target.value as ServiceFormRow["status"]})}><option value="unanswered">Da compilare</option><option value="quoted">Quoto</option><option value="not_available">Non disponibile</option></select></label>
             <label className={label}>Quantità offerta<input className={field} inputMode="decimal" disabled={!editable||r.status!=="quoted"} value={r.quantity} onChange={e=>edit(l.id,{quantity:e.target.value})}/></label>

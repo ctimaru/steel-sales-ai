@@ -10,6 +10,9 @@ import { formatHubDate } from "@/lib/rfq-hub-overview";
 import { privateNoIndexRobots } from "@/lib/seo";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace-context";
+import { canWriteOffice } from "@/lib/office-profiles";
+import { industrialServiceLocalPreview,readBuyerServiceWorkspace } from "@/lib/industrial-service-server";
+import { IndustrialServiceBuyerWorkspace } from "@/components/industrial-service-integrated";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Distinta salvata · RFQ Hub", robots: privateNoIndexRobots };
@@ -43,6 +46,8 @@ export default async function SavedBuyerDistintaPage({
       .order("created_at", { ascending: false }).limit(15),
   ]);
 
+  const servicePreview=industrialServiceLocalPreview()&&snapshot.owner_user_id===context.userId&&!lineError&&Boolean(lines?.length);
+  const serviceWorkspace=servicePreview?await readBuyerServiceWorkspace(context,snapshot.id).catch(()=>null):null;
   const documents = formatBuyerDocumentRequirements(normalizeBuyerDocumentRequirements(snapshot.document_requirements));
   const canCreateRfq = canWriteWorkspace(context.role) && snapshot.owner_user_id === context.userId &&
     !campaignError && (relatedCampaigns?.length ?? 0) === 0;
@@ -98,7 +103,7 @@ export default async function SavedBuyerDistintaPage({
 
       <section className="rounded-xl border border-[var(--border)] bg-white p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-[var(--brand-deep)]">Articoli salvati</h2>
+          <h2 className="text-base font-bold text-[var(--brand-deep)]">{serviceWorkspace?"Materiali":"Articoli salvati"}</h2>
           <span className="text-xs font-semibold text-[var(--text-secondary)]">Totale {formatNumber(Number(snapshot.total_meters))} m · {formatNumber(Number(snapshot.total_tonnes), 3)} t</span>
         </div>
         {lineError ? (
@@ -127,6 +132,10 @@ export default async function SavedBuyerDistintaPage({
           </div>
         )}
       </section>
+      {serviceWorkspace&&lines?.length?<IndustrialServiceBuyerWorkspace snapshotId={snapshot.id} initial={serviceWorkspace}
+        canWrite={canWriteOffice(context.role,context.businessRole,"purchasing")}
+        materials={lines.map(line=>({id:line.id,description:line.description,standard:line.standard_code,grade:line.grade_code,
+          quantityLabel:String(line.quantity)+" "+(line.quantity_mode==="bars"?"barre":line.quantity_mode==="meters"?"m":"t")+(line.quantity_mode==="bars"?" da "+String(line.bar_length_m)+" m":"")}))}/>:servicePreview?<p role="status" className="text-xs text-[var(--text-secondary)]">Lavorazioni non disponibili: verifica l'accesso e lo stato del servizio.</p>:null}
       <p className="text-xs leading-5 text-[var(--text-secondary)]">
         Lo snapshot è immutabile: articoli, pesi e RFQ collegate non cambiano quando rinomini o archivi. Per una nuova richiesta utilizza
         {" "}<Link href={appRoutes.rfqHub.createDistinta} className="font-bold underline">Nuova distinta</Link>.

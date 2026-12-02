@@ -30,6 +30,9 @@ import { confirmCommercialNetworkProspect, removeCommercialNetworkProspect } fro
 import { loadCompanyDirectory } from "@/app/(workspace)/customers/actions";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace-context";
+import { canWriteOffice } from "@/lib/office-profiles";
+import { industrialServiceLocalPreview,readProcessorServiceWorkspace } from "@/lib/industrial-service-server";
+import { IndustrialServiceProcessorInbox } from "@/components/industrial-service-integrated";
 import { appRoutes } from "@/lib/routes";
 
 export const dynamic = "force-dynamic";
@@ -66,10 +69,13 @@ export default async function CommercialHomePage({
       loadCommercialDealsPage(context.organizationId, deskState, DEALS_PAGE_SIZE),
       listPublicTubeDimensionPages(),
     ]);
+    const serviceInbox=industrialServiceLocalPreview()?await readProcessorServiceWorkspace(context).catch(()=>null):null;
     return (
       <FocusPage compact className="max-w-[1480px]">
         <PilotEvent eventName="commercial_home_viewed" metadata={{ surface: "commercial_deals_desk" }} />
         <CommercialDealsDesk data={deals} state={deskState} canWrite={canWrite} calculatorReferences={references} />
+        {serviceInbox&&<IndustrialServiceProcessorInbox initial={serviceInbox} canWrite={canWriteOffice(context.role,context.businessRole,"commercial")}/>}
+        {industrialServiceLocalPreview()&&!serviceInbox?<p role="status" className="text-xs text-[#566b5f]">Richieste lavorazioni non verificabili.</p>:null}
       </FocusPage>
     );
   }
