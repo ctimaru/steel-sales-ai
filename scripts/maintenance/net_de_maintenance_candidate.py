@@ -16,13 +16,17 @@ REPO = "ctimaru/steel-sales-ai"
 PR = 1672
 BASE = "main"
 BRANCH = "feat/net-de-auto1-integrated-release"
+# IDs from the actual successful GitHub runs, not mutable display names.
+# The workflow definitions are additionally frozen to the previously examined
+# immutable reference. Changes to trusted CI require a new reviewed tooling PR.
+GATE_REFERENCE = "9adc88df8dd8e24c837fa60f2f9bfb021f7dfe96"
 GATES = {
-    "P0 Required Gate",
-    "COMPANY-UX2 Chrome Responsive Acceptance",
-    "NET-DE-AUTO1.B database acceptance",
-    "NET-DE-AUTO1.C first-party verifier acceptance",
-    "NET-DE-AUTO1.C2 cycle acceptance",
-    "NET-DE-AUTO1 - Germany discovery audit",
+    358887567: "P0 Required Gate",
+    431857632: "COMPANY-UX2 Chrome Responsive Acceptance",
+    438407588: "NET-DE-AUTO1.B database acceptance",
+    438410392: "NET-DE-AUTO1.C first-party verifier acceptance",
+    438428218: "NET-DE-AUTO1.C2 cycle acceptance",
+    438399906: "NET-DE-AUTO1 - Germany discovery audit",
 }
 REVIEW_BOT = "chatgpt-codex-connector[bot]"
 OFFLINE_SHA = "d30e652bfef2aac15fd054a92be87630169ebcff"
@@ -45,15 +49,42 @@ def verify_pr(pr):
     return sha
 
 
-def verify_runs(runs, sha):
+def workflow_paths(sha):
+    paths = {}
+    for workflow_id, name in GATES.items():
+        wf = api("repos/"+REPO+"/actions/workflows/"+str(workflow_id))
+        path = wf.get("path","")
+        require(wf.get("id")==workflow_id and wf.get("name")==name
+                and re.fullmatch(r"[.]github/workflows/[A-Za-z0-9_.-]+[.]ya?ml",path),
+                "Trusted workflow identity differs")
+        old = api("repos/"+REPO+"/contents/"+path+"?ref="+GATE_REFERENCE)
+        current = api("repos/"+REPO+"/contents/"+path+"?ref="+sha)
+        require(old.get("type")=="file" and current.get("type")=="file"
+                and re.fullmatch(r"[a-f0-9]{40}",old.get("sha",""))
+                and current.get("sha")==old["sha"],
+                "Trusted workflow definition changed; review tooling allowlist")
+        paths[workflow_id]=path
+    require(len(set(paths.values()))==len(GATES),"Duplicate trusted workflow paths")
+    return paths
+
+
+def verify_runs(runs, sha, paths):
+    require(set(paths)==set(GATES),"Incomplete trusted workflow identities")
     latest = {}
     for run in sorted(runs, key=lambda x: (x.get("created_at",""),
                                           x.get("run_attempt",0),x.get("id",0))):
-        if run.get("head_sha") == sha and run.get("name") in GATES:
-            latest[run["name"]] = run
-    require(set(latest) == GATES
-            and all(x.get("status") == "completed" and x.get("conclusion") == "success"
-                    for x in latest.values()), "Required exact-head CI not green")
+        workflow_id=run.get("workflow_id")
+        if (workflow_id in GATES and run.get("head_sha")==sha
+                and run.get("event")=="pull_request"
+                and run.get("head_branch")==BRANCH
+                and run.get("head_repository",{}).get("full_name")==REPO
+                and run.get("repository",{}).get("full_name")==REPO
+                and run.get("path","").split("@",1)[0]==paths[workflow_id]
+                and run.get("name")==GATES[workflow_id]):
+            latest[workflow_id]=run
+    require(set(latest)==set(GATES)
+            and all(x.get("status")=="completed" and x.get("conclusion")=="success"
+                    for x in latest.values()), "Required exact-head trusted CI not green")
 
 
 def verify_review(comments, sha, threads):
@@ -82,7 +113,7 @@ def apply_gate(pr, sha):
     require(comparison.get("behind_by") == 0, "DE candidate is behind protected main")
     runs = api("repos/"+REPO+"/actions/runs?head_sha="+sha+"&event=pull_request&per_page=100")
     require(runs.get("total_count",0) <= 100, "Incomplete CI inspection")
-    verify_runs(runs["workflow_runs"], sha)
+    verify_runs(runs["workflow_runs"], sha, workflow_paths(sha))
     pages = api("repos/"+REPO+"/issues/"+str(PR)+"/comments?per_page=100",
                 "--paginate","--slurp")
     comments = sorted([c for page in pages for c in page],
