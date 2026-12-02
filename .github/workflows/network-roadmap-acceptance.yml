@@ -1,8 +1,8 @@
-name: NETWORK roadmap — isolated four-role and commercial acceptance
+name: NETWORK-AGENTS1 — isolated industrial actor acceptance
 
 on:
   push:
-    branches: ['qa/network-roadmap-acceptance-20261202']
+    branches: ['qa/network-agents1-20261202']
     paths:
       - '.github/workflows/network-roadmap-acceptance.yml'
       - 'apps/web/tests/network-roadmap-acceptance.mjs'
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   network-visual:
-    name: Local-only Network four roles and RFQ preview
+    name: Four independent local-only industrial QA actors
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -122,9 +122,9 @@ jobs:
           done
           echo "Local Next.js startup failed"
           exit 1
-      - name: Four declared roles, comparison and read-only RFQ preview
+      - name: Run NETWORK-AGENTS1 actors and safety invariants
         working-directory: apps/web
-        timeout-minutes: 12
+        timeout-minutes: 22
         shell: bash
         run: |
           set -euo pipefail
