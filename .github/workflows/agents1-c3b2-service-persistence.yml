@@ -1,0 +1,100 @@
+name: AGENTS1.C3B2 - local service persistence candidate
+on:
+  push:
+    branches: ['feat/agents1-c3b-service-pricing']
+    paths:
+      - 'supabase/ci/candidates/agents1_c3b2_service_persistence.sql'
+      - 'supabase/tests/agents1_c3b2_service_acl.sql'
+      - 'apps/web/tests/agents1-c3b2-service-persistence.mjs'
+      - '.github/workflows/agents1-c3b2-service-persistence.yml'
+permissions:
+  contents: read
+jobs:
+  service-persistence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: "true"
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      SUPABASE_URL: http://127.0.0.1:54321
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.122.1
+      - name: Install existing dependencies
+        run: npm ci --prefix apps/web --no-audit --no-fund
+      - name: Generate actual migration version with CLI (local only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase --version
+          supabase migration new --help > /dev/null
+          supabase migration new agents1_c3b2_service_persistence
+          shopt -s nullglob
+          files=(supabase/migrations/*_agents1_c3b2_service_persistence.sql)
+          test "${#files[@]}" -eq 1
+          cp supabase/ci/candidates/agents1_c3b2_service_persistence.sql "${files[0]}"
+          printf '%s\n' "${files[0]}" > "$RUNNER_TEMP/agents1-service-migration-path"
+          echo "Generated migration: ${files[0]}"
+          sha256sum "${files[0]}"
+      - name: Reset disposable database with generated migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start > "$RUNNER_TEMP/agents1-service-start.log" 2>&1 || { tail -n 35 "$RUNNER_TEMP/agents1-service-start.log"; exit 1; }
+          supabase db reset --local > "$RUNNER_TEMP/agents1-service-reset.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/agents1-service-reset.log"; exit 1; }
+          supabase migration list --local | grep agents1_c3b2_service_persistence || supabase migration list --local | tail -n 5
+          generated="$(cat "$RUNNER_TEMP/agents1-service-migration-path")"
+          version="$(basename "$generated" | cut -d_ -f1)"
+          [[ "$version" =~ ^[0-9]{14}$ ]]
+          test "$(psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -At -c "select count(*) from supabase_migrations.schema_migrations where version='$version'")" = 1
+          echo "Generated migration applied in disposable database: $version"
+      - name: Seed independent local GoTrue identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          supabase status -o env > "$RUNNER_TEMP/agents1-service-local.env"
+          source "$RUNNER_TEMP/agents1-service-local.env"
+          test -n "$ANON_KEY"
+          test -n "$SERVICE_ROLE_KEY"
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          (cd apps/web && DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/demotest23-seed-auth.mjs)
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f "$RUNNER_TEMP/demotest23-psql-vars.sql" -f supabase/tests/demotest2_3_chrome_seed.sql
+      - name: Assert privilege boundaries
+        run: psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/agents1_c3b2_service_acl.sql
+      - name: Verify actual SQL API and pricing parity
+        working-directory: apps/web
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/agents1-service-local.env"
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$ANON_KEY" DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
+            node --experimental-strip-types tests/agents1-c3b2-service-persistence.mjs
+      - name: Preserve generated migration only
+        uses: actions/upload-artifact@v4
+        with:
+          name: agents1-c3b2-generated-migration
+          path: supabase/migrations/*_agents1_c3b2_service_persistence.sql
+          if-no-files-found: error
+          retention-days: 7
+      - name: Destroy local database and credentials
+        if: always()
+        shell: bash
+        run: |
+          supabase stop --no-backup > /dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/agents1-service-local.env" "$RUNNER_TEMP/demotest23-personas.json" \
+            "$RUNNER_TEMP/demotest23-psql-vars.sql" "$RUNNER_TEMP/agents1-service-start.log" \
+            "$RUNNER_TEMP/agents1-service-reset.log" "$RUNNER_TEMP/agents1-service-migration-path"
