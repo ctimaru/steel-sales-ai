@@ -9,6 +9,7 @@ on:
       - 'services/worker/tests/test_net_de_auto1_cycle.py'
       - 'services/worker/tests/sql/net_de_auto1_c2_acceptance.sql'
       - 'supabase/migrations/*_net_de_auto1_cycle.sql'
+      - 'supabase/migrations/*_net_de_auto1_private_intake.sql'
       - '.github/workflows/net-de-auto1-c2-review.yml'
 permissions:
   contents: read
@@ -34,11 +35,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: 6825055a501b51bf71d7fccbcc3fc8ea25b8f853
-          path: b-prerequisite
-          persist-credentials: false
+      - name: Verify the exact versioned migration candidates
+        run: |
+          cmp docs/net-de-auto1-b-private-intake-review.sql supabase/migrations/20261202140313_net_de_auto1_private_intake.sql
+          cmp docs/net-de-auto1-c2-cycle-review.sql supabase/migrations/20261202142311_net_de_auto1_cycle.sql
       - name: Test exact B prerequisite and C2 review candidate
         env:
           PGHOST: 127.0.0.1
@@ -48,10 +48,10 @@ jobs:
           PGDATABASE: de_cycle_test
         run: |
           set -euo pipefail
-          psql -X -v ON_ERROR_STOP=1 -f b-prerequisite/services/worker/tests/sql/net_de_auto1_b_fixture.sql
-          psql -X -v ON_ERROR_STOP=1 -f b-prerequisite/supabase/migrations/20261202140313_net_de_auto1_private_intake.sql
-          psql -X -v ON_ERROR_STOP=1 -f b-prerequisite/services/worker/tests/sql/net_de_auto1_b_acceptance.sql
-          psql -X -v ON_ERROR_STOP=1 -f docs/net-de-auto1-c2-cycle-review.sql
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_de_auto1_b_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261202140313_net_de_auto1_private_intake.sql
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_de_auto1_b_acceptance.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261202142311_net_de_auto1_cycle.sql
           psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_de_auto1_c2_acceptance.sql
       - uses: supabase/setup-cli@v3
         with:
@@ -95,3 +95,74 @@ jobs:
         run: python -m pip install --disable-pip-version-check -e ".[test]"
       - working-directory: services/worker
         run: python -m pytest -q tests/test_net_de_auto1_cycle.py tests/test_net_de_auto1_reviewer.py
+  live_sample:
+    # One paired read-only validation on the previously reachable sample,
+    # after synthetic + isolated database gates. Never re-run on synchronize.
+    if: github.event.action == 'opened' && github.head_ref == 'feat/net-de-auto1-integrated-release' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [sql, worker]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/worker/pyproject.toml
+      - working-directory: services/worker
+        run: python -m pip install --disable-pip-version-check -e .
+      - name: Paired first-party evidence canary, no database access
+        working-directory: services/worker
+        run: |
+          python - <<'PY'
+          import json, threading
+          from collections import Counter
+          from urllib.parse import urlsplit
+          from unittest.mock import patch
+          from app import net_de_auto1_reviewer as de
+          domains = ["metallbau-gruber.de","stahlbau-woelz.de","keller-blechtechnik.de","lbc-stahltechnik.de","bfi-edel-stahl.de","stauch-metalltechnik.de"]
+          lock = threading.Lock()
+          stages = Counter()
+          details = {}
+          original = de.analyze
+          def analyze(pages,domain,terms_urls):
+              result = original(pages,domain,terms_urls)
+              local=set()
+              names=set()
+              blocks=[]
+              for url,html in pages:
+                  if not de._official_url(url,domain) or urlsplit(url).query:
+                      continue
+                  if de.IMPRESSUM.search(urlsplit(url).path):
+                      local.add("impressum_reached")
+                      names.update(de.notice_names(html))
+                  elif not de.TERMS.search(urlsplit(url).path):
+                      parser=de._OfficialContentEvidenceParser()
+                      parser.feed(html)
+                      parser.close()
+                      blocks.extend(parser.blocks)
+              if len(names)==1:
+                  local.add("unique_notice_name")
+                  role_matches=set()
+                  for block in blocks:
+                      role_matches.update(de.editorial_roles(block,next(iter(names))))
+                  if len(role_matches)==1:
+                      local.add("single_editorial_role")
+                  elif len(role_matches)>1:
+                      local.add("conflicting_editorial_roles")
+              with lock:
+                  stages.update(local)
+                  details[domain]=sorted(local)
+              return result
+          with patch.object(de,"analyze",analyze):
+              report=de.run(domains,fetch=True)
+          findings=report.pop("findings")
+          assert report["attempted"]==6 and report["published"]==report["staged"]==0
+          assert not any(x.get("publication_eligible") or x.get("rights_attested") for x in findings)
+          report["roles"]=dict(Counter(x["role"] for x in findings if x["outcome"]=="supported"))
+          report["diagnostic_sites"]=dict(stages)
+          report["domain_outcomes"]=[{"domain":x["domain"],"outcome":x["outcome"],"stages":details.get(x["domain"],[])} for x in findings]
+          print("DE_INTEGRATED_CANARY="+json.dumps(report,sort_keys=True))
+          PY
