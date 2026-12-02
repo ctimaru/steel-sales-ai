@@ -13,9 +13,10 @@ import os
 from pathlib import Path
 import re
 import runpy
+import ssl
 import subprocess
 import tempfile
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urlencode, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -43,20 +44,66 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def connection(raw):
+SYSTEM_CA = Path("/etc/ssl/certs/ca-certificates.crt")
+
+
+def configured_ca(directory, pem):
+    """Use only the operator-provided Supabase CA or the system trust store.
+    Never retrieve a certificate from the unauthenticated database endpoint.
+    """
+    if not pem:
+        return SYSTEM_CA
+    normalized = pem.strip().replace("\r\n","\n") + "\n"
+    block = r"-----BEGIN CERTIFICATE-----\n(?:[A-Za-z0-9+/=]+\n)+-----END CERTIFICATE-----\n"
+    require(len(normalized)<=65536 and re.fullmatch("(?:"+block+r"\n*)+",normalized),
+            "Invalid staging CA PEM; use the official Supabase CA certificate")
+    try:
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.load_verify_locations(cadata=normalized)
+    except (ssl.SSLError, ValueError):
+        raise RuntimeError("Invalid staging CA certificate") from None
+    target=directory/"staging-ca.pem"
+    with target.open("x",encoding="ascii") as handle:
+        handle.write(normalized)
+    target.chmod(0o600)
+    return target
+
+
+def connection(raw, ca=SYSTEM_CA):
     guard = runpy.run_path(str(ROOT / "scripts/staging-ready1-target-guard.py"))
     url = guard["verify_target"](REF, "plan", raw)
     parsed = urlsplit(url)
     require(parsed.port == 5432, "Use staging session pooler or direct port 5432")
     # Never downgrade TLS. Do not pass an inherited libpq host override.
-    url = url.split("?", 1)[0] + "?sslmode=verify-full"
+    url = url.split("?", 1)[0] + "?" + urlencode({"sslmode":"verify-full","sslrootcert":str(ca)})
     env = {k: os.environ[k] for k in BASE_ENV if k in os.environ}
     env.update(PGHOST=parsed.hostname, PGPORT="5432", PGDATABASE="postgres",
                PGUSER=parsed.username, PGPASSWORD=unquote(parsed.password),
                PGSSLMODE="verify-full",
-               PGSSLROOTCERT="/etc/ssl/certs/ca-certificates.crt",
-               PGCONNECT_TIMEOUT="12", PGAPPNAME="sss_maint_access1")
+               PGSSLROOTCERT=str(ca),
+               PGCONNECT_TIMEOUT="12", PGAPPNAME="sss_maint_access1", LC_ALL="C")
     return url, env
+
+
+def failure_category(stderr):
+    """Fixed labels only. Never return raw stderr, host, user, URL or SQL."""
+    s=stderr.casefold()
+    checks=(
+        ("TLS_HOSTNAME",r"server certificate.*does not match|hostname mismatch|certificate.*not valid for"),
+        ("TLS_CERTIFICATE",r"certificate verify failed|certificate verification failed|certificate signed by unknown authority|self.signed certificate|unable to get local issuer|root certificate file|certificate has expired"),
+        ("TLS_HANDSHAKE",r"ssl error|tls error|ssl handshake|tls handshake|server does not support ssl"),
+        ("AUTHENTICATION",r"password authentication failed|no password supplied|authentication failed|tenant or user not found|invalid password|sqlstate[\s:=]+28p01"),
+        ("DNS",r"could not translate host name|name or service not known|temporary failure in name resolution|no such host"),
+        ("NETWORK_TIMEOUT",r"connection timed out|timeout expired|i/o timeout|context deadline exceeded"),
+        ("NETWORK",r"network is unreachable|no route to host|connection refused|connection reset|server closed the connection"),
+        ("SQL_PERMISSION",r"permission denied|sqlstate[\s:=]+42501"),
+        ("SQL_SCHEMA",r"relation .* does not exist|column .* does not exist|schema .* does not exist|function .* does not exist"),
+        ("SQL_ERROR",r"(^|\n)(?:psql:.*)?error:|sqlstate"),
+    )
+    for code, pattern in checks:
+        if re.search(pattern,s):
+            return code
+    return "UNKNOWN"
 
 
 def run(cmd, env, *, sql=None, cwd=None, timeout=180, label="command"):
@@ -64,26 +111,29 @@ def run(cmd, env, *, sql=None, cwd=None, timeout=180, label="command"):
     try:
         p = subprocess.run(cmd, input=sql, text=True, capture_output=True,
                            env=env, cwd=cwd, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(label + " failed [PROCESS_TIMEOUT]") from None
     except (OSError, subprocess.SubprocessError):
-        raise RuntimeError(label + " failed or timed out") from None
-    require(p.returncode == 0, label + " failed (no credentials or raw SQL logged)")
+        raise RuntimeError(label + " failed [PROCESS_ERROR]") from None
+    if p.returncode != 0:
+        raise RuntimeError(label + " failed [" + failure_category(p.stderr) + "]")
     return p.stdout, p.stderr
 
 
-def query(env, sql):
+def query(env, sql, *, label="Staging SQL"):
     return run(["psql", "-X", "-qAt", "-w", "-v", "ON_ERROR_STOP=1"],
-               env, sql=sql, label="Staging SQL")[0].strip()
+               env, sql=sql, label=label)[0].strip()
 
 
-def read_json(env, sql):
+def read_json(env, sql, *, label="Staging SQL read-only"):
     return json.loads(query(env, "BEGIN READ ONLY;\nSET LOCAL search_path=public,pg_catalog;\n"
-                            + sql + "\nROLLBACK;\n"))
+                            + sql + "\nROLLBACK;\n", label=label))
 
 
 def ledger(env):
     rows = read_json(env, "SELECT coalesce(jsonb_agg(jsonb_build_object('version',version,"
                      "'name',name) ORDER BY version),'[]'::jsonb) "
-                     "FROM supabase_migrations.schema_migrations;")
+                     "FROM supabase_migrations.schema_migrations;", label="Staging migration ledger")
     require(rows and all(re.fullmatch(r"\d{14}", x["version"]) for x in rows),
             "Unexpected or empty staging migration history")
     result = {x["version"]: x["name"] for x in rows}
@@ -125,12 +175,14 @@ def trusted_tooling():
     return sha, CLI_VERSION
 
 
-def manifest(files, sha, tooling_sha, cli_version):
+def manifest(files, sha, tooling_sha, cli_version, ca_sha256):
     require(bool(re.fullmatch(r"[a-f0-9]{40}",sha)),"Invalid candidate commit")
     require(bool(re.fullmatch(r"[a-f0-9]{40}",tooling_sha))
             and cli_version==CLI_VERSION,"Invalid tooling revision or CLI version")
+    require(re.fullmatch(r"[a-f0-9]{64}",ca_sha256),"Invalid CA fingerprint")
     h = hashlib.sha256()
-    for name, data in [("candidate_sha",sha.encode()),("tooling_sha",tooling_sha.encode()),
+    for name, data in [("candidate_sha",sha.encode()),
+                       ("ca_sha256",ca_sha256.encode()),("tooling_sha",tooling_sha.encode()),
                        ("cli_version",cli_version.encode()),
                        (RESTORE.name,RESTORE.read_bytes()),
                        (EXPECTED.name,EXPECTED.read_bytes()),*files.items()]:
@@ -161,7 +213,7 @@ def normalize_catalog(rows):
 
 def catalog(env):
     return read_json(env, "SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.relname),"
-                     "'[]'::jsonb) FROM (" + META["query"].rstrip(";") + ") t;")
+                     "'[]'::jsonb) FROM (" + META["query"].rstrip(";") + ") t;", label="Staging prerequisite catalog")
 
 
 def catalog_state(env):
@@ -312,7 +364,7 @@ def workspace_plan(url, env, history, files, pending, workspace):
     return cli_env
 
 
-def main():
+def main(ca_directory):
     mode = os.environ.get("MAINT_MODE", "")
     approval = os.environ.get("MAINT_APPROVAL", "")
     sha = os.environ.get("MAINT_CANDIDATE_SHA", "")
@@ -325,16 +377,20 @@ def main():
             "Hosted runner must use trusted main and manual dispatch")
     files = candidate_files(Path(os.environ["MAINT_CANDIDATE_DIR"]))
     tooling_sha, cli_version = trusted_tooling()
-    digest = manifest(files, sha, tooling_sha, cli_version)
+    ca=configured_ca(ca_directory,os.environ.get("STAGING_READY1_DB_CA_PEM",""))
+    digest = manifest(files, sha, tooling_sha, cli_version, hashlib.sha256(ca.read_bytes()).hexdigest())
     if mode == "apply":
         require(os.environ.get("MAINT_APPROVED_MANIFEST") == digest
                 and os.environ.get("MAINT_REVIEW_GATE") == "passed",
                 "Apply requires exact reviewed candidate and approved plan hash")
-    url, env = connection(os.environ.get("STAGING_READY1_DB_URL", ""))
+    url, env = connection(os.environ.get("STAGING_READY1_DB_URL", ""),ca)
+    print("STAGING_CA_SOURCE="+("configured" if ca!=SYSTEM_CA else "system"),flush=True)
     require(read_json(env, "SELECT to_jsonb(current_database()='postgres' AND session_user='postgres' "
-                      "AND NOT pg_is_in_recovery());") is True,
+                      "AND NOT pg_is_in_recovery());", label="Staging identity/TLS connection") is True,
             "Unexpected staging database role/identity")
+    print("STAGING_IDENTITY=PASS",flush=True)
     history = ledger(env)
+    print("STAGING_LEDGER=PASS",flush=True)
     pending = pending_files(history)
     state = catalog_state(env)
     require(state != "missing" or len(pending) == 2,
@@ -385,7 +441,8 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        with tempfile.TemporaryDirectory(prefix="sss-stage-ca-") as directory:
+            main(Path(directory))
     except (RuntimeError, ValueError, OSError, KeyError) as err:
         # Only messages authored here; never dump traceback or CLI outputs.
         print("MAINT_ACCESS1_STOP=" + (str(err) if isinstance(err, RuntimeError) else
