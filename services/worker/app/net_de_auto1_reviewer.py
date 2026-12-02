@@ -35,7 +35,7 @@ BAD_NAME = re.compile(r"^(?:copyright|kontakt|impressum|datenschutz|willkommen|p
 NEGATION = re.compile(r"\b(?:kein\w*|nicht|niemals|ohne|ehemalig\w*|not|never|without|no longer)\b", re.I)
 ROLE_PATTERNS = {
     "processor_service_provider": r"\b(?:stahlbau|metallbau|blechbearbeitung|blechverarbeitung|rohrbiegen|rohrlaserschneiden|rohrlaser|laserschneiden|stahlverarbeitung|metallbearbeitung|schweissarbeiten|schweisstechnik|metallverarbeitung)\b|\b(?:bearbeiten|verarbeiten|schneiden|schweissen|biegen)\b.{0,50}\b(?:stahl|metall|blech\w*|rohr\w*)\b",
-    "producer": r"\b(?:stahlrohrhersteller|rohrhersteller|stahlprofilhersteller|stahlwerk)\b|\b(?:hersteller|herstellung|produktion|fertigung)\s+(?:von\s+)?(?:stahlrohr\w*|stahlprofil\w*|stahl\b|hohlprofil\w*|stahlblech\w*)|\b(?:produzieren|fertigen|stellen)\b.{0,45}\b(?:stahlrohr\w*|stahlprofil\w*|hohlprofil\w*|stahlblech\w*)",
+    "producer": r"\b(?:stahlrohrhersteller|rohrhersteller|stahlprofilhersteller|stahlwerk)\b|\b(?:hersteller|herstellung|produktion|fertigung)\s+(?:von\s+)?(?:stahlrohr\w*|stahlprofil\w*|stahl\b|hohlprofil\w*|stahlblech\w*)|\b(?:produzieren|fertigen|herstellen)\b.{0,45}\b(?:stahlrohr\w*|stahlprofil\w*|hohlprofil\w*|stahlblech\w*)",
     "trader_distributor": r"\b(?:stahlhandel|stahlgrosshandel|rohrhandel|stahlrohrhandel|stahlvertrieb|stahlhaendler|stahlhandler|metallgrosshandel|edelstahlhandel)\b|\b(?:handel|grosshandel|vertrieb|verkauf)\s+(?:mit\s+|von\s+)?(?:stahl\w*|edelstahl\w*|metall\w*|rohr\w*)",
     "end_user": r"\b(?:herstellung|hersteller|produktion|fertigung)\s+(?:von\s+)?(?:maschinen|industrieanlagen|fahrzeugen|anhangern|landmaschinen|nutzfahrzeugen|schienenfahrzeugen)\b|\b(?:produzieren|fertigen|bauen)\b.{0,45}\b(?:maschinen|industrieanlagen|fahrzeuge|anhanger|landmaschinen|nutzfahrzeuge|schienenfahrzeuge)\b",
 }
@@ -88,7 +88,7 @@ def official_organization(html: str, domain: str) -> list[tuple[str, str | None,
             if isinstance(description, str) and 20 <= len(description) <= 2000:
                 description = fold(description)
                 roles = [role for role, pattern in ROLE_PATTERNS.items() if re.search(pattern, description)]
-                conflict = len(roles) > 1 or bool(NEGATION.search(description))
+                conflict = len(roles) > 1 or bool(NEGATION.search(description) or _THIRD_PARTY.search(description) or _THIRD_PARTY_EXTRA.search(description))
                 found.append((name, roles[0] if len(roles) == 1 and not conflict else None, conflict))
             else:
                 found.append((name, None, False))
@@ -169,7 +169,7 @@ def notice_country(lines):
 
 _SELF = {
     "processor_service_provider": r"\bwir\s+(?:sind|bieten|ubernehmen|realisieren|erbringen|fertigen|spezialisieren\s+uns)\b.{0,90}\b(?:stahlbau|metallbau|blechbearbeitung|blechverarbeitung|rohrbiegen|rohrlaser|laserschneiden|stahlverarbeitung|metallbearbeitung|schweissarbeiten|metallverarbeitung)\b",
-    "producer": r"\bwir\s+(?:sind.{0,35}\bhersteller|produzieren|fertigen|stellen)\b.{0,60}\b(?:stahlrohr\w*|stahlprofil\w*|hohlprofil\w*|stahlblech\w*)",
+    "producer": r"\bwir\s+(?:sind.{0,35}\bhersteller|produzieren|fertigen|herstellen)\b.{0,60}\b(?:stahlrohr\w*|stahlprofil\w*|hohlprofil\w*|stahlblech\w*)",
     "trader_distributor": r"\bwir\s+(?:sind.{0,40}\b(?:stahlhandel|stahlhandler|stahlhaendler|stahlgrosshandler|rohrhandler|grosshandler)|handeln\s+mit|vertreiben|verkaufen)\b.{0,60}\b(?:stahl\w*|edelstahl\w*|metall\w*|rohr\w*)|\bwir\s+sind.{0,35}\b(?:stahlhandler|stahlhaendler|stahlgrosshandler|rohrhandler|stahlhandel)\b",
     "end_user": r"\bwir\s+(?:sind.{0,35}\bhersteller|produzieren|fertigen|bauen|entwickeln\s+und\s+fertigen)\b.{0,65}\b(?:maschinen|industrieanlagen|fahrzeuge|anhanger|landmaschinen|nutzfahrzeuge|schienenfahrzeuge)\b",
 }
@@ -178,12 +178,19 @@ _THIRD_PARTY = re.compile(r"\b(?:unser(?:e|en|er|em)?\s+kunden|unsere\s+partner|
 
 
 _OWN_SERVICES = re.compile(r"\b(?:unser(?:e|er|es)?\s+(?:leistungsspektrum|leistungen|kernkompetenz(?:en)?|spezialitat(?:en)?|angebot|fertigung|kompetenz(?:en)?)\s+(?:umfasst|umfassen|liegt|liegen|beinhaltet|beinhalten|ist|sind|reicht|reichen)|wir\s+(?:sind\s+spezialisiert\s+auf|haben\s+uns\s+auf|spezialisieren\s+uns\s+auf|konzentrieren\s+uns\s+auf))\b",re.I)
-_OWN_PROCESS = re.compile(r"\bwir\b.{0,105}\b(?:schneiden|biegen|schweissen|kanten|stanzen|bearbeiten|verarbeiten|formen|zerspanen|lasern)\b|\b(?:schneiden|biegen|schweissen|bearbeiten|verarbeiten|stanzen|kanten)\b.{0,45}\bwir\b",re.I)
+_PROCESS_VERB = r"(?:schneiden|biegen|schweissen|kanten|stanzen|bearbeiten|verarbeiten|formen|zerspanen|lasern)"
+_OWN_PROCESS = re.compile(
+    r"\bwir\s+" + _PROCESS_VERB + r"\b"
+    r"|\b(?:wir\s+(?:konnen|werden|durfen)|(?:konnen|werden|durfen)\s+wir)\s+[^,;:.!?]{0,80}\b"
+    + _PROCESS_VERB + r"\b",re.I)
+_PROCESS_OTHER_SUBJECT = re.compile(
+    r"\b(?:kunden?|partner(?:n)?|lieferanten?|zulieferer|dienstleister|dritte|andere\s+unternehmen|"
+    r"sie|diese|welche[rns]?|deren|wobei|damit|dass|sodass|wenn|wahrend)\b",re.I)
 _MATERIAL = re.compile(r"\b(?:stahl|edelstahl|metall|blech(?:e|en|teile|bauteile)?|rohr(?:e|en|teile)?|stahlrohr(?:e|en)?|stahlprofil(?:e|en)?)\b",re.I)
 _PROCESS_SERVICE = re.compile(r"\b(?:stahlbau|metallbau|blechbearbeitung|blechverarbeitung|rohrbiegen|rohrlaser(?:schneiden)?|laser(?:schneiden|schweissen)|stahlverarbeitung|metallbearbeitung|schweissarbeiten|metallverarbeitung)\b",re.I)
-_PRIMARY_PRODUCER = re.compile(r"\b(?:hersteller|herstellung|produktion|fertigung)\s+(?:von\s+)?(?:stahlrohr(?:e|en|s)?|stahlprofil(?:e|en|s)?|hohlprofil(?:e|en|s)?|stahlblech(?:e|en|s)?)\b|\b(?:produzieren|fertigen|stellen)\b.{0,45}\b(?:stahlrohr(?:e|en|s)?|stahlprofil(?:e|en|s)?|hohlprofil(?:e|en|s)?|stahlblech(?:e|en|s)?)\b",re.I)
+_PRIMARY_PRODUCER = re.compile(r"\b(?:hersteller|herstellung|produktion|fertigung)\s+(?:von\s+)?(?:stahlrohr(?:e|en|s)?|stahlprofil(?:e|en|s)?|hohlprofil(?:e|en|s)?|stahlblech(?:e|en|s)?)\b|\b(?:produzieren|fertigen|herstellen)\b.{0,45}\b(?:stahlrohr(?:e|en|s)?|stahlprofil(?:e|en|s)?|hohlprofil(?:e|en|s)?|stahlblech(?:e|en|s)?)\b",re.I)
 _OWN_NAMED_PREDICATE = re.compile(r"^\s*(?:ist|bietet|fertigt|produziert|handelt|vertreibt|verarbeitet|bearbeitet|hat\s+sich|spezialisiert\s+sich)\b",re.I)
-_THIRD_PARTY_EXTRA = re.compile(r"\b(?:herstellern?\s+von|produkte\s+(?:der|von)\s+(?:firma|hersteller)|referenzen|kundenreferenz|stellenangebot|bewerbung|ausbildung|stellenanzeige|wir\s+suchen)\b",re.I)
+_THIRD_PARTY_EXTRA = re.compile(r"\b(?:herstellern?\s+von|produkte\s+(?:der|von)\s+(?:firma|hersteller)|referenzen|kundenreferenz|stellenangebot|bewerbung|ausbildung|stellenanzeige|wir\s+suchen|(?:kunden|partner|lieferanten|zulieferer|dienstleister)\s*,\s*(?:die|welche|der|denen)|(?:kunden|partner|lieferanten)\s+(?:konnen|schneiden|biegen|bearbeiten|verarbeiten))\b",re.I)
 
 
 def editorial_roles(paragraph, name):
@@ -209,7 +216,7 @@ def editorial_roles(paragraph, name):
                         direct.add(role)
                 elif re.search(pattern,assertion):
                     direct.add(role)
-        if _OWN_PROCESS.search(sentence) and _MATERIAL.search(sentence):
+        if _OWN_PROCESS.search(sentence) and _MATERIAL.search(sentence) and not _PROCESS_OTHER_SUBJECT.search(sentence):
             direct.add("processor_service_provider")
         roles.update(direct)
     return roles
@@ -259,26 +266,66 @@ class _NoticeLines(HTMLParser):
             self.parts.append(data)
 
 
+# Names outside the notice operator's address are never identity evidence.
+# A vendor credit can itself contain a corporate legal suffix and address.
+_NOTICE_VENDOR = re.compile(
+    r"^(?:web(?:site|design|entwicklung|agentur|hosting)|hosting|agentur|"
+    r"design|realisierung|realisation|umsetzung|technische\s+(?:betreuung|umsetzung)|"
+    r"konzeption|bildnachweis|fotografie|powered\s+by|dienstleister|"
+    r"datenschutzbeauftragte[rn]?|externe[rn]?\s+datenschutz)\b",re.I)
+_NOTICE_ANY_ENTITY = re.compile(
+    r"(?:\bgmbh\s*(?:&|und)\s*co[.]?\s*kg|\bgmbh|\bag|\bse|\bkg|\bohg|"
+    r"\bug\s*\(haftungsbeschrankt\)|\be[.]?\s*k[.]?(?:fm[.]?|fr[.]?)?|"
+    r"\bgbr|\be[.]?\s*g[.]?|\be[.]?\s*v[.]?|\bltd[.]?|\bsarl|\bs[.]?r[.]?l[.]?)$",re.I)
+_NOTICE_OPERATOR_LABEL = re.compile(
+    r"^(?:firma|anbieter|gesellschaft|unternehmen|betreiber|diensteanbieter)\s*:\s*",re.I)
+_NOTICE_STREET = re.compile(
+    r"^[a-z][a-z0-9 ./'-]{1,90}\s+\d{1,5}[a-z]?(?:\s*[-/]\s*\d{1,5}[a-z]?)?$",re.I)
+
+
 def notice_names(html):
     parser = _NoticeLines()
     parser.feed(html)
     parser.flush()
     folded = [fold(x) for x in parser.lines]
-    if not any(re.search(r"\bimpressum\b|\banbieterkennzeichnung\b",x) for x in folded):
+    headings = [i for i,x in enumerate(folded)
+                if re.fullmatch(r"(?:impressum|anbieterkennzeichnung)(?:\s*[:.]?)",x)]
+    if not headings:
         return set()
-    if not any(_NOTICE_REGISTER.search(x) for x in folded):
+    # Restrict country/register corroboration to the operator portion, not
+    # later vendor/privacy credits. Require a first postal address there.
+    start=headings[0]+1
+    end=next((i for i in range(start,len(folded)) if _NOTICE_VENDOR.search(folded[i])),len(folded))
+    lines=parser.lines[start:end]
+    normalized=folded[start:end]
+    if not any(_NOTICE_REGISTER.search(x) for x in normalized) or not notice_country(normalized):
         return set()
-    if not notice_country(folded):
+    postal=next((i for i,x in enumerate(normalized) if _NOTICE_POSTAL.fullmatch(x)),None)
+    if postal is None:
         return set()
-    names = set()
-    for line in parser.lines:
-        name = _NOTICE_NAME_PREFIX.sub("",line).strip()
-        n = fold(name)
-        if (5<=len(name)<=120 and LEGAL.search(n) and not BAD_NAME.search(name)
-                and not _NOTICE_NON_NAME.search(n)
+    # Include unsupported entity forms in the ambiguity check; never choose
+    # a GmbH vendor because the actual operator is an unsupported e.K.
+    candidates={}
+    for i,line in enumerate(lines):
+        name=_NOTICE_OPERATOR_LABEL.sub("",line).strip()
+        n=fold(name)
+        if (5<=len(name)<=120 and _NOTICE_ANY_ENTITY.search(n)
+                and not BAD_NAME.search(name) and not _NOTICE_NON_NAME.search(n)
                 and all(ch.isalnum() or ch in " .&'’()-," for ch in name)):
-            names.add(name)
-    return names
+            candidates.setdefault(n,[]).append((i,name))
+    if len(candidates)!=1:
+        return set()
+    for i,name in next(iter(candidates.values())):
+        if not LEGAL.search(fold(name)) or not 1<=postal-i<=4:
+            continue
+        between=normalized[i+1:postal]
+        # An explicit provider name or a bare corporate name must still be
+        # attached to the operator's street/postal block, before any vendor.
+        if (between and _NOTICE_STREET.fullmatch(between[-1])
+                and not _NOTICE_NON_NAME.search(between[-1])
+                and not any(_NOTICE_VENDOR.search(x) or _NOTICE_ANY_ENTITY.search(x) for x in between)):
+            return {name}
+    return set()
 
 
 def analyze(pages,domain,terms_urls):
