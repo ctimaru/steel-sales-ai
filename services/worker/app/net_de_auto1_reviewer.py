@@ -190,7 +190,7 @@ _MATERIAL = re.compile(r"\b(?:stahl|edelstahl|metall|blech(?:e|en|teile|bauteile
 _PROCESS_SERVICE = re.compile(r"\b(?:stahlbau|metallbau|blechbearbeitung|blechverarbeitung|rohrbiegen|rohrlaser(?:schneiden)?|laser(?:schneiden|schweissen)|stahlverarbeitung|metallbearbeitung|schweissarbeiten|metallverarbeitung)\b",re.I)
 _PRIMARY_PRODUCER = re.compile(r"\b(?:hersteller|herstellung|produktion|fertigung)\s+(?:von\s+)?(?:stahlrohr(?:e|en|s)?|stahlprofil(?:e|en|s)?|hohlprofil(?:e|en|s)?|stahlblech(?:e|en|s)?)\b|\b(?:produzieren|fertigen|herstellen)\b.{0,45}\b(?:stahlrohr(?:e|en|s)?|stahlprofil(?:e|en|s)?|hohlprofil(?:e|en|s)?|stahlblech(?:e|en|s)?)\b",re.I)
 _OWN_NAMED_PREDICATE = re.compile(r"^\s*(?:ist|bietet|fertigt|produziert|handelt|vertreibt|verarbeitet|bearbeitet|hat\s+sich|spezialisiert\s+sich)\b",re.I)
-_THIRD_PARTY_EXTRA = re.compile(r"\b(?:herstellern?\s+von|produkte\s+(?:der|von)\s+(?:firma|hersteller)|referenzen|kundenreferenz|stellenangebot|bewerbung|ausbildung|stellenanzeige|wir\s+suchen|(?:kunden|partner|lieferanten|zulieferer|dienstleister)\s*,\s*(?:die|welche|der|denen)|(?:kunden|partner|lieferanten)\s+(?:konnen|schneiden|biegen|bearbeiten|verarbeiten))\b",re.I)
+_THIRD_PARTY_EXTRA = re.compile(r"\b(?:herstellern\s+von|produkte\s+(?:der|von)\s+(?:firma|hersteller)|referenzen|kundenreferenz|stellenangebot|bewerbung|ausbildung|stellenanzeige|wir\s+suchen|(?:kunden|partner|lieferanten|zulieferer|dienstleister)\s*,\s*(?:die|welche|der|denen)|(?:kunden|partner|lieferanten)\s+(?:konnen|schneiden|biegen|bearbeiten|verarbeiten))\b",re.I)
 
 
 def editorial_roles(paragraph, name):
