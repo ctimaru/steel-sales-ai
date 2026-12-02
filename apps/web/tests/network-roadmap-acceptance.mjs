@@ -19,7 +19,7 @@ assert.ok(process.env.RUNNER_TEMP);
 const secret=process.env.DEMOTEST23_LOCAL_SERVICE_ROLE_KEY;
 const anon=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 assert.ok(secret&&anon,"Disposable local credentials required");
-const options={auth:{persistSession:false,autoRefreshToken:false}};
+const options={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
 const service=createClient(dbUrl,secret,options);
 const people=JSON.parse(readFileSync(path.join(process.env.RUNNER_TEMP,"demotest23-personas.json"),"utf8"));
 const specs=[
@@ -38,6 +38,9 @@ function ok(result,label){
 }
 async function rpc(client,name,args){return ok(await client.rpc(name,args),name);}
 async function count(table){const r=await service.from(table).select("id",{count:"exact",head:true});assert.ifError(r.error);return r.count;}
+// QA readback clients must never revoke the browser actor's independent session.
+// Supabase signOut defaults to global; always close only this disposable session.
+async function closeLocalSession(db){assert.ifError((await db.auth.signOut({scope:"local"})).error);}
 const now=new Date();
 for(const s of specs){
   const p=s.person;
@@ -81,7 +84,7 @@ for(const s of specs){
       privacy_review_note:"Disposable local fixture, no real company or outreach.",
     }),"local contact fixture");
   }
-  await client.auth.signOut();
+  await closeLocalSession(client);
 }
 const buyer=specs[0].person;
 const suppliers=specs.filter(s=>s.id==="producer"||s.id==="trader");
@@ -90,7 +93,7 @@ assert.ifError((await client.auth.signInWithPassword({email:buyer.email,password
 const reach=await rpc(client,"netcontact1_rfq_reachability",{p_organization_id:buyer.org,p_company_ids:suppliers.map(s=>s.company)});
 assert.equal(reach.contract,"netcontact1-reach-v1");
 for(const s of suppliers)assert.ok(reach.items.some(x=>x.company_id===s.company&&["platform","email"].includes(x.channel)),"Fixture must really be reachable: "+s.id);
-await client.auth.signOut();
+await closeLocalSession(client);
 
 const beforeSuppliers=await count("buyer_rfq_suppliers");
 const beforeCampaigns=await count("buyer_rfq_campaigns");
@@ -152,7 +155,7 @@ async function probe(s){
     assert.ok(Array.isArray(browse.items));
     for(const id of ids)assert.ok(browse.items.some(x=>x.id===id),"Published synthetic fixture missing from browse: "+id);
     console.log("NETWORK-AGENTS1 PREFLIGHT PASS",s.agent,JSON.stringify({role:view.viewer_role,pro:pro.legacy_full_network,total:browse.total,pageSize:browse.page_size}));
-  }finally{await scoped.auth.signOut();}
+  }finally{await closeLocalSession(scoped);}
 }
 async function diagnose(run,s,stage){
   if(!run)return;
@@ -268,7 +271,7 @@ async function createCommercialDraft(page){
     assert.equal(await count("buyer_rfq_suppliers"),beforeSuppliers,"Draft starts without suppliers");
     console.log("NETWORK-AGENTS1.C1 DISTINTA PASS",JSON.stringify({rows:2,bars:40,meters:120,ai:"deterministic-local",draft:true}));
     return {id,rfqId,lines};
-  }finally{await db.auth.signOut();}
+  }finally{await closeLocalSession(db);}
 }
 async function verifyCommercialDraft(page){
   const db=await localActor(buyer);
@@ -290,7 +293,7 @@ async function verifyCommercialDraft(page){
     const body=await page.locator("body").innerText();
     for(const s of suppliers)assert.ok(body.includes(s.name),"RFQ detail must show "+s.id);
     console.log("NETWORK-AGENTS1.C1 HANDOFF PASS",JSON.stringify({selected:2,persisted:2,rows:2,dispatches:0}));
-  }finally{await db.auth.signOut();}
+  }finally{await closeLocalSession(db);}
   for(const s of specs.filter(s=>s.id!=="buyer")){
     const other=await localActor(s.person);
     try{
@@ -299,7 +302,7 @@ async function verifyCommercialDraft(page){
         assert.equal(result.length,0,"Private buyer data leaked to "+s.id+" in "+table);
       }
       console.log("NETWORK-AGENTS1.C1 ISOLATION PASS",s.agent);
-    }finally{await other.auth.signOut();}
+    }finally{await closeLocalSession(other);}
   }
 }
 async function verifyOwnWorkspace(page,s){
@@ -346,7 +349,17 @@ try{
       const p=run.page;
       if(commercial){
         stage="commercial-create-distinta-draft";scenario=await createCommercialDraft(p);
-        await navigate(p,search);await dismiss(p);
+        stage="commercial-network-session-continuity";
+        // Same browser context, no relogin or session injection after API readback.
+        await navigate(p,search);
+        const returned=new URL(p.url());
+        assert.equal(returned.pathname,"/network","Buyer session lost after private readback");
+        assert.equal(returned.searchParams.get("country"),"IT");
+        assert.equal(returned.searchParams.get("q"),"DEMO Net Roadmap");
+        assert.equal(await p.locator('input[name="password"]').count(),0,"Unexpected login redirect");
+        await dismiss(p);
+        await rolePanel(p).waitFor({state:"visible",timeout:30000});
+        console.log("NETWORK-AGENTS1.C1 SESSION PASS",JSON.stringify({sameBrowserContext:true,relogin:false,path:returned.pathname}));
       }else{
         stage="declared-role";await verifyRole(p,s);
         stage="suggested-discovery";await verifySuggestedDiscovery(p,s);
