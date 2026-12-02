@@ -65,13 +65,18 @@ export function RestoreNetworkDirectoryScroll() {
     const main = document.getElementById("main-content");
     if (!main) return;
 
+    const destination = new URL(visit.href, window.location.origin);
     let frame = 0;
     const listeners = new AbortController();
     const observer = new ResizeObserver(schedule);
 
     function restore() {
-      const current = window.location;
-      if (!visit || visit.href !== current.pathname + current.search + current.hash) return;
+      if (!visit) return;
+      if (window.location.href !== destination.href) {
+        // A prefetched return to an initially deep-linked page can append its fragment twice.
+        if (!destination.hash || window.location.href !== destination.href + destination.hash) return;
+        window.history.replaceState(null, "", visit.href);
+      }
       const row = visit.row && document.getElementById(visit.row.id);
       const top = row && visit.row ? window.scrollY + row.getBoundingClientRect().top - visit.row.offset : visit.top;
       if (Math.abs(window.scrollY - top) > 1) window.scrollTo({ top, behavior: "instant" });

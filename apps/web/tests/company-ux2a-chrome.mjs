@@ -351,8 +351,25 @@ try {
         assert.equal(await tabs.getByRole("link", { name: "Il mio profilo" }).getAttribute("aria-current"), "page");
         const directory = tabs.getByRole("link", { name: "Cerca aziende" });
         assert.equal(await directory.getAttribute("href"), searchPath);
-        if (width === 1440) await directory.click();
-        else await page.goBack();
+        if (width === 1440) {
+          // next dev does not cache the initial deep link the way a production build does.
+          // Reproduce the duplicated fragment from that cache on this one history entry.
+          await page.evaluate(path => {
+            const cached = new URL(path, location.origin);
+            const push = window.history.pushState;
+            window.history.pushState = function (data, title, url) {
+              const target = new URL(url, location.href);
+              if (target.pathname === cached.pathname && target.search === cached.search) {
+                window.history.pushState = push;
+                window.networkDirectoryCachedReturn = true;
+                return push.call(this, data, title, path + cached.hash);
+              }
+              return push.call(this, data, title, url);
+            };
+          }, searchPath);
+          await directory.click();
+          await page.waitForFunction(() => window.networkDirectoryCachedReturn === true);
+        } else await page.goBack();
         await page.waitForURL(base + searchPath);
         try {
           await page.waitForFunction(({ rowId, offset }) => {
