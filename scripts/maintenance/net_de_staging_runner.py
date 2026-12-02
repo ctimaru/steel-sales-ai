@@ -104,13 +104,37 @@ def candidate_files(directory):
     return actual
 
 
-def manifest(files, sha):
-    require(bool(re.fullmatch(r"[a-f0-9]{40}", sha)), "Invalid candidate commit")
+CLI_VERSION = "2.118.0"
+
+
+def trusted_tooling():
+    # Bind approval to the actual checked-out main revision and CLI binary
+    # version, not just the release candidate's SQL. Any change requires PLAN.
+    env = {k: os.environ[k] for k in BASE_ENV if k in os.environ}
+    sha = os.environ.get("GITHUB_SHA","")
+    workflow_sha = os.environ.get("GITHUB_WORKFLOW_SHA","")
+    require(re.fullmatch(r"[a-f0-9]{40}",sha) and workflow_sha==sha,
+            "Unexpected trusted workflow revision")
+    actual, _ = run(["git","rev-parse","HEAD"],env,cwd=ROOT,label="Tooling revision")
+    require(actual.strip()==sha,"Tooling checkout differs from workflow revision")
+    changed, _ = run(["git","status","--porcelain","--untracked-files=no"],env,
+                     cwd=ROOT,label="Tooling worktree")
+    require(not changed.strip(),"Tracked tooling changed during execution")
+    out, _ = run(["supabase","--version"],env,label="CLI version")
+    require(out.strip()==CLI_VERSION,"Unexpected Supabase CLI version")
+    return sha, CLI_VERSION
+
+
+def manifest(files, sha, tooling_sha, cli_version):
+    require(bool(re.fullmatch(r"[a-f0-9]{40}",sha)),"Invalid candidate commit")
+    require(bool(re.fullmatch(r"[a-f0-9]{40}",tooling_sha))
+            and cli_version==CLI_VERSION,"Invalid tooling revision or CLI version")
     h = hashlib.sha256()
-    for name, data in [("candidate_sha", sha.encode()),
-                       (RESTORE.name, RESTORE.read_bytes()),
-                       (EXPECTED.name, EXPECTED.read_bytes()), *files.items()]:
-        h.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
+    for name, data in [("candidate_sha",sha.encode()),("tooling_sha",tooling_sha.encode()),
+                       ("cli_version",cli_version.encode()),
+                       (RESTORE.name,RESTORE.read_bytes()),
+                       (EXPECTED.name,EXPECTED.read_bytes()),*files.items()]:
+        h.update(name.encode()+b"\0"+hashlib.sha256(data).digest())
     return h.hexdigest()
 
 
@@ -300,7 +324,8 @@ def main():
             and os.environ.get("GITHUB_REPOSITORY") == "ctimaru/steel-sales-ai",
             "Hosted runner must use trusted main and manual dispatch")
     files = candidate_files(Path(os.environ["MAINT_CANDIDATE_DIR"]))
-    digest = manifest(files, sha)
+    tooling_sha, cli_version = trusted_tooling()
+    digest = manifest(files, sha, tooling_sha, cli_version)
     if mode == "apply":
         require(os.environ.get("MAINT_APPROVED_MANIFEST") == digest
                 and os.environ.get("MAINT_REVIEW_GATE") == "passed",
@@ -318,6 +343,8 @@ def main():
     print("CATALOG_STATE=" + state)
     print("MANIFEST_SHA256=" + digest)
     print("CANDIDATE_SHA=" + sha)
+    print("TOOLING_SHA=" + tooling_sha)
+    print("CLI_VERSION=" + cli_version)
     print("PENDING_MIGRATIONS=" + json.dumps(pending))
     with tempfile.TemporaryDirectory(prefix="sss-stage-maint-") as tmp:
         workspace = Path(tmp)
