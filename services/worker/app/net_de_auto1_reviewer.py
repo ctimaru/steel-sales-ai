@@ -58,6 +58,55 @@ def valid_domain(value: object) -> bool:
                     and p not in {"localhost", "local", "internal"} for p in value.split(".")))
 
 
+# Production must be an assertion about this organization, not a supplier,
+# quoted partner, product availability or a bare industry keyword. The same
+# conservative subject/predicate grammar is used for JSON-LD and visible prose.
+_PRODUCED_GOOD = r"(?:stahlrohr(?:e|en|s)?|stahlprofil(?:e|en|s)?|hohlprofil(?:e|en|s)?|stahlblech(?:e|en|s)?|stahl)"
+_MANUFACTURER = r"(?:hersteller\s+(?:von\s+)?"+_PRODUCED_GOOD+r"|stahlrohrhersteller|rohrhersteller|stahlprofilhersteller|stahlwerk)"
+_PRODUCTION_OTHER_SUBJECT = re.compile(
+    r"\b(?:lieferant(?:en)?|zulieferer(?:n)?|partner(?:n)?|kunden?|auftraggeber(?:n)?|"
+    r"dienstleister(?:n)?|konkurrent(?:en)?|dritte[nr]?|andere[nr]?\s+(?:firma|unternehmen)|"
+    r"im\s+auftrag|lassen|fremdfertigung|handelsware|bezogen|beziehen)\b",re.I)
+_OWN_PRODUCTION_SERVICE = re.compile(
+    r"^unser(?:e|es)?\s+(?:angebot|leistungsspektrum|leistungen|kernkompetenz(?:en)?)\s+"
+    r"(?:umfasst|umfassen|beinhaltet|beinhalten)\s+(?:die\s+)?"
+    r"(?:herstellung|produktion|fertigung)\s+(?:von\s+)?"+_PRODUCED_GOOD+r"\b",re.I)
+
+
+def _assertion_sentences(paragraph, name):
+    """Split prose without splitting the legal name at e.g. 'Co. KG'."""
+    text=fold(paragraph)
+    legal_name=fold(name)
+    if not legal_name:
+        return []
+    # Replace periods within the exact leading subject only for splitting.
+    marker=legal_name.replace(".","\u0001")
+    if marker!=legal_name:
+        text=text.replace(legal_name,marker)
+    return [s.strip().replace("\u0001",".") for s in re.split(r"(?<=[.!?;])\s+",text) if s.strip()]
+
+
+def own_producer_assertion(paragraph, name):
+    legal_name=re.escape(fold(name))
+    personal = re.compile(
+        r"^wir\s+(?:sind\s+(?:(?:ein|der)\s+)?(?:(?:fuhrender|spezialisierter|deutscher)\s+)?"
+        +_MANUFACTURER+r"\b|(?:produzieren|fertigen|herstellen)\s+(?:eigene\s+)?"
+        +_PRODUCED_GOOD+r"\b|stellen\s+(?:eigene\s+)?"+_PRODUCED_GOOD+r"\s+her\b)",re.I)
+    corporate = re.compile(
+        r"^(?:unser\s+unternehmen|(?:die\s+)?"+legal_name+r")\s+"
+        r"(?:ist\s+(?:(?:ein|der)\s+)?(?:(?:fuhrender|spezialisierter|deutscher)\s+)?"
+        +_MANUFACTURER+r"\b|(?:produziert|fertigt)\s+(?:eigene\s+)?"
+        +_PRODUCED_GOOD+r"\b|stellt\s+(?:eigene\s+)?"+_PRODUCED_GOOD+r"\s+her\b)",re.I)
+    for sentence in _assertion_sentences(paragraph,name):
+        if (NEGATION.search(sentence) or _THIRD_PARTY.search(sentence)
+                or _THIRD_PARTY_EXTRA.search(sentence)
+                or _PRODUCTION_OTHER_SUBJECT.search(sentence)):
+            continue
+        if personal.search(sentence) or corporate.search(sentence) or _OWN_PRODUCTION_SERVICE.search(sentence):
+            return True
+    return False
+
+
 def official_organization(html: str, domain: str) -> list[tuple[str, str | None, bool]]:
     """Only explicit corporate legalName + same-node DE country + official URL."""
     found = []
@@ -88,7 +137,12 @@ def official_organization(html: str, domain: str) -> list[tuple[str, str | None,
             if isinstance(description, str) and 20 <= len(description) <= 2000:
                 description = fold(description)
                 roles = [role for role, pattern in ROLE_PATTERNS.items() if re.search(pattern, description)]
+                if own_producer_assertion(description,name) and 'producer' not in roles:
+                    roles.append('producer')
                 conflict = len(roles) > 1 or bool(NEGATION.search(description) or _THIRD_PARTY.search(description) or _THIRD_PARTY_EXTRA.search(description))
+                if 'producer' in roles and not own_producer_assertion(description,name):
+                    # Ambiguous manufacturing claim cannot be rescued by a different page.
+                    conflict = True
                 found.append((name, roles[0] if len(roles) == 1 and not conflict else None, conflict))
             else:
                 found.append((name, None, False))
@@ -196,12 +250,12 @@ _THIRD_PARTY_EXTRA = re.compile(r"\b(?:herstellern\s+von|produkte\s+(?:der|von)\
 def editorial_roles(paragraph, name):
     """Only independent, visible, corporate assertions. No concatenated blocks."""
     roles = set()
-    for sentence in re.split(r"(?<=[.!?;])\s+",fold(paragraph)):
+    for sentence in _assertion_sentences(paragraph,name):
         if not sentence or NEGATION.search(sentence) or _THIRD_PARTY.search(sentence) or _THIRD_PARTY_EXTRA.search(sentence):
             continue
         direct = {role for role,pattern in _SELF.items() if re.search(pattern,sentence)}
-        if "producer" in direct and not _PRIMARY_PRODUCER.search(sentence):
-            direct.discard("producer")
+        # Producer evidence has a single, subject-bound acceptance path.
+        direct.discard("producer")
         # A named assertion must start with the actual legal name recovered
         # from the notice, then an active predicate. Never just a brand word.
         full_name=fold(name)
@@ -211,13 +265,12 @@ def editorial_roles(paragraph, name):
         if named or service:
             assertion=sentence[len(full_name):] if named else sentence
             for role,pattern in ROLE_PATTERNS.items():
-                if role=="producer":
-                    if _PRIMARY_PRODUCER.search(assertion):
-                        direct.add(role)
-                elif re.search(pattern,assertion):
+                if role!="producer" and re.search(pattern,assertion):
                     direct.add(role)
         if _OWN_PROCESS.search(sentence) and _MATERIAL.search(sentence) and not _PROCESS_OTHER_SUBJECT.search(sentence):
             direct.add("processor_service_provider")
+        if own_producer_assertion(sentence,name):
+            direct.add("producer")
         roles.update(direct)
     return roles
 
