@@ -631,9 +631,9 @@ select pg_temp.hp13_assert(
   'NET-LAUNCH5E active linked B must read its own Free browse'
 );
 select pg_temp.hp13_assert_raises(
-  $select public.netlaunch4b_browse_page(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
     '00000000-0000-0000-0000-0000000013f2'::uuid,'pro','published'
-  )$,'Network entitlement required'
+  )$netlaunch5e$,'Network entitlement required'
 );
 
 -- ---------------------------------------------------------------------------
@@ -648,19 +648,19 @@ select set_config(
 
 -- Authenticated A cannot borrow B's active link or entitlement.
 select pg_temp.hp13_assert_raises(
-  $select public.netlaunch4b_browse_page(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
     '00000000-0000-0000-0000-0000000013f2'::uuid,'free','published'
-  )$,'No active authorized company for Network Free'
+  )$netlaunch5e$,'No active authorized company for Network Free'
 );
 select pg_temp.hp13_assert_raises(
-  $select public.netlaunch4b_browse_page(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
     '00000000-0000-0000-0000-0000000013f2'::uuid,'pro','published'
-  )$,'active organization membership required'
+  )$netlaunch5e$,'active organization membership required'
 );
 select pg_temp.hp13_assert_raises(
-  $select public.netlaunch4b_browse_page(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
     '00000000-0000-0000-0000-0000000013f1'::uuid,'free','published'
-  )$,'No active authorized company for Network Free'
+  )$netlaunch5e$,'No active authorized company for Network Free'
 );
 
 select pg_temp.hp13_assert_raises(
@@ -874,9 +874,9 @@ reset role;
 set local role anon;
 
 select pg_temp.hp13_assert_raises(
-  $select public.netlaunch4b_browse_page(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
     '00000000-0000-0000-0000-0000000013f2'::uuid,'free','published'
-  )$,'permission denied'
+  )$netlaunch5e$,'permission denied'
 );
 
 select pg_temp.hp13_assert(
