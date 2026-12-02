@@ -31,6 +31,7 @@ MAX_DELAY = 5
 RPC = "net_ro_auto1_cycle"
 CONTRACT = "net-ro-auto1-cycle-v1"
 RO_COUNTRIES = {"ro", "romania", "rou"}
+NEGATION = re.compile(r"\\b(?:nu|not|never|fara|without|no longer|incetat)\\b", re.I)
 LEGAL = re.compile(r"\b(?:s\.?\s*r\.?\s*l\.?|s\.?\s*a\.?)$", re.I)
 ROLE_PATTERNS = {
     "processor_service_provider": r"\b(?:prelucr\w*|debit\w*|tai\w*|sudur\w*|welding|cutting|machining)\b.{0,60}\b(?:metal\w*|otel\w*|inox\w*|steel|tabla|tevi)\b|\b(?:confectii|constructii|carpenterie)\s+metalice\b",
@@ -49,7 +50,7 @@ def fold(value: str) -> str:
                    if not unicodedata.combining(c))
 
 
-def official_organization(html: str, domain: str) -> list[tuple[str, str]]:
+def official_organization(html: str, domain: str) -> list[tuple[str, str | None]]:
     """Only explicit legalName + RO country + own official URL on same node."""
     found = []
     for root in _extract_structured_data(html):
@@ -64,43 +65,54 @@ def official_organization(html: str, domain: str) -> list[tuple[str, str]]:
             country = address.get("addressCountry")
             if isinstance(country, dict):
                 country = country.get("name")
-            if not isinstance(country, str) or fold(country.strip()) not in RO_COUNTRIES:
+            if not isinstance(country, str):
                 continue
             name = " ".join(name.split())
             if not (7 <= len(name) <= 120 and LEGAL.search(name) and not BAD_NAME.search(name)
                     and all(c.isalnum() or c in " .&'’()-," for c in name)):
                 continue
             description = node.get("description")
-            if isinstance(description, str) and 20 <= len(description) <= 2000:
+            if fold(country.strip()) not in RO_COUNTRIES:
+                found.append((name, None))
+                continue
+            if isinstance(description, str) and 20 <= len(description) <= 2000 and not NEGATION.search(fold(description)):
                 matches = [role for role, pattern in ROLE_PATTERNS.items()
                            if re.search(pattern, fold(description), re.I)]
                 if len(matches) == 1:
                     found.append((name, matches[0]))
+                else:
+                    found.append((name, None))
+            else:
+                found.append((name, None))
     return found
 
 
 def analyze(pages: list[tuple[str, str]], domain: str, terms_urls: set[str]) -> dict:
     facts = {}
     restricted = False
-    terms_seen = False
+    identity_names = set()
+    terms_source = None
     for url, html in pages:
-        if not _official_url(url, domain):
+        if not _official_url(url, domain) or urlsplit(url).query:
             continue
         for name, role in official_organization(html, domain):
-            facts.setdefault((fold(name), role), (name, role, url))
+            identity_names.add(fold(name))
+            if role is not None:
+                facts.setdefault((fold(name), role), (name, role, url))
         parser = _PublicHTMLParser()
         parser.feed(html)
         body = parser.result(url).text
         if url in terms_urls:
-            terms_seen = bool(body.strip()) or terms_seen
+            if len(body.strip()) >= 100:
+                terms_source = url
         if RESTRICT.search(fold(body)):
             restricted = True
-    if len(facts) != 1:
+    if len(facts) != 1 or len(identity_names) != 1:
         return {"outcome": "insufficient_evidence"}
     name, role, url = next(iter(facts.values()))
     return {"outcome": "supported", "legal_name": name, "role": role,
-            "source_url": url, "terms_checked": terms_seen,
-            "restriction_detected": restricted}
+            "source_url": url, "terms_checked": terms_source is not None,
+            "terms_source_url": terms_source, "restriction_detected": restricted}
 
 
 def inspect(item: dict) -> dict:
@@ -156,6 +168,7 @@ def inspect(item: dict) -> dict:
     if blocked and result["outcome"] == "supported":
         # A missing/restricted requested page cannot establish a rights check.
         result["terms_checked"] = False
+        result["terms_source_url"] = None
     return result
 
 
