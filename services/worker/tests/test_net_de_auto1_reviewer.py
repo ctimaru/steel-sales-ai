@@ -154,7 +154,7 @@ DOMESTIC_NOTICE=NOTICE.replace("<br>Deutschland","").replace(
     ("processor_service_provider","Unser Leistungsspektrum umfasst Blechbearbeitung und Rohrlaserschneiden."),
     ("processor_service_provider","Hier können wir in Stahl und Edelstahl jede Kontur schneiden."),
     ("processor_service_provider","Muster Metall GmbH bietet Metallbearbeitung für die Industrie."),
-    ("producer","Unser Angebot umfasst die Herstellung von Stahlrohren."),
+    ("producer","Wir stellen Stahlrohre her."),
     ("trader_distributor","Unser Leistungsspektrum umfasst Stahlhandel und Rohrhandel."),
     ("end_user","Unser Angebot umfasst die Herstellung von Landmaschinen."),
 ])
@@ -276,7 +276,6 @@ def test_review_producer_subject_required_in_both_channels(prose):
     "Wir produzieren Stahlrohre für industrielle Anwendungen.",
     "Wir stellen Stahlrohre her.",
     "Unser Unternehmen produziert Stahlrohre.",
-    "Unser Angebot umfasst die Herstellung von Stahlrohren.",
     "Muster Metall GmbH produziert Stahlrohre.",
     "Muster Metall GmbH ist Hersteller von Stahlrohren.",
 ])
@@ -294,3 +293,22 @@ def test_review_producer_exact_legal_name_with_abbreviation():
     name="Muster Metall GmbH & Co. KG"
     result=de.analyze([(HOME,page(org(name=name,description=name+" ist Hersteller von Stahlrohren.")))],DOMAIN,set())
     assert result["outcome"]=="supported" and result["role"]=="producer"
+
+
+# Manufacture offered as a service is not proof of own manufacturing.
+# Outsourcing agents are rejected even with an otherwise direct producer assertion.
+@pytest.mark.parametrize("prose",[
+    "Unser Angebot umfasst die Herstellung von Stahlrohren.",
+    "Unser Angebot umfasst die Herstellung von Stahlrohren durch einen Lohnfertiger.",
+    "Unser Angebot umfasst die Herstellung von Stahlrohren durch einen Fremdfertiger.",
+    "Unser Angebot umfasst die Herstellung von Stahlrohren in Lohnfertigung.",
+    "Unser Leistungsspektrum umfasst die Produktion von Stahlrohren.",
+    "Wir produzieren Stahlrohre durch einen Lohnfertiger.",
+    "Wir fertigen Stahlrohre in externer Produktion.",
+    "Muster Metall GmbH produziert Stahlrohre durch einen Subunternehmer.",
+    "Wir sind Hersteller von Stahlrohren in ausgelagerter Fertigung.",
+    "Wir produzieren Stahlrohre in Fremdfertigung.",
+])
+def test_review_offered_or_outsourced_manufacture_is_not_own_production(prose):
+    assert de.analyze([(HOME,page(org(name="Muster Metall GmbH",description=prose)))],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+    assert de.analyze([(HOME,"<p>"+prose+"</p>"),(IMPRINT,NOTICE)],DOMAIN,set())=={"outcome":"insufficient_evidence"}
