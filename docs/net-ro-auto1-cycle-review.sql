@@ -44,7 +44,8 @@ GRANT SELECT,INSERT,UPDATE ON private.net_ro_auto1_attempts,private.net_ro_auto1
 
 CREATE FUNCTION public.net_ro_auto1_cycle(p_operation text,p_payload jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=''
-AS $$
+AS $
+<<cycle>>
 DECLARE
   policy private.net_ro_auto1_policy%ROWTYPE;
   attempt private.net_ro_auto1_attempts%ROWTYPE;
@@ -210,7 +211,7 @@ BEGIN
         CASE attempts WHEN 1 THEN now()+interval '1 day' WHEN 2 THEN now()+interval '3 days'
         WHEN 3 THEN now()+interval '7 days' END ELSE NULL END,
       lease_token=NULL,lease_expires=NULL,last_outcome=outcome WHERE seed_id=seed.id;
-    UPDATE private.net_ro_auto1_crawl_log SET finished_at=now(),outcome=outcome
+    UPDATE private.net_ro_auto1_crawl_log SET finished_at=now(),outcome=cycle.outcome
       WHERE lease_token=attempt.lease_token;
     RETURN jsonb_build_object('contract','net-ro-auto1-cycle-v1','status','recorded','published',0);
   END IF;
