@@ -13,7 +13,7 @@ BEGIN
    RAISE EXCEPTION 'daily cap upper bound failed';
  EXCEPTION WHEN check_violation THEN NULL;
  END;
-END $;
+END $$;
 SET ROLE service_role;
 DO $$
 BEGIN
@@ -152,7 +152,7 @@ SELECT 'RO','capacity-'||g||'.test','Capacity hint '||g,'processor_service_provi
        'https://capacity-'||g||'.test/','capacity-'||g
 FROM generate_series(1,30) g;
 SET ROLE service_role;
-DO $
+DO $$
 DECLARE r jsonb; item jsonb; domain_name text;
 BEGIN
  r:=public.net_ro_auto1_cycle('claim','{"limit":30}');
@@ -178,6 +178,6 @@ BEGIN
  IF (SELECT count(*) FROM public.network_companies WHERE country_code='RO' AND publication_status='published')<>1000
  OR (SELECT count(*) FROM private.net_ro1_domain_verification_evidence WHERE canonical_domain LIKE 'capacity-%' AND NOT published)<>1
  THEN RAISE EXCEPTION 'capacity publication readback failed'; END IF;
-END $;
+END $$;
 RESET ROLE;
 SELECT 'NET-RO-AUTO1 SQL acceptance passed' AS result;
