@@ -12,6 +12,9 @@ on:
       - "apps/web/tests/bd18-*.mjs"
       - "supabase/tests/bd15_*.sql"
       - "apps/web/tests/rfqh14-2b-*.mjs"
+      - "apps/web/components/rfqh9-supplier-po-portal.tsx"
+      - "apps/web/components/rfqh9-purchase-order-panel.tsx"
+      - "apps/web/app/**/po/respond/**"
       - "supabase/tests/rfqh14_2b_*.sql"
       - "supabase/tests/rfqh14_2_chrome_procurement_seed.sql"
       - "supabase/tests/demotest2_3_chrome_seed.sql"
@@ -226,6 +229,7 @@ jobs:
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres \
             -v ON_ERROR_STOP=1 -f supabase/tests/bd15_acceptance_no_send.sql
       - name: "RFQH14.2b — Seed pending second-user PO approval (LOCAL DB)"
+        id: po_fixture
         env:
           PGPASSWORD: postgres
         run: |
@@ -238,6 +242,7 @@ jobs:
         timeout-minutes: 20
         run: node tests/rfqh14-2b-chrome-po-approver.mjs
       - name: "RFQH14.2b — Assert immutable PO and no provider sends (LOCAL DB)"
+        if: ${{ !cancelled() && steps.po_fixture.outcome == 'success' }}
         env:
           PGPASSWORD: postgres
         run: |
