@@ -193,3 +193,60 @@ def test_prefer_activity_page_and_avoid_jobs_pdf():
     urls=[HOME+x for x in ("impressum","agb","about","karriere/leistungen","downloads/leistungen.pdf","de/leistungen")]
     picked=de.prioritized_links(urls)
     assert set(picked)=={IMPRINT,TERMS,HOME+"de/leistungen"}
+
+
+# Independent review regressions: the operator owns the address, not every GmbH on the page.
+@pytest.mark.parametrize("notice",[
+    "<h1>Impressum</h1><p>Firma: Muster Metall e.K.<br>Musterstraße 10<br>12345 Musterstadt<br>Deutschland</p>"
+    "<p>Handelsregister: HRA 12345</p><p>Webdesign</p><p>Agentur Beispiel GmbH</p>",
+    "<h1>Impressum</h1><p>Muster Metall e.K.<br>Musterstraße 10<br>12345 Musterstadt<br>Deutschland</p>"
+    "<p>Handelsregister: HRA 12345</p><p>Agentur Beispiel GmbH</p>",
+    "<h1>Impressum</h1><p>Inhaber: Max Muster<br>Musterstraße 10<br>12345 Musterstadt<br>Deutschland</p>"
+    "<p>Handelsregister: HRA 12345</p><p>Hosting</p><p>Agentur Beispiel GmbH<br>Beispielweg 5<br>54321 Beispielstadt</p>",
+    "<h1>Impressum</h1><p>Agentur Beispiel GmbH</p><p>Registergericht: Amtsgericht Musterstadt<br>HRB 12345</p>"
+    "<p>Deutschland</p><p>12345 Musterstadt</p>",
+])
+def test_review_does_not_assign_web_vendor_to_operator(notice):
+    assert de.notice_names(notice)==set()
+    assert de.analyze([(HOME,"<p>Wir bieten Metallbau an.</p>"),(IMPRINT,notice)],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+def test_review_accepts_bare_operator_name_attached_to_first_address():
+    notice=NOTICE.replace("Firma: ","")+"<p>Webdesign</p><p>Agentur Beispiel GmbH<br>Beispielweg 5<br>54321 Beispielstadt</p>"
+    result=de.analyze([(HOME,"<p>Wir bieten Metallbau an.</p>"),(IMPRINT,notice)],DOMAIN,set())
+    assert result["outcome"]=="supported"
+    assert result["legal_name"]=="Muster Metall GmbH"
+    assert result["publication_eligible"] is False
+
+
+@pytest.mark.parametrize("description",[
+    "Wir stellen Stahlrohre für Sie bereit.",
+    "Wir stellen Stahlprofile zur Verfügung.",
+    "Wir liefern Stahl an Kunden, die ihn schneiden und biegen.",
+])
+def test_review_structured_description_does_not_infer_manufacture_or_processing(description):
+    assert de.analyze([(HOME,page(org(description=description)))],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+@pytest.mark.parametrize("description",[
+    "Wir stellen Stahlrohre für Sie bereit.",
+    "Wir stellen Stahlprofile zur Verfügung.",
+    "Wir liefern Stahl an Kunden, die ihn schneiden und biegen.",
+    "Wir liefern Stahl damit unsere Partner ihn schneiden.",
+    "Wir können Stahl liefern und Kunden können ihn schneiden.",
+    "Wir können Stahl liefern, den andere Unternehmen bearbeiten.",
+    "Unsere Kunden schneiden und biegen Stahl, den wir liefern.",
+])
+def test_review_editorial_subject_and_producer_ambiguity(description):
+    assert de.analyze([(HOME,"<p>"+description+"</p>"),(IMPRINT,NOTICE)],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+@pytest.mark.parametrize("role,description",[
+    ("producer","Wir produzieren Stahlrohre für industrielle Anwendungen."),
+    ("processor_service_provider","Wir schneiden und biegen Stahl für die Industrie."),
+    ("processor_service_provider","Hier können wir in Stahl und Edelstahl jede Kontur schneiden."),
+])
+def test_review_preserves_explicit_own_industrial_activity(role,description):
+    result=de.analyze([(HOME,"<p>"+description+"</p>"),(IMPRINT,NOTICE)],DOMAIN,set())
+    assert result["outcome"]=="supported" and result["role"]==role
+    assert result["publication_eligible"] is False
