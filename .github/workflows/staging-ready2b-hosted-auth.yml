@@ -1,130 +1,127 @@
 name: STAGING-READY2B Hosted Dashboard Auth Acceptance
-
+# Branch-specific B53 hosted QA; never merge this operational variant.
 on:
   workflow_dispatch:
     inputs:
       project_ref:
-        description: "Enter exact Supabase STAGING project reference"
+        description: "Exact approved staging project ref"
         required: true
         type: string
       mode:
-        description: "preflight read-only, accept creates and cleans synthetic fixtures, cleanup removes reserved QA fixtures"
+        description: "accept runs synthetic hosted journey; cleanup closes reserved QA only"
         required: true
-        default: preflight
+        default: accept
         type: choice
-        options:
-          - preflight
-          - accept
-          - cleanup
+        options: [accept, cleanup]
       approval:
-        description: "Use mode-specific approval: STAGING_READY2B_READ_ONLY / STAGING_READY2B_TEST_SYNTHETIC_ONLY / STAGING_READY2B_CLEAN_RESERVED_ONLY"
+        description: "AGS_B53_SYNTHETIC_ONLY or AGS_B53_CLOSE_RESERVED_ONLY"
         required: true
         type: string
-
 permissions:
   contents: read
-
 concurrency:
   group: staging-ready2b-hosted-qa
   cancel-in-progress: false
-
 jobs:
-  isolated-hosted-auth:
-    name: Hosted Chrome / two synthetic organizations / protected previews
+  hosted:
+    name: B53 Hosted synthetic Buyer 390 / Processor 1440
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'ctimaru/steel-sales-ai' && github.ref == 'refs/heads/ops/agents1-c3-hosted-qa-20261202'
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 45
     env:
       CI: "true"
-      RESEND_API_KEY: ""
-      STAGING_READY2B_SUPABASE_URL: https://lwrrrphakpbjhbzljqhn.supabase.co
-      STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
       REQUESTED_PROJECT_REF: ${{ inputs.project_ref }}
-      REQUESTED_RUN_MODE: ${{ inputs.mode == 'preflight' && 'plan' || 'apply' }}
+      QA_MODE: ${{ inputs.mode }}
+      QA_APPROVAL: ${{ inputs.approval }}
+      RESEND_API_KEY: ""
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Confirm main, exact project, mode and intent
+      - name: Validate exact branch, approval and unchanged tested application
+        shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/main"
           test "$REQUESTED_PROJECT_REF" = "lwrrrphakpbjhbzljqhn"
-          case "${{ inputs.mode }}:${{ inputs.approval }}" in
-            preflight:STAGING_READY2B_READ_ONLY) ;;
-            accept:STAGING_READY2B_TEST_SYNTHETIC_ONLY) ;;
-            cleanup:STAGING_READY2B_CLEAN_RESERVED_ONLY) ;;
-            *) echo "::error::Mode-specific approval missing"; exit 1 ;;
+          case "$QA_MODE:$QA_APPROVAL" in
+            accept:AGS_B53_SYNTHETIC_ONLY|cleanup:AGS_B53_CLOSE_RESERVED_ONLY) ;;
+            *) exit 1 ;;
           esac
-      - name: Verify exact protected staging Postgres target
-        id: target
-        run: python3 scripts/staging-ready1-target-guard.py
-      - uses: actions/setup-node@v4
+          test "$(git rev-parse HEAD^)" = "0d19ee45c4c74c69f02fef2d94e380cc949b326c"
+          git diff --quiet 0d19ee45c4c74c69f02fef2d94e380cc949b326c HEAD -- apps/web ":!apps/web/tests/ags-b53-hosted-*"
+          git diff --quiet 0d19ee45c4c74c69f02fef2d94e380cc949b326c HEAD -- supabase
+          command -v psql >/dev/null
+          python3 -m py_compile scripts/ags-b53-hosted-target.py
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Install test dependencies
+      - name: Install pinned dependencies and verify scripts before credentials
         working-directory: apps/web
+        shell: bash
         run: |
+          set -euo pipefail
           npm ci --no-audit --no-fund
           npm install --no-save --no-package-lock playwright@1.56.1
-      - name: Check hosted acceptance contracts
-        working-directory: apps/web
-        run: node --test tests/staging-ready2b-contract.test.mjs
-      - name: Inspect staging Auth directory (read-only)
-        if: inputs.mode == 'preflight' || inputs.mode == 'accept'
-        working-directory: apps/web
+          node --check tests/ags-b53-hosted-fixtures.mjs
+          node --check tests/ags-b53-hosted-browser.mjs
+          test -x /usr/bin/google-chrome
+      - name: Read-only preflight of staging and exact protected preview
+        id: preflight
+        if: inputs.mode == 'accept'
         env:
+          STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
           STAGING_READY2B_AUTH_SECRET_KEY: ${{ secrets.STAGING_READY2B_AUTH_SECRET_KEY }}
-        run: node tests/staging-ready2b-fixtures.mjs preflight
-      - name: Create three reserved synthetic GoTrue identities
+          STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: python3 scripts/ags-b53-hosted-target.py preflight
+      - name: Provision reserved QA and one-hour admissions
         if: inputs.mode == 'accept'
-        working-directory: apps/web
         env:
+          STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
           STAGING_READY2B_AUTH_SECRET_KEY: ${{ secrets.STAGING_READY2B_AUTH_SECRET_KEY }}
-        run: node tests/staging-ready2b-fixtures.mjs setup
-      - name: Seed two staging companies and private RFQs
-        if: inputs.mode == 'accept'
-        run: |
-          set -euo pipefail
-          test -f "$RUNNER_TEMP/sr2b-vars.psql"
-          psql "$STAGING_READY1_DB_URL" -X --no-psqlrc -v ON_ERROR_STOP=1 \
-            -f "$RUNNER_TEMP/sr2b-vars.psql" -f supabase/tests/staging_ready2b_seed.sql
-      - name: Install Chrome
+          STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+        run: python3 scripts/ags-b53-hosted-target.py setup
+      - name: Real protected Chrome Buyer to Processor to Buyer including revoke
         if: inputs.mode == 'accept'
         working-directory: apps/web
-        run: npx playwright install --with-deps chrome
-      - name: Test Home Commerciale Network on both protected previews
-        if: inputs.mode == 'accept'
-        working-directory: apps/web
-        timeout-minutes: 25
+        timeout-minutes: 20
         env:
-          UI4_VERCEL_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-        run: node tests/staging-ready2b-chrome-auth.mjs
-      - name: Remove only reserved application fixtures
-        if: always() && steps.target.outcome == 'success' && (inputs.mode == 'accept' || inputs.mode == 'cleanup')
-        id: cleanup_sql
-        run: |
-          set -euo pipefail
-          psql "$STAGING_READY1_DB_URL" -X --no-psqlrc -v ON_ERROR_STOP=1 \
-            -f supabase/tests/staging_ready2b_cleanup.sql
-      - name: Delete exact reserved GoTrue identities
-        if: always() && steps.cleanup_sql.outcome == 'success'
-        working-directory: apps/web
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: node tests/ags-b53-hosted-browser.mjs
+      - name: Verify exact immutable offer, source and dispatch invariants
+        if: inputs.mode == 'accept'
         env:
+          STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+        run: python3 scripts/ags-b53-hosted-target.py readback
+      - name: Close admissions, memberships and Network access even on failure
+        id: close
+        if: always() && (steps.preflight.outcome == 'success' || inputs.mode == 'cleanup')
+        env:
+          STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+        run: python3 scripts/ags-b53-hosted-target.py close
+      - name: Verify real JWT denial, revoke sessions, disable QA and remove synthetic work
+        if: always() && steps.close.outcome == 'success'
+        env:
+          STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
           STAGING_READY2B_AUTH_SECRET_KEY: ${{ secrets.STAGING_READY2B_AUTH_SECRET_KEY }}
-        run: node tests/staging-ready2b-fixtures.mjs cleanup
-      - name: Verify staging cleanup
-        if: always() && steps.cleanup_sql.outcome == 'success'
-        run: |
-          set -euo pipefail
-          result="$(psql "$STAGING_READY1_DB_URL" -X --no-psqlrc -t -A -v ON_ERROR_STOP=1 \
-            -c "SELECT (SELECT count(*) FROM auth.users) = 0 AND
-              (SELECT count(*) FROM public.organizations
-               WHERE slug IN ('sr2b-company-a','sr2b-company-b')) = 0")"
-          test "$result" = "t"
-          echo "STAGING-READY2B clean test identities and organizations confirmed"
-      - name: Delete ephemeral runner credential files
+          STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+        run: python3 scripts/ags-b53-hosted-target.py cleanup
+      - name: Confirm no active access or synthetic work remains
+        if: always() && steps.close.outcome == 'success'
+        env:
+          STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+        run: python3 scripts/ags-b53-hosted-target.py verify
+      - name: Preserve synthetic visual evidence only
+        if: always() && inputs.mode == 'accept'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ags-b53-hosted-synthetic-visual
+          path: ${{ runner.temp }}/agents1-service-visual/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Remove ephemeral credentials even after failure
         if: always()
-        run: |
-          rm -f "$RUNNER_TEMP/sr2b-personas.json" "$RUNNER_TEMP/sr2b-vars.psql"
+        run: rm -f "$RUNNER_TEMP/ags-b53-personas.json" "$RUNNER_TEMP/ags-b53-baseline.json"
