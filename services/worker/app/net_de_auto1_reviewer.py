@@ -61,16 +61,14 @@ def valid_domain(value: object) -> bool:
 # Production must be an assertion about this organization, not a supplier,
 # quoted partner, product availability or a bare industry keyword. The same
 # conservative subject/predicate grammar is used for JSON-LD and visible prose.
+# An offer of manufacturing services alone does not establish own production.
 _PRODUCED_GOOD = r"(?:stahlrohr(?:e|en|s)?|stahlprofil(?:e|en|s)?|hohlprofil(?:e|en|s)?|stahlblech(?:e|en|s)?|stahl)"
 _MANUFACTURER = r"(?:hersteller\s+(?:von\s+)?"+_PRODUCED_GOOD+r"|stahlrohrhersteller|rohrhersteller|stahlprofilhersteller|stahlwerk)"
 _PRODUCTION_OTHER_SUBJECT = re.compile(
     r"\b(?:lieferant(?:en)?|zulieferer(?:n)?|partner(?:n)?|kunden?|auftraggeber(?:n)?|"
     r"dienstleister(?:n)?|konkurrent(?:en)?|dritte[nr]?|andere[nr]?\s+(?:firma|unternehmen)|"
-    r"im\s+auftrag|lassen|fremdfertigung|handelsware|bezogen|beziehen)\b",re.I)
-_OWN_PRODUCTION_SERVICE = re.compile(
-    r"^unser(?:e|es)?\s+(?:angebot|leistungsspektrum|leistungen|kernkompetenz(?:en)?)\s+"
-    r"(?:umfasst|umfassen|beinhaltet|beinhalten)\s+(?:die\s+)?"
-    r"(?:herstellung|produktion|fertigung)\s+(?:von\s+)?"+_PRODUCED_GOOD+r"\b",re.I)
+    r"im\s+auftrag|lassen|lohnfertig\w*|fremdfertig\w*|auftragsfertig\w*|subunternehm\w*|"
+    r"extern\w*|ausgelager\w*|outsourc\w*|durch|vergeben|handelsware|bezogen|beziehen)\b",re.I)
 
 
 def _assertion_sentences(paragraph, name):
@@ -102,7 +100,7 @@ def own_producer_assertion(paragraph, name):
                 or _THIRD_PARTY_EXTRA.search(sentence)
                 or _PRODUCTION_OTHER_SUBJECT.search(sentence)):
             continue
-        if personal.search(sentence) or corporate.search(sentence) or _OWN_PRODUCTION_SERVICE.search(sentence):
+        if personal.search(sentence) or corporate.search(sentence):
             return True
     return False
 
