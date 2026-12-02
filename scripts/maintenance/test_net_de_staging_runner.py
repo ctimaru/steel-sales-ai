@@ -62,10 +62,70 @@ class Guards(unittest.TestCase):
                            ([{"user":{"login":"founder"},"body":comments[0]["body"]}],sha,threads)):
             with self.assertRaises(RuntimeError):
                 candidate.verify_review(bad,head,ts)
-        runs=[{"head_sha":sha,"name":g,"status":"completed","conclusion":"success"} for g in candidate.GATES]
-        candidate.verify_runs(runs,sha)
+        paths={i:f".github/workflows/test-{i}.yml" for i in candidate.GATES}
+        runs=[{"head_sha":sha,"name":name,"workflow_id":i,
+               "event":"pull_request","head_branch":candidate.BRANCH,
+               "head_repository":{"full_name":candidate.REPO},
+               "repository":{"full_name":candidate.REPO},
+               "path":paths[i],"status":"completed","conclusion":"success"}
+              for i,name in candidate.GATES.items()]
+        candidate.verify_runs(runs,sha,paths)
         with self.assertRaises(RuntimeError):
-            candidate.verify_runs(runs[:-1],sha)
+            candidate.verify_runs(runs[:-1],sha,paths)
+        for replacement in ({"workflow_id":999999},
+                            {"path":".github/workflows/fake.yml"},
+                            {"event":"workflow_dispatch"},
+                            {"head_branch":"another"},
+                            {"head_repository":{"full_name":"another/repo"}},
+                            {"repository":{"full_name":"another/repo"}},
+                            {"head_sha":"b"*40}):
+            with self.assertRaises(RuntimeError):
+                candidate.verify_runs([dict(runs[0],**replacement),*runs[1:]],sha,paths)
+        # A same-name fake run cannot override a real failing gate.
+        failing=dict(runs[0],conclusion="failure")
+        fake=dict(runs[0],workflow_id=999999)
+        with self.assertRaises(RuntimeError):
+            candidate.verify_runs([failing,fake,*runs[1:]],sha,paths)
+
+    def test_trusted_workflow_definitions(self):
+        sha="a"*40
+        ids=candidate.GATES
+        def fake_api(path):
+            if "/actions/workflows/" in path:
+                i=int(path.rsplit("/",1)[1])
+                return {"id":i,"name":ids[i],"path":f".github/workflows/test-{i}.yml"}
+            return {"type":"file","sha":"b"*40}
+        with patch.object(candidate,"api",side_effect=fake_api):
+            self.assertEqual(set(candidate.workflow_paths(sha)),set(ids))
+        def drift_api(path):
+            result=fake_api(path)
+            if path.endswith("?ref="+sha):
+                result["sha"]="c"*40
+            return result
+        with patch.object(candidate,"api",side_effect=drift_api):
+            with self.assertRaises(RuntimeError):
+                candidate.workflow_paths(sha)
+
+    def test_manifest_binds_tooling_revision_and_cli(self):
+        files={"one.sql":b"SELECT 1;"}
+        first=runner.manifest(files,"a"*40,"b"*40,runner.CLI_VERSION)
+        self.assertNotEqual(first,runner.manifest(files,"a"*40,"c"*40,runner.CLI_VERSION))
+        self.assertNotEqual(first,runner.manifest(files,"d"*40,"b"*40,runner.CLI_VERSION))
+        with self.assertRaises(RuntimeError):
+            runner.manifest(files,"a"*40,"b"*40,"2.0.0")
+
+    def test_trusted_tooling_refuses_drift(self):
+        sha="a"*40
+        with patch.dict(os.environ,{"GITHUB_SHA":sha,"GITHUB_WORKFLOW_SHA":sha}), \
+             patch.object(runner,"run",side_effect=[(sha+"\n",""),("",""),(runner.CLI_VERSION+"\n","")]):
+            self.assertEqual(runner.trusted_tooling(),(sha,runner.CLI_VERSION))
+        with patch.dict(os.environ,{"GITHUB_SHA":sha,"GITHUB_WORKFLOW_SHA":sha}), \
+             patch.object(runner,"run",side_effect=[(sha+"\n",""),(" M scripts/maintenance/net_de_staging_runner.py\n","")]):
+            with self.assertRaises(RuntimeError):
+                runner.trusted_tooling()
+        with patch.dict(os.environ,{"GITHUB_SHA":sha,"GITHUB_WORKFLOW_SHA":"b"*40}):
+            with self.assertRaises(RuntimeError):
+                runner.trusted_tooling()
 
     def test_no_arbitrary_sql_or_duplicate_catalogs(self):
         self.assertEqual(len(runner.META["restore_order"]),9)
@@ -99,6 +159,14 @@ class RestoreAcceptance(unittest.TestCase):
         self.assertEqual(runner.query(env,"SELECT count(*) FROM supabase_migrations.schema_migrations;"),"0")
         self.assertEqual(runner.query(env,"SELECT count(*) FROM private.net_it_seed1_domains;"),"0")
         self.assertEqual(runner.query(env,"SELECT count(*) FROM private.network_web_research_seeds;"),"0")
+        # A lost column or object description must fail closed, even when
+        # every table, type, privilege and view definition is unchanged.
+        for change in (
+                "COMMENT ON COLUMN private.net_it_seed1_index_sources.profile_path_pattern IS NULL;",
+                "COMMENT ON VIEW private.netfast_public_visible_records IS NULL;"):
+            with self.assertRaises(RuntimeError):
+                runner.query(env,runner.transaction(change+"\n"+runner.catalog_guard_sql()))
+            self.assertEqual(runner.catalog_state(env),"restored")
         print("MAINT_OFFLINE_REHEARSAL=PASS")
 
 
