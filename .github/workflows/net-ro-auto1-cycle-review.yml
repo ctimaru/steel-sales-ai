@@ -1,0 +1,74 @@
+name: NET-RO-AUTO1 database review
+on:
+  pull_request:
+    paths:
+      - 'docs/net-ro-auto1-cycle-review.sql'
+      - 'services/worker/tests/sql/net_ro_auto1_*.sql'
+      - 'supabase/migrations/*_net_ro_auto1_cycle.sql'
+      - '.github/workflows/net-ro-auto1-cycle-review.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: ro_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test real existing RO publisher and new cycle in disposable PostgreSQL
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: local_test_only
+          PGDATABASE: ro_test
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_ro_auto1_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119010500_net_ro1_auto2_private_evidence_register.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119011000_net_ro1_auto2_guarded_publisher.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/net-ro-auto1-cycle-review.sql
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_ro_auto1_acceptance.sql
+      - name: Install pinned Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 2.84.2
+      - name: Generate or verify release migration (never apply)
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase --version
+          supabase migration new --help
+          shopt -s nullglob
+          files=(supabase/migrations/*_net_ro_auto1_cycle.sql)
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            supabase migration new net_ro_auto1_cycle
+            files=(supabase/migrations/*_net_ro_auto1_cycle.sql)
+            test "${#files[@]}" -eq 1
+            cp docs/net-ro-auto1-cycle-review.sql "${files[0]}"
+          fi
+          cmp docs/net-ro-auto1-cycle-review.sql "${files[0]}"
+          printf 'RO_AUTO1_MIGRATION_PATH=%s\n' "${files[0]}"
+          sha256sum "${files[0]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: net-ro-auto1-release-candidate
+          path: supabase/migrations/*_net_ro_auto1_cycle.sql
+          if-no-files-found: error
+          retention-days: 7
