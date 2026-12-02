@@ -89,11 +89,13 @@ test("NET-AUDIT1.2 labels come from published facilities of the exact page compa
   assert.match(free,/capabilityLabels=\{compact\.capabilityLabels\}/);
 });
 
-test("NET-AUDIT1.2 capability cell shows two labels, a +N overflow and a neutral empty state",()=>{
+test("NET-UX3.B deduplicates published products and capabilities with a +N overflow",()=>{
   // NET-UX LOT1: products and capabilities share one line under the name, with a +N overflow.
   assert.match(ui,/data-testid="network-row-offer"/);
-  assert.match(ui,/capabilities\.slice\(0,2\)/);
+  assert.match(ui,/capabilities\.map\(networkNameIt\)/);
+  assert.match(ui,/new Set\(/);
+  assert.match(ui,/visibleOffer=offer\.slice\(0,3\)/);
   assert.match(ui,/\+\{moreOffer\}/);
-  assert.match(ui,/Offerta non indicata/);
+  assert.match(ui,/Prodotti e lavorazioni non dichiarati/);
   assert.doesNotMatch(ui,/>Non indicate</);
 });

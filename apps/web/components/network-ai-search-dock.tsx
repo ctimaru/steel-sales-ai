@@ -40,7 +40,7 @@ export function NetworkAiSearchDock({
         onClick={()=>setOpen(value=>!value)}
         data-testid="network-ai-launcher"
         className={"ui-action inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] "+
-          (open?"ui-action-primary":"ui-action-secondary")}>
+          (open?"ui-action-secondary":"ui-action-primary")}>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
           <path d="m12 2 1.9 6.1L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.9L12 2Z"/>

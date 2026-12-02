@@ -626,7 +626,14 @@ textarea {
 /* HP15 — mobile form and viewport hardening */
 @media (max-width: 1023px) {
   html {
-    scroll-padding-top: calc(8.5rem + env(safe-area-inset-top));
+    --workspace-scroll-inset: calc(8.5rem + env(safe-area-inset-top));
+    scroll-padding-top: var(--workspace-scroll-inset);
+  }
+
+  /* These tabs already sit inside the sticky header. Focusing one should
+     keep the visible company in place before the profile link records it. */
+  .workspace-context-scroll[data-space="network"] > a {
+    scroll-margin-top: calc(0px - var(--workspace-scroll-inset));
   }
 }
 
