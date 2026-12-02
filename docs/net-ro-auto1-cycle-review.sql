@@ -164,7 +164,7 @@ BEGIN
       rights_ok:=policy.minimal_facts_attested
         AND (p_payload->'terms_checked')='true'::jsonb
         AND (p_payload->'restriction_detected')='false'::jsonb
-        AND terms_url IS NOT NULL AND length(terms_url)<=1200
+        AND terms_url IS NOT NULL AND length(terms_url)<=700
         AND terms_url ~ '^https://[a-z0-9.-]+/[^[:space:]<>?#]*$'
         AND split_part(terms_url,'/',3) IN (seed.canonical_domain,'www.'||seed.canonical_domain);
       rights_ok:=coalesce(rights_ok,false);
@@ -223,8 +223,12 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('NET-RO1-AUTO2-VERIFIED-PUBLISHER'));
   LOCK TABLE public.network_companies IN SHARE ROW EXCLUSIVE MODE;
   SELECT greatest(0,policy.daily_publish_cap-count(*)::integer) INTO remaining
-    FROM public.network_companies WHERE country_code='RO' AND created_at>=day_start
-      AND publication_status='published' AND archived_at IS NULL;
+  FROM (
+    SELECT company_id FROM private.network_ro14c_publication_links WHERE published_at>=day_start
+    UNION
+    SELECT id FROM public.network_companies WHERE country_code='RO' AND created_at>=day_start
+      AND publication_status='published'
+  ) AS today_publications;
   IF remaining=0 THEN
     RETURN jsonb_build_object('contract','net-ro-auto1-cycle-v1','status','daily_cap','published',0);
   END IF;
