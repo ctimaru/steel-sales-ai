@@ -21,6 +21,7 @@
       "relforcerowsecurity": false,
       "reloptions": null,
       "acl": "{postgres=arwdDxtm/postgres,service_role=r/postgres}",
+      "description": null,
       "view_sql": null,
       "columns": [
         {
@@ -30,7 +31,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "domain",
@@ -39,7 +41,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "overture_gers_id",
@@ -48,7 +51,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "dataset_release",
@@ -57,7 +61,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "source_license",
@@ -66,7 +71,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "regional_bucket",
@@ -75,7 +81,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "place_taxonomy",
@@ -84,7 +91,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "source_audit_url",
@@ -93,7 +101,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "recorded_at",
@@ -102,7 +111,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         }
       ],
       "constraints": [
@@ -133,6 +143,7 @@
       "relforcerowsecurity": false,
       "reloptions": null,
       "acl": "{postgres=arwdDxtm/postgres}",
+      "description": null,
       "view_sql": null,
       "columns": [
         {
@@ -142,7 +153,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "proposed_url",
@@ -151,7 +163,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "source_id",
@@ -160,7 +173,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "evidence_url",
@@ -169,7 +183,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "status",
@@ -178,7 +193,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "run_id",
@@ -187,7 +203,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "attempts",
@@ -196,7 +213,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "detail",
@@ -205,7 +223,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "staged_at",
@@ -214,7 +233,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "claimed_at",
@@ -223,7 +243,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "updated_at",
@@ -232,7 +253,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         }
       ],
       "constraints": [
@@ -286,6 +308,7 @@
       "relforcerowsecurity": false,
       "reloptions": null,
       "acl": "{postgres=arwdDxtm/postgres}",
+      "description": null,
       "view_sql": null,
       "columns": [
         {
@@ -295,7 +318,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "source_url",
@@ -304,7 +328,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "source_kind",
@@ -313,7 +338,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "label",
@@ -322,7 +348,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "enabled",
@@ -331,7 +358,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "max_links",
@@ -340,7 +368,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "min_interval_hours",
@@ -349,7 +378,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "last_harvested_at",
@@ -358,7 +388,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "last_result",
@@ -367,7 +398,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "added_by",
@@ -376,7 +408,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "created_at",
@@ -385,7 +418,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "profile_path_pattern",
@@ -394,7 +428,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": "Optional regex (Python re syntax) matched against path?query of same-site profile links for the two-level harvest; NULL = generic heuristic."
         }
       ],
       "constraints": [
@@ -451,6 +486,7 @@
         "security_invoker=true"
       ],
       "acl": "{postgres=arwdDxtm/postgres}",
+      "description": null,
       "view_sql": " WITH leads AS (\n         SELECT l.id AS lead_id,\n            l.company_name,\n            l.canonical_domain,\n            l.evidence_url,\n            l.status AS lead_status,\n            lower(regexp_replace(TRIM(BOTH FROM l.canonical_domain), '^www[.]'::text, ''::text)) AS domain,\n            lower(regexp_replace(split_part(regexp_replace(TRIM(BOTH FROM l.evidence_url), '^https?://'::text, ''::text), '/'::text, 1), '^www[.]'::text, ''::text)) AS source_host\n           FROM network_core_target_leads l\n        ), checks AS (\n         SELECT l.lead_id,\n            l.company_name,\n            l.canonical_domain,\n            l.evidence_url,\n            l.lead_status,\n            l.domain,\n            l.source_host,\n            (EXISTS ( SELECT 1\n                   FROM network_companies n\n                  WHERE lower(regexp_replace(COALESCE(n.website_domain, ''::text), '^www[.]'::text, ''::text)) = l.domain)) AS in_network,\n            (EXISTS ( SELECT 1\n                   FROM network_company_discovery_candidates d\n                  WHERE lower(regexp_replace(COALESCE(d.canonical_domain, ''::text), '^www[.]'::text, ''::text)) = l.domain)) AS in_discovery\n           FROM leads l\n        )\n SELECT lead_id,\n    company_name,\n    canonical_domain,\n    evidence_url,\n    lead_status,\n        CASE\n            WHEN COALESCE(TRIM(BOTH FROM company_name), ''::text) = ''::text OR COALESCE(TRIM(BOTH FROM domain), ''::text) = ''::text OR COALESCE(TRIM(BOTH FROM evidence_url), ''::text) = ''::text THEN 'missing_fields'::text\n            WHEN in_network THEN 'network_domain_collision'::text\n            WHEN in_discovery THEN 'discovery_domain_collision'::text\n            WHEN evidence_url !~* '^https://'::text THEN 'non_https_evidence'::text\n            WHEN domain <> source_host AND \"right\"(source_host, length(domain) + 1) <> ('.'::text || domain) THEN 'external_source'::text\n            WHEN lower(TRIM(BOTH FROM company_name)) ~ '^[[:alnum:]]+(srl|spa)[.]$'::text THEN 'malformed_name'::text\n            ELSE 'technical_prefilter_pass_rights_pending'::text\n        END AS classification\n   FROM checks;",
       "columns": [
         {
@@ -460,7 +496,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "company_name",
@@ -469,7 +506,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "canonical_domain",
@@ -478,7 +516,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "evidence_url",
@@ -487,7 +526,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "lead_status",
@@ -496,7 +536,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "classification",
@@ -505,7 +546,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         }
       ],
       "constraints": null,
@@ -521,6 +563,7 @@
         "security_invoker=true"
       ],
       "acl": "{postgres=arwdDxtm/postgres}",
+      "description": null,
       "view_sql": " SELECT q.lead_id,\n    q.company_name,\n    q.canonical_domain,\n    q.evidence_url,\n    q.classification,\n        CASE\n            WHEN q.classification <> 'technical_prefilter_pass_rights_pending'::text THEN 'technical_hold'::text\n            WHEN r.decision = 'blocked'::text THEN 'rights_blocked'::text\n            WHEN r.decision = 'allowed_minimal'::text AND r.reviewed_by IS NOT NULL AND r.reviewed_at IS NOT NULL THEN 'source_rights_pass_identity_pending'::text\n            ELSE 'rights_evidence_pending'::text\n        END AS qualification,\n    r.decision AS rights_decision,\n    r.evidence_url AS rights_evidence_url\n   FROM private.net_pipeline1b2k_bulk_intake_queue q\n     LEFT JOIN private.net_pipeline1b2l_source_rights r ON r.domain = lower(regexp_replace(TRIM(BOTH FROM q.canonical_domain), '^www[.]'::text, ''::text));",
       "columns": [
         {
@@ -530,7 +573,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "company_name",
@@ -539,7 +583,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "canonical_domain",
@@ -548,7 +593,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "evidence_url",
@@ -557,7 +603,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "classification",
@@ -566,7 +613,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "qualification",
@@ -575,7 +623,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "rights_decision",
@@ -584,7 +633,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "rights_evidence_url",
@@ -593,7 +643,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         }
       ],
       "constraints": null,
@@ -607,6 +658,7 @@
       "relforcerowsecurity": false,
       "reloptions": null,
       "acl": "{postgres=arwdDxtm/postgres}",
+      "description": null,
       "view_sql": null,
       "columns": [
         {
@@ -616,7 +668,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "decision",
@@ -625,7 +678,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "evidence_url",
@@ -634,7 +688,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "rationale",
@@ -643,7 +698,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "reviewed_by",
@@ -652,7 +708,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "reviewed_at",
@@ -661,7 +718,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "updated_at",
@@ -670,7 +728,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         }
       ],
       "constraints": [
@@ -701,6 +760,7 @@
       "relforcerowsecurity": false,
       "reloptions": null,
       "acl": "{postgres=arwdDxtm/postgres,service_role=arw/postgres}",
+      "description": null,
       "view_sql": null,
       "columns": [
         {
@@ -710,7 +770,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "canonical_domain",
@@ -719,7 +780,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "gers_id",
@@ -728,7 +790,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "place_label",
@@ -737,7 +800,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "place_category",
@@ -746,7 +810,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "source_dataset",
@@ -755,7 +820,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "source_license",
@@ -764,7 +830,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "source_audit_url",
@@ -773,7 +840,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "website_url",
@@ -782,7 +850,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "observed_lon",
@@ -791,7 +860,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "observed_lat",
@@ -800,7 +870,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "confidence",
@@ -809,7 +880,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "state",
@@ -818,7 +890,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "first_seen_at",
@@ -827,7 +900,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         }
       ],
       "constraints": [
@@ -868,6 +942,7 @@
         "security_barrier=true"
       ],
       "acl": "{postgres=arwdDxtm/postgres}",
+      "description": "Network Free/Pro published-only policy. No provisional profile is public; source research remains in private.netfast_discovered_records.",
       "view_sql": " SELECT id,\n    domain,\n    company_name,\n    website_url,\n    source_url,\n    role_key,\n    created_at,\n    origin,\n    finished_only\n   FROM private.netfast_discovered_records\n  WHERE false;",
       "columns": [
         {
@@ -877,7 +952,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "domain",
@@ -886,7 +962,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "company_name",
@@ -895,7 +972,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "website_url",
@@ -904,7 +982,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "source_url",
@@ -913,7 +992,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "role_key",
@@ -922,7 +1002,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "created_at",
@@ -931,7 +1012,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "origin",
@@ -940,7 +1022,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "finished_only",
@@ -949,7 +1032,8 @@
           "notnull": false,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         }
       ],
       "constraints": null,
@@ -963,6 +1047,7 @@
       "relforcerowsecurity": false,
       "reloptions": null,
       "acl": "{postgres=arwdDxtm/postgres,service_role=arw/postgres}",
+      "description": null,
       "view_sql": null,
       "columns": [
         {
@@ -972,7 +1057,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "country_code",
@@ -981,7 +1067,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "canonical_domain",
@@ -990,7 +1077,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "display_name",
@@ -999,7 +1087,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "proposed_role",
@@ -1008,7 +1097,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "source_url",
@@ -1017,7 +1107,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "source_summary",
@@ -1026,7 +1117,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "source_kind",
@@ -1035,7 +1127,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "review_lane",
@@ -1044,7 +1137,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "claim_status",
@@ -1053,7 +1147,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "verification_status",
@@ -1062,7 +1157,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "publication_status",
@@ -1071,7 +1167,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "research_id",
@@ -1080,7 +1177,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "batch_key",
@@ -1089,7 +1187,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "first_seen_at",
@@ -1098,7 +1197,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         },
         {
           "name": "updated_at",
@@ -1107,7 +1207,8 @@
           "notnull": true,
           "identity": "",
           "collation": null,
-          "generated": ""
+          "generated": "",
+          "description": null
         }
       ],
       "constraints": [
@@ -1163,5 +1264,5 @@
       "indexes": null
     }
   ],
-  "query": "SELECT c.relname,c.relkind,pg_get_userbyid(c.relowner) AS owner,c.relrowsecurity,c.relforcerowsecurity,c.reloptions,c.relacl::text AS acl,CASE WHEN c.relkind='v' THEN pg_get_viewdef(c.oid,true) END AS view_sql,(SELECT jsonb_agg(jsonb_build_object('name',a.attname,'type',format_type(a.atttypid,a.atttypmod),'notnull',a.attnotnull,'default',pg_get_expr(d.adbin,d.adrelid),'identity',a.attidentity,'generated',a.attgenerated,'collation',CASE WHEN a.attcollation<>t.typcollation THEN a.attcollation::regcollation::text END) ORDER BY a.attnum) FROM pg_attribute a JOIN pg_type t ON t.oid=a.atttypid LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped) AS columns,(SELECT jsonb_agg(jsonb_build_object('name',k.conname,'definition',pg_get_constraintdef(k.oid,true)) ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid=c.oid) AS constraints,(SELECT jsonb_agg(pg_get_indexdef(i.indexrelid) ORDER BY i.indexrelid) FROM pg_index i WHERE i.indrelid=c.oid AND NOT EXISTS(SELECT 1 FROM pg_constraint k WHERE k.conindid=i.indexrelid)) AS indexes FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='private' AND c.relname IN ('net_it_seed1_index_sources','net_it_seed1_domains','net_it_overture_provenance','network_web_research_seeds','net_ro_overture_leads','net_pipeline1b2k_bulk_intake_queue','net_pipeline1b2l_source_rights','net_pipeline1b2l_bulk_qualification','netfast_public_visible_records') ORDER BY c.relname;"
+  "query": "SELECT c.relname,c.relkind,pg_get_userbyid(c.relowner) AS owner,c.relrowsecurity,c.relforcerowsecurity,c.reloptions,c.relacl::text AS acl,obj_description(c.oid,'pg_class') AS description,CASE WHEN c.relkind='v' THEN pg_get_viewdef(c.oid,true) END AS view_sql,(SELECT jsonb_agg(jsonb_build_object('name',a.attname,'description',col_description(c.oid,a.attnum),'type',format_type(a.atttypid,a.atttypmod),'notnull',a.attnotnull,'default',pg_get_expr(d.adbin,d.adrelid),'identity',a.attidentity,'generated',a.attgenerated,'collation',CASE WHEN a.attcollation<>t.typcollation THEN a.attcollation::regcollation::text END) ORDER BY a.attnum) FROM pg_attribute a JOIN pg_type t ON t.oid=a.atttypid LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped) AS columns,(SELECT jsonb_agg(jsonb_build_object('name',k.conname,'definition',pg_get_constraintdef(k.oid,true)) ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid=c.oid) AS constraints,(SELECT jsonb_agg(pg_get_indexdef(i.indexrelid) ORDER BY i.indexrelid) FROM pg_index i WHERE i.indrelid=c.oid AND NOT EXISTS(SELECT 1 FROM pg_constraint k WHERE k.conindid=i.indexrelid)) AS indexes FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='private' AND c.relname IN ('net_it_seed1_index_sources','net_it_seed1_domains','net_it_overture_provenance','network_web_research_seeds','net_ro_overture_leads','net_pipeline1b2k_bulk_intake_queue','net_pipeline1b2l_source_rights','net_pipeline1b2l_bulk_qualification','netfast_public_visible_records') ORDER BY c.relname;"
 }
