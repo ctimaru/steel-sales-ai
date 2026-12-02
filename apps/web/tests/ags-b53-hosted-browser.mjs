@@ -63,9 +63,31 @@ async function fit(p){const dims=await p.evaluate(()=>({w:document.documentEleme
 try{
  const buyer=await login(owner,390,savedPath),p=buyer.p,scope=p.getByTestId("industrial-service-buyer-workspace");
  await scope.waitFor({timeout:60000});
- stage="buyer-draft";
- await scope.getByRole("button",{name:"+ Nuova richiesta",exact:true}).click();
+ stage="buyer-initial-empty";
+ // Hosted seed guarantees zero requests. The editor must render directly,
+ // without the reset button used by the local pre-populated fixture.
  const form=scope.getByTestId("industrial-service-draft");
+ const reset=scope.getByRole("button",{name:"+ Nuova richiesta",exact:true});
+ const linked=scope.getByRole("combobox",{name:"Richieste collegate",exact:true});
+ const initial=await scope.evaluate(el=>({
+   editor:!!el.querySelector('[data-testid="industrial-service-draft"]'),
+   readOnly:el.textContent?.includes("Distinta in sola lettura.")??false,
+   review:!!el.querySelector('[data-testid="industrial-service-recipient-review"]'),
+   received:!!el.querySelector('[data-testid="industrial-service-received-offer"]')
+ }));
+ console.log("B53 BUYER EMPTY STATE",JSON.stringify({...initial,resetButtons:await reset.count(),linkedSelectors:await linked.count()}));
+ assert.equal(await reset.count(),0,"Fresh hosted snapshot must not require a reset");
+ assert.equal(await linked.count(),0,"Fresh hosted snapshot must have no linked requests");
+ assert.equal(initial.readOnly,false,"QA buyer must be writable");
+ assert.equal(initial.review,false,"No pre-existing review allowed");
+ assert.equal(initial.received,false,"No pre-existing offers allowed");
+ await form.waitFor({state:"visible",timeout:60000});
+ const add=form.getByRole("button",{name:"+ Lavorazione",exact:true});
+ await add.waitFor({state:"visible"});
+ assert.ok(await add.isEnabled(),"Fresh hosted draft must allow adding an operation");
+ assert.equal(await form.getByTestId("industrial-service-operation-row").count(),0,"Fresh draft must start empty");
+ await fit(p);
+ console.log("B53 HOSTED EMPTY DRAFT PASS");
  stage="buyer-add-first-operation";
  await form.getByRole("button",{name:"+ Lavorazione",exact:true}).click();
  const first=form.getByTestId("industrial-service-operation-row").nth(0);

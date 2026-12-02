@@ -48,7 +48,10 @@ jobs:
             accept:AGS_B53_SYNTHETIC_ONLY|cleanup:AGS_B53_CLOSE_RESERVED_ONLY) ;;
             *) exit 1 ;;
           esac
-          test "$(git rev-parse HEAD^)" = "0d19ee45c4c74c69f02fef2d94e380cc949b326c"
+          # Preserve the original operational commit and verify its tested app base.
+          test "$(git rev-parse HEAD^)" = "a08b56871a1b5385feb65cfe4d1ecc9c8e9f61a3"
+          test "$(git rev-parse HEAD^^)" = "0d19ee45c4c74c69f02fef2d94e380cc949b326c"
+          git diff --quiet a08b56871a1b5385feb65cfe4d1ecc9c8e9f61a3 HEAD -- . ":!apps/web/tests/ags-b53-hosted-browser.mjs" ":!.github/workflows/staging-ready2b-hosted-auth.yml"
           git diff --quiet 0d19ee45c4c74c69f02fef2d94e380cc949b326c HEAD -- apps/web ":!apps/web/tests/ags-b53-hosted-*"
           git diff --quiet 0d19ee45c4c74c69f02fef2d94e380cc949b326c HEAD -- supabase
           command -v psql >/dev/null
