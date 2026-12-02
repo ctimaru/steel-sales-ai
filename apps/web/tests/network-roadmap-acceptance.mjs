@@ -3,10 +3,11 @@
  * Reuses DEMOTEST23 local synthetic identities and campaign fixtures.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { createClient } from "@supabase/supabase-js";
+import commercialFixture from "./network-agents1-commercial-fixture.cjs";
 
 const base=process.env.DEMOTEST23_WEB_URL;
 const dbUrl=process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -103,8 +104,14 @@ const checkbox=(p,s)=>p.locator('input[form="network-rfq-selection"][name="suppl
 // Default acceptance always covers all four. Buyer-only is an explicit QA follow-up,
  // never a full-suite PASS. All four disposable companies remain seeded.
 const scope=process.env.NETWORK_AGENTS1_SCOPE??"all";
-assert.ok(["all","buyer"].includes(scope),"Unknown QA scope");
-const activeSpecs=scope==="buyer"?specs.filter(s=>s.id==="buyer"):specs;
+assert.ok(["all","buyer","commercial"].includes(scope),"Unknown QA scope");
+const commercial=scope==="commercial";
+if(commercial)assert.equal(process.env.CI,"true");
+const activeSpecs=scope==="all"?specs:specs.filter(s=>s.id==="buyer");
+const beforeSnapshots=await count("buyer_distintas");
+const beforeDispatches=await count("buyer_rfq_dispatches");
+const beforeDeliveries=await count("buyer_distinta_deliveries");
+let scenario=null;
 console.log("NETWORK-AGENTS1 SCOPE",scope,activeSpecs.length);
 let checkedRoles=0,commercialChecked=false;
 const reports=[];
@@ -200,6 +207,101 @@ async function verifySuggestedDiscovery(page,s){
   await page.waitForURL(u=>u.pathname==="/network"&&!u.searchParams.has("role"));
   await verifyRole(page,s);
 }
+async function localActor(person){
+  const db=createClient(dbUrl,anon,options);
+  assert.ifError((await db.auth.signInWithPassword({email:person.email,password:person.password})).error);
+  return db;
+}
+async function commercialLines(db,id){
+  const lines=ok(await db.from("buyer_distinta_lines").select("line_position,description,standard_code,grade_code,quantity_mode,quantity,bar_length_m,line_meters,line_tonnes,target_eur_t").eq("distinta_id",id).order("line_position"),"private saved lines");
+  assert.equal(lines.length,2);
+  assert.deepEqual(lines.map(x=>x.line_position),[1,2]);
+  for(const [i,line] of lines.entries()){
+    assert.equal(line.standard_code,"EN 10219");assert.equal(line.grade_code,"S355J2H");
+    assert.equal(line.quantity_mode,"bars");assert.equal(Number(line.quantity),20);
+    assert.equal(Number(line.bar_length_m),3);assert.equal(Number(line.line_meters),60);
+    assert.ok(Number(line.line_tonnes)>0);assert.equal(line.target_eur_t,null);
+    assert.match(line.description,i===0?/100\s*[x×]\s*100\s*[x×]\s*5/i:/120\s*[x×]\s*80\s*[x×]\s*4/i);
+  }
+  return lines;
+}
+async function createCommercialDraft(page){
+  await navigate(page,"/commercial?compose=1&method=ai#commercial-ai-intake");
+  await dismiss(page);
+  const composer=page.locator("#distinta-smart-box");
+  await composer.waitFor({state:"visible",timeout:60000});
+  await composer.fill(commercialFixture.text);
+  await page.getByRole("button",{name:"Analizza la richiesta con AI"}).click();
+  const articles=page.locator(".rfqai3-candidate");
+  await articles.first().waitFor({state:"visible",timeout:60000});
+  assert.equal(await articles.count(),2,"Two synthetic proposed rows");
+  assert.equal(await page.getByTestId("distinta-sheet").count(),0,"No unapproved rows in bill");
+  for(let i=1;i<=2;i++)await page.getByRole("article",{name:"Articolo AI "+i,exact:true}).locator('input[type="checkbox"]').check();
+  await page.getByRole("button",{name:"Inserisci 2 articoli nella distinta",exact:true}).click();
+  await page.waitForFunction(()=>document.querySelectorAll('[data-testid="distinta-sheet-lines"] > li').length===2);
+  const live=page.getByTestId("distinta-sheet");
+  await live.getByLabel("Nome della distinta").fill(commercialFixture.title);
+  await live.getByRole("button",{name:"Salva solo la distinta",exact:true}).click();
+  const savedLink=live.getByTestId("comm-rfq-saved-distinta-link");
+  await savedLink.waitFor({state:"visible",timeout:60000});
+  const href=await savedLink.getAttribute("href");
+  assert.match(href,/^\/rfq-hub\/distinte\/[0-9a-f-]{36}$/i);
+  const id=href.split("/").at(-1);
+  const db=await localActor(buyer);
+  try{
+    const snapshot=ok(await db.from("buyer_distintas").select("id,owner_user_id,organization_id,title,line_count,total_meters,total_tonnes").eq("id",id).single(),"own snapshot");
+    assert.equal(snapshot.organization_id,buyer.org);assert.equal(snapshot.owner_user_id,buyer.userId);
+    assert.equal(snapshot.title,commercialFixture.title);assert.equal(snapshot.line_count,2);
+    assert.equal(Number(snapshot.total_meters),120);assert.ok(Number(snapshot.total_tonnes)>0);
+    const lines=await commercialLines(db,id);
+    assert.equal(await count("buyer_rfq_campaigns"),beforeCampaigns,"Private save alone must not create RFQ");
+    assert.equal(await count("buyer_rfq_dispatches"),beforeDispatches);
+    assert.equal(await count("buyer_distinta_deliveries"),beforeDeliveries);
+    await savedLink.click();
+    await page.waitForURL(u=>u.pathname==="/rfq-hub/distinte/"+id);
+    await page.getByRole("button",{name:"Avvia RFQ multi-fornitore",exact:true}).click();
+    await page.waitForURL(u=>/^\/rfq-hub\/[0-9a-f-]{36}$/i.test(u.pathname),{timeout:60000});
+    const rfqId=new URL(page.url()).pathname.split("/").at(-1);
+    const draft=ok(await db.from("buyer_rfq_campaigns").select("id,source_distinta_id,organization_id,owner_user_id,status,launched_at").eq("id",rfqId).single(),"new own draft");
+    assert.equal(draft.source_distinta_id,id);assert.equal(draft.organization_id,buyer.org);
+    assert.equal(draft.owner_user_id,buyer.userId);assert.equal(draft.status,"draft");assert.equal(draft.launched_at,null);
+    assert.equal(await count("buyer_rfq_suppliers"),beforeSuppliers,"Draft starts without suppliers");
+    console.log("NETWORK-AGENTS1.C1 DISTINTA PASS",JSON.stringify({rows:2,bars:40,meters:120,ai:"deterministic-local",draft:true}));
+    return {id,rfqId,lines};
+  }finally{await db.auth.signOut();}
+}
+async function verifyCommercialDraft(page){
+  const db=await localActor(buyer);
+  try{
+    const campaign=ok(await db.from("buyer_rfq_campaigns").select("source_distinta_id,status,launched_at,organization_id").eq("id",scenario.rfqId).single(),"own RFQ");
+    assert.equal(campaign.source_distinta_id,scenario.id);assert.equal(campaign.organization_id,buyer.org);
+    assert.equal(campaign.status,"draft");assert.equal(campaign.launched_at,null);
+    assert.deepEqual(await commercialLines(db,scenario.id),scenario.lines,"RFQ handoff must preserve immutable source lines");
+    const persisted=ok(await db.from("buyer_rfq_suppliers").select("supplier_network_company_id,supplier_name,status,identity_source,delivery_channel,supplier_email_normalized,sent_at,provider_message_id").eq("rfq_id",scenario.rfqId),"buyer suppliers");
+    assert.equal(persisted.length,2);
+    assert.deepEqual(persisted.map(r=>r.supplier_network_company_id).sort(),suppliers.map(s=>s.company).sort());
+    for(const r of persisted){
+      assert.equal(r.status,"draft");assert.equal(r.identity_source,"network_company");
+      assert.ok(["platform","email","both"].includes(r.delivery_channel));
+      assert.ok(!r.supplier_email_normalized||r.supplier_email_normalized.endsWith(".example.test"));
+      assert.equal(r.sent_at,null);assert.equal(r.provider_message_id,null);
+    }
+    await page.getByRole("heading",{level:1,name:commercialFixture.title,exact:true}).waitFor({timeout:60000});
+    const body=await page.locator("body").innerText();
+    for(const s of suppliers)assert.ok(body.includes(s.name),"RFQ detail must show "+s.id);
+    console.log("NETWORK-AGENTS1.C1 HANDOFF PASS",JSON.stringify({selected:2,persisted:2,rows:2,dispatches:0}));
+  }finally{await db.auth.signOut();}
+  for(const s of specs.filter(s=>s.id!=="buyer")){
+    const other=await localActor(s.person);
+    try{
+      for(const [table,column,id] of [["buyer_distintas","id",scenario.id],["buyer_distinta_lines","distinta_id",scenario.id],["buyer_rfq_campaigns","id",scenario.rfqId]]){
+        const result=ok(await other.from(table).select("id").eq(column,id),"other tenant isolation");
+        assert.equal(result.length,0,"Private buyer data leaked to "+s.id+" in "+table);
+      }
+      console.log("NETWORK-AGENTS1.C1 ISOLATION PASS",s.agent);
+    }finally{await other.auth.signOut();}
+  }
+}
 async function verifyOwnWorkspace(page,s){
   await navigate(page,"/network/manage#summary");
   await page.getByRole("heading",{level:1,name:s.name,exact:true}).waitFor();
@@ -242,11 +344,17 @@ try{
       await probe(s);
       stage="login";run=await session(s);await login(run,s);
       const p=run.page;
-      stage="declared-role";await verifyRole(p,s);
-      stage="suggested-discovery";await verifySuggestedDiscovery(p,s);
+      if(commercial){
+        stage="commercial-create-distinta-draft";scenario=await createCommercialDraft(p);
+        await navigate(p,search);await dismiss(p);
+      }else{
+        stage="declared-role";await verifyRole(p,s);
+        stage="suggested-discovery";await verifySuggestedDiscovery(p,s);
+      }
       checkedRoles++;
       if(s.id==="buyer"){
         stage="buyer-override-and-rfq-preview";
+        if(!commercial){
         const panel=rolePanel(p);
         await panel.getByRole("navigation").getByRole("link",{name:"Produttori",exact:true}).click();
         await p.waitForURL(u=>u.searchParams.get("persona")==="producer");
@@ -258,6 +366,8 @@ try{
         await panel.getByRole("link",{name:"Ripristina prospettiva",exact:true}).click();
         await p.waitForURL(u=>!u.searchParams.has("persona"));
         await verifyRole(p,s);
+        }
+        stage=commercial?"commercial-network-selection":"buyer-compare-and-shortlist";
         for(const target of suppliers){
           await row(p,target).waitFor({state:"visible",timeout:90000});
           await checkbox(p,target).check();
@@ -291,13 +401,14 @@ try{
         // Select the actual fixture via the same UI a buyer uses; never inject state.
         stage="buyer-select-own-draft";
         const picker=receiver.getByRole("combobox");
-        await picker.locator('option[value="'+buyer.rfq+'"]').waitFor({state:"attached"});
+        const targetRfq=commercial?scenario.rfqId:buyer.rfq;
+        await picker.locator('option[value="'+targetRfq+'"]').waitFor({state:"attached"});
         const targets=await picker.locator("option").evaluateAll(options=>options.map(o=>o.value).filter(Boolean));
         for(const other of specs.filter(x=>x.id!=="buyer")){
           assert.ok(!targets.includes(other.person.rfq),"Foreign draft exposed to buyer");
         }
-        await picker.selectOption({value:buyer.rfq});
-        assert.equal(await picker.inputValue(),buyer.rfq,"Buyer must select the known own draft");
+        await picker.selectOption({value:targetRfq});
+        assert.equal(await picker.inputValue(),targetRfq,"Buyer must select the known own draft");
         const add=receiver.getByRole("button",{name:"Aggiungi 2 fornitori",exact:true});
         stage="buyer-explicit-add-readiness";
         // Trial checks real actionability after React completes its transition;
@@ -305,13 +416,22 @@ try{
         await add.click({trial:true,timeout:20000});
         assert.equal(await add.isEnabled(),true,"Valid selected draft must allow explicit add");
         console.log("NETWORK-AGENTS1 BUYER PREVIEW PASS",JSON.stringify({targets:targets.length,selectedOwnDraft:true,suppliers:suppliers.length,actionable:true}));
-        // Do not add suppliers, launch, send, email, or confirm any commercial operation.
-        stage="buyer-cancel-preview";
-        await receiver.getByRole("button",{name:"Annulla selezione",exact:true}).click();
-        await receiver.waitFor({state:"hidden"});
+        if(commercial){
+          stage="commercial-confirm-local-suppliers";
+          assert.equal(await count("buyer_rfq_suppliers"),beforeSuppliers,"No mutation before explicit add");
+          await add.click();
+          await receiver.getByText("2 fornitori aggiunti alla RFQ. Nessun invio è partito.",{exact:true}).waitFor({timeout:60000});
+          await receiver.getByRole("link",{name:"Apri la RFQ e rivedi i destinatari →",exact:true}).click();
+          await p.waitForURL(u=>u.pathname==="/rfq-hub/"+scenario.rfqId);
+          stage="commercial-readback-and-tenant-isolation";await verifyCommercialDraft(p);
+        }else{
+          stage="buyer-cancel-preview";
+          await receiver.getByRole("button",{name:"Annulla selezione",exact:true}).click();
+          await receiver.waitFor({state:"hidden"});
+        }
         commercialChecked=true;
       }
-      stage="owned-workspace-and-public-profile";await verifyOwnWorkspace(p,s);
+      if(!commercial){stage="owned-workspace-and-public-profile";await verifyOwnWorkspace(p,s);}
       assert.deepEqual(run.errors,[],"Browser runtime errors for "+s.id);
       reports.push({agent:s.agent,result:"PASS",width:s.width,elapsedMs:Date.now()-started});
       console.log("NETWORK-AGENTS1 ROLE PASS",s.agent,s.key,s.width);
@@ -323,12 +443,22 @@ try{
   }
   // Always check the safety invariants, even when individual agents fail.
   console.log("NETWORK-AGENTS1 REPORT",JSON.stringify(reports));
-  assert.equal(await count("buyer_rfq_suppliers"),beforeSuppliers,"No supplier added before explicit confirmation");
-  assert.equal(await count("buyer_rfq_campaigns"),beforeCampaigns,"No RFQ created by the handoff");
-  const campaign=ok(await service.from("buyer_rfq_campaigns").select("status").eq("id",buyer.rfq).single(),"buyer draft");
+  assert.equal(await count("buyer_rfq_dispatches"),beforeDispatches,"No dispatch records");
+  assert.equal(await count("buyer_distinta_deliveries"),beforeDeliveries,"No Distinta deliveries");
+  if(commercial){
+    for(const name of ["product-flow1-provider.jsonl","product-flow1-provider-guard-codes.txt"])
+      assert.ok(!existsSync(path.join(process.env.RUNNER_TEMP,name)),"Unexpected email provider attempt");
+    assert.equal(await count("buyer_distintas"),beforeSnapshots+1,"Exactly one new source snapshot");
+    assert.equal(await count("buyer_rfq_campaigns"),beforeCampaigns+1,"Exactly one new campaign");
+    assert.equal(await count("buyer_rfq_suppliers"),beforeSuppliers+2,"Exactly two explicitly confirmed suppliers");
+  }else{
+    assert.equal(await count("buyer_rfq_suppliers"),beforeSuppliers,"No supplier added before explicit confirmation");
+    assert.equal(await count("buyer_rfq_campaigns"),beforeCampaigns,"No RFQ created by the handoff");
+  }
+  const campaign=ok(await service.from("buyer_rfq_campaigns").select("status").eq("id",buyer.rfq).single(),"original buyer draft");
   assert.equal(campaign.status,"draft");
   assert.equal(checkedRoles,activeSpecs.length,"Every selected role/discovery journey must pass");
-  assert.equal(commercialChecked,true,"Buyer RFQ preview/cancel must pass");
+  assert.equal(commercialChecked,true,commercial?"Integrated commercial draft must pass":"Buyer RFQ preview/cancel must pass");
   assert.equal(reports.filter(r=>r.result==="PASS").length,activeSpecs.length,"Every selected agent must pass; no failures hidden");
-  console.log(scope==="all"?"NETWORK-AGENTS1 FULL PASS":"NETWORK-AGENTS1 BUYER-ONLY PASS",JSON.stringify({scope,roles:checkedRoles,commercialChecked,rfqMutations:0}));
+  console.log(commercial?"NETWORK-AGENTS1.C1 PASS":scope==="all"?"NETWORK-AGENTS1 FULL PASS":"NETWORK-AGENTS1 BUYER-ONLY PASS",JSON.stringify({scope,roles:checkedRoles,commercialChecked,rfqMutations:commercial?3:0,dispatches:0}));
 }finally{await browser.close();}

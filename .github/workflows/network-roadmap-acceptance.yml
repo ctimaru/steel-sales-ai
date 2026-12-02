@@ -2,10 +2,12 @@ name: NETWORK-AGENTS1 — isolated industrial actor acceptance
 
 on:
   push:
-    branches: ['qa/network-agents1-20261202', 'qa/network-agents1-buyer-20261202']
+    branches: ['qa/network-agents1-20261202', 'qa/network-agents1-buyer-20261202', 'qa/network-agents1-commercial-20261202']
     paths:
       - '.github/workflows/network-roadmap-acceptance.yml'
       - 'apps/web/tests/network-roadmap-acceptance.mjs'
+      - 'apps/web/tests/network-agents1-commercial-fixture.cjs'
+      - 'apps/web/tests/comm-rfq-ux3a-local-gateway.cjs'
 
 permissions:
   contents: read
@@ -25,7 +27,7 @@ jobs:
     env:
       CI: "true"
       # Full suite remains the default; only the named follow-up branch is scoped.
-      NETWORK_AGENTS1_SCOPE: ${{ github.ref_name == 'qa/network-agents1-buyer-20261202' && 'buyer' || 'all' }}
+      NETWORK_AGENTS1_SCOPE: ${{ github.ref_name == 'qa/network-agents1-commercial-20261202' && 'commercial' || github.ref_name == 'qa/network-agents1-buyer-20261202' && 'buyer' || 'all' }}
       DEMOTEST23_WEB_URL: http://127.0.0.1:3000
       NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
@@ -37,7 +39,7 @@ jobs:
       SEMANTIC_INDEX_ENABLED: "false"
       CRAWL_IT3_ENABLED: "false"
       HF_TOKEN: ""
-      RESEND_API_KEY: network-visual-local-synthetic
+      RESEND_API_KEY: ${{ github.ref_name == 'qa/network-agents1-commercial-20261202' && 'flow1-local-synthetic' || 'network-visual-local-synthetic' }}
       NEXT_PUBLIC_LEGAL_CONTROLLER_NAME: "Synthetic Local QA"
       NEXT_PUBLIC_LEGAL_CONTROLLER_ADDRESS: "Local fixture only"
       NEXT_PUBLIC_LEGAL_PRIVACY_EMAIL: "privacy@example.test"
@@ -112,6 +114,10 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          if [[ "$NETWORK_AGENTS1_SCOPE" == "commercial" ]]; then
+            export AI_GATEWAY_API_KEY=flow1-rfq-ux3a-synthetic
+            export NODE_OPTIONS="--require=$GITHUB_WORKSPACE/apps/web/tests/product-flow1-local-provider.cjs --require=$GITHUB_WORKSPACE/apps/web/tests/comm-rfq-ux3a-local-gateway.cjs"
+          fi
           nohup setsid npm run dev -- --hostname 127.0.0.1 --port 3000 \
             > "$RUNNER_TEMP/network-visual-next.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/network-visual-next.pid"
