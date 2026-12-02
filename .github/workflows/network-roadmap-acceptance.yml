@@ -2,12 +2,13 @@ name: NETWORK-AGENTS1 — isolated industrial actor acceptance
 
 on:
   push:
-    branches: ['qa/network-agents1-20261202', 'qa/network-agents1-buyer-20261202', 'qa/network-agents1-commercial-20261202', 'qa/network-agents1-offers-20261202']
+    branches: ['qa/network-agents1-20261202', 'qa/network-agents1-buyer-20261202', 'qa/network-agents1-commercial-20261202', 'qa/network-agents1-offers-20261202', 'qa/network-agents1-processor-20261202']
     paths:
       - '.github/workflows/network-roadmap-acceptance.yml'
       - 'apps/web/tests/network-roadmap-acceptance.mjs'
       - 'apps/web/tests/network-agents1-commercial-fixture.cjs'
       - 'apps/web/tests/network-agents1-offers.mjs'
+      - 'apps/web/tests/network-agents1-processor.mjs'
       - 'apps/web/tests/product-flow1-local-provider.cjs'
       - 'apps/web/tests/comm-rfq-ux3a-local-gateway.cjs'
 
@@ -29,7 +30,7 @@ jobs:
     env:
       CI: "true"
       # Full suite remains the default; only the named follow-up branch is scoped.
-      NETWORK_AGENTS1_SCOPE: ${{ github.ref_name == 'qa/network-agents1-offers-20261202' && 'offers' || github.ref_name == 'qa/network-agents1-commercial-20261202' && 'commercial' || github.ref_name == 'qa/network-agents1-buyer-20261202' && 'buyer' || 'all' }}
+      NETWORK_AGENTS1_SCOPE: ${{ github.ref_name == 'qa/network-agents1-processor-20261202' && 'processor' || github.ref_name == 'qa/network-agents1-offers-20261202' && 'offers' || github.ref_name == 'qa/network-agents1-commercial-20261202' && 'commercial' || github.ref_name == 'qa/network-agents1-buyer-20261202' && 'buyer' || 'all' }}
       DEMOTEST23_WEB_URL: http://127.0.0.1:3000
       NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
