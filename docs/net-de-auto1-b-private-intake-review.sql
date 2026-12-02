@@ -77,10 +77,10 @@ BEGIN
     SELECT DISTINCT regexp_replace(rtrim(lower(btrim(raw_domain)),'.'),'^www[.]','') AS host,
            kind, origin, priority FROM catalog WHERE raw_domain IS NOT NULL
   )
-  SELECT i.d,
+  SELECT i.d AS domain,
     COALESCE(CASE WHEN m.host<>i.d AND m.kind NOT IN ('suppressed','held_rights')
-                  THEN 'related_domain_hold' ELSE m.kind END,'net_new_domain'),
-    COALESCE(m.origin,'none')
+                  THEN 'related_domain_hold' ELSE m.kind END,'net_new_domain') AS disposition,
+    COALESCE(m.origin,'none') AS source
   FROM input i
   LEFT JOIN LATERAL (
     SELECT n.* FROM normalized n
