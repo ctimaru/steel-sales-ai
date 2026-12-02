@@ -5,17 +5,74 @@ or protected website content is attempted. Company facts require RO AUTO2.
 """
 from __future__ import annotations
 
+import argparse
+from datetime import date, datetime, timezone
 import json
 import os
 import re
 import uuid
 from urllib.parse import urlsplit
 
+# Compatibility floor, not the scheduled release selector.
 RELEASE = "2026-11-18.0"
-S3_PATH = (
-    "s3://overturemaps-us-west-2/release/"
-    + RELEASE + "/theme=places/type=place/*"
-)
+STAC_CATALOG = "https://stac.overturemaps.org/catalog.json"
+MAX_CATALOG_BYTES = 2 * 1024 * 1024
+MAX_SCAN_PAGES = 4
+RELEASE_PATTERN = re.compile(r"(20[0-9]{2}-[0-9]{2}-[0-9]{2})[.]([0-9]{1,4})")
+
+
+def validated_release(value: object, today: date | None = None) -> str:
+    """Accept only a real, non-future stable release from the supported era."""
+    if not isinstance(value, str) or not (match := RELEASE_PATTERN.fullmatch(value)):
+        raise ValueError("Invalid Overture stable release")
+    try:
+        release_date = date.fromisoformat(match.group(1))
+    except ValueError as exc:
+        raise ValueError("Invalid Overture release date") from exc
+    today = today or datetime.now(timezone.utc).date()
+    if release_date < date(2026, 11, 18) or release_date > today:
+        raise ValueError("Overture release outside supported date range")
+    return value
+
+
+def catalog_release(catalog: object, today: date | None = None) -> str:
+    if not isinstance(catalog, dict):
+        raise ValueError("Invalid Overture STAC catalog")
+    return validated_release(catalog.get("latest"), today)
+
+
+def resolve_latest_release() -> str:
+    """Read only the official fixed STAC endpoint; never guess or silently fall back."""
+    import httpx
+
+    with httpx.Client(timeout=15.0, follow_redirects=False, trust_env=False) as client:
+        with client.stream("GET", STAC_CATALOG, headers={"Accept": "application/json"}) as response:
+            if response.status_code != 200:
+                raise RuntimeError("Overture catalog HTTP " + str(response.status_code))
+            body = bytearray()
+            for chunk in response.iter_bytes():
+                body.extend(chunk)
+                if len(body) > MAX_CATALOG_BYTES:
+                    raise RuntimeError("Overture catalog exceeds size limit")
+    return catalog_release(json.loads(body))
+
+
+def scan_page(release: str, today: date | None = None) -> int:
+    """Rotate four disjoint ranked windows, including after a missed schedule."""
+    today = today or datetime.now(timezone.utc).date()
+    release = validated_release(release, today)
+    return (today - date.fromisoformat(release.split(".")[0])).days % MAX_SCAN_PAGES
+
+
+def page_bounds(page: int) -> tuple[int, int]:
+    if type(page) is not int or not 0 <= page < MAX_SCAN_PAGES:
+        raise ValueError("Invalid Overture scan page")
+    return page * MAX_PER_TILE, (page + 1) * MAX_PER_TILE
+
+
+def s3_path(release: str) -> str:
+    return ("s3://overturemaps-us-west-2/release/"
+            + validated_release(release) + "/theme=places/type=place/*.parquet")
 CATEGORIES = frozenset({
     "metal_fabricator", "sheet_metal_fabricator", "metal_supplier",
     "steel_mill", "steel_supplier", "machine_shop", "welding_service",
@@ -133,13 +190,15 @@ def tile_for(lon: float, lat: float) -> str:
     return ("north" if lat >= LAT_SPLIT else "south") + "-" + str(column)
 
 
-def query_places() -> list[tuple]:
+def query_places(release: str = RELEASE, page: int = 0) -> list[tuple]:
     """One parquet scan, eight balanced Romanian geographic search tiles.
 
     Include taxonomy.primary, hierarchy and alternates so that companies
     with a broader primary category are not invisible to industrial search.
     The place record remains a research hint, never legal identity proof.
     """
+    path = s3_path(release)
+    lower, upper = page_bounds(page)
     import duckdb  # lazy import keeps pure tests network-independent
     con = duckdb.connect(config={"threads": 2})
     try:
@@ -243,21 +302,22 @@ def query_places() -> list[tuple]:
             )
             SELECT gers,label,website,category,source_dataset,
                    source_license,lon,lat,confidence
-            FROM ranked WHERE tile_rank <= ?
+            FROM ranked WHERE tile_rank > ? AND tile_rank <= ?
             ORDER BY lat_tile,lon_tile,tile_rank
-            """, [S3_PATH, MAX_PER_TILE]
+            """, [path, lower, upper]
         ).fetchall()
     finally:
         con.close()
 
 
-def stage_batches(rows: list[dict]) -> dict:
+def stage_batches(rows: list[dict], release: str = RELEASE) -> dict:
     """Stage valid discoveries without letting one rejected POI block the batch.
 
     The service-only RPC remains the authority: the client NEVER overrides its
     quality, source or rights checks. A specific per-item validation error
     causes the batch to be bisected; an unrecognized error still fails closed.
     """
+    release = validated_release(release)
     import httpx
     base = os.environ.get("CRAWL_IT65B_SUPABASE_URL", "").rstrip("/")
     secret = os.environ.get("CRAWL_IT65B_SUPABASE_SECRET_KEY", "")
@@ -276,7 +336,7 @@ def stage_batches(rows: list[dict]) -> dict:
                 base + "/rest/v1/rpc/net_ro_overture1_stage",
                 headers={"apikey": secret, "Content-Type": "application/json",
                          "Accept": "application/json"},
-                json={"p_release": RELEASE, "p_items": batch},
+                json={"p_release": release, "p_items": batch},
             )
             if result.status_code != 200:
                 error_message = None
@@ -301,7 +361,7 @@ def stage_batches(rows: list[dict]) -> dict:
                 )
             response = result.json()
             if (response.get("contract") != "net-ro-overture1-v1"
-                    or response.get("release") != RELEASE
+                    or response.get("release") != release
                     or response.get("received") != len(batch)
                     or response.get("published") != 0):
                 raise RuntimeError("Unexpected RO Overture staging contract")
@@ -316,8 +376,11 @@ def stage_batches(rows: list[dict]) -> dict:
     return totals
 
 
-def main() -> dict:
-    observed = query_places()
+def main(release: str | None = None, page: int | None = None) -> dict:
+    release = resolve_latest_release() if release is None else validated_release(release)
+    page = scan_page(release) if page is None else page
+    page_bounds(page)
+    observed = query_places(release, page)
     parsed = [r for raw in observed if (r := parse_place(raw)) is not None]
     by_domain = {}
     for row in parsed:
@@ -325,12 +388,14 @@ def main() -> dict:
         if current is None or row["confidence"] > current["confidence"]:
             by_domain[row["domain"]] = row
     leads = list(by_domain.values())
-    stats = stage_batches(leads) if leads else {
+    stats = stage_batches(leads, release) if leads else {
         "received": 0, "new_leads": 0, "new_private_seeds": 0,
     }
     output = {
         "contract": "net-ro-overture1-client-v1",
-        "release": RELEASE,
+        "release": release,
+        "scan_page": page,
+        "max_scan_pages": MAX_SCAN_PAGES,
         "overture_places_inspected": len(observed),
         "candidate_website_domains": len(leads),
         "geographic_tiles": dict(sorted({
@@ -347,5 +412,22 @@ def main() -> dict:
     return output
 
 
+def cli() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--resolve-plan", action="store_true")
+    parser.add_argument("--release")
+    parser.add_argument("--page", type=int)
+    args = parser.parse_args()
+    if args.resolve_plan:
+        if args.release is not None or args.page is not None:
+            parser.error("--resolve-plan cannot be combined with a pinned scan")
+        release = resolve_latest_release()
+        print(release, scan_page(release))
+        return
+    if (args.release is None) != (args.page is None):
+        parser.error("--release and --page must be supplied together")
+    main(args.release, args.page)
+
+
 if __name__ == "__main__":
-    main()
+    cli()
