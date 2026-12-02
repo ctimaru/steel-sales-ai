@@ -9,7 +9,7 @@ begin
  for t in select c.oid,c.relname,c.relrowsecurity from pg_class c join pg_namespace s on s.oid=c.relnamespace where s.nspname='industrial_service_private' and c.relkind='r' loop
    if not t.relrowsecurity or has_table_privilege('authenticated',t.oid,'SELECT,INSERT,UPDATE,DELETE') or has_table_privilege('anon',t.oid,'SELECT,INSERT,UPDATE,DELETE') or has_table_privilege('service_role',t.oid,'SELECT,INSERT,UPDATE,DELETE') then raise exception 'Direct service table access: %',t.relname; end if;
  end loop;
- select count(*) into n from pg_proc p join pg_namespace s on s.oid=p.pronamespace where s.nspname='public' and p.proname like 'ags_service_%';
+ select count(*) into n from pg_proc f join pg_namespace s on s.oid=f.pronamespace where s.nspname='public' and f.proname like 'ags_service_%';
  if n<>7 then raise exception 'Expected seven public facades'; end if;
  for p in select f.oid,f.proname,f.prosecdef,f.proconfig from pg_proc f join pg_namespace s on s.oid=f.pronamespace where s.nspname='public' and f.proname like 'ags_service_%' loop
    if p.prosecdef or not coalesce(p.proconfig @> array['search_path=""'],false) or not has_function_privilege('authenticated',p.oid,'EXECUTE') or has_function_privilege('anon',p.oid,'EXECUTE') then raise exception 'Public facade ACL: %',p.proname; end if;
