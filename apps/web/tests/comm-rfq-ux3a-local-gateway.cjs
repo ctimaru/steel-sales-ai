@@ -51,7 +51,7 @@ globalThis.fetch = async function commUx3aGatewayMock(input, init) {
   required(body?.messages?.[1]?.role === "user");
   const isUx3a = body.messages[1].content === fixture.text;
   const isUx3b = body.messages[1].content === fixtureB.text;
-  const isAgentsC = process.env.NETWORK_AGENTS1_SCOPE === "commercial" && body.messages[1].content === fixtureC.text;
+  const isAgentsC = ["commercial","offers"].includes(process.env.NETWORK_AGENTS1_SCOPE) && body.messages[1].content === fixtureC.text;
   required(isUx3a || isUx3b || isAgentsC);
   required(body?.response_format?.json_schema?.name === "rfqai3_tube_candidates");
   required(body.stream === false && Array.isArray(body.messages) && body.messages.length === 2);

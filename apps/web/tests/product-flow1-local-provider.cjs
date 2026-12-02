@@ -29,7 +29,9 @@ function requireRequest(condition, code) {
   chmodSync(guardPath, 0o600);
   requireLocal(false);
 }
-const allowedRecipients = new Set(["rfqh14-producer@example.test", "rfqh14-trader@example.test"]);
+// Separate explicit offer scope; the default FLOW1 allowlist is unchanged.
+const agentsOffers = process.env.NETWORK_AGENTS1_SCOPE === "offers";
+const allowedRecipients = new Set(agentsOffers ? ["sales@net-roadmap-producer.example.test", "sales@net-roadmap-trader.example.test"] : ["rfqh14-producer@example.test", "rfqh14-trader@example.test"]);
 const originalFetch = globalThis.fetch;
 requireLocal(typeof originalFetch === "function");
 
@@ -51,7 +53,7 @@ globalThis.fetch = async function flow1LocalFetch(input, init) {
   requireRequest(typeof idempotencyKey === "string" && /^rfqh3-[0-9a-f-]{36}-invite-v1$/.test(idempotencyKey), "idempotency-key");
   const body = await request.json();
   requireRequest(Array.isArray(body.to) && body.to.length === 1 && allowedRecipients.has(body.to[0]), "recipient");
-  requireRequest(typeof body.subject === "string" && body.subject.includes("FLOW1 E2E LOCAL "), "subject");
+  requireRequest(typeof body.subject === "string" && (agentsOffers ? body.subject.endsWith("NETWORK-AGENTS1.C1 LOCAL 40 TUBI") : body.subject.includes("FLOW1 E2E LOCAL ")), "subject");
   requireRequest(typeof body.text === "string" && typeof body.html === "string", "format");
   const links = body.text.match(/https?:\/\/[^\s<>"']+\/rfq\/respond\/[A-Za-z0-9_-]+/g) ?? [];
   requireRequest(links.length === 1, "invite-count");

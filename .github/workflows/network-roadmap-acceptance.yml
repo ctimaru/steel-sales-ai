@@ -2,11 +2,13 @@ name: NETWORK-AGENTS1 — isolated industrial actor acceptance
 
 on:
   push:
-    branches: ['qa/network-agents1-20261202', 'qa/network-agents1-buyer-20261202', 'qa/network-agents1-commercial-20261202']
+    branches: ['qa/network-agents1-20261202', 'qa/network-agents1-buyer-20261202', 'qa/network-agents1-commercial-20261202', 'qa/network-agents1-offers-20261202']
     paths:
       - '.github/workflows/network-roadmap-acceptance.yml'
       - 'apps/web/tests/network-roadmap-acceptance.mjs'
       - 'apps/web/tests/network-agents1-commercial-fixture.cjs'
+      - 'apps/web/tests/network-agents1-offers.mjs'
+      - 'apps/web/tests/product-flow1-local-provider.cjs'
       - 'apps/web/tests/comm-rfq-ux3a-local-gateway.cjs'
 
 permissions:
@@ -27,7 +29,7 @@ jobs:
     env:
       CI: "true"
       # Full suite remains the default; only the named follow-up branch is scoped.
-      NETWORK_AGENTS1_SCOPE: ${{ github.ref_name == 'qa/network-agents1-commercial-20261202' && 'commercial' || github.ref_name == 'qa/network-agents1-buyer-20261202' && 'buyer' || 'all' }}
+      NETWORK_AGENTS1_SCOPE: ${{ github.ref_name == 'qa/network-agents1-offers-20261202' && 'offers' || github.ref_name == 'qa/network-agents1-commercial-20261202' && 'commercial' || github.ref_name == 'qa/network-agents1-buyer-20261202' && 'buyer' || 'all' }}
       DEMOTEST23_WEB_URL: http://127.0.0.1:3000
       NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
@@ -39,7 +41,8 @@ jobs:
       SEMANTIC_INDEX_ENABLED: "false"
       CRAWL_IT3_ENABLED: "false"
       HF_TOKEN: ""
-      RESEND_API_KEY: ${{ github.ref_name == 'qa/network-agents1-commercial-20261202' && 'flow1-local-synthetic' || 'network-visual-local-synthetic' }}
+      RESEND_API_KEY: ${{ (github.ref_name == 'qa/network-agents1-commercial-20261202' || github.ref_name == 'qa/network-agents1-offers-20261202') && 'flow1-local-synthetic' || 'network-visual-local-synthetic' }}
+      FLOW1_EMAIL_LOCAL_URL: ${{ github.ref_name == 'qa/network-agents1-offers-20261202' && 'http://127.0.0.1:38081/emails' || '' }}
       NEXT_PUBLIC_LEGAL_CONTROLLER_NAME: "Synthetic Local QA"
       NEXT_PUBLIC_LEGAL_CONTROLLER_ADDRESS: "Local fixture only"
       NEXT_PUBLIC_LEGAL_PRIVACY_EMAIL: "privacy@example.test"
@@ -88,6 +91,11 @@ jobs:
           echo "::add-mask::$ANON_KEY"
           echo "::add-mask::$SERVICE_ROLE_KEY"
           echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$ANON_KEY" >> "$GITHUB_ENV"
+          if [[ "$NETWORK_AGENTS1_SCOPE" == "offers" ]]; then
+            invite_secret="$(openssl rand -hex 32)"
+            echo "::add-mask::$invite_secret"
+            echo "RFQ_INVITE_SECRET=$invite_secret" >> "$GITHUB_ENV"
+          fi
       - name: Create disposable local GoTrue accounts
         working-directory: apps/web
         shell: bash
@@ -108,13 +116,31 @@ jobs:
             -v ON_ERROR_STOP=1 \
             -f "$RUNNER_TEMP/demotest23-psql-vars.sql" \
             -f supabase/tests/demotest2_3_chrome_seed.sql
+      - name: Start strict local offer mail adapter
+        if: env.NETWORK_AGENTS1_SCOPE == 'offers'
+        working-directory: apps/web
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          nohup setsid node tests/product-flow1-local-email-server.cjs > "$RUNNER_TEMP/agents1-mail.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/agents1-mail.pid"
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail --max-time 2 http://127.0.0.1:38081/health > /dev/null; then
+              echo "Strict local offer mail adapter ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Local mail adapter failed; external provider forbidden"
+          exit 1
       - name: Start local-only Next.js web UI
         working-directory: apps/web
         shell: bash
         run: |
           set -euo pipefail
           umask 077
-          if [[ "$NETWORK_AGENTS1_SCOPE" == "commercial" ]]; then
+          if [[ "$NETWORK_AGENTS1_SCOPE" == "commercial" || "$NETWORK_AGENTS1_SCOPE" == "offers" ]]; then
             export AI_GATEWAY_API_KEY=flow1-rfq-ux3a-synthetic
             export NODE_OPTIONS="--require=$GITHUB_WORKSPACE/apps/web/tests/product-flow1-local-provider.cjs --require=$GITHUB_WORKSPACE/apps/web/tests/comm-rfq-ux3a-local-gateway.cjs"
           fi
@@ -150,9 +176,17 @@ jobs:
               kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
             fi
           fi
+          if [ -f "$RUNNER_TEMP/agents1-mail.pid" ]; then
+            pid="$(cat "$RUNNER_TEMP/agents1-mail.pid")"
+            if [[ "$pid" =~ ^[0-9]+$ ]]; then
+              kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+            fi
+          fi
           supabase stop --no-backup > /dev/null 2>&1 || true
           rm -f "$RUNNER_TEMP/demotest23-local.env" "$RUNNER_TEMP/demotest23-personas.json" \
             "$RUNNER_TEMP/demotest23-psql-vars.sql" \
             "$RUNNER_TEMP/network-visual-next.log" "$RUNNER_TEMP/network-visual-next.pid" \
             "$RUNNER_TEMP/network-visual-supabase-start.log" \
-            "$RUNNER_TEMP/network-visual-supabase-reset.log"
+            "$RUNNER_TEMP/network-visual-supabase-reset.log" \
+            "$RUNNER_TEMP/product-flow1-provider.jsonl" "$RUNNER_TEMP/product-flow1-provider-guard-codes.txt" \
+            "$RUNNER_TEMP/agents1-mail.pid" "$RUNNER_TEMP/agents1-mail.log"

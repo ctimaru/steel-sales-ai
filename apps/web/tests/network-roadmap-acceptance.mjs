@@ -8,6 +8,7 @@ import path from "node:path";
 import { chromium } from "playwright";
 import { createClient } from "@supabase/supabase-js";
 import commercialFixture from "./network-agents1-commercial-fixture.cjs";
+import { runSyntheticOffers } from "./network-agents1-offers.mjs";
 
 const base=process.env.DEMOTEST23_WEB_URL;
 const dbUrl=process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -107,14 +108,15 @@ const checkbox=(p,s)=>p.locator('input[form="network-rfq-selection"][name="suppl
 // Default acceptance always covers all four. Buyer-only is an explicit QA follow-up,
  // never a full-suite PASS. All four disposable companies remain seeded.
 const scope=process.env.NETWORK_AGENTS1_SCOPE??"all";
-assert.ok(["all","buyer","commercial"].includes(scope),"Unknown QA scope");
-const commercial=scope==="commercial";
+assert.ok(["all","buyer","commercial","offers"].includes(scope),"Unknown QA scope");
+const offers=scope==="offers";
+const commercial=scope==="commercial"||offers;
 if(commercial)assert.equal(process.env.CI,"true");
 const activeSpecs=scope==="all"?specs:specs.filter(s=>s.id==="buyer");
 const beforeSnapshots=await count("buyer_distintas");
 const beforeDispatches=await count("buyer_rfq_dispatches");
 const beforeDeliveries=await count("buyer_distinta_deliveries");
-let scenario=null;
+let scenario=null,quotesChecked=false;
 console.log("NETWORK-AGENTS1 SCOPE",scope,activeSpecs.length);
 let checkedRoles=0,commercialChecked=false;
 const reports=[];
@@ -437,6 +439,15 @@ try{
           await receiver.getByRole("link",{name:"Apri la RFQ e rivedi i destinatari →",exact:true}).click();
           await p.waitForURL(u=>u.pathname==="/rfq-hub/"+scenario.rfqId);
           stage="commercial-readback-and-tenant-isolation";await verifyCommercialDraft(p);
+          if(offers){
+            assert.equal(await count("buyer_rfq_dispatches"),beforeDispatches,"C1 must finish without dispatch");
+            assert.equal(await count("buyer_distinta_deliveries"),beforeDeliveries,"C1 must finish without delivery");
+            console.log("NETWORK-AGENTS1.C1 PRECONDITION PASS");
+            stage="commercial-offer-simulation";
+            const db=await localActor(buyer);
+            try{await runSyntheticOffers({browser,page:p,buyerDb:db,scenario,suppliers,specs,localActor,closeLocalSession});quotesChecked=true;}
+            finally{await closeLocalSession(db);}
+          }
         }else{
           stage="buyer-cancel-preview";
           await receiver.getByRole("button",{name:"Annulla selezione",exact:true}).click();
@@ -456,11 +467,13 @@ try{
   }
   // Always check the safety invariants, even when individual agents fail.
   console.log("NETWORK-AGENTS1 REPORT",JSON.stringify(reports));
-  assert.equal(await count("buyer_rfq_dispatches"),beforeDispatches,"No dispatch records");
+  assert.equal(await count("buyer_rfq_dispatches"),beforeDispatches+(offers?2:0),"Only explicitly confirmed local invitations in offer scope");
   assert.equal(await count("buyer_distinta_deliveries"),beforeDeliveries,"No Distinta deliveries");
   if(commercial){
-    for(const name of ["product-flow1-provider.jsonl","product-flow1-provider-guard-codes.txt"])
-      assert.ok(!existsSync(path.join(process.env.RUNNER_TEMP,name)),"Unexpected email provider attempt");
+    if(!offers){
+      for(const name of ["product-flow1-provider.jsonl","product-flow1-provider-guard-codes.txt"])
+        assert.ok(!existsSync(path.join(process.env.RUNNER_TEMP,name)),"Unexpected email provider attempt");
+    }else assert.equal(quotesChecked,true,"Both synthetic supplier offers and comparison must pass");
     assert.equal(await count("buyer_distintas"),beforeSnapshots+1,"Exactly one new source snapshot");
     assert.equal(await count("buyer_rfq_campaigns"),beforeCampaigns+1,"Exactly one new campaign");
     assert.equal(await count("buyer_rfq_suppliers"),beforeSuppliers+2,"Exactly two explicitly confirmed suppliers");
@@ -473,5 +486,5 @@ try{
   assert.equal(checkedRoles,activeSpecs.length,"Every selected role/discovery journey must pass");
   assert.equal(commercialChecked,true,commercial?"Integrated commercial draft must pass":"Buyer RFQ preview/cancel must pass");
   assert.equal(reports.filter(r=>r.result==="PASS").length,activeSpecs.length,"Every selected agent must pass; no failures hidden");
-  console.log(commercial?"NETWORK-AGENTS1.C1 PASS":scope==="all"?"NETWORK-AGENTS1 FULL PASS":"NETWORK-AGENTS1 BUYER-ONLY PASS",JSON.stringify({scope,roles:checkedRoles,commercialChecked,rfqMutations:commercial?3:0,dispatches:0}));
+  console.log(offers?"NETWORK-AGENTS1.C2 PASS":commercial?"NETWORK-AGENTS1.C1 PASS":scope==="all"?"NETWORK-AGENTS1 FULL PASS":"NETWORK-AGENTS1 BUYER-ONLY PASS",JSON.stringify({scope,roles:checkedRoles,commercialChecked,quotesChecked,rfqMutations:commercial?3:0,localDispatches:offers?2:0,externalDeliveries:0}));
 }finally{await browser.close();}
