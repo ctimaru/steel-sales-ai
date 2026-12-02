@@ -2,10 +2,13 @@
 import hashlib
 import json
 import os
+import re
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import net_de_staging_runner as runner
 import net_de_maintenance_candidate as candidate
@@ -17,7 +20,8 @@ class Guards(unittest.TestCase):
         good=f"postgresql://postgres.{ref}:test%40only@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require"
         with patch.dict(os.environ, {"PGHOSTADDR":"127.0.0.1","PGOPTIONS":"-c role=anon","PGSERVICE":"wrong"},clear=False):
             url,env=runner.connection(good)
-        self.assertTrue(url.endswith("?sslmode=verify-full"))
+        self.assertEqual(parse_qs(urlsplit(url).query),{"sslmode":["verify-full"],"sslrootcert":[str(runner.SYSTEM_CA)]})
+        self.assertEqual(env["PGSSLROOTCERT"],str(runner.SYSTEM_CA))
         self.assertEqual(env["PGPASSWORD"],"test@only")
         self.assertEqual(env["PGSSLMODE"],"verify-full")
         for key in ("PGHOSTADDR","PGOPTIONS","PGSERVICE"):
@@ -26,6 +30,49 @@ class Guards(unittest.TestCase):
                     good.replace("sslmode=require","host=evil.example"),""):
             with self.assertRaises((ValueError,RuntimeError)):
                 runner.connection(bad)
+
+    def test_project_ca_and_same_trust_for_both_clients(self):
+        pem=re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
+                      runner.SYSTEM_CA.read_text(encoding="ascii"),re.S).group(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=Path(tmp)
+            self.assertEqual(runner.configured_ca(directory,""),runner.SYSTEM_CA)
+            for bad in ("not a cert","-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----",
+                        pem+"\n-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----",
+                        "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"):
+                with self.assertRaises(RuntimeError):
+                    runner.configured_ca(directory,bad)
+            ca=runner.configured_ca(directory,pem)
+            self.assertEqual(ca.read_text(encoding="ascii"),pem+"\n")
+            self.assertEqual(ca.stat().st_mode & 0o777,0o600)
+            good=f"postgresql://postgres.{runner.REF}:test%40only@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require"
+            url,env=runner.connection(good,ca)
+            self.assertEqual(env["PGSSLROOTCERT"],str(ca))
+            self.assertEqual(env["PGSSLMODE"],"verify-full")
+            self.assertEqual(parse_qs(urlsplit(url).query),{"sslmode":["verify-full"],"sslrootcert":[str(ca)]})
+
+    def test_failure_diagnostics_never_return_raw_error(self):
+        cases=[
+            ("SSL error: certificate verify failed","TLS_CERTIFICATE"),
+            ("x509: certificate signed by unknown authority","TLS_CERTIFICATE"),
+            ("server certificate does not match host name","TLS_HOSTNAME"),
+            ("FATAL: password authentication failed for user","AUTHENTICATION"),
+            ("could not translate host name","DNS"),
+            ("connection timed out","NETWORK_TIMEOUT"),
+            ("Network is unreachable","NETWORK"),
+            ("ERROR: permission denied for table","SQL_PERMISSION"),
+            ('ERROR: relation "private.missing" does not exist',"SQL_SCHEMA"),
+            ("ERROR: syntax error","SQL_ERROR"),
+            ("opaque failure","UNKNOWN"),
+        ]
+        for message,category in cases:
+            secret="PRIVATE_TEST_SECRET"
+            result=subprocess.CompletedProcess(["psql"],1,"",message+" "+secret)
+            with patch.object(runner.subprocess,"run",return_value=result):
+                with self.assertRaises(RuntimeError) as err:
+                    runner.query({},"SELECT 1;",label="Staging identity/TLS connection")
+            self.assertEqual(str(err.exception),f"Staging identity/TLS connection failed [{category}]")
+            self.assertNotIn(secret,str(err.exception))
 
     def test_pending_exact_versions_only(self):
         names=list(runner.FILES)
@@ -108,11 +155,12 @@ class Guards(unittest.TestCase):
 
     def test_manifest_binds_tooling_revision_and_cli(self):
         files={"one.sql":b"SELECT 1;"}
-        first=runner.manifest(files,"a"*40,"b"*40,runner.CLI_VERSION)
-        self.assertNotEqual(first,runner.manifest(files,"a"*40,"c"*40,runner.CLI_VERSION))
-        self.assertNotEqual(first,runner.manifest(files,"d"*40,"b"*40,runner.CLI_VERSION))
+        first=runner.manifest(files,"a"*40,"b"*40,runner.CLI_VERSION,"f"*64)
+        self.assertNotEqual(first,runner.manifest(files,"a"*40,"c"*40,runner.CLI_VERSION,"f"*64))
+        self.assertNotEqual(first,runner.manifest(files,"d"*40,"b"*40,runner.CLI_VERSION,"f"*64))
+        self.assertNotEqual(first,runner.manifest(files,"a"*40,"b"*40,runner.CLI_VERSION,"e"*64))
         with self.assertRaises(RuntimeError):
-            runner.manifest(files,"a"*40,"b"*40,"2.0.0")
+            runner.manifest(files,"a"*40,"b"*40,"2.0.0","f"*64)
 
     def test_trusted_tooling_refuses_drift(self):
         sha="a"*40
