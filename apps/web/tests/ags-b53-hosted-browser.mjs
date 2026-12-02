@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync,mkdirSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
+import { createRouteGuard } from "./ags-b53-hosted-route-guard.mjs";
 const base="https://steel-sales-qiqip59ob-ctimaru-5113.vercel.app",url="https://lwrrrphakpbjhbzljqhn.supabase.co";
 assert.equal(process.env.CI,"true");
 assert.equal(process.env.GITHUB_REPOSITORY,"ctimaru/steel-sales-ai");
@@ -21,11 +22,13 @@ const snapshot="00000000-0000-4000-8000-000000053311",savedPath="/rfq-hub/distin
 const original=[{description:"RHS 200x100x6"},{description:"CHS 168.3x6.3"}];
 const browser=await chromium.launch({executablePath:"/usr/bin/google-chrome",headless:true,args:["--no-sandbox","--disable-dev-shm-usage"]});
 let stage="login";
+const routeGuards=[];
+let functionalPass=false, failureStage=null, teardownFailed=false;
 const visualDir=path.join(process.env.RUNNER_TEMP,"agents1-service-visual");
 mkdirSync(visualDir,{recursive:true});
 async function login(person,width,target){
  const context=await browser.newContext({viewport:{width,height:900},locale:"it-IT",reducedMotion:"reduce",serviceWorkers:"block"});
- await context.route("**/*",async route=>{
+ const guard=createRouteGuard(context,async route=>{
   const request=route.request(),u=new URL(request.url()),method=request.method();
   if(u.origin===base){
    if(!["GET","HEAD"].includes(method)&&!(method==="POST"&&["/login",savedPath,"/commercial"].includes(u.pathname)))return route.abort("blockedbyclient");
@@ -38,7 +41,9 @@ async function login(person,width,target){
   }
   if(u.origin===url&&(["GET","HEAD"].includes(method)||(method==="POST"&&u.pathname==="/auth/v1/token")))return route.continue();
   return route.abort("blockedbyclient");
- });
+ },()=>stage);
+ routeGuards.push(guard);
+ await context.route("**/*",guard.handle);
  const p=await context.newPage(),errors=[];p.on("pageerror",error=>errors.push(error.name));p.setDefaultTimeout(30000);
  await p.goto(base+"/login?next="+encodeURIComponent(target),{waitUntil:"domcontentloaded",timeout:90000});
  const cookie=p.getByRole("dialog",{name:"Cookie e privacy",exact:true});
@@ -163,6 +168,7 @@ try{
  await submit.click();
  await editor.getByRole("region",{name:"Storico revisioni",exact:true}).getByText("Revisione 1",{exact:true}).waitFor({timeout:60000});
  await fit(q);assert.deepEqual(proc.errors,[]);
+ console.log("B53 PROCESSOR OFFER PASS",JSON.stringify({viewport:1440,netServiceCents:20000,revision:1}));
  stage="buyer-received-offer";
  await scope.getByRole("button",{name:"Aggiorna offerte",exact:true}).click();
  const received=scope.getByTestId("industrial-service-received-offer");
@@ -174,6 +180,7 @@ try{
  await received.evaluate(el=>el.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"}));
  await p.screenshot({path:path.join(visualDir,"buyer-received-390.png"),animations:"disabled",fullPage:false});
  assert.deepEqual(buyer.errors,[]);
+ console.log("B53 BUYER READBACK PASS",JSON.stringify({viewport:390,netServiceCents:20000,revision:1}));
  stage="buyer-revoke";
  await received.getByRole("button",{name:"Revoca accesso",exact:true}).click();
  await received.getByRole("button",{name:"Conferma revoca accesso",exact:true}).click();
@@ -183,7 +190,24 @@ try{
  await q.waitForURL(u=>u.origin===base&&u.pathname==="/commercial",{timeout:30000});
  await inbox.waitFor({state:"detached",timeout:60000});
  assert.deepEqual(proc.errors,[]);
- await buyer.context.close();await proc.context.close();
- console.log("B53 HOSTED BROWSER PASS",JSON.stringify({buyerViewport:390,processorViewport:1440,realGoTrueLogins:2,netServiceCents:20000,revoked:true,historyPreserved:true}));
-}catch(e){console.error("B53 HOSTED BROWSER FAIL",stage,e?.name??"Error");throw new Error("Integrated acceptance failed at "+stage);}
-finally{await browser.close();}
+ console.log("B53 REVOCATION PASS",JSON.stringify({buyerHistoryPreserved:true,processorInboxRemoved:true}));
+ functionalPass=true;
+}catch(e){
+ failureStage=stage;
+ const safeName=["TimeoutError","TargetClosedError","AssertionError","Error"].includes(e?.name)?e.name:"Error";
+ console.error("B53 HOSTED BROWSER FAIL",stage,safeName);
+}finally{
+ // Keep interception active while closing both contexts. Suppress only the
+ // expected cancellation of in-flight routes during intentional close.
+ stage="browser-teardown";
+ for(const guard of routeGuards)guard.beginClose();
+ const closed=await Promise.allSettled(routeGuards.map(guard=>guard.close()));
+ teardownFailed=closed.some(r=>r.status==="rejected");
+ try{await browser.close();}catch{teardownFailed=true;}
+}
+const routeErrors=routeGuards.flatMap(g=>g.state.errors);
+const pendingRoutes=routeGuards.reduce((n,g)=>n+g.state.pending.size,0);
+const cancelledRoutes=routeGuards.reduce((n,g)=>n+g.state.cancelled,0);
+console.log("B53 ROUTE TEARDOWN",JSON.stringify({functionalPass,contexts:routeGuards.length,pendingRoutes,cancelledRoutes,routeErrors,teardownFailed}));
+if(!functionalPass||routeErrors.length||pendingRoutes||teardownFailed)throw new Error("B53 acceptance failed at "+(failureStage??"browser-teardown"));
+console.log("B53 HOSTED BROWSER PASS",JSON.stringify({buyerViewport:390,processorViewport:1440,realGoTrueLogins:2,netServiceCents:20000,revoked:true,historyPreserved:true}));

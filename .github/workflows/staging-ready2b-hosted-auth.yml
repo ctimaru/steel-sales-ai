@@ -48,10 +48,11 @@ jobs:
             accept:AGS_B53_SYNTHETIC_ONLY|cleanup:AGS_B53_CLOSE_RESERVED_ONLY) ;;
             *) exit 1 ;;
           esac
-          # Preserve the original operational commit and verify its tested app base.
-          test "$(git rev-parse HEAD^)" = "a08b56871a1b5385feb65cfe4d1ecc9c8e9f61a3"
-          test "$(git rev-parse HEAD^^)" = "0d19ee45c4c74c69f02fef2d94e380cc949b326c"
-          git diff --quiet a08b56871a1b5385feb65cfe4d1ecc9c8e9f61a3 HEAD -- . ":!apps/web/tests/ags-b53-hosted-browser.mjs" ":!.github/workflows/staging-ready2b-hosted-auth.yml"
+          # Keep the exact tested app and prior FIX1 ancestry.
+          test "$(git rev-parse HEAD^)" = "e273f827fbaa771b4080565e9e8c2b0c48f630fb"
+          test "$(git rev-parse HEAD^^)" = "a08b56871a1b5385feb65cfe4d1ecc9c8e9f61a3"
+          test "$(git rev-parse HEAD^^^)" = "0d19ee45c4c74c69f02fef2d94e380cc949b326c"
+          git diff --quiet e273f827fbaa771b4080565e9e8c2b0c48f630fb HEAD -- . ":!apps/web/tests/ags-b53-hosted-browser.mjs" ":!.github/workflows/staging-ready2b-hosted-auth.yml" ":!apps/web/tests/ags-b53-hosted-route-guard.mjs" ":!apps/web/tests/ags-b53-hosted-route-guard.test.mjs"
           git diff --quiet 0d19ee45c4c74c69f02fef2d94e380cc949b326c HEAD -- apps/web ":!apps/web/tests/ags-b53-hosted-*"
           git diff --quiet 0d19ee45c4c74c69f02fef2d94e380cc949b326c HEAD -- supabase
           command -v psql >/dev/null
@@ -70,6 +71,7 @@ jobs:
           npm install --no-save --no-package-lock playwright@1.56.1
           node --check tests/ags-b53-hosted-fixtures.mjs
           node --check tests/ags-b53-hosted-browser.mjs
+          node --test tests/ags-b53-hosted-route-guard.test.mjs
           test -x /usr/bin/google-chrome
       - name: Read-only preflight of staging and exact protected preview
         id: preflight
@@ -81,6 +83,7 @@ jobs:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: python3 scripts/ags-b53-hosted-target.py preflight
       - name: Provision reserved QA and one-hour admissions
+        id: setup
         if: inputs.mode == 'accept'
         env:
           STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
@@ -95,7 +98,7 @@ jobs:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: node tests/ags-b53-hosted-browser.mjs
       - name: Verify exact immutable offer, source and dispatch invariants
-        if: inputs.mode == 'accept'
+        if: always() && inputs.mode == 'accept' && steps.setup.outcome == 'success'
         env:
           STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
         run: python3 scripts/ags-b53-hosted-target.py readback
