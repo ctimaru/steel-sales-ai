@@ -1,0 +1,97 @@
+name: NET-DE-AUTO1.C2 independent six-site diagnostic canary
+on:
+  pull_request:
+    types: [opened]
+    branches: ['feat/net-de-auto1-firstparty-cycle']
+    paths:
+      - '.github/workflows/net-de-auto1-c2-impressum-diagnostic.yml'
+permissions:
+  contents: read
+concurrency:
+  group: net-de-auto1-impressum-diagnostic-once
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    if: github.head_ref == 'test/net-de-auto1-c2-impressum-canary' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.sha == '51037ce3fcec9fb413f36955df866e4fc73859fc'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/worker/pyproject.toml
+      - working-directory: services/worker
+        run: python -m pip install --disable-pip-version-check -e .
+      - name: New six-site evidence-only sample with bounded diagnostic
+        working-directory: services/worker
+        run: |
+          python - <<'PY'
+          import json, re, threading
+          from collections import Counter
+          from unittest.mock import patch
+          from urllib.parse import urlsplit
+          from app import net_de_auto1_reviewer as de
+          domains = ["metallbau-gruber.de","stahlbau-woelz.de","keller-blechtechnik.de","lbc-stahltechnik.de","bfi-edel-stahl.de","stauch-metalltechnik.de"]
+          lock = threading.Lock()
+          stages = Counter()
+          errors = Counter()
+          detail = {}
+          original = de.analyze
+          original_read = de.read_allowed_page
+          allowed_errors = {"blocked_or_redirect", "crawl_delay_exceeds_budget", "http_unavailable", "redirect_chain", "unsafe_source", "unsafe_dns", "dns_failed", "not_html", "compressed", "html_too_large"}
+          def read(url, domain, robots):
+              try:
+                  return original_read(url, domain, robots)
+              except de.DiscoveryProblem as err:
+                  key = str(err)
+                  with lock:
+                      errors[key if key in allowed_errors else "other_discovery_problem"] += 1
+                  raise
+          def analyze(pages, domain, terms_urls):
+              result = original(pages, domain, terms_urls)
+              local = set()
+              for url, html in pages:
+                  if not de._official_url(url,domain) or urlsplit(url).query:
+                      continue
+                  if de.official_organization(html,domain):
+                      local.add("structured_identity_node")
+                  if de.IMPRESSUM.search(urlsplit(url).path):
+                      local.add("impressum_reached")
+                      parser = de._NoticeLines()
+                      parser.feed(html)
+                      parser.flush()
+                      folded = [de.fold(x) for x in parser.lines]
+                      if any(de._NOTICE_REGISTER.search(x) for x in folded):
+                          local.add("register_mentioned")
+                      if any(de._NOTICE_COUNTRY.fullmatch(x) for x in folded):
+                          local.add("explicit_country")
+                      if len(de.notice_names(html)) == 1:
+                          local.add("unique_notice_name")
+                  elif not de.TERMS.search(urlsplit(url).path):
+                      parser = de._OfficialContentEvidenceParser()
+                      parser.feed(html)
+                      parser.close()
+                      for block in parser.blocks:
+                          value = de.fold(block)
+                          if not de.NEGATION.search(value) and not de._THIRD_PARTY.search(value):
+                              if any(re.search(pattern,value) for pattern in de._SELF.values()):
+                                  local.add("editorial_role_match")
+              with lock:
+                  stages.update(local)
+                  detail[domain] = sorted(local)
+              return result
+          with patch.object(de,"analyze",analyze), patch.object(de,"read_allowed_page",read):
+              report = de.run(domains,fetch=True)
+          assert report["attempted"] == 6 and report["published"] == report["staged"] == 0
+          findings = report.pop("findings")
+          assert not any(x.get("publication_eligible") or x.get("rights_attested") for x in findings)
+          report["roles"] = dict(Counter(x["role"] for x in findings if x["outcome"]=="supported"))
+          report["diagnostic_sites"] = dict(stages)
+          report["fetch_errors"] = dict(errors)
+          report["domain_outcomes"] = [{"domain":x["domain"],"outcome":x["outcome"],"stages":detail.get(x["domain"],[])} for x in findings]
+          print("DE_IMPRESSUM_CANARY=" + json.dumps(report,sort_keys=True))
+          PY
