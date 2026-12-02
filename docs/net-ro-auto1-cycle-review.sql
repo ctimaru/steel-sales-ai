@@ -44,7 +44,7 @@ GRANT SELECT,INSERT,UPDATE ON private.net_ro_auto1_attempts,private.net_ro_auto1
 
 CREATE FUNCTION public.net_ro_auto1_cycle(p_operation text,p_payload jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=''
-AS $
+AS $$
 <<cycle>>
 DECLARE
   policy private.net_ro_auto1_policy%ROWTYPE;
