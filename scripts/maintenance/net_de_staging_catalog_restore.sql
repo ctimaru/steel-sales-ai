@@ -235,3 +235,7 @@ SELECT id,
 ALTER VIEW private."netfast_public_visible_records" OWNER TO postgres;
 REVOKE ALL ON private."netfast_public_visible_records" FROM PUBLIC, anon, authenticated, service_role;
 
+
+-- Preserve original object and column descriptions.
+COMMENT ON COLUMN private."net_it_seed1_index_sources"."profile_path_pattern" IS E'Optional regex (Python re syntax) matched against path?query of same-site profile links for the two-level harvest; NULL = generic heuristic.';
+COMMENT ON VIEW private."netfast_public_visible_records" IS E'Network Free/Pro published-only policy. No provisional profile is public; source research remains in private.netfast_discovered_records.';
