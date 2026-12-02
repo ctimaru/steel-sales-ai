@@ -1,6 +1,6 @@
 name: STAGING-READY1 Isolated Schema Acceptance
-# Branch-specific AGENTS1.C3 maintenance plan, intentionally never merged into main.
-# No push, pull_request, cron, apply, reset, ledger repair or deploy trigger.
+# Branch-specific selective application of the four migrations validated by run 46904270108.
+# Never merge this operational variant into main. No push, pull_request, cron or deploy trigger.
 on:
   workflow_dispatch:
     inputs:
@@ -9,24 +9,46 @@ on:
         type: string
         required: true
       run_mode:
-        description: "Read-only plan of the four pinned AGENTS1.C3 migrations"
+        description: "Apply ONLY the four canonical staging migrations from run 46904270108"
         type: choice
         required: true
-        default: plan
+        default: apply
         options:
-          - plan
+          - apply
+      maintenance_confirmed:
+        description: "I verified a restorable staging backup and no concurrent staging schema maintenance"
+        type: boolean
+        required: true
+        default: false
+      backup_reference:
+        description: "Timestamp or ID of the verified STAGING backup (not a password or URL)"
+        type: string
+        required: true
 permissions:
   contents: read
 concurrency:
   group: staging-ready1-schema-acceptance
   cancel-in-progress: false
 jobs:
-  plan:
-    name: AGENTS1.C3 selective staging plan ONLY
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'ctimaru/steel-sales-ai' && github.ref == 'refs/heads/ops/agents1-c3-staging-plan-20261202' && inputs.project_ref == 'lwrrrphakpbjhbzljqhn' && inputs.run_mode == 'plan'
+  apply:
+    name: AGENTS1.C3 selective staging APPLY
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'ctimaru/steel-sales-ai' && github.ref == 'refs/heads/ops/agents1-c3-staging-apply-20261202'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Validate explicit owner inputs before credentials
+        env:
+          PROJECT_REF: ${{ inputs.project_ref }}
+          RUN_MODE: ${{ inputs.run_mode }}
+          MAINTENANCE_CONFIRMED: ${{ inputs.maintenance_confirmed }}
+          BACKUP_REFERENCE: ${{ inputs.backup_reference }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PROJECT_REF" = "lwrrrphakpbjhbzljqhn"
+          test "$RUN_MODE" = "apply"
+          test "$MAINTENANCE_CONFIRMED" = "true"
+          test -n "$BACKUP_REFERENCE"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
@@ -34,20 +56,23 @@ jobs:
       - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb
         with:
           version: 2.122.0
-      - name: Verify prerequisites and pinned plan script (no database credentials)
+      - name: Verify prerequisites and pinned apply script without database credentials
         shell: bash
         run: |
           set -euo pipefail
           command -v psql >/dev/null
-          test "$(git hash-object scripts/agents1-c3-staging-plan.py)" = "34ba8de1b73f4ad0619a2c888ccbbc2345f5c95f"
-          python3 -m py_compile scripts/agents1-c3-staging-plan.py
+          test "$(git hash-object scripts/agents1-c3-staging-apply.py)" = "7cf1ba4d90d187f7ede601bcb4364f5b97decfbc"
+          python3 -m py_compile scripts/agents1-c3-staging-apply.py
           for sha in b89c462682a91f5a08846fd6bcdf2d0b7a16caa3 939d3c0828231c230d6f9ee85d1766f41f5c732e 0d19ee45c4c74c69f02fef2d94e380cc949b326c; do
             git cat-file -e "${sha}^{commit}"
           done
-      - name: Plan exactly four canonical migrations, staging only
+      - name: Revalidate plan and apply exactly four migrations to staging only
         env:
           STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          STAGING_APPLY_CONFIRM: ${{ inputs.maintenance_confirmed }}
+          STAGING_APPLY_BACKUP_REF: ${{ inputs.backup_reference }}
+          STAGING_APPLY_PLAN_RUN: "46904270108"
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/agents1-c3-staging-plan.py
+          python3 scripts/agents1-c3-staging-apply.py
