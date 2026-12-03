@@ -134,14 +134,14 @@ def official_organization(html: str, domain: str) -> list[tuple[str, str | None,
             description = node.get("description")
             if isinstance(description, str) and 20 <= len(description) <= 2000:
                 description = fold(description)
-                roles = [role for role, pattern in ROLE_PATTERNS.items() if re.search(pattern, description)]
-                if own_producer_assertion(description,name) and 'producer' not in roles:
-                    roles.append('producer')
-                conflict = len(roles) > 1 or bool(NEGATION.search(description) or _THIRD_PARTY.search(description) or _THIRD_PARTY_EXTRA.search(description))
-                if 'producer' in roles and not own_producer_assertion(description,name):
-                    # Ambiguous manufacturing claim cannot be rescued by a different page.
-                    conflict = True
-                found.append((name, roles[0] if len(roles) == 1 and not conflict else None, conflict))
+                mentions = {role for role, pattern in ROLE_PATTERNS.items() if re.search(pattern, description)}
+                roles = editorial_roles(description,name)
+                # Bare or conflicting role mentions are ambiguity signals only.
+                # They cannot become evidence or be rescued by a different page.
+                conflict = (len(roles) > 1 or bool(mentions - roles)
+                            or bool(NEGATION.search(description) or _THIRD_PARTY.search(description)
+                                    or _THIRD_PARTY_EXTRA.search(description)))
+                found.append((name, next(iter(roles)) if len(roles) == 1 and not conflict else None, conflict))
             else:
                 found.append((name, None, False))
     return found
@@ -219,59 +219,83 @@ def notice_country(lines):
             and any(_NOTICE_HR_NUMBER.search(line) for line in lines)
             and labelled_vat)
 
-_SELF = {
-    "processor_service_provider": r"\bwir\s+(?:sind|bieten|ubernehmen|realisieren|erbringen|fertigen|spezialisieren\s+uns)\b.{0,90}\b(?:stahlbau|metallbau|blechbearbeitung|blechverarbeitung|rohrbiegen|rohrlaser|laserschneiden|stahlverarbeitung|metallbearbeitung|schweissarbeiten|metallverarbeitung)\b",
-    "producer": r"\bwir\s+(?:sind.{0,35}\bhersteller|produzieren|fertigen|herstellen)\b.{0,60}\b(?:stahlrohr\w*|stahlprofil\w*|hohlprofil\w*|stahlblech\w*)",
-    "trader_distributor": r"\bwir\s+(?:sind.{0,40}\b(?:stahlhandel|stahlhandler|stahlhaendler|stahlgrosshandler|rohrhandler|grosshandler)|handeln\s+mit|vertreiben|verkaufen)\b.{0,60}\b(?:stahl\w*|edelstahl\w*|metall\w*|rohr\w*)|\bwir\s+sind.{0,35}\b(?:stahlhandler|stahlhaendler|stahlgrosshandler|rohrhandler|stahlhandel)\b",
-    "end_user": r"\bwir\s+(?:sind.{0,35}\bhersteller|produzieren|fertigen|bauen|entwickeln\s+und\s+fertigen)\b.{0,65}\b(?:maschinen|industrieanlagen|fahrzeuge|anhanger|landmaschinen|nutzfahrzeuge|schienenfahrzeuge)\b",
-}
 _THIRD_PARTY = re.compile(r"\b(?:unser(?:e|en|er|em)?\s+kunden|unsere\s+partner|fur\s+hersteller|zulieferer\s+von|im\s+auftrag\s+von|arbeiten\s+mit)\b",re.I)
-
-
-
-_OWN_SERVICES = re.compile(r"\b(?:unser(?:e|er|es)?\s+(?:leistungsspektrum|leistungen|kernkompetenz(?:en)?|spezialitat(?:en)?|angebot|fertigung|kompetenz(?:en)?)\s+(?:umfasst|umfassen|liegt|liegen|beinhaltet|beinhalten|ist|sind|reicht|reichen)|wir\s+(?:sind\s+spezialisiert\s+auf|haben\s+uns\s+auf|spezialisieren\s+uns\s+auf|konzentrieren\s+uns\s+auf))\b",re.I)
-_PROCESS_VERB = r"(?:schneiden|biegen|schweissen|kanten|stanzen|bearbeiten|verarbeiten|formen|zerspanen|lasern)"
-_OWN_PROCESS = re.compile(
-    r"\bwir\s+" + _PROCESS_VERB + r"\b"
-    r"|\b(?:wir\s+(?:konnen|werden|durfen)|(?:konnen|werden|durfen)\s+wir)\s+[^,;:.!?]{0,80}\b"
-    + _PROCESS_VERB + r"\b",re.I)
-_PROCESS_OTHER_SUBJECT = re.compile(
-    r"\b(?:kunden?|partner(?:n)?|lieferanten?|zulieferer|dienstleister|dritte|andere\s+unternehmen|"
-    r"sie|diese|welche[rns]?|deren|wobei|damit|dass|sodass|wenn|wahrend)\b",re.I)
-_MATERIAL = re.compile(r"\b(?:stahl|edelstahl|metall|blech(?:e|en|teile|bauteile)?|rohr(?:e|en|teile)?|stahlrohr(?:e|en)?|stahlprofil(?:e|en)?)\b",re.I)
-_PROCESS_SERVICE = re.compile(r"\b(?:stahlbau|metallbau|blechbearbeitung|blechverarbeitung|rohrbiegen|rohrlaser(?:schneiden)?|laser(?:schneiden|schweissen)|stahlverarbeitung|metallbearbeitung|schweissarbeiten|metallverarbeitung)\b",re.I)
-_PRIMARY_PRODUCER = re.compile(r"\b(?:hersteller|herstellung|produktion|fertigung)\s+(?:von\s+)?(?:stahlrohr(?:e|en|s)?|stahlprofil(?:e|en|s)?|hohlprofil(?:e|en|s)?|stahlblech(?:e|en|s)?)\b|\b(?:produzieren|fertigen|herstellen)\b.{0,45}\b(?:stahlrohr(?:e|en|s)?|stahlprofil(?:e|en|s)?|hohlprofil(?:e|en|s)?|stahlblech(?:e|en|s)?)\b",re.I)
-_OWN_NAMED_PREDICATE = re.compile(r"^\s*(?:ist|bietet|fertigt|produziert|handelt|vertreibt|verarbeitet|bearbeitet|hat\s+sich|spezialisiert\s+sich)\b",re.I)
 _THIRD_PARTY_EXTRA = re.compile(r"\b(?:herstellern\s+von|produkte\s+(?:der|von)\s+(?:firma|hersteller)|referenzen|kundenreferenz|stellenangebot|bewerbung|ausbildung|stellenanzeige|wir\s+suchen|(?:kunden|partner|lieferanten|zulieferer|dienstleister)\s*,\s*(?:die|welche|der|denen)|(?:kunden|partner|lieferanten)\s+(?:konnen|schneiden|biegen|bearbeiten|verarbeiten))\b",re.I)
 
+# All role evidence uses the same subject-bound grammar, in both structured
+# and editorial channels. An industrial noun elsewhere in a sentence may
+# describe a use case, product destination or another company, not the operator.
+_PROCESS_NOUN = r"(?:stahlbau|metallbau|blechbearbeitung|blechverarbeitung|rohrbiegen|rohrlaser(?:schneiden)?|laser(?:schneiden|schweissen)|stahlverarbeitung|metallbearbeitung|schweissarbeiten|schweisstechnik|metallverarbeitung)"
+_TRADE_NOUN = r"(?:stahlhandel|stahlgrosshandel|rohrhandel|stahlrohrhandel|stahlvertrieb|stahlhaendler|stahlhandler|stahlgrosshandler|rohrhandler|metallgrosshandel|edelstahlhandel|(?:grosshandel|handel|vertrieb|verkauf)\s+(?:mit\s+|von\s+)?(?:stahl|edelstahl|metall)(?:rohr(?:e|en)?|profil(?:e|en)?|blech(?:e|en)?)?)"
+_MATERIAL_NOUN = r"(?:stahl|edelstahl|metall|blech(?:e|en|teile|bauteile)?|rohr(?:e|en|teile)?|(?:stahl|edelstahl)(?:rohr(?:e|en)?|profil(?:e|en)?|blech(?:e|en)?))"
+_MACHINE_NOUN = r"(?:maschinen|industrieanlagen|fahrzeuge|anhanger|landmaschinen|nutzfahrzeuge|schienenfahrzeuge)"
+_PROCESS_PLURAL = r"(?:schneiden|biegen|schweissen|kanten|stanzen|bearbeiten|verarbeiten|formen|zerspanen|lasern)"
+_PROCESS_SINGULAR = r"(?:schneidet|biegt|schweisst|kantet|stanzt|bearbeitet|verarbeitet|formt|zerspant|lasert)"
+_OTHER_SUBJECT = re.compile(
+    r"\b(?:kund(?:e|en)|partner\w*|lieferant\w*|zulieferer\w*|dienstleister\w*|"
+    r"dritte\w*|andere\w*\s+(?:unternehmen|firma)|wobei|damit|dass|sodass|wenn|wahrend|"
+    r"deren|welche\w*|lohnfertig\w*|fremdfertig\w*|auftragsfertig\w*|subunternehm\w*|"
+    r"extern\w*|ausgelager\w*|outsourc\w*|lassen|vergeben|durch)\b",re.I)
+_SERVICE_ITEM = re.compile(r"(?P<processor>"+_PROCESS_NOUN+r")\b|(?P<trader>"+_TRADE_NOUN+r")\b",re.I)
+_LIST_JOIN = re.compile(r"\s*(?:,\s*(?:und\s+)?|\bund\s+|\bsowie\s+)",re.I)
 
-def editorial_roles(paragraph, name):
-    """Only independent, visible, corporate assertions. No concatenated blocks."""
-    roles = set()
-    for sentence in _assertion_sentences(paragraph,name):
-        if not sentence or NEGATION.search(sentence) or _THIRD_PARTY.search(sentence) or _THIRD_PARTY_EXTRA.search(sentence):
-            continue
-        direct = {role for role,pattern in _SELF.items() if re.search(pattern,sentence)}
-        # Producer evidence has a single, subject-bound acceptance path.
-        direct.discard("producer")
-        # A named assertion must start with the actual legal name recovered
-        # from the notice, then an active predicate. Never just a brand word.
-        full_name=fold(name)
-        named=(sentence.startswith(full_name+" ") and
-               bool(_OWN_NAMED_PREDICATE.search(sentence[len(full_name):])))
-        service=bool(_OWN_SERVICES.search(sentence))
-        if named or service:
-            assertion=sentence[len(full_name):] if named else sentence
-            for role,pattern in ROLE_PATTERNS.items():
-                if role!="producer" and re.search(pattern,assertion):
-                    direct.add(role)
-        if _OWN_PROCESS.search(sentence) and _MATERIAL.search(sentence) and not _PROCESS_OTHER_SUBJECT.search(sentence):
-            direct.add("processor_service_provider")
-        if own_producer_assertion(sentence,name):
-            direct.add("producer")
-        roles.update(direct)
+
+def _service_list(text):
+    """Recognize only immediate coordinated objects, never scan a purpose phrase."""
+    roles=set()
+    remainder=text
+    while True:
+        match=_SERVICE_ITEM.match(remainder)
+        if not match:
+            break
+        roles.add("processor_service_provider" if match.lastgroup=="processor" else "trader_distributor")
+        remainder=remainder[match.end():]
+        join=_LIST_JOIN.match(remainder)
+        if not join:
+            break
+        remainder=remainder[join.end():]
     return roles
 
+
+def editorial_roles(paragraph,name):
+    """Explicit activity of the legal operator, shared by JSON-LD and visible prose."""
+    roles=set()
+    named=r"(?:unser\s+unternehmen|(?:die\s+)?"+re.escape(fold(name))+r")"
+    for sentence in _assertion_sentences(paragraph,name):
+        if (not sentence or NEGATION.search(sentence) or _THIRD_PARTY.search(sentence)
+                or _THIRD_PARTY_EXTRA.search(sentence) or _OTHER_SUBJECT.search(sentence)):
+            continue
+        if own_producer_assertion(sentence,name):
+            roles.add("producer")
+        # Strip only a recognized subject + service predicate. Parse the
+        # objects directly attached to it (never a later subordinate clause).
+        prefixes=(
+            r"^wir\s+(?:bieten|betreiben|ubernehmen|realisieren|erbringen)\s+",
+            r"^"+named+r"\s+(?:bietet|betreibt|ubernimmt|realisiert|erbringt)\s+",
+            r"^unser(?:e|es)?\s+(?:leistungsspektrum|leistungen|kernkompetenz(?:en)?|angebot|kompetenz(?:en)?)\s+(?:umfasst|umfassen|beinhaltet|beinhalten)\s+",
+            r"^wir\s+(?:sind\s+spezialisiert\s+auf|spezialisieren\s+uns\s+auf|konzentrieren\s+uns\s+auf)\s+",
+            r"^(?:wir\s+sind|"+named+r"\s+ist)\s+auf\s+",
+            r"^(?:wir\s+sind|"+named+r"\s+ist)\s+(?:(?:ein|der)\s+)?",
+        )
+        for prefix in prefixes:
+            match=re.match(prefix,sentence,re.I)
+            if match:
+                roles.update(_service_list(sentence[match.end():]))
+        if (re.match(r"^wir\s+(?:handeln\s+mit|vertreiben|verkaufen)\s+"+_MATERIAL_NOUN+r"\b",sentence)
+                or re.match(r"^"+named+r"\s+(?:handelt\s+mit|vertreibt|verkauft)\s+"+_MATERIAL_NOUN+r"\b",sentence)):
+            roles.add("trader_distributor")
+        if (re.match(r"^wir\s+"+_PROCESS_PLURAL+r"(?:\s+und\s+"+_PROCESS_PLURAL+r")?\s+"+_MATERIAL_NOUN+r"\b",sentence)
+                or re.match(r"^"+named+r"\s+"+_PROCESS_SINGULAR+r"(?:\s+und\s+"+_PROCESS_SINGULAR+r")?\s+"+_MATERIAL_NOUN+r"\b",sentence)
+                or re.match(r"^(?:hier\s+konnen\s+wir|wir\s+konnen)\s+in\s+"+_MATERIAL_NOUN+
+                            r"(?:\s+und\s+"+_MATERIAL_NOUN+r")?\s+(?:jede\s+kontur\s+)?"+_PROCESS_PLURAL+r"\b",sentence)):
+            roles.add("processor_service_provider")
+        # Manufacturing the end product is different from providing steel
+        # intended for its manufacture, or merely offering outsourced products.
+        if (re.match(r"^wir\s+(?:produzieren|fertigen|bauen|entwickeln\s+und\s+fertigen)\s+(?:eigene\s+)?"+_MACHINE_NOUN+r"\b",sentence)
+                or re.match(r"^"+named+r"\s+(?:produziert|fertigt|baut|entwickelt\s+und\s+fertigt)\s+(?:eigene\s+)?"+_MACHINE_NOUN+r"\b",sentence)
+                or re.match(r"^(?:wir\s+sind|"+named+r"\s+ist)\s+(?:(?:ein|der)\s+)?hersteller\s+(?:von\s+)?"+_MACHINE_NOUN+r"\b",sentence)):
+            roles.add("end_user")
+    return roles
 
 
 # Third-party quotations are not the operator's assertions. The shared

@@ -156,7 +156,7 @@ DOMESTIC_NOTICE=NOTICE.replace("<br>Deutschland","").replace(
     ("processor_service_provider","Muster Metall GmbH bietet Metallbearbeitung für die Industrie."),
     ("producer","Wir stellen Stahlrohre her."),
     ("trader_distributor","Unser Leistungsspektrum umfasst Stahlhandel und Rohrhandel."),
-    ("end_user","Unser Angebot umfasst die Herstellung von Landmaschinen."),
+    ("end_user","Unser Unternehmen fertigt Landmaschinen."),
 ])
 def test_corroborated_domestic_notice_and_editorial_assertions(role,prose):
     result=de.analyze([(HOME,"<main><p>"+prose+"</p></main>"),(IMPRINT,DOMESTIC_NOTICE)],DOMAIN,set())
@@ -368,3 +368,46 @@ def test_review_supplier_cannot_become_producer_even_with_valid_operator_notice(
     result=de.analyze([(HOME,page(node)+"<p>Wir produzieren Stahlrohre für industrielle Anwendungen.</p>"),
                        (IMPRINT,NOTICE)],DOMAIN,set())
     assert result=={"outcome":"insufficient_evidence"}
+
+
+# All four roles must bind the predicate/object to the actual legal operator.
+@pytest.mark.parametrize("prose",[
+    "Wir liefern Stahl für die Herstellung von Maschinen.",
+    "Wir liefern Stahl für die Blechbearbeitung.",
+    "Wir bieten Material für den Metallbau an.",
+    "Unser Unternehmen liefert Rohstoffe für die Fertigung von Landmaschinen.",
+    "Muster Metall GmbH liefert Stahl für die Herstellung von Industrieanlagen.",
+    "Unser Angebot umfasst Produkte für den Stahlhandel.",
+    "Unser Angebot umfasst Material für die Herstellung von Fahrzeugen.",
+    "Wir bieten die Herstellung von Landmaschinen durch einen Lohnfertiger an.",
+    "Wir sind Zulieferer für Hersteller von Maschinen.",
+    "Wir beraten Firmen im Bereich Stahlhandel.",
+    "Wir verkaufen Software für die Blechbearbeitung.",
+    "Eine andere Firma produziert Maschinen für die Industrie.",
+    "Wir liefern Stahl, den unsere Kunden schneiden und biegen.",
+])
+def test_review_role_mentions_are_not_operator_activity(prose):
+    assert de.analyze([(HOME,page(org(name="Muster Metall GmbH",description=prose)))],
+                      DOMAIN,set())=={"outcome":"insufficient_evidence"}
+    assert de.analyze([(HOME,"<p>"+prose+"</p>"),(IMPRINT,NOTICE)],
+                      DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+@pytest.mark.parametrize("role,prose",[
+    ("processor_service_provider","Wir bieten Metallbau und Blechbearbeitung für die Industrie."),
+    ("processor_service_provider","Muster Metall GmbH verarbeitet Stahl."),
+    ("processor_service_provider","Hier können wir in Stahl und Edelstahl jede Kontur schneiden."),
+    ("trader_distributor","Wir handeln mit Stahlrohren und Stahlprofilen."),
+    ("trader_distributor","Unser Unternehmen ist auf Stahlhandel und Großhandel mit Stahl spezialisiert."),
+    ("trader_distributor","Muster Metall GmbH vertreibt Stahlrohre."),
+    ("end_user","Unser Unternehmen fertigt Maschinen für die Industrie."),
+    ("end_user","Muster Metall GmbH produziert Landmaschinen."),
+    ("producer","Wir produzieren Stahlrohre für industrielle Anwendungen."),
+])
+def test_review_shared_subject_grammar_accepts_real_activity(role,prose):
+    for pages in ([(HOME,page(org(name="Muster Metall GmbH",description=prose)))],
+                  [(HOME,"<p>"+prose+"</p>"),(IMPRINT,NOTICE)]):
+        result=de.analyze(pages,DOMAIN,set())
+        assert result["outcome"]=="supported" and result["role"]==role
+        assert result["publication_eligible"] is False
+        assert result["rights_attested"] is False
