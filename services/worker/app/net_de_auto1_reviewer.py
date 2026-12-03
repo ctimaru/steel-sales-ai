@@ -273,6 +273,41 @@ def editorial_roles(paragraph, name):
     return roles
 
 
+
+# Third-party quotations are not the operator's assertions. The shared
+# editorial parser keeps DOM provenance but also accepts paragraphs inside
+# blockquotes. Apply a DE-specific exclusion without changing other crawlers.
+_QUOTE_TAGS = {"blockquote","q","cite"}
+_QUOTE_CONTEXT = re.compile(
+    r"testimonial|kundenstimm|kundenmeinung|kundenbewertung|rezension|erfahrungsbericht|"
+    r"(?:^|[^a-z0-9])(?:quotes?|quotation|zitate?|reviews?|reviewbody|"
+    r"customer[-_ ]?stor(?:y|ies)|customer[-_ ]?feedback|doc[-_ ]?pullquote|"
+    r"doc[-_ ]?epigraph)(?:$|[^a-z0-9])",re.I)
+
+
+def quoted_context(tag, attrs):
+    if tag.lower() in _QUOTE_TAGS:
+        return True
+    context = " ".join((value or "") for key,value in attrs
+                       if key.lower() in {"class","id","role","aria-label","itemprop",
+                                          "itemtype","data-widget_type","data-component"})
+    return bool(_QUOTE_CONTEXT.search(fold(context)))
+
+
+class _DEOfficialContentEvidenceParser(_OfficialContentEvidenceParser):
+    """Exclude quote subtrees and reject parent blocks that mix own/quoted text."""
+
+    def handle_starttag(self, tag, attrs):
+        if quoted_context(tag,attrs):
+            # Inherited parser propagates hidden state to every descendant.
+            # Discard captures spanning the quote; don't concatenate the
+            # surrounding fragments into an invented first-person claim.
+            for capture in self._captures:
+                capture["interactive_child"] = True
+            attrs = [*attrs,("hidden","")]
+        super().handle_starttag(tag,attrs)
+
+
 class _NoticeLines(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -291,7 +326,7 @@ class _NoticeLines(HTMLParser):
         props = dict(attrs)
         parent_blocked = bool(self.stack and self.stack[-1][1])
         chrome = " ".join((props.get("class") or "",props.get("id") or ""))
-        blocked = (parent_blocked or tag in _NOTICE_SKIP or bool(_NOTICE_CHROME.search(chrome))
+        blocked = (parent_blocked or quoted_context(tag,attrs) or tag in _NOTICE_SKIP or bool(_NOTICE_CHROME.search(chrome))
                    or "hidden" in props or props.get("aria-hidden")=="true"
                    or bool(re.search(r"display\s*:\s*none\b",(props.get("style") or ""),re.I)))
         if tag in _NOTICE_BLOCKS or tag=="br" or (blocked and not parent_blocked):
@@ -418,7 +453,7 @@ def analyze(pages,domain,terms_urls):
                 identities.setdefault(fold(name),name)
                 notice_url=url
         elif not TERMS.search(path):
-            editorial=_OfficialContentEvidenceParser()
+            editorial=_DEOfficialContentEvidenceParser()
             editorial.feed(html)
             editorial.close()
             activity_blocks.extend((url,paragraph) for paragraph in editorial.blocks)

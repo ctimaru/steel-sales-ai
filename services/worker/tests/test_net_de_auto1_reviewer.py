@@ -312,3 +312,59 @@ def test_review_producer_exact_legal_name_with_abbreviation():
 def test_review_offered_or_outsourced_manufacture_is_not_own_production(prose):
     assert de.analyze([(HOME,page(org(name="Muster Metall GmbH",description=prose)))],DOMAIN,set())=={"outcome":"insufficient_evidence"}
     assert de.analyze([(HOME,"<p>"+prose+"</p>"),(IMPRINT,NOTICE)],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+# Independent review: quote/testimonial text cannot become the site's own
+# industrial role even with a valid operator Impressum.
+@pytest.mark.parametrize("wrapper",[
+    "<blockquote><p>{claim}</p></blockquote>",
+    "<article><blockquote><div><p>{claim}</p></div></blockquote></article>",
+    "<div class='elementor-widget-testimonial'><p>{claim}</p></div>",
+    "<section id='kundenstimmen'><p>{claim}</p></section>",
+    "<article itemtype='https://schema.org/Review'><p>{claim}</p></article>",
+    "<div data-widget_type='testimonial.default'><p>{claim}</p></div>",
+    "<p><q>{claim}</q></p>",
+    "<div class='wp-block-quote'><p>{claim}</p></div>",
+])
+def test_review_quote_subtrees_never_supply_operator_role(wrapper):
+    claim="Wir produzieren Stahlrohre für industrielle Anwendungen."
+    result=de.analyze([(HOME,wrapper.format(claim=claim)),(IMPRINT,NOTICE)],DOMAIN,set())
+    assert result=={"outcome":"insufficient_evidence"}
+
+
+@pytest.mark.parametrize("claim",[
+    "Wir bieten Metallbau und Blechbearbeitung für die Industrie.",
+    "Unser Leistungsspektrum umfasst Stahlhandel und Rohrhandel.",
+    "Wir produzieren Maschinen für die Industrie.",
+])
+def test_review_quote_filter_applies_to_all_roles(claim):
+    html="<section class='customer-review'><p>"+claim+"</p></section>"
+    assert de.analyze([(HOME,html),(IMPRINT,NOTICE)],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+def test_review_quoted_producer_does_not_override_real_operator_processor():
+    html=("<main><p>Wir bieten Metallbau und Blechbearbeitung für die Industrie.</p>"
+          "<blockquote><p>Wir produzieren Stahlrohre für industrielle Anwendungen.</p></blockquote>"
+          "</main>")
+    result=de.analyze([(HOME,html),(IMPRINT,NOTICE)],DOMAIN,set())
+    assert result["outcome"]=="supported" and result["role"]=="processor_service_provider"
+    assert result["publication_eligible"] is False
+
+
+def test_review_quote_cannot_stitch_fragments_into_own_manufacturing_statement():
+    html="<p>Wir produzieren <q>unser Kunde berichtet</q> Stahlrohre für industrielle Anwendungen.</p>"
+    assert de.analyze([(HOME,html),(IMPRINT,NOTICE)],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+def test_review_quoted_legal_notice_is_not_operator_identity():
+    assert de.analyze([(HOME,"<p>Wir bieten Metallbau und Blechbearbeitung für die Industrie.</p>"),
+                       (IMPRINT,"<blockquote>"+NOTICE+"</blockquote>")],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+def test_review_supplier_cannot_become_producer_even_with_valid_operator_notice():
+    description="Unser Lieferant ist Hersteller von Stahlrohren."
+    node=org(name="Muster Metall GmbH",description=description)
+    assert de.official_organization(page(node),DOMAIN)==[("Muster Metall GmbH",None,True)]
+    result=de.analyze([(HOME,page(node)+"<p>Wir produzieren Stahlrohre für industrielle Anwendungen.</p>"),
+                       (IMPRINT,NOTICE)],DOMAIN,set())
+    assert result=={"outcome":"insufficient_evidence"}
