@@ -661,3 +661,74 @@ def test_quality_real_navigation_mock_keeps_four_page_budget_and_firstparty_chec
     assert trace["notice_reached"] is True
     assert trace["reason"]=="supported_editorial"
     assert trace["fetch_errors"]=={}
+
+
+# Document-layout examples inspired by actual first-party notices. Synthetic
+# companies and identifiers only: no personal or taxpayer data copied.
+DDG_NOTICE=NOTICE.replace("<h1>Impressum</h1>",
+    "<h1>Impressum</h1><h2>Angaben gemäß § 5 DDG:</h2>").replace(
+    "<br>Deutschland","").replace("Handelsregister: HRB 12345",
+    "Handelsregister: HRB 12345 Musterstadt<br>UST-ID: DE 123 456 789")
+INLINE_NOTICE=DOMESTIC_NOTICE.replace("Musterstraße 10<br>12345 Musterstadt",
+                                       "Musterstraße 10 · 12345 Musterstadt")
+
+
+@pytest.mark.parametrize("notice",[
+    INLINE_NOTICE,
+    INLINE_NOTICE.replace(" · ",", "),
+    INLINE_NOTICE.replace(" · ","; "),
+    INLINE_NOTICE.replace("<h1>Impressum</h1>","<h1>Imprint</h1>"),
+    "<html><head><title>Metallunternehmen | Impressum</title></head><body>"+
+        INLINE_NOTICE.replace("<h1>Impressum</h1>","")+"</body></html>",
+    "<html><head><title>| Impressum</title></head><body>"+
+        INLINE_NOTICE.replace("<h1>Impressum</h1>","")+"</body></html>",
+    DDG_NOTICE,
+    DDG_NOTICE.replace("Angaben gemäß","Angaben nach"),
+    NOTICE.replace("Musterstraße 10<br>12345 Musterstadt<br>Deutschland",
+                   "Musterstraße 10, 12345 Musterstadt, Deutschland"),
+])
+def test_quality_notice_explicit_document_layouts(notice):
+    assert de.inspect_notice(notice)==({"Muster Metall GmbH"},True)
+    finding=de.analyze([(HOME,"<main><p>Wir bieten Metallbau und Blechbearbeitung für die Industrie.</p></main>"),
+                        (IMPRINT,notice)],DOMAIN,set())
+    assert finding["outcome"]=="supported"
+    assert finding["rights_attested"] is finding["publication_eligible"] is False
+
+
+@pytest.mark.parametrize("notice",[
+    DDG_NOTICE.replace("Angaben gemäß § 5 DDG:","Angaben gemäß § 5:"),
+    DDG_NOTICE.replace("Angaben gemäß § 5 DDG:","")+
+        "<p>Angaben gemäß § 5 DDG:</p>",
+    DDG_NOTICE.replace("UST-ID: DE 123 456 789","UST-ID: AT 123 456 789"),
+    DDG_NOTICE.replace("Handelsregister: HRB 12345 Musterstadt","Referenz: HRB 12345 Musterstadt"),
+    DDG_NOTICE.replace("Handelsregister: HRB 12345 Musterstadt","Handelsregister: Eintrag"),
+    DDG_NOTICE+"<p>Österreich</p>",
+    DDG_NOTICE+"<p>Andere Metall GmbH</p>",
+    DDG_NOTICE.replace("Muster Metall GmbH","Andere Metall e.K."),
+    INLINE_NOTICE.replace("Musterstraße 10 · 12345 Musterstadt",
+                          "Musterstraße 10 · 12345 Musterstadt · Österreich"),
+    INLINE_NOTICE.replace("Musterstraße 10 · 12345 Musterstadt",
+                          "Musterstraße 10 · AT-12345 Musterstadt"),
+    INLINE_NOTICE.replace("Musterstraße 10 · 12345 Musterstadt",
+                          "Musterstraße 10 12345 Musterstadt"),
+    "<html><head><title>Unsere Hinweise zum Impressum und Datenschutz</title></head><body>"+
+        INLINE_NOTICE.replace("<h1>Impressum</h1>","")+"</body></html>",
+    "<html><head><title>Impressum</title><title>Über uns</title></head><body>"+
+        INLINE_NOTICE.replace("<h1>Impressum</h1>","")+"</body></html>",
+    "<main><title>Impressum</title>"+INLINE_NOTICE.replace("<h1>Impressum</h1>","")+"</main>",
+    "<html><head><title>Impressum</title></head><body>"+
+        INLINE_NOTICE.replace("<h1>Impressum</h1>","").replace("Muster Metall GmbH","Andere Metall GbR")+"</body></html>",
+])
+def test_quality_notice_never_accepts_incomplete_or_conflicting_layouts(notice):
+    assert de.analyze([(HOME,"<p>Wir bieten Metallbau an.</p>"),(IMPRINT,notice)],
+                      DOMAIN,set())=={"outcome":"insufficient_evidence"}
+    assert de.analyze([(HOME,page(org(name="Muster Metall GmbH"))),(IMPRINT,notice)],
+                      DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+def test_quality_title_does_not_replace_role_or_country_evidence():
+    notice="<html><head><title>Impressum</title></head><body>"+NOTICE.replace(
+        "<h1>Impressum</h1>","").replace("<br>Deutschland","")+"</body></html>"
+    assert de.inspect_notice(notice)==(set(),True)
+    assert de.analyze([(HOME,"<p>Metallbau Blechbearbeitung</p>"),(IMPRINT,INLINE_NOTICE)],
+                      DOMAIN,set())=={"outcome":"insufficient_evidence"}

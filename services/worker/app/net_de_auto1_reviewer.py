@@ -279,7 +279,7 @@ def analyze_structured(pages: list[tuple[str, str]], domain: str, terms_urls: se
 
 # Fallback: an explicit legal notice, and independently source-backed,
 # first-person industrial prose. No footer/menu/keyword-only classification.
-_NOTICE_SKIP = {"nav","header","footer","aside","script","style","noscript","svg","template","form","a","button"}
+_NOTICE_SKIP = {"head","title","nav","header","footer","aside","script","style","noscript","svg","template","form","a","button"}
 _NOTICE_BLOCKS = {"p","div","section","article","address","li","td","tr","h1","h2","h3","h4","h5","h6"}
 _NOTICE_VOID = {"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
 _NOTICE_CHROME = re.compile(r"(?:^|[-_ ])(?:menu|nav|footer|header|cookie|modal|sidebar|popup)(?:$|[-_ ])",re.I)
@@ -298,7 +298,17 @@ _NOTICE_VAT_LABEL = re.compile(r"(?:umsatzsteuer(?:[- ]identifikationsnummer|[- 
 _NOTICE_VAT_DE = re.compile(r"\bde\s*(?:\d\s*){9}(?!\d)",re.I)
 _NOTICE_FOREIGN = re.compile(r"^(?:osterreich|austria|schweiz|switzerland|suisse|liechtenstein|luxemburg|luxembourg|frankreich|france|italien|italy|polen|poland|niederlande|netherlands|belgien|belgium|tschechien|czechia|danemark|denmark|grossbritannien|united kingdom|romania|rumanien|(?:at|a|ch|fl|li|lu|fr|f|it|i|pl|nl|be|b|cz|dk|gb|uk|ro)\s*[-–]\s*\d{4,6}\s+.+)$",re.I)
 
-def notice_country(lines):
+# An explicit operator heading under the German DDG is an alternative
+# national corroborator, not proof by itself. Retain the labelled DE VAT,
+# full address, unique legal operator and labelled HR number requirements.
+# Official basis: https://www.gesetze-im-internet.de/ddg/__5.html
+_NOTICE_DDG_HEADING = re.compile(
+    r"^(?:angaben\s+gemass|angaben\s+nach)\s+§\s*5\s+ddg\s*:?\s*$",re.I)
+_NOTICE_LABELLED_HR = re.compile(
+    r"^handelsregister\s*:\s*hr[ab]\s*[-:]?\s*\d(?:[\d ]{0,14}\d)?(?:\s+[a-z][a-z .'-]{1,65})?\s*$",re.I)
+
+
+def notice_country(lines, *, ddg_operator_heading=False):
     if any(_NOTICE_FOREIGN.fullmatch(line) for line in lines):
         return False
     if any(_NOTICE_COUNTRY.fullmatch(line) for line in lines):
@@ -308,9 +318,12 @@ def notice_country(lines):
     labelled_vat = any(_NOTICE_VAT_LABEL.search(line) and
                        _NOTICE_VAT_DE.search(" ".join(lines[i:i+3]))
                        for i,line in enumerate(lines))
+    standard_register = (any(_NOTICE_COURT.search(line) for line in lines)
+                         and any(_NOTICE_HR_NUMBER.search(line) for line in lines))
+    labelled_ddg_register = (ddg_operator_heading
+                             and any(_NOTICE_LABELLED_HR.fullmatch(line) for line in lines))
     return (any(_NOTICE_POSTAL.fullmatch(line) for line in lines)
-            and any(_NOTICE_COURT.search(line) for line in lines)
-            and any(_NOTICE_HR_NUMBER.search(line) for line in lines)
+            and (standard_register or labelled_ddg_register)
             and labelled_vat)
 
 _THIRD_PARTY = re.compile(r"\b(?:unser(?:e|en|er|em)?\s+kunden|unsere\s+partner|fur\s+hersteller|zulieferer\s+von|im\s+auftrag\s+von|arbeiten\s+mit)\b",re.I)
@@ -441,6 +454,10 @@ class _NoticeLines(HTMLParser):
         self.stack = []
         self.parts = []
         self.lines = []
+        self.title_parts = []
+        self.title_count = 0
+        self.title_active = False
+        self.title_invalid = False
 
     def flush(self):
         value = " ".join(" ".join(self.parts).split())
@@ -451,6 +468,13 @@ class _NoticeLines(HTMLParser):
     def handle_starttag(self, tag, attrs):
         tag = tag.lower()
         props = dict(attrs)
+        # A document title in the real head is metadata, not visible
+        # operator text. Never accept a title embedded in body/quotes.
+        if tag=="title" and self.stack and self.stack[-1][0]=="head":
+            self.title_count+=1
+            self.title_active=True
+        elif self.title_active:
+            self.title_invalid=True
         parent_blocked = bool(self.stack and self.stack[-1][1])
         chrome = " ".join((props.get("class") or "",props.get("id") or ""))
         blocked = (parent_blocked or quoted_context(tag,attrs) or tag in _NOTICE_SKIP or bool(_NOTICE_CHROME.search(chrome))
@@ -467,6 +491,8 @@ class _NoticeLines(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self,tag):
+        if tag in ("title","head"):
+            self.title_active=False
         if tag in _NOTICE_BLOCKS:
             self.flush()
         for i in range(len(self.stack)-1,-1,-1):
@@ -475,8 +501,23 @@ class _NoticeLines(HTMLParser):
                 break
 
     def handle_data(self,data):
+        if self.title_active:
+            if sum(map(len,self.title_parts))+len(data)<=300:
+                self.title_parts.append(data)
+            else:
+                self.title_invalid=True
         if self.stack and not self.stack[-1][1] and sum(map(len,self.parts))<500:
             self.parts.append(data)
+
+    def has_legal_title(self):
+        if self.title_count!=1 or self.title_active or self.title_invalid:
+            return False
+        title=fold(" ".join("".join(self.title_parts).split()))
+        # Match a complete title segment only (e.g. "Company | Impressum").
+        # A sentence about legal notices is not an Impressum title.
+        segments=re.split(r"\s*[|·]\s*|\s+[–—-]\s+",title)
+        return bool(segments and (segments[0] in NOTICE_HEADINGS
+                                   or segments[-1] in NOTICE_HEADINGS))
 
 
 # Names outside the notice operator's address are never identity evidence.
@@ -496,10 +537,35 @@ _NOTICE_STREET = re.compile(
     r"^[a-z][a-z0-9 ./'-]{1,90}\s+\d{1,5}[a-z]?(?:\s*[-/]\s*\d{1,5}[a-z]?)?$",re.I)
 
 
+NOTICE_HEADINGS = frozenset({"impressum","imprint","anbieterkennzeichnung"})
+
+
+def notice_address_lines(lines):
+    """Recover an explicitly delimited street + postal locality on one line.
+
+    Keep original text unless ALL components match a complete address shape.
+    A foreign-country suffix remains visible as a separate negative signal.
+    Never split legal names, registry prose or arbitrary space-separated text.
+    """
+    result=[]
+    for line in lines:
+        parts=[x.strip() for x in re.split(r"\s*[,·;]\s*",line)]
+        if (len(parts) in (2,3) and _NOTICE_STREET.fullmatch(fold(parts[0]))
+                and not _NOTICE_NON_NAME.search(fold(parts[0]))
+                and _NOTICE_POSTAL.fullmatch(fold(parts[1]))
+                and (len(parts)==2 or _NOTICE_COUNTRY.fullmatch(fold(parts[2]))
+                     or _NOTICE_FOREIGN.fullmatch(fold(parts[2])))):
+            result.extend(parts)
+        else:
+            result.append(line)
+    return result
+
+
 def _notice_operator(lines):
     """Validate a complete operator block without discarding any entity."""
+    lines=notice_address_lines(lines)
     normalized=[fold(x) for x in lines]
-    if not any(_NOTICE_REGISTER.search(x) for x in normalized) or not notice_country(normalized):
+    if not any(_NOTICE_REGISTER.search(x) for x in normalized):
         return set()
     postal=next((i for i,x in enumerate(normalized) if _NOTICE_POSTAL.fullmatch(x)),None)
     if postal is None:
@@ -519,6 +585,11 @@ def _notice_operator(lines):
     for i,name in next(iter(candidates.values())):
         if (not LEGAL.search(fold(name)) or BAD_NAME.search(name)
                 or _NOTICE_NON_NAME.search(fold(name)) or not 1<=postal-i<=4):
+            continue
+        # The alternative legal heading must directly introduce THIS operator,
+        # not occur later in a disclaimer or third-party section.
+        ddg_heading=bool(i>0 and _NOTICE_DDG_HEADING.fullmatch(normalized[i-1]))
+        if not notice_country(normalized,ddg_operator_heading=ddg_heading):
             continue
         between=normalized[i+1:postal]
         if (between and _NOTICE_STREET.fullmatch(between[-1])
@@ -540,13 +611,13 @@ def inspect_notice(html):
     parser.flush()
     folded=[fold(x) for x in parser.lines]
     headings=[i for i,x in enumerate(folded)
-              if re.fullmatch(r"(?:impressum|anbieterkennzeichnung)(?:\s*[:.]?)",x)]
+              if x.rstrip(":. ").strip() in NOTICE_HEADINGS]
     start=headings[0]+1 if headings else 0
     lines=parser.lines[start:]
     normalized=folded[start:]
     generic=re.compile(r"(?:impressum|imprint|anbieterkennzeichnung|kontakt|kontaktinformationen|contact|contact information|anschrift|adresse|angaben)(?:\s*[:.]?)",re.I)
     substantive=any(not generic.fullmatch(x) for x in normalized)
-    if not headings or not substantive:
+    if not substantive or (not headings and not parser.has_legal_title()):
         return set(),substantive
     # A full heading before a verified operator is not a trusted boundary:
     # do not accidentally select a later vendor as the operator.
