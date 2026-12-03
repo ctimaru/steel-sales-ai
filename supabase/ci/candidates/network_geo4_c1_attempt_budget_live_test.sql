@@ -9,10 +9,7 @@ INSERT INTO private.net_geo3b_contact_research(company_id,attempt_count,status,c
 SELECT id,2,'no_evidence',clock_timestamp()
 FROM public.network_companies WHERE website_domain='geo4-fixture-4.example.test';
 
-BEGIN;
-SET LOCAL sss.geo4_candidate_only='local-review';
-\ir network_geo4_c1_attempt_budget.sql
-COMMIT;
+\ir ../../migrations/20261203124402_net_geo4_c1_attempt_budget.sql
 
 DO $check$
 DECLARE v_day date:=(clock_timestamp() AT TIME ZONE 'Europe/Rome')::date;

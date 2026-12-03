@@ -13,6 +13,19 @@ os.environ["PGPASSWORD"] = "postgres"
 ARGS = ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
         "-p", "5432", "-U", "postgres", "-d", "geo4_ci", "-qAt"]
 SOURCE = ROOT / "supabase/migrations/20261201152225_net_geo3b_claim_lease_recovery.sql"
+MIGRATION = ROOT / "supabase/migrations/20261203124402_net_geo4_c1_attempt_budget.sql"
+
+# Reject drift between the rollback-tested SQL and the exact migration applied
+# by the committed synthetic acceptance below. Only the local-only marker
+# and explicit transaction wrapper may differ.
+candidate = (CAND / "network_geo4_c1_attempt_budget.sql").read_text()
+marker = (" IF current_setting('sss.geo4_candidate_only',true) IS DISTINCT FROM 'local-review'\n"
+          " THEN RAISE EXCEPTION 'GEO4.C1 requires an explicit local rollback review'; END IF;\n")
+body = candidate[candidate.index("DO $geo4_guard$"):].replace(marker, "")
+migration = MIGRATION.read_text()
+assert marker in candidate
+assert migration[migration.index("DO $geo4_guard$"):migration.rindex("COMMIT;")].strip() == body.strip()
+
 
 def sql(statement):
     return subprocess.check_output(ARGS, input=statement, text=True, timeout=30)
@@ -30,6 +43,18 @@ assert start < end
 file(CAND / "network_geo4_c1_fixture.sql")
 sql(original[start:end])
 file(CAND / "network_geo4_c1_attempt_budget_test.sql")
+
+# The actual migration must reject a fresh leased synthetic company and
+# roll back completely. This is separate from the historical cutover test.
+sql("""INSERT INTO private.net_geo3b_contact_research(company_id,attempt_count,status,claimed_at)
+SELECT id,1,'claimed',clock_timestamp() FROM public.network_companies
+WHERE website_domain='geo4-fixture-1.example.test';""")
+guard = subprocess.run(ARGS + ["-f", str(MIGRATION)], text=True,
+                       capture_output=True, timeout=60)
+assert guard.returncode != 0 and "drain fresh geographic leases" in guard.stderr
+assert sql("SELECT to_regclass('private.net_geo4_claim_attempts') IS NULL;").strip() == "t"
+assert sql("SELECT daily_claim_cap FROM private.net_geo3b_backfill_policy WHERE singleton;").strip() == "360"
+sql("DELETE FROM private.net_geo3b_contact_research WHERE status='claimed';")
 file(CAND / "network_geo4_c1_attempt_budget_live_test.sql")
 
 # Each process opens a distinct real database transaction. Hold the first lock

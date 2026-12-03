@@ -26,6 +26,9 @@ BEGIN
  IF EXISTS (SELECT 1 FROM private.net_geo3b_contact_research
             WHERE claimed_at>clock_timestamp())
  THEN RAISE EXCEPTION 'GEO4.C1: future claim timestamps require reconciliation'; END IF;
+ IF EXISTS (SELECT 1 FROM private.net_geo3b_contact_research
+            WHERE status='claimed' AND claimed_at>=clock_timestamp()-interval '2 hours')
+ THEN RAISE EXCEPTION 'GEO4.C1: drain fresh geographic leases before cutover'; END IF;
 END
 $geo4_guard$;
 
@@ -54,7 +57,7 @@ SELECT claim_token,company_id,claimed_at,(claimed_at AT TIME ZONE 'Europe/Rome')
        greatest(1,attempt_count),true
 FROM private.net_geo3b_contact_research
 WHERE (claimed_at AT TIME ZONE 'Europe/Rome')::date
-      =(clock_timestamp() AT TIME ZONE 'Europe/Rome')::date;
+      =(statement_timestamp() AT TIME ZONE 'Europe/Rome')::date;
 
 -- Change only the permitted maximum, not the live policy row.
 ALTER TABLE private.net_geo3b_backfill_policy
