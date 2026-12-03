@@ -44,3 +44,20 @@ jobs:
           set -euo pipefail
           command -v psql
           python3 supabase/ci/candidates/run_network_geo4_c1_acceptance.py
+
+      - name: Install pinned Supabase CLI for migration version allocation
+        if: ${{ success() && hashFiles('supabase/migrations/*_net_geo4_c1_attempt_budget.sql') == '' }}
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.118.0
+      - name: Allocate migration filename in disposable checkout
+        if: ${{ success() && hashFiles('supabase/migrations/*_net_geo4_c1_attempt_budget.sql') == '' }}
+        run: |
+          set -euo pipefail
+          supabase --version
+          supabase migration new --help
+          supabase migration new net_geo4_c1_attempt_budget
+          versioned=$(find supabase/migrations -maxdepth 1 -type f -name '*_net_geo4_c1_attempt_budget.sql')
+          test -n "$versioned"
+          echo "GEO4_CLI_ALLOCATED=$versioned"
+          rm -- "$versioned"
