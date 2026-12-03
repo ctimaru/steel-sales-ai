@@ -539,6 +539,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
       detail: [line.standard_code, line.grade_code, line.finish_code,
         formatNumber(line.quantity, 2) + " " + (line.quantity_mode === "bars" ? "barre" : line.quantity_mode === "meters" ? "m" : "t")].filter(Boolean).join(" · "),
     })),
+    materialBasisLines: lineRows.map(line=>({id:line.id,lineTonnes:line.line_tonnes,weightKgM:line.weight_kg_m})),
     requestedService: query?.lavorazioni,
     servicePreview: industrialServicePreviewEnabled(),
     now: new Date(),

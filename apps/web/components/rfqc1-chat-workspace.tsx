@@ -13,7 +13,9 @@ import type { Rfqc1RecipientState } from "@/lib/rfqc1-recipient-status";
 import { rfqc1StateLabels } from "@/lib/rfqc1-recipient-status";
 import { CommercialOfferDecisionSummary } from "@/components/commercial-offer-comparison";
 import { CommercialOfferAssistant } from "@/components/commercial-offer-assistant";
-import type { CommercialOfferView } from "@/lib/commercial-offer-view";
+import { formatOfferMoney, type CommercialOfferView } from "@/lib/commercial-offer-view";
+import { selectedNegotiationOffer } from "@/lib/commercial-negotiation-view";
+import { CommercialNegotiationInsights, CommercialNegotiationScenario, useCommercialNegotiation } from "@/components/commercial-negotiation-workspace";
 
 export type Rfqc1ChatSupplier = {
   id: string;
@@ -83,13 +85,14 @@ export function Rfqc1ChatWorkspace(props: Props) {
   const [showList, setShowList] = useState(false);
   const [requestExpanded, setRequestExpanded] = useState(false);
   const supplier = props.suppliers.find(item => item.id === supplierId) ?? props.suppliers[0] ?? null;
+  const negotiation = useCommercialNegotiation(props.offerDecisionView,supplier?.id??null);
 
   return (
     <section aria-label="RFQ come chat" data-testid="rfqc1-chat-workspace" className="overflow-hidden rounded-[22px] border border-[#d3dfd8] bg-white shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-[#e3ebe5] bg-[#f5faf7] px-3 py-3 lg:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e3ebe5] bg-[#f5faf7] px-3 py-3 lg:px-4">
         <div className="min-w-0">
           <p className="text-[10px] font-extrabold uppercase tracking-[.12em] text-[#23624f]">RFQ Hub · Conversazioni private</p>
-          <h1 className="truncate text-lg font-bold text-[#19392f] sm:text-xl">{props.title}</h1>
+          <h1 className="break-words [overflow-wrap:anywhere] text-lg font-bold text-[#19392f] sm:text-xl">{props.title}</h1>
           <p className="text-xs text-[#5a6c63]">{props.responseLabel} risposte · {props.status} · Scadenza {date(props.dueAt)}</p>
         </div>
         <div className="flex shrink-0 gap-1.5">
@@ -107,9 +110,60 @@ export function Rfqc1ChatWorkspace(props: Props) {
         </div>
       ) : null}
 
-      <div className="grid min-h-[620px] grid-cols-1 xl:grid-cols-[212px_minmax(0,1fr)_286px]">
+      <div className="grid min-h-[620px] grid-cols-1 xl:grid-cols-[224px_minmax(0,1fr)_304px]">
+        <div className="min-w-0 border-b border-[#dce6df] bg-[#f6f9f7] xl:border-b-0 xl:border-r">
+          <div className="p-2.5">
+            <h2 className="mb-2 px-1 text-xs font-bold text-[#254e3d]">Fornitori</h2>
+            <div role="tablist" aria-label="Trattative private per fornitore" className="grid min-w-0 gap-1.5 sm:grid-cols-2 xl:grid-cols-1"
+              onKeyDown={event=>{
+                const controls=Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+                const index=controls.indexOf(event.target as HTMLButtonElement);
+                if(index<0||!controls.length)return;
+                const next=event.key==="Home"?0:event.key==="End"?controls.length-1:
+                  event.key==="ArrowRight"||event.key==="ArrowDown"?(index+1)%controls.length:
+                  event.key==="ArrowLeft"||event.key==="ArrowUp"?(index-1+controls.length)%controls.length:-1;
+                if(next>=0){event.preventDefault();controls[next].focus();controls[next].click();}
+              }}>
+              {props.suppliers.map(item=>{
+                const offer=selectedNegotiationOffer(props.offerDecisionView,item.id);
+                return <button type="button" key={item.id} role="tab" data-testid="negotiation-supplier-tab" data-supplier-id={item.id} aria-selected={supplier?.id===item.id} aria-controls="rfqc1-supplier-thread" tabIndex={supplier?.id===item.id?0:-1}
+                  onClick={()=>setSupplierId(item.id)}
+                  className={"min-h-11 min-w-0 rounded-lg border px-2.5 py-2 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#21634e] "+(supplier?.id===item.id?"border-[#699a7e] bg-[#e4f0e8] text-[#173f35]":stateClass(item.state))}>
+                  <span className="block break-words [overflow-wrap:anywhere] text-xs font-semibold">{item.name}</span>
+                  <span className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]"><span>{rfqc1StateLabels[item.state]}{offer?" · Rev. "+offer.revisionNo:""}</span>{offer?.fullTotalCents!==null&&offer?.fullTotalCents!==undefined&&<strong className="break-words tabular-nums">{formatOfferMoney(offer.fullTotalCents)}</strong>}</span>
+                </button>;
+              })}
+              {props.suppliers.length===0&&<p className="text-xs text-[#51685a]">Nessun fornitore selezionato: completa la gestione RFQ.</p>}
+            </div>
+          </div>
+          <div className="border-b border-[#e4ebe6] bg-white px-3 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs font-bold text-[#284b3e]">Richiesta · {props.lines.length} articoli</p>
+              <button type="button" onClick={() => setRequestExpanded(v => !v)}
+                className="text-xs font-semibold text-[#17674c] underline-offset-2 hover:underline">
+                {requestExpanded ? "Comprimi" : "Espandi distinta"}
+              </button>
+            </div>
+            <div className="mt-2 space-y-1.5">
+              {(requestExpanded ? props.lines : props.lines.slice(0, 2)).map(line => (
+                <div key={line.id} className="grid min-w-0 gap-1 items-center sm:grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-1 rounded-lg bg-[#f5f8f6] px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="break-words [overflow-wrap:anywhere] text-xs font-semibold text-[#1e4033]">{line.position}. {line.description}</p>
+                    <p className="break-words [overflow-wrap:anywhere] text-[10px] text-[#62756b]">{line.standard || "Norma n.d."} · {line.grade || "Grado n.d."}</p>
+                  </div>
+                  <div className="text-right text-xs font-semibold tabular-nums text-[#234f3b]">
+                    {number(line.quantity)} {line.quantityMode === "tonnes" ? "t" : line.quantityMode === "bars" ? "barre" : "m"}
+                  </div>
+                </div>
+              ))}
+              {!requestExpanded && props.lines.length > 2 && (
+                <p className="px-1 text-[11px] text-[#65746d]">+ {props.lines.length - 2} altri articoli</p>
+              )}
+              {props.buyerMessage && <p className="rounded-lg border border-[#e0e7e2] px-3 py-2 text-xs text-[#455b4c]">{props.buyerMessage}</p>}
+            </div>
+          </div>
         <aside id="rfqc1-campaign-list" aria-label="Elenco RFQ"
-          className={(showList ? "block" : "hidden") + " border-b border-[#e2e9e5] bg-[#f6f9f7] p-2.5 xl:block xl:border-b-0 xl:border-r"}>
+          className={(showList ? "block" : "hidden") + " border-t border-[#e2e9e5] bg-[#f6f9f7] p-2.5 xl:block"}>
           <div className="mb-3 flex items-center justify-between px-2">
             <h2 className="text-xs font-bold text-[#254e3d]">Le tue RFQ</h2>
             <span className="text-[10px] text-[#66796d]">{props.campaigns.length}</span>
@@ -131,34 +185,10 @@ export function Rfqc1ChatWorkspace(props: Props) {
             ))}
           </nav>
         </aside>
+        </div>
 
         <div className="flex min-w-0 flex-col">
-          <div className="border-b border-[#e4ebe6] bg-white px-3 py-3 sm:px-5">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-xs font-bold text-[#284b3e]">Richiesta · {props.lines.length} articoli</p>
-              <button type="button" onClick={() => setRequestExpanded(v => !v)}
-                className="text-xs font-semibold text-[#17674c] underline-offset-2 hover:underline">
-                {requestExpanded ? "Comprimi" : "Espandi distinta"}
-              </button>
-            </div>
-            <div className="mt-2 space-y-1.5">
-              {(requestExpanded ? props.lines : props.lines.slice(0, 2)).map(line => (
-                <div key={line.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-lg bg-[#f5f8f6] px-3 py-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold text-[#1e4033]">{line.position}. {line.description}</p>
-                    <p className="truncate text-[10px] text-[#62756b]">{line.standard || "Norma n.d."} · {line.grade || "Grado n.d."}</p>
-                  </div>
-                  <div className="text-right text-xs font-semibold tabular-nums text-[#234f3b]">
-                    {number(line.quantity)} {line.quantityMode === "tonnes" ? "t" : line.quantityMode === "bars" ? "barre" : "m"}
-                  </div>
-                </div>
-              ))}
-              {!requestExpanded && props.lines.length > 2 && (
-                <p className="px-1 text-[11px] text-[#65746d]">+ {props.lines.length - 2} altri articoli</p>
-              )}
-              {props.buyerMessage && <p className="rounded-lg border border-[#e0e7e2] px-3 py-2 text-xs text-[#455b4c]">{props.buyerMessage}</p>}
-            </div>
-          </div>
+
 
           <Rfqc1SupplierSuggestions rfqId={props.rfqId} canAdd={Boolean(props.canStartRequest) && !props.readOnlyByProfile}
             existingEmails={props.suppliers.map(item => item.email ?? "")}
@@ -174,26 +204,15 @@ export function Rfqc1ChatWorkspace(props: Props) {
             view={props.offerDecisionView}
           />
 
-          <div role="tablist" aria-label="Trattative private per fornitore"
-            className="flex gap-1.5 overflow-x-auto border-b border-[#e2eae5] bg-[#fbfcfb] px-3 py-3 sm:px-5">
-            {props.suppliers.map(item => (
-              <button type="button" key={item.id} role="tab" aria-selected={supplier?.id === item.id}
-                onClick={() => setSupplierId(item.id)}
-                className={"shrink-0 rounded-full border px-3 py-2 text-xs font-semibold transition " +
-                  (supplier?.id === item.id ? "border-[#1a5a40] bg-[#1e6149] text-white" : stateClass(item.state))}>
-                {item.name} · {rfqc1StateLabels[item.state]}
-              </button>
-            ))}
-            {props.suppliers.length === 0 && <p className="text-xs text-[#728077]">Nessun fornitore selezionato: completa l'invio nella gestione RFQ.</p>}
-          </div>
+          <CommercialNegotiationInsights model={negotiation} />
 
-          <div role="tabpanel" aria-label={supplier ? "Conversazione con " + supplier.name : "Conversazione"}
+          <div id="rfqc1-supplier-thread" role="tabpanel" aria-label={supplier ? "Conversazione con " + supplier.name : "Conversazione"}
             className="min-h-[280px] flex-1 space-y-3 bg-[#f8faf9] px-3 py-4 sm:px-5">
             {supplier && (
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-bold text-[#193f31]">{supplier.name}</p>
-                  <p className="text-[11px] text-[#77857d]">{supplier.email || "Canale piattaforma"}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="break-words [overflow-wrap:anywhere] text-sm font-bold text-[#193f31]">{supplier.name}</p>
+                  <p className="break-words [overflow-wrap:anywhere] text-[11px] text-[#51685a]">{supplier.email || "Canale piattaforma"}</p>
                 </div>
                 <span className={"rounded-full border px-3 py-1 text-[11px] font-semibold " + stateClass(supplier.state)}>{rfqc1StateLabels[supplier.state]}</span>
               </div>
@@ -243,7 +262,8 @@ export function Rfqc1ChatWorkspace(props: Props) {
 
         <aside id="rfqc1-comparison" aria-label="Confronto offerte"
           className="min-w-0 border-t border-[#dce6df] bg-white p-3 xl:border-l xl:border-t-0">
-          <CommercialOfferDecisionSummary view={props.offerDecisionView} />
+          <CommercialNegotiationScenario model={negotiation} />
+          <div className="mt-3"><CommercialOfferDecisionSummary view={props.offerDecisionView} /></div>
         </aside>
       </div>
     </section>

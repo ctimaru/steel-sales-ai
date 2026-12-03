@@ -56,6 +56,7 @@ export function CommercialOfferAssistant({ view }: { view: CommercialOfferView }
                 <option value="">Tutte le offerte</option>
                 {offers.map(offer => <option key={offerKey(offer)} value={offerKey(offer)}>{offerLabel(offer)} - rev. {offer.revisionNo}{offer.advisory === "excluded" ? " (solo consultazione)" : ""}</option>)}
               </select>
+              {offers.filter(offer=>offerKey(offer)===reference).map(offer=><span key={offerKey(offer)} className="mt-1 block break-words [overflow-wrap:anywhere] text-xs leading-5 text-[#405e4b]">{offerLabel(offer)} · Rev. {offer.revisionNo}</span>)}
             </label>
           </div>
           <label className={label}>Domande suggerite

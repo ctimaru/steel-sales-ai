@@ -87,3 +87,35 @@ test("C.4.D recognizes common paraphrases without interpreting free text as comm
  assert.equal(parseOfferQuestion("Quale offerta mi conviene?"),"objective");
  assert.equal(ask("Come confronto materiali e lavorazioni?",{...view(),serviceState:"disabled"}).status,"unavailable");
 });
+
+
+import { selectedNegotiationOffer, negotiationViewKey, privateNegotiationAnalysis, privateMaterialScenario, materialScenarioAvailability } from "../lib/commercial-negotiation-view.ts";
+const basisRows=[{id:id(3),lineTonnes:"1",weightKgM:"10"}];
+test("C5C loader only projects exact authorized material basis and strips unrelated fields",async()=>{
+ const good=await loadCommercialOfferView({...input,servicePreview:false,materialBasisLines:basisRows.map(row=>({...row,privateField:"must not serialize"}))},serviceReader().read);
+ assert.deepEqual(good.negotiationMaterialBasis,{rfqId:scope.rfqId,snapshotId:scope.snapshotId,lines:basisRows});
+ for(const patch of [{authUserId:null},{viewerOrganizationId:id(99)},{sourceAvailable:false},{materialBasisLines:[{...basisRows[0],id:id(99)}]},{materialBasisLines:[]},{materialBasisLines:[basisRows[0],basisRows[0]]}]){
+  const v=await loadCommercialOfferView({...input,servicePreview:false,materialBasisLines:basisRows,...patch},serviceReader().read);
+  assert.equal(v.negotiationMaterialBasis,null);
+ }
+});
+test("C5C selected supplier and refreshed view never fall back to another revision",()=>{
+ const v=view(),a=selectedNegotiationOffer(v,id(11)),b=selectedNegotiationOffer(v,id(12));
+ assert.equal(a.quoteId,id(111));assert.equal(b.quoteId,id(112));assert.equal(selectedNegotiationOffer(v,id(99)),null);
+ assert.notEqual(negotiationViewKey(v,id(11)),negotiationViewKey(v,id(12)));
+ assert.notEqual(negotiationViewKey(v,id(11)),negotiationViewKey({...v,evaluatedAt:"2026-12-03T08:01:00Z"},id(11)));
+ const copy=structuredClone(v);copy.decision.material.offers.push(a);assert.equal(selectedNegotiationOffer(copy,id(11)),null);
+ assert.equal(privateNegotiationAnalysis(v,id(99),"price"),null);
+ assert.equal(privateNegotiationAnalysis(v,id(12),"price").opportunities.find(o=>o.kind==="net_price_gap").differenceCents,10000);
+});
+test("C5C scenario reads only explicit targets and existing revision; no basis or partial/expired offer fails closed",()=>{
+ const v={...view(),negotiationMaterialBasis:{rfqId:scope.rfqId,snapshotId:scope.snapshotId,lines:basisRows}};
+ const a=materialScenarioAvailability(v,id(12));assert.equal(a.status,"hypothetical");assert.equal(a.proposedCents,310000);
+ const s=privateMaterialScenario(v,id(12),[{lineId:id(3),basis:"eur_t",value:"3050"}]);
+ assert.equal(s.status,"hypothetical");assert.equal(s.proposedCents,305000);assert.equal(s.reductionCents,5000);
+ assert.equal(privateMaterialScenario(v,id(12),[{lineId:id(3),basis:"eur_m",value:"30,5"}]).proposedCents,305000);
+ assert.equal(privateMaterialScenario(v,id(12),[{lineId:id(3),basis:"eur_t",value:""}]).status,"unavailable");
+ assert.equal(privateMaterialScenario(view(),id(12),[{lineId:id(3),basis:"eur_t",value:"3050"}]),null);
+ assert.notEqual(materialScenarioAvailability(v,id(13))?.status,"hypothetical");
+ assert.notEqual(materialScenarioAvailability(v,id(14))?.status,"hypothetical");
+});

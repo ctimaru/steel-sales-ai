@@ -220,6 +220,51 @@ try {
     assert.match(await answer.innerText(),/200,00 EUR/);assert.match(await answer.innerText(),/DEMO C4E QA Processor/);assert.deepEqual(posts,[]);
   }finally{page.off("request",track);}
   await assistant.locator("summary").click();
+  stage="buyer-negotiation-private-workspace";
+  const workspace=page.getByTestId("rfqc1-chat-workspace"),insights=workspace.getByTestId("commercial-negotiation-insights"),scenario=workspace.getByTestId("commercial-negotiation-scenario");
+  const selectedSupplier=comparison.suppliers[0];
+  const supplierTab=workspace.getByTestId("negotiation-supplier-tab").and(page.locator('[data-supplier-id="'+selectedSupplier.supplier_id+'"]'));
+  await supplierTab.click();
+  await insights.getByTestId("negotiation-selected-offer").getByText(new RegExp("Rev\\. "+selectedSupplier.revision_no)).waitFor();
+  const thread=workspace.getByRole("tabpanel"),composer=workspace.getByTestId("rfqc1-composer");
+  const originalThread=await thread.innerText(),originalDraft=await composer.getByRole("textbox",{name:"Messaggio al fornitore",exact:true}).inputValue(),originalURL=page.url();
+  const c5Posts=[];const trackC5=r=>{if(r.method()==="POST")c5Posts.push("POST");};page.on("request",trackC5);
+  try {
+    for(const width of [1440,390,320]){
+      await page.setViewportSize({width,height:900});
+      await insights.getByRole("button",{name:"Consegna",exact:true}).click();
+      assert.equal(await insights.getByRole("button",{name:"Consegna",exact:true}).getAttribute("aria-pressed"),"true");
+      await insights.getByRole("button",{name:"Prezzo",exact:true}).click();
+      const openScenario=insights.getByRole("button",{name:"Simula controproposta",exact:true});
+      if(await openScenario.isEnabled()){
+        await openScenario.click();
+        const row=comparison.lines[0].quotes.find(q=>q.quote_id===selectedSupplier.quote_id);
+        assert.ok(row&&row.normalized_eur_t!==null);
+        await scenario.getByRole("textbox",{name:"Target riga 1",exact:true}).fill(String(row.normalized_eur_t));
+        await scenario.getByTestId("negotiation-scenario-result").waitFor();
+        assert.equal(await scenario.getByTestId("negotiation-proposed-total").innerText(),money(totals[0].cents));
+        await fit(page);
+        await scenario.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
+        await page.screenshot({path:path.join(visual,"buyer-negotiation-scenario-"+width+".png"),animations:"disabled",fullPage:false});
+        await scenario.getByRole("button",{name:"Annulla",exact:true}).click();
+        assert.equal(await scenario.getByTestId("negotiation-scenario-result").count(),0);
+        console.log("C5C SCENARIO PASS",width);
+      }else{
+        assert.ok((await insights.getByTestId("negotiation-scenario-unavailable").innerText()).trim().length>0);
+        assert.equal(await scenario.getByTestId("negotiation-scenario-result").count(),0);
+        console.log("C5C SCENARIO EXPLICITLY UNAVAILABLE",width);
+      }
+      await fit(page);
+      await insights.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
+      await page.screenshot({path:path.join(visual,"buyer-negotiation-"+width+".png"),animations:"disabled",fullPage:false});
+    }
+    assert.equal(await thread.innerText(),originalThread);
+    assert.equal(await composer.getByRole("textbox",{name:"Messaggio al fornitore",exact:true}).inputValue(),originalDraft);
+    assert.equal(page.url(),originalURL);
+    assert.deepEqual(c5Posts,[]);
+    assert.equal(await composer.getByRole("button",{name:"Confermo e invio",exact:true}).count(),0);
+    console.log("C5C PRIVATE WORKSPACE PASS",JSON.stringify({viewports:3,zeroPost:true,draftUnchanged:true,timelineUnchanged:true}));
+  } finally {page.off("request",trackC5);}
   stage="buyer-two-combinations-desktop-mobile";
   await tab(panel,"Combinazione");
   const material=panel.getByRole("combobox",{name:"Offerta materiali",exact:true}),service=panel.getByRole("combobox",{name:"Offerta lavorazioni",exact:true});
@@ -231,6 +276,8 @@ try {
     await confirm.check();await total.waitFor({state:"visible"});
     await total.getByText(money(totals[index].cents+20000),{exact:true}).waitFor({timeout:10000});
     assert.equal(await total.locator("dd").last().innerText(),money(totals[index].cents+20000));
+    assert.ok((await panel.getByTestId("combined-material-selected-label").innerText()).includes(money(totals[index].cents)));
+    assert.ok((await panel.getByTestId("combined-service-selected-label").innerText()).includes("200,00 EUR"));
     assert.match(await total.innerText(),/IVA, trasporto e altri oneri esclusi/);await fit(page);
     await total.evaluate(el=>el.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"}));
     await page.screenshot({path:path.join(visual,"buyer-combined-"+width+".png"),animations:"disabled",fullPage:false});
