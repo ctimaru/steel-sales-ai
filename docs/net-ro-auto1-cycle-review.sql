@@ -346,8 +346,8 @@ BEGIN
     AND NOT EXISTS(SELECT 1 FROM public.network_companies c WHERE c.archived_at IS NULL AND c.website_domain=s.canonical_domain)
     AND NOT EXISTS(SELECT 1 FROM private.network_ro14c_publication_links l WHERE l.seed_id=s.id OR l.research_id=s.research_id);
   IF backlog>=500 THEN RETURN result_base||jsonb_build_object('status','queue_sufficient','backlog',backlog); END IF;
-  SELECT greatest(0,5000-coalesce(sum(received),0)::integer) INTO daily_remaining
-    FROM private.net_ro_auto1_feed_pages WHERE completed_at>=day_start;
+  SELECT greatest(0,5000-coalesce(sum(fp.received),0)::integer) INTO daily_remaining
+    FROM private.net_ro_auto1_feed_pages fp WHERE fp.completed_at>=day_start;
   IF daily_remaining=0 THEN RETURN result_base||jsonb_build_object('status','daily_intake_cap'); END IF;
   IF p_operation='plan' THEN
     RETURN result_base||jsonb_build_object('status','ready','page',next_page,'backlog',backlog,'daily_remaining',daily_remaining);
