@@ -554,3 +554,42 @@ def test_review_structured_allows_absent_or_matching_notice(notice):
 def test_review_unsupported_structured_operator_cannot_be_ignored(other):
     result=de.analyze([(HOME,page(org(name="Muster Metall GmbH"),other)),(IMPRINT,NOTICE)],DOMAIN,set())
     assert result=={"outcome":"insufficient_evidence"}
+
+
+# Corporate names may start with words that also appear in web credits.
+# Never erase those names or select a later agency to rescue a failed notice.
+@pytest.mark.parametrize("name",[
+    "Design Metall GmbH","Dienstleister Metall GmbH","Agentur Metall GmbH",
+    "Website Metall GmbH","Hosting Metall GmbH","Konzeption Metall e.K.",
+])
+@pytest.mark.parametrize("labelled",[True,False])
+def test_review_vendor_prefix_is_not_a_legal_notice_boundary(name,labelled):
+    notice=NOTICE.replace("Muster Metall GmbH",name)
+    if not labelled:
+        notice=notice.replace("Firma: ","")
+    names,substantive=de.inspect_notice(notice)
+    assert substantive is True
+    assert de.analyze([(HOME,page(org(name="Muster Metall GmbH"))),(IMPRINT,notice)],
+                      DOMAIN,set())=={"outcome":"insufficient_evidence"}
+    assert de.analyze([(HOME,"<p>Wir bieten Metallbau an.</p>"),(IMPRINT,NOTICE),
+                       (HOME+"impressum-2",notice)],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+@pytest.mark.parametrize("notice",[
+    "<h1>Impressum</h1><p>Webdesign</p><p>Agentur Beispiel GmbH<br>Beispielweg 5<br>54321 Beispielstadt<br>Deutschland</p><p>Handelsregister: HRB 222</p>",
+    "<h1>Impressum</h1><p>Hosting</p>",
+    "<h1>Impressum</h1><p>Design Metall GmbH<br>Beispielweg 5<br>54321 Beispielstadt<br>Österreich</p>",
+    NOTICE.replace("Muster Metall GmbH","Andere Metall e.K.")+"<p>Webdesign</p>"+NOTICE,
+])
+def test_review_vendor_boundary_cannot_rescue_unverified_operator(notice):
+    assert de.inspect_notice(notice)==(set(),True)
+    assert de.analyze([(HOME,page(org(name="Muster Metall GmbH"))),(IMPRINT,notice)],
+                      DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+@pytest.mark.parametrize("heading",["Webdesign","Hosting:","Technische Betreuung"])
+def test_review_ignore_explicit_vendor_heading_only_after_verified_operator(heading):
+    notice=NOTICE+"<p>"+heading+"</p><p>Agentur Beispiel GmbH<br>Beispielweg 5<br>54321 Beispielstadt</p>"
+    assert de.inspect_notice(notice)==({"Muster Metall GmbH"},True)
+    result=de.analyze([(HOME,page(org(name="Muster Metall GmbH"))),(IMPRINT,notice)],DOMAIN,set())
+    assert result["outcome"]=="supported" and result["publication_eligible"] is False

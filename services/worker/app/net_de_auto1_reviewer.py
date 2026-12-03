@@ -440,11 +440,11 @@ class _NoticeLines(HTMLParser):
 
 # Names outside the notice operator's address are never identity evidence.
 # A vendor credit can itself contain a corporate legal suffix and address.
-_NOTICE_VENDOR = re.compile(
+_NOTICE_VENDOR_HEADING = re.compile(
     r"^(?:web(?:site|design|entwicklung|agentur|hosting)|hosting|agentur|"
     r"design|realisierung|realisation|umsetzung|technische\s+(?:betreuung|umsetzung)|"
     r"konzeption|bildnachweis|fotografie|powered\s+by|dienstleister|"
-    r"datenschutzbeauftragte[rn]?|externe[rn]?\s+datenschutz)\b",re.I)
+    r"datenschutzbeauftragte[rn]?|externe[rn]?\s+datenschutz)\s*[:.]?$",re.I)
 _NOTICE_ANY_ENTITY = re.compile(
     r"(?:\bgmbh\s*(?:&|und)\s*co[.]?\s*kg|\bgmbh|\bag|\bse|\bkg|\bohg|"
     r"\bug\s*\(haftungsbeschrankt\)|\be[.]?\s*k[.]?(?:fm[.]?|fr[.]?)?|"
@@ -455,58 +455,63 @@ _NOTICE_STREET = re.compile(
     r"^[a-z][a-z0-9 ./'-]{1,90}\s+\d{1,5}[a-z]?(?:\s*[-/]\s*\d{1,5}[a-z]?)?$",re.I)
 
 
-def inspect_notice(html):
-    """Return (verified names, substantive notice present).
-
-    Negative evidence must not disappear merely because it cannot establish a
-    supported German operator. No notice text or unsupported name is persisted.
-    """
-    parser = _NoticeLines()
-    parser.feed(html)
-    parser.flush()
-    folded = [fold(x) for x in parser.lines]
-    headings = [i for i,x in enumerate(folded)
-                if re.fullmatch(r"(?:impressum|anbieterkennzeichnung)(?:\s*[:.]?)",x)]
-    # With no exact heading, inspect the visible text for contradictory
-    # evidence but never use it to positively establish a notice identity.
-    start=headings[0]+1 if headings else 0
-    end=next((i for i in range(start,len(folded)) if _NOTICE_VENDOR.search(folded[i])),len(folded))
-    lines=parser.lines[start:end]
-    normalized=folded[start:end]
-    # The only ignorable visible notices are empty or generic placeholders.
-    # An unrecognized operator/address layout (including an unsupported legal
-    # form or country) is held rather than overridden by structured metadata.
-    generic = re.compile(r"(?:impressum|imprint|anbieterkennzeichnung|kontakt|kontaktinformationen|contact|contact information|anschrift|adresse|angaben)(?:\s*[:.]?)",re.I)
-    substantive = any(not generic.fullmatch(x) for x in normalized)
-    if not headings or not any(_NOTICE_REGISTER.search(x) for x in normalized) or not notice_country(normalized):
-        return set(),substantive
+def _notice_operator(lines):
+    """Validate a complete operator block without discarding any entity."""
+    normalized=[fold(x) for x in lines]
+    if not any(_NOTICE_REGISTER.search(x) for x in normalized) or not notice_country(normalized):
+        return set()
     postal=next((i for i,x in enumerate(normalized) if _NOTICE_POSTAL.fullmatch(x)),None)
     if postal is None:
-        return set(),substantive
-    # Include unsupported entity forms in the ambiguity check; never choose
-    # a GmbH vendor because the actual operator is an unsupported e.K.
+        return set()
     candidates={}
     for i,line in enumerate(lines):
         name=_NOTICE_OPERATOR_LABEL.sub("",line).strip()
         n=fold(name)
+        # A vendor-looking word in a full legal name is NOT a heading.
+        # Treat other explicit entities as ambiguity signals, even if they
+        # cannot pass the positive legal-name contract.
         if (5<=len(name)<=120 and _NOTICE_ANY_ENTITY.search(n)
-                and not BAD_NAME.search(name) and not _NOTICE_NON_NAME.search(n)
                 and all(ch.isalnum() or ch in " .&'’()-," for ch in name)):
             candidates.setdefault(n,[]).append((i,name))
     if len(candidates)!=1:
-        return set(),substantive
+        return set()
     for i,name in next(iter(candidates.values())):
-        if not LEGAL.search(fold(name)) or not 1<=postal-i<=4:
+        if (not LEGAL.search(fold(name)) or BAD_NAME.search(name)
+                or _NOTICE_NON_NAME.search(fold(name)) or not 1<=postal-i<=4):
             continue
         between=normalized[i+1:postal]
-        # An explicit provider name or a bare corporate name must still be
-        # attached to the operator's street/postal block, before any vendor.
         if (between and _NOTICE_STREET.fullmatch(between[-1])
                 and not _NOTICE_NON_NAME.search(between[-1])
-                and not any(_NOTICE_VENDOR.search(x) or _NOTICE_ANY_ENTITY.search(x) for x in between)):
-            return {name},True
-    return set(),substantive
+                and not any(_NOTICE_VENDOR_HEADING.fullmatch(x) or _NOTICE_ANY_ENTITY.search(x) for x in between)):
+            return {name}
+    return set()
 
+
+def inspect_notice(html):
+    """Return (verified names, substantive notice present).
+
+    Never allow a failed legal-name check or early vendor-looking prefix to
+    erase negative evidence. Ignore a vendor section only after a complete
+    prior operator block has passed every check. An uncertain layout is held.
+    """
+    parser = _NoticeLines()
+    parser.feed(html)
+    parser.flush()
+    folded=[fold(x) for x in parser.lines]
+    headings=[i for i,x in enumerate(folded)
+              if re.fullmatch(r"(?:impressum|anbieterkennzeichnung)(?:\s*[:.]?)",x)]
+    start=headings[0]+1 if headings else 0
+    lines=parser.lines[start:]
+    normalized=folded[start:]
+    generic=re.compile(r"(?:impressum|imprint|anbieterkennzeichnung|kontakt|kontaktinformationen|contact|contact information|anschrift|adresse|angaben)(?:\s*[:.]?)",re.I)
+    substantive=any(not generic.fullmatch(x) for x in normalized)
+    if not headings or not substantive:
+        return set(),substantive
+    # A full heading before a verified operator is not a trusted boundary:
+    # do not accidentally select a later vendor as the operator.
+    boundary=next((i for i,x in enumerate(normalized)
+                   if _NOTICE_VENDOR_HEADING.fullmatch(x)),len(normalized))
+    return _notice_operator(lines[:boundary]),True
 
 
 def notice_names(html):
