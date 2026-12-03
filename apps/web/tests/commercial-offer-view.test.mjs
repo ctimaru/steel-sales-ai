@@ -119,3 +119,39 @@ test("C5C scenario reads only explicit targets and existing revision; no basis o
  assert.notEqual(materialScenarioAvailability(v,id(13))?.status,"hypothetical");
  assert.notEqual(materialScenarioAvailability(v,id(14))?.status,"hypothetical");
 });
+
+
+import { serviceNegotiationOffers, selectedServiceNegotiationOffer, serviceNegotiationRows, privateServiceAnalysis, privateServiceScenario, serviceScenarioAvailability } from "../lib/commercial-service-negotiation-view.ts";
+const serviceView=async(overrides={},patch={})=>loadCommercialOfferView({...input,requestedService:id(20),...patch},serviceReader(overrides).read);
+test("C5C2 projects only authorized current submitted service pricing fields",async()=>{
+ const raw=structuredClone(detail);raw.privateField="secret";raw.lines[0].privateField="secret";raw.lines[0].materials[0].privateField="secret";raw.recipients[0].privateField="secret";raw.recipients[0].revisions[0].privateField="secret";raw.recipients[0].revisions[0].offer.responses[0].privateField="secret";
+ const v=await serviceView(raw),b=v.negotiationServiceBasis;
+ assert.ok(b);assert.equal(JSON.stringify(b).includes("secret"),false);
+ assert.deepEqual(b.sourceLineIds,scope.sourceLineIds);assert.deepEqual(serviceNegotiationRows(v,id(51)+":1"),[{lineId:id(21),status:"quoted",unit:"piece",quantity:"40",rateEur:"5"}]);
+ for(const patch of [{servicePreview:false},{authUserId:null},{viewerOrganizationId:id(999)},{sourceAvailable:false},{requestedService:id(99)},{requestedService:undefined}]){
+  const denied=await serviceView({},patch);assert.equal(denied.negotiationServiceBasis,null);assert.deepEqual(serviceNegotiationOffers(denied),[]);
+ }
+});
+test("C5C2 explicit service revision, native quantity and cents; no selection fallback",async()=>{
+ const v=await serviceView(),key=id(51)+":1";
+ assert.equal(selectedServiceNegotiationOffer(v,""),null);assert.equal(selectedServiceNegotiationOffer(v,id(99)+":1"),null);
+ assert.equal(privateServiceScenario(v,id(51)+":2",[{lineId:id(21),unit:"piece",rateEur:"4.50"}]),null);
+ assert.equal(serviceScenarioAvailability(v,key).proposedCents,20000);
+ const s=privateServiceScenario(v,key,[{lineId:id(21),unit:"piece",rateEur:"4,50"}]);
+ assert.equal(s.status,"hypothetical");assert.equal(s.proposedCents,18000);assert.equal(s.reductionCents,2000);assert.equal(s.lines[0].quantity,"40");
+ assert.equal(privateServiceScenario(v,key,[{lineId:id(21),unit:"piece",rateEur:"0"}]).proposedCents,0);
+ assert.equal(privateServiceScenario(v,key,[{lineId:id(21),unit:"lot",rateEur:"4.50"}]).status,"unavailable");
+ assert.equal(privateServiceScenario(v,key,[{lineId:id(21),unit:"piece",rateEur:"-1"}]).status,"unavailable");
+ assert.equal(privateServiceAnalysis(v,key,"conditions").privateOnly,true);
+});
+test("C5C2 never exposes stale, partial, revoked or foreign pricing basis",async()=>{
+ const raw=structuredClone(detail),r=raw.recipients[0],rev=structuredClone(r.revisions[0]);
+ rev.id=id(52);rev.revisionNo=2;rev.offer.responses[0].quantity="20";rev.fullServiceTotalCents=null;rev.quotedSubtotalCents=10000;rev.coveredLines=0;r.revisions.push(rev);
+ const partial=await serviceView(raw);assert.equal(partial.negotiationServiceBasis,null);
+ assert.deepEqual(serviceNegotiationOffers(partial).map(offerKey),[id(52)+":2"]);
+ assert.equal(selectedServiceNegotiationOffer(partial,id(51)+":1"),null);assert.equal(serviceScenarioAvailability(partial,id(52)+":2"),null);
+ assert.equal(privateServiceAnalysis(partial,id(52)+":2","coverage").opportunities.some(o=>o.kind==="coverage_gap"),true);
+ r.revoked=true;const revoked=await serviceView(raw);assert.equal(revoked.negotiationServiceBasis,null);assert.deepEqual(serviceNegotiationOffers(revoked),[]);
+ const wrong=await serviceView({sourceSnapshotId:id(99)});assert.equal(wrong.negotiationServiceBasis,null);assert.deepEqual(serviceNegotiationOffers(wrong),[]);
+ const v=await serviceView(),broken={...v,selectedRequestId:id(99)};assert.equal(serviceScenarioAvailability(broken,id(51)+":1"),null);
+});

@@ -5,6 +5,7 @@ export type OfferObjective = "price" | "days" | "date" | "coverage";
 export type ServiceRequestOption = Readonly<{ id: string; createdAt: string; lineCount: number }>;
 export type DecisionLineLabel = Readonly<{ id: string; title: string; detail: string }>;
 import type { MaterialBasis } from "./commercial-negotiation-engine.ts";
+import type { ServiceNegotiationBasis } from "./commercial-service-negotiation-view.ts";
 
 export type CommercialOfferView = Readonly<{
   decision: OfferDecision | null;
@@ -14,6 +15,7 @@ export type CommercialOfferView = Readonly<{
   selectedRequestId: string | null;
   materialLines: readonly DecisionLineLabel[];
   negotiationMaterialBasis?: MaterialBasis | null;
+  negotiationServiceBasis?: ServiceNegotiationBasis | null;
   serviceLines: readonly DecisionLineLabel[];
 }>;
 export const offerKey = (o: Pick<OfferFact, "quoteId" | "revisionNo">) => o.quoteId + ":" + o.revisionNo;

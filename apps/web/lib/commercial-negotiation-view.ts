@@ -10,7 +10,7 @@ export function selectedNegotiationOffer(view: CommercialOfferView, supplierId: 
 }
 export function negotiationViewKey(view: CommercialOfferView,supplierId:string|null) {
   const o=selectedNegotiationOffer(view,supplierId);
-  return JSON.stringify([view.decision?.rfqId??null,view.decision?.snapshotId??null,view.evaluatedAt,supplierId,o?offerKey(o):null]);
+  return JSON.stringify([view.decision?.rfqId??null,view.decision?.snapshotId??null,view.evaluatedAt,view.selectedRequestId,view.serviceState,view.decision?.service.offers.map(s=>[offerKey(s),s.lifecycle,s.coverage]),supplierId,o?offerKey(o):null]);
 }
 export function privateNegotiationAnalysis(view:CommercialOfferView,supplierId:string|null,objective:NegotiationObjective) {
   const o=selectedNegotiationOffer(view,supplierId),d=view.decision;

@@ -305,6 +305,52 @@ try {
     }
     console.log("C5C PRIVATE WORKSPACE PASS",JSON.stringify({viewports:3,zeroPost:true,draftUnchanged:true,timelineUnchanged:true}));
   } finally {page.off("request",trackC5);}
+  stage="buyer-service-negotiation-private";
+  const scopePicker=insights.getByRole("group",{name:"Ambito negoziazione",exact:true});
+  const servicePosts=[],trackService=r=>{if(r.method()==="POST")servicePosts.push(classifyPost(r));};page.on("request",trackService);
+  const serviceBefore=await rpc(buyer,"buyer_read",{p_id:request});
+  try {
+    await scopePicker.getByRole("button",{name:"Lavorazioni",exact:true}).click();
+    const picker=insights.getByRole("combobox",{name:"Revisione lavorazione",exact:true});
+    assert.equal(await picker.inputValue(),"");
+    await picker.selectOption(serviceKey);
+    await insights.getByTestId("negotiation-service-selected-label").waitFor();
+    assert.match(await insights.getByTestId("negotiation-service-selected-label").innerText(),/Rev\. 1/);
+    for(const width of [1440,390,320]){
+      await page.setViewportSize({width,height:900});
+      const beforeThread=await thread.innerText(),beforeDraft=await draftInput.inputValue(),beforeURL=page.url();
+      const open=insights.getByRole("button",{name:"Simula controproposta",exact:true});
+      assert.equal(await open.isEnabled(),true);
+      await open.click();
+      const operation=scenario.getByTestId("negotiation-service-target-row").and(page.locator('[data-line-id="'+cut+'"]'));
+      const target=operation.getByRole("textbox");
+      await target.fill("3,50");
+      assert.equal(await scenario.getByTestId("negotiation-proposed-total").innerText(),money(20000));
+      await target.fill("3");
+      assert.equal(await scenario.getByTestId("negotiation-proposed-total").innerText(),money(18000));
+      assert.match(await operation.innerText(),/EUR\/pezzo/);
+      assert.match(await scenario.getByTestId("negotiation-service-targets").innerText(),/EUR\/lotto/);
+      await fit(page);
+      await scenario.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
+      await page.screenshot({path:path.join(visual,"buyer-service-negotiation-"+width+".png"),animations:"disabled",fullPage:false});
+      await target.fill("0");assert.equal(await scenario.getByTestId("negotiation-proposed-total").innerText(),money(6000));
+      await target.fill("-1");assert.equal(await scenario.getByTestId("negotiation-scenario-result").count(),0);
+      await scenario.getByRole("button",{name:"Annulla",exact:true}).click();
+      assert.equal(await scenario.getByTestId("negotiation-scenario-result").count(),0);
+      if(width<600){
+        const nav=workspace.getByRole("navigation",{name:"Navigazione negoziazione mobile",exact:true});
+        await nav.getByRole("button",{name:"Trattativa",exact:true}).click();assert.equal(await thread.evaluate(el=>el===document.activeElement),true);
+        await nav.getByRole("button",{name:"Analisi",exact:true}).click();assert.equal(await insights.evaluate(el=>el===document.activeElement),true);
+      }
+      const invariants={draftUnchanged:(await draftInput.inputValue())===beforeDraft,timelineUnchanged:(await thread.innerText())===beforeThread,urlUnchanged:page.url()===beforeURL,noConfirmation:(await composer.getByRole("button",{name:"Confermo e invio",exact:true}).count())===0,zeroPost:servicePosts.length===0};
+      console.log("C5C2 SERVICE NO-WRITE EVIDENCE",width,JSON.stringify(invariants));
+      assert.deepEqual(invariants,{draftUnchanged:true,timelineUnchanged:true,urlUnchanged:true,noConfirmation:true,zeroPost:true});
+      console.log("C5C2 SERVICE SCENARIO PASS",width,JSON.stringify({originalCents:20000,proposedCents:18000}));
+    }
+    await scopePicker.getByRole("button",{name:"Materiali",exact:true}).click();
+    assert.equal(await scenario.getByTestId("negotiation-service-targets").count(),0);
+  } finally {page.off("request",trackService);}
+  assert.deepEqual(await rpc(buyer,"buyer_read",{p_id:request}),serviceBefore,"Private service scenario must not change service request or revision");
   stage="buyer-two-combinations-desktop-mobile";
   await tab(panel,"Combinazione");
   const material=panel.getByRole("combobox",{name:"Offerta materiali",exact:true}),service=panel.getByRole("combobox",{name:"Offerta lavorazioni",exact:true});
@@ -334,6 +380,15 @@ try {
   await page.reload({waitUntil:"domcontentloaded"});await panel.waitFor({state:"visible",timeout:60000});await tab(panel,"Lavorazioni");
   const partial=panel.getByTestId("commercial-offer-row").filter({hasText:"Rev. 2"});await partial.waitFor({state:"visible"});
   assert.match(await partial.innerText(),/130,00 EUR/);assert.match(await partial.innerText(),/Subtotale coperto/);
+  await scopePicker.getByRole("button",{name:"Lavorazioni",exact:true}).click();
+  const partialPicker=insights.getByRole("combobox",{name:"Revisione lavorazione",exact:true});
+  assert.equal(await partialPicker.locator("option").count(),2);
+  assert.equal(await partialPicker.locator('option[value="'+serviceKey+'"]').count(),0);
+  await partialPicker.selectOption(revisions[1].id+":"+revisions[1].revisionNo);
+  assert.equal(await insights.getByRole("button",{name:"Simula controproposta",exact:true}).isEnabled(),false);
+  assert.equal(await scenario.getByTestId("negotiation-scenario-result").count(),0);
+  await scopePicker.getByRole("button",{name:"Materiali",exact:true}).click();
+  console.log("C5C2 PARTIAL REVISION DENIED");
   await tab(panel,"Combinazione");await panel.getByText(/Per calcolare una combinazione servono/).waitFor();assert.equal(await total.count(),0,"Historical complete/partial latest cannot form a full total");
   stage="wrong-snapshot-and-revocation";
   await page.goto(origin+"/rfq-hub/"+other.id+"?lavorazioni="+request,{waitUntil:"domcontentloaded"});await panel.waitFor({state:"visible",timeout:60000});await tab(panel,"Lavorazioni");
@@ -344,6 +399,10 @@ try {
   await page.goto(origin+rfqPath+"?lavorazioni="+request,{waitUntil:"domcontentloaded"});await panel.waitFor({state:"visible",timeout:60000});await tab(panel,"Lavorazioni");
   const history=panel.locator("details").filter({has:page.getByText(/Storico e offerte escluse/)});await history.locator(":scope > summary").click();
   assert.equal(await history.getByTestId("commercial-offer-row").count(),2);assert.match(await history.innerText(),/Revocata/);
+  await scopePicker.getByRole("button",{name:"Lavorazioni",exact:true}).click();
+  assert.equal(await insights.getByRole("combobox",{name:"Revisione lavorazione",exact:true}).locator("option").count(),1);
+  assert.equal(await scenario.getByTestId("negotiation-scenario-result").count(),0);
+  console.log("C5C2 REVOKED REVISION DENIED");
   await tab(panel,"Combinazione");await panel.getByText(/Per calcolare una combinazione servono/).waitFor();assert.equal(await total.count(),0);
   stage="final-readback";
   assert.deepEqual(await materialSnapshot(campaign),before,"Comparison and service must not change materials");assert.deepEqual(await counts(),beforeCounts);assert.deepEqual(providerFiles.map(digest),providerBefore,"No extra provider capture");assert.deepEqual(buyerSession.errors,[]);

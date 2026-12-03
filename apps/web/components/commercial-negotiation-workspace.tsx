@@ -2,10 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Reason } from "@/lib/commercial-offer-decision";
-import type { MaterialTarget, NegotiationObjective, NegotiationOpportunity } from "@/lib/commercial-negotiation-engine";
-import { formatOfferMoney as money, offerLabel, type CommercialOfferView } from "@/lib/commercial-offer-view";
+import type { MaterialTarget, ServiceTarget, NegotiationObjective, NegotiationOpportunity } from "@/lib/commercial-negotiation-engine";
+import { formatOfferMoney as money, offerKey, offerLabel, type CommercialOfferView } from "@/lib/commercial-offer-view";
 import { materialScenarioAvailability, negotiationViewKey, privateMaterialScenario, privateNegotiationAnalysis, selectedNegotiationOffer } from "@/lib/commercial-negotiation-view";
 
+import { privateServiceAnalysis, privateServiceScenario, selectedServiceNegotiationOffer, serviceNegotiationOffers, serviceNegotiationRows, serviceScenarioAvailability } from "@/lib/commercial-service-negotiation-view";
+import type { ServiceUnit } from "@/lib/industrial-service-quote";
+
+const serviceUnits:Record<ServiceUnit,string>={piece:"pezzo",lot:"lotto",hour:"ora",meter:"metro"};
 const objectives: readonly {id:NegotiationObjective;label:string}[]=[
   {id:"price",label:"Prezzo"},{id:"delivery",label:"Consegna"},{id:"coverage",label:"Copertura"},{id:"conditions",label:"Condizioni"},
 ];
@@ -23,8 +27,9 @@ const percent=(bp:number|null)=>bp===null?"":(Math.abs(bp)/100).toLocaleString("
 const day=(date:string|null)=>date?date.split("-").reverse().join("/"):"Non documentata";
 const rate=(value:number|string|null)=>value===null?"Non disponibile":String(value).replace(".",",");
 type Entry={basis:MaterialTarget["basis"];value:string};
-type State={key:string;objective:NegotiationObjective;expanded:boolean;entries:Record<string,Entry>};
-function initial(key:string):State{return {key,objective:"price",expanded:false,entries:{}};}
+type Scope="material"|"service";
+type State={key:string;scope:Scope;serviceKey:string;objective:NegotiationObjective;expanded:boolean;entries:Record<string,Entry>;serviceEntries:Record<string,string>};
+function initial(key:string):State{return {key,scope:"material",serviceKey:"",objective:"price",expanded:false,entries:{},serviceEntries:{}};}
 
 /** All interactive state is local and reset on exact view/revision changes. */
 export function useCommercialNegotiation(view:CommercialOfferView,supplierId:string|null) {
@@ -33,21 +38,36 @@ export function useCommercialNegotiation(view:CommercialOfferView,supplierId:str
   const state=stored.key===key?stored:initial(key);
   if(stored.key!==key)setStored(state);
   const change=(patch:Partial<Omit<State,"key">>)=>setStored(current=>({...(current.key===key?current:initial(key)),...patch}));
-  const offer=selectedNegotiationOffer(view,supplierId);
-  const analysis=privateNegotiationAnalysis(view,supplierId,state.objective);
-  const availability=materialScenarioAvailability(view,supplierId);
-  const targets:MaterialTarget[]=offer?offer.lines.flatMap(line=>{
+  const serviceMode=state.scope==="service";
+  const material=selectedNegotiationOffer(view,supplierId);
+  const offer=serviceMode?selectedServiceNegotiationOffer(view,state.serviceKey):material;
+  const serviceOptions=serviceNegotiationOffers(view);
+  const serviceRows=serviceMode?serviceNegotiationRows(view,state.serviceKey):[];
+  const analysis=serviceMode?privateServiceAnalysis(view,state.serviceKey,state.objective):privateNegotiationAnalysis(view,supplierId,state.objective);
+  const availability=serviceMode?serviceScenarioAvailability(view,state.serviceKey):materialScenarioAvailability(view,supplierId);
+  const targets:MaterialTarget[]=!serviceMode&&material?material.lines.flatMap(line=>{
     const entry=state.entries[line.id];
     return entry&&entry.value!==""?[{lineId:line.id,basis:entry.basis,value:entry.value}]:[];
   }):[];
-  const scenario=state.expanded&&targets.length?privateMaterialScenario(view,supplierId,targets):null;
-  return {view,offer,analysis,availability,scenario,state,targets,
+  const serviceTargets:ServiceTarget[]=serviceRows.flatMap(row=>{
+    const value=state.serviceEntries[row.lineId];
+    return value!==undefined&&value!==""?[{lineId:row.lineId,unit:row.unit,rateEur:value}]:[];
+  });
+  const scenario=!serviceMode&&state.expanded&&targets.length?privateMaterialScenario(view,supplierId,targets):null;
+  const serviceScenario=serviceMode&&state.expanded&&serviceTargets.length?privateServiceScenario(view,state.serviceKey,serviceTargets):null;
+  return {view,offer,analysis,availability,scenario,serviceScenario,serviceRows,serviceOptions,state,targets,
     choose:(objective:NegotiationObjective)=>change({objective}),
+    switchScope:(scope:Scope)=>{if(scope!==state.scope)change({scope,objective:"price",serviceKey:"",expanded:false,entries:{},serviceEntries:{}});},
+    selectService:(serviceKey:string)=>change({serviceKey,objective:"price",expanded:false,entries:{},serviceEntries:{}}),
     open:()=>change({expanded:true}),
-    close:()=>change({expanded:false,entries:{}}),
+    close:()=>change({expanded:false,entries:{},serviceEntries:{}}),
     edit:(lineId:string,entry:Entry)=>setStored(current=>{
       const active=current.key===key?current:initial(key);
       return {...active,entries:{...active.entries,[lineId]:entry}};
+    }),
+    editService:(lineId:string,value:string)=>setStored(current=>{
+      const active=current.key===key?current:initial(key);
+      return {...active,serviceEntries:{...active.serviceEntries,[lineId]:value}};
     }),
   };
 }
@@ -55,56 +75,79 @@ type Model=ReturnType<typeof useCommercialNegotiation>;
 
 function Opportunity({item,view}:{item:NegotiationOpportunity;view:CommercialOfferView}) {
   const title=item.kind==="net_price_gap"?"Scostamento netto osservato":item.kind==="lead_days_gap"?"Differenza nei tempi dichiarati":item.kind==="delivery_date_gap"?"Differenza nelle date dichiarate":item.kind==="coverage_gap"?"Righe da completare":"Condizioni da chiarire";
-  const evidence=item.sources.map(ref=>view.decision?.material.offers.find(o=>o.quoteId===ref.quoteId&&o.revisionNo===ref.revisionNo&&o.supplierId===ref.supplierId)).filter(o=>o!==undefined);
+  const evidence=item.sources.map(ref=>view.decision?.[ref.kind].offers.find(o=>o.quoteId===ref.quoteId&&o.revisionNo===ref.revisionNo&&o.supplierId===ref.supplierId&&o.recipientId===ref.recipientId)).filter(o=>o!==undefined);
   return <article className="min-w-0 rounded-lg border border-[#dce6df] bg-white p-3" data-testid="negotiation-opportunity">
     <h3 className="text-xs font-bold text-[#214f3e]">{title}</h3>
     {item.differenceCents!==null&&<p className="mt-1 break-words text-lg font-bold tabular-nums text-[#173f35]">{money(item.differenceCents)}</p>}
     {item.differenceDays!==null&&<p className="mt-1 text-lg font-bold tabular-nums text-[#173f35]">{item.differenceDays} giorni</p>}
     {item.selectedDate&&item.benchmarkDate&&<p className="mt-1 text-sm font-semibold text-[#173f35]">{day(item.selectedDate)} → {day(item.benchmarkDate)}</p>}
     {item.kind==="net_price_gap"&&<p className="mt-1 text-xs leading-5 text-[#405e4b]">Differenza rispetto al minore prezzo netto confrontabile. Non rappresenta uno sconto ottenibile.</p>}
-    {item.lineIds.length>0&&<ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-[#405e4b]">{item.lineIds.map(id=><li className="break-words [overflow-wrap:anywhere]" key={id}>{view.materialLines.find(l=>l.id===id)?.title??"Riga della Distinta"}</li>)}</ul>}
+    {item.lineIds.length>0&&<ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-[#405e4b]">{item.lineIds.map(id=><li className="break-words [overflow-wrap:anywhere]" key={id}>{(item.sources[0]?.kind==="service"?view.serviceLines:view.materialLines).find(l=>l.id===id)?.title??"Riga richiesta"}</li>)}</ul>}
     {item.reasons.length>0&&<p className="mt-1 text-xs leading-5 text-[#405e4b]">{item.reasons.map(r=>reasons[r]).join(" · ")}</p>}
     {terms(item.terms)&&<p className="mt-1 text-xs leading-5 text-[#51685a]">{terms(item.terms)}</p>}
     {evidence.length>0&&<div className="mt-2 border-t border-[#e2eae4] pt-2 text-xs leading-5 text-[#405e4b]"><span className="font-semibold">Revisioni consultate</span>{evidence.map(o=><p key={o.quoteId+":"+o.revisionNo} className="break-words [overflow-wrap:anywhere]">{offerLabel(o)} · rev. {o.revisionNo}</p>)}</div>}
   </article>;
 }
 export function CommercialNegotiationInsights({model}:{model:Model}) {
-  const {offer,analysis,availability,state,view}=model;
-  return <section id="rfqc1-negotiation-insights" aria-labelledby="negotiation-heading" data-testid="commercial-negotiation-insights" className="min-w-0 scroll-mt-24 border-b border-[#dce6df] bg-[#f3f6f4] p-3 sm:px-4">
+  const {offer,analysis,availability,state,view,serviceOptions}=model;
+  const serviceMode=state.scope==="service";
+  return <section id="rfqc1-negotiation-insights" tabIndex={-1} aria-labelledby="negotiation-heading" data-testid="commercial-negotiation-insights" className="min-w-0 scroll-mt-24 border-b border-[#dce6df] bg-[#f3f6f4] p-3 sm:px-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 id="negotiation-heading" className="text-sm font-bold text-[#173f35]">Copilota negoziazione</h2>
       <span className="rounded-full border border-[#c7dbce] bg-white px-2 py-1 text-[11px] font-semibold text-[#21634e]">Analisi privata</span>
     </div>
-    {!offer?<p className="mt-2 text-xs leading-5 text-[#51685a]">Seleziona un fornitore con un'offerta verificabile. Nessun dato stimato.</p>:<>
+    {view.serviceState!=="disabled"&&<div role="group" aria-label="Ambito negoziazione" className="mt-2 grid grid-cols-2 gap-1.5">
+      {([{id:"material",label:"Materiali"},{id:"service",label:"Lavorazioni"}] as const).map(item=><button type="button" key={item.id} aria-pressed={state.scope===item.id} onClick={()=>model.switchScope(item.id)} className={button+" "+(state.scope===item.id?"border-[#709d83] bg-[#e2f0e6] text-[#173f35]":"border-[#cbd9d0] bg-white text-[#315844]")}>{item.label}</button>)}
+    </div>}
+    {serviceMode&&<div className="mt-2 min-w-0 rounded-lg border border-[#dce6df] bg-white p-2.5">
+      <p className="text-xs leading-5 text-[#405e4b]">Scenario lavorazioni separato dal materiale. Non cambia il destinatario della chat.</p>
+      {view.serviceState==="selected"?<>
+        <label className="mt-2 block text-xs font-semibold text-[#405e4b]">Revisione lavorazione<select className={field+" mt-1"} value={state.serviceKey} onChange={event=>model.selectService(event.target.value)}><option value="">Seleziona una revisione</option>{serviceOptions.map(o=><option key={offerKey(o)} value={offerKey(o)}>{offerLabel(o)} · Rev. {o.revisionNo} · {o.coverage==="full"?money(o.fullTotalCents):"Copertura incompleta"}</option>)}</select></label>
+        {offer&&<p data-testid="negotiation-service-selected-label" className="mt-1 break-words [overflow-wrap:anywhere] text-xs leading-5 text-[#405e4b]">{offerLabel(offer)} · Rev. {offer.revisionNo}</p>}
+        {!serviceOptions.length&&<p className="mt-1 text-xs text-[#51685a]">Nessuna revisione attuale e verificabile.</p>}
+      </>:<p className="mt-1 text-xs leading-5 text-[#51685a]">Apri esplicitamente una richiesta lavorazioni condivisa nel confronto offerte.</p>}
+    </div>}
+    {!offer?<p className="mt-2 text-xs leading-5 text-[#51685a]">{serviceMode?"Seleziona una revisione della lavorazione.":"Seleziona un fornitore con un'offerta verificabile."} Nessun dato stimato.</p>:<>
       <div className="mt-2 min-w-0 rounded-lg border border-[#d5e4d9] bg-white p-2.5" data-testid="negotiation-selected-offer">
         <p className="break-words [overflow-wrap:anywhere] text-xs font-semibold text-[#243e32]">{offerLabel(offer)} · Rev. {offer.revisionNo}</p>
-        <div className="mt-1 flex flex-wrap items-baseline justify-between gap-1"><strong className="break-words tabular-nums text-lg text-[#173f35]">{money(offer.fullTotalCents)}</strong><span className="text-xs text-[#405e4b]">{offer.fullLines}/{offer.requestedLines} righe complete</span></div>
-        <p className="mt-1 text-xs text-[#51685a]">Netto completo · {offer.leadDays===null?"Tempi da verificare":offer.leadDays+" gg dichiarati"} · {offer.validity==="current"?"Valida fino al "+day(offer.validityUntil):offer.validity==="expired"?"Scaduta":"Validità da verificare"}</p>
+        <div className="mt-1 flex flex-wrap items-baseline justify-between gap-1"><strong className="break-words tabular-nums text-lg text-[#173f35]">{money(offer.fullTotalCents)}</strong><span className="text-xs text-[#405e4b]">{offer.fullLines}/{offer.requestedLines} {serviceMode?"operazioni":"righe"} complete</span></div>
+        <p className="mt-1 break-words text-xs text-[#51685a]">{serviceMode?"Lavorazioni · Condizioni da confermare":"Netto materiali"} · {offer.leadDays===null?"Tempi da verificare":offer.leadDays+" gg dichiarati"} · {offer.validity==="current"?"Valida fino al "+day(offer.validityUntil):offer.validity==="expired"?"Scaduta":"Validità da verificare"}</p>
       </div>
-      <div role="group" aria-label="Obiettivo negoziazione" className="mt-2 grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">{objectives.map(o=><button type="button" key={o.id} aria-pressed={state.objective===o.id} onClick={()=>model.choose(o.id)} className={button+" "+(state.objective===o.id?"border-[#709d83] bg-[#e2f0e8] text-[#173f35]":"border-[#cbd9d0] bg-white text-[#315844]")}>{o.label}</button>)}</div>
+      <div role="group" aria-label="Obiettivo negoziazione" className="mt-2 grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">{objectives.filter(o=>!serviceMode||o.id!=="delivery").map(o=><button type="button" key={o.id} aria-pressed={state.objective===o.id} onClick={()=>model.choose(o.id)} className={button+" "+(state.objective===o.id?"border-[#709d83] bg-[#e2f0e8] text-[#173f35]":"border-[#cbd9d0] bg-white text-[#315844]")}>{o.label}</button>)}</div>
       <div aria-live="polite" className="mt-2 space-y-2" data-testid="negotiation-opportunities">
         {analysis?.status==="ready"?analysis.opportunities.length?analysis.opportunities.map((item,i)=><Opportunity key={item.kind+":"+i} item={item} view={view}/>):<p className="rounded-lg border border-[#dce6df] bg-white p-2.5 text-xs leading-5 text-[#405e4b]">Nessuno scostamento documentato per questo obiettivo. Verifica le condizioni prima di negoziare.</p>:<p className="rounded-lg border border-[#dce6df] bg-white p-2.5 text-xs leading-5 text-[#51685a]">{failure(analysis?.reason)}</p>}
       </div>
       <div className="mt-2 flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <button id="negotiation-open-scenario" type="button" aria-controls="rfqc1-negotiation-scenario" aria-expanded={state.expanded} disabled={availability?.status!=="hypothetical"} className={button+" w-full whitespace-normal border-[#21634e] bg-[#21634e] text-white sm:w-auto"} onClick={model.open}>Simula controproposta</button>
-        {availability?.status!=="hypothetical"&&<p className="w-full min-w-0 break-words [overflow-wrap:anywhere] text-xs leading-5 text-[#51685a] sm:flex-1 sm:basis-40" data-testid="negotiation-scenario-unavailable">{failure(availability?.reason)}</p>}
+        {availability?.status!=="hypothetical"&&<p className="w-full min-w-0 break-words [overflow-wrap:anywhere] text-xs leading-5 text-[#51685a] sm:flex-1 sm:basis-40" data-testid="negotiation-scenario-unavailable">{failure(availability?.reason??(offer.coverage!=="full"?"incomplete_offer":null))}</p>}
       </div>
       <p className="mt-2 text-[11px] leading-5 text-[#51685a]">Evidenze al {view.decision?.asOfDate??"—"} (UTC) · Solo consultazione, nessun invio.</p>
     </>}
   </section>;
 }
 export function CommercialNegotiationScenario({model}:{model:Model}) {
-  const {offer,state,scenario,view}=model;
+  const {offer,state,scenario,serviceScenario,serviceRows,view}=model;
+  const serviceMode=state.scope==="service",activeScenario=serviceMode?serviceScenario:scenario;
   const heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{if(state.expanded)heading.current?.focus();},[state.expanded]);
   function cancel(){model.close();document.getElementById("negotiation-open-scenario")?.focus();}
-  return <section id="rfqc1-negotiation-scenario" aria-labelledby="negotiation-scenario-heading" data-testid="commercial-negotiation-scenario" className="min-w-0 scroll-mt-20 rounded-lg border border-[#d5e4d9] bg-[#f7faf8] p-3">
+  return <section id="rfqc1-negotiation-scenario" tabIndex={-1} aria-labelledby="negotiation-scenario-heading" data-testid="commercial-negotiation-scenario" className="min-w-0 scroll-mt-20 rounded-lg border border-[#d5e4d9] bg-[#f7faf8] p-3">
     <div className="flex flex-wrap items-center justify-between gap-1"><h2 ref={heading} tabIndex={-1} id="negotiation-scenario-heading" className="text-sm font-bold text-[#173f35] focus-visible:outline-2 focus-visible:outline-[#21634e]">Controproposta privata</h2>{state.expanded&&<button type="button" className={button+" border-[#c6d5cd] bg-white text-[#214f3e]"} onClick={cancel}>Annulla</button>}</div>
-    <p className="mt-1 text-xs leading-5 text-[#51685a]">Simulazione locale · Nessuna bozza inviata</p>
+    <p className="mt-1 text-xs leading-5 text-[#51685a]">{serviceMode?"Lavorazioni":"Materiali"} · Simulazione locale · Nessuna bozza inviata</p>
     {offer&&<p className="mt-2 break-words [overflow-wrap:anywhere] text-xs font-semibold text-[#405e4b]">{offerLabel(offer)} · Rev. {offer.revisionNo}</p>}
-    {!state.expanded?<p className="mt-2 text-xs leading-5 text-[#405e4b]">Imposta un target per articolo dal copilota. Le righe senza target mantengono il prezzo originale.</p>:offer&&<>
+    {!state.expanded?<p className="mt-2 text-xs leading-5 text-[#405e4b]">{serviceMode?"Imposta una tariffa per operazione dal copilota. Quantità e unità restano quelle quotate.":"Imposta un target per articolo dal copilota. Le righe senza target mantengono il prezzo originale."}</p>:offer&&<>
       <div className="mt-2 rounded-lg border border-[#dce6df] bg-white p-2.5"><p className="text-xs text-[#51685a]">Offerta netta attuale</p><p className="mt-1 break-words text-lg font-bold tabular-nums text-[#173f35]">{money(offer.fullTotalCents)}</p></div>
-      <div className="mt-2 space-y-2">{offer.lines.map((line,i)=>{
+      {serviceMode?<div className="mt-2 space-y-2" data-testid="negotiation-service-targets">{serviceRows.map((row,i)=>{
+        const label=view.serviceLines.find(l=>l.id===row.lineId);
+        const result=serviceScenario?.status==="hypothetical"?serviceScenario.lines.find(line=>line.lineId===row.lineId):null;
+        const unit=serviceUnits[row.unit];
+        return <div key={row.lineId} className="min-w-0 rounded-lg border border-[#dce6df] bg-white p-2.5" data-testid="negotiation-service-target-row" data-line-id={row.lineId}>
+          <p className="break-words [overflow-wrap:anywhere] text-xs font-semibold text-[#243e32]">{label?.title??"Operazione "+(i+1)}</p>
+          <p className="mt-1 break-words text-xs leading-5 text-[#405e4b]">{row.quantity} {unit} · Attuale: {rate(row.rateEur)} EUR/{unit}</p>
+          <label className="mt-2 block text-xs font-semibold text-[#405e4b]">Target (EUR/{unit})<input aria-label={"Target lavorazione "+(i+1)} className={field+" mt-1"} type="text" inputMode="decimal" maxLength={14} placeholder="Invariato" value={state.serviceEntries[row.lineId]??""} onChange={event=>model.editService(row.lineId,event.target.value)}/></label>
+          {result&&<p className="mt-1 break-words text-xs leading-5 text-[#405e4b]">{rate(result.rateEur)} EUR/{unit}<br/><strong className="tabular-nums">{money(result.proposedCents)}</strong></p>}
+        </div>;
+      })}</div>:<div className="mt-2 space-y-2">{offer.lines.map((line,i)=>{
         const entry=state.entries[line.id]??{basis:"eur_t" as const,value:""};
         const label=view.materialLines.find(l=>l.id===line.id);
         const result=scenario?.status==="hypothetical"?scenario.lines.find(l=>l.lineId===line.id):null;
@@ -118,13 +161,13 @@ export function CommercialNegotiationScenario({model}:{model:Model}) {
           </div>
           {result&&<p className="mt-1 break-words text-xs leading-5 text-[#405e4b]">{rate(result.normalizedEurT)} €/t · {rate(result.normalizedEurM)} €/m<br/><strong className="tabular-nums">{money(result.proposedCents)}</strong></p>}
         </div>;
-      })}</div>
+      })}</div>}
       <div aria-live="polite" className="mt-2">
-        {scenario?.status==="hypothetical"?<div className="rounded-lg border border-[#c7dbce] bg-[#e8f3eb] p-3" data-testid="negotiation-scenario-result">
+        {activeScenario?.status==="hypothetical"?<div className="rounded-lg border border-[#c7dbce] bg-[#e8f3eb] p-3" data-testid="negotiation-scenario-result">
           <p className="text-xs font-semibold text-[#315844]">Totale netto ipotetico</p>
-          <p className="mt-1 break-words text-xl font-bold tabular-nums text-[#173f35]" data-testid="negotiation-proposed-total">{money(scenario.proposedCents)}</p>
-          <p className="mt-1 break-words text-xs font-semibold text-[#243e32]">{scenario.reductionCents!==null&&scenario.reductionCents<0?"Aumento ipotetico":"Riduzione richiesta"}: {money(scenario.reductionCents===null?null:Math.abs(scenario.reductionCents))} {percent(scenario.reductionBasisPoints)}</p>
-        </div>:<p className="text-xs leading-5 text-[#51685a]" data-testid="negotiation-scenario-feedback">{scenario?failure(scenario.reason):"Inserisci almeno un target esplicito."}</p>}
+          <p className="mt-1 break-words text-xl font-bold tabular-nums text-[#173f35]" data-testid="negotiation-proposed-total">{money(activeScenario.proposedCents)}</p>
+          <p className="mt-1 break-words text-xs font-semibold text-[#243e32]">{activeScenario.reductionCents!==null&&activeScenario.reductionCents<0?"Aumento ipotetico":"Riduzione richiesta"}: {money(activeScenario.reductionCents===null?null:Math.abs(activeScenario.reductionCents))} {percent(activeScenario.reductionBasisPoints)}</p>
+        </div>:<p className="text-xs leading-5 text-[#51685a]" data-testid="negotiation-scenario-feedback">{activeScenario?(serviceMode&&activeScenario.reason==="invalid_target"?"Inserisci una tariffa non negativa, senza separatori delle migliaia e con massimo quattro decimali.":failure(activeScenario.reason)):"Inserisci almeno un target esplicito."}</p>}
       </div>
       <p className="mt-2 text-xs leading-5 text-[#405e4b]">IVA, trasporto e altri oneri esclusi. Consegna e accettazione non confermate. L'invio assistito non è abilitato.</p>
     </>}

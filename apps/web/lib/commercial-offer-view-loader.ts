@@ -3,6 +3,7 @@ import { buildOfferDecision, type MaterialComparisonInput, type MaterialDecision
 import { decisionDay, selectedReleasedRequest, type CommercialOfferView, type DecisionLineLabel, type ServiceRequestOption } from "./commercial-offer-view.ts";
 
 import type { MaterialBasis } from "./commercial-negotiation-engine.ts";
+import { projectServiceNegotiationBasis } from "./commercial-service-negotiation-view.ts";
 
 export type OfferViewInput = Readonly<{
   scope: MaterialDecisionScope;
@@ -27,7 +28,7 @@ const unit = { piece:"pezzi", lot:"lotti", hour:"ore", meter:"m" } as const;
 /** Scope and viewer are derived from existing server-side auth/RLS reads, never from a client payload. */
 export async function loadCommercialOfferView(input: OfferViewInput, readServices: ReadBuyerServices): Promise<CommercialOfferView> {
   const { scope } = input;
-  const base: CommercialOfferView = { decision:null, evaluatedAt:input.now.toISOString(), serviceState:input.servicePreview?"unavailable":"disabled", serviceRequests:[], selectedRequestId:null, materialLines:[], serviceLines:[], negotiationMaterialBasis:null };
+  const base: CommercialOfferView = { decision:null, evaluatedAt:input.now.toISOString(), serviceState:input.servicePreview?"unavailable":"disabled", serviceRequests:[], selectedRequestId:null, materialLines:[], serviceLines:[], negotiationMaterialBasis:null, negotiationServiceBasis:null };
   if (!input.sourceAvailable || !input.authUserId || input.authUserId !== input.viewerUserId || input.campaignOwnerUserId !== input.viewerUserId || input.campaignOrganizationId !== input.viewerOrganizationId || !scope.sourceLineIds.length) return base;
   const material = buildOfferDecision(scope,input.comparison,null,decisionDay(input.now));
   const materialLines = material.material.status === "scope_mismatch" || material.material.status === "invalid_data" ? [] : input.materialLines;
@@ -64,5 +65,5 @@ export async function loadCommercialOfferView(input: OfferViewInput, readService
   } catch { return {...result,serviceRequests:requests,serviceState:"unavailable"}; }
   const decision = buildOfferDecision(scope,input.comparison,selection,decisionDay(input.now));
   if (decision.service.status !== "ready" && decision.service.status !== "empty") return {...result,serviceRequests:requests,serviceState:"unavailable"};
-  return {...result,decision,serviceState:"selected",serviceRequests:requests,selectedRequestId:selection.requestId,serviceLines};
+  return {...result,decision,serviceState:"selected",serviceRequests:requests,selectedRequestId:selection.requestId,serviceLines,negotiationServiceBasis:projectServiceNegotiationBasis(scope,decision,selection)};
 }

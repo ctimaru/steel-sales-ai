@@ -110,6 +110,11 @@ export function Rfqc1ChatWorkspace(props: Props) {
         </div>
       ) : null}
 
+      <nav aria-label="Navigazione negoziazione mobile" className="grid grid-cols-3 gap-1 border-b border-[#dce6df] bg-white p-2 xl:hidden">
+        {([{label:"Analisi",id:"rfqc1-negotiation-insights"},{label:"Trattativa",id:"rfqc1-supplier-thread"},{label:"Scenario",id:"rfqc1-negotiation-scenario"}]).map(item=><button key={item.id} type="button" aria-controls={item.id}
+          className="min-h-11 rounded-lg border border-[#cbd9d0] bg-[#f7faf8] px-1 py-2 text-xs font-semibold text-[#214f3e] focus-visible:outline-2 focus-visible:outline-[#21634e]"
+          onClick={()=>{const region=document.getElementById(item.id);region?.focus({preventScroll:true});region?.scrollIntoView({block:"start"});}}>{item.label}</button>)}
+      </nav>
       <div className="grid min-h-[620px] grid-cols-1 xl:grid-cols-[224px_minmax(0,1fr)_304px]">
         <div className="min-w-0 border-b border-[#dce6df] bg-[#f6f9f7] xl:border-b-0 xl:border-r">
           <div className="p-2.5">
@@ -206,8 +211,8 @@ export function Rfqc1ChatWorkspace(props: Props) {
 
           <CommercialNegotiationInsights model={negotiation} />
 
-          <div id="rfqc1-supplier-thread" role="tabpanel" aria-label={supplier ? "Conversazione con " + supplier.name : "Conversazione"}
-            className="min-h-[280px] flex-1 space-y-3 bg-[#f8faf9] px-3 py-4 sm:px-5">
+          <div id="rfqc1-supplier-thread" tabIndex={-1} role="tabpanel" aria-label={supplier ? "Conversazione con " + supplier.name : "Conversazione"}
+            className="min-h-[280px] min-w-0 flex-1 scroll-mt-24 space-y-3 bg-[#f8faf9] px-3 py-4 sm:px-5">
             {supplier && (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
