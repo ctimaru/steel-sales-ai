@@ -67,7 +67,7 @@ BEGIN
   END IF;
   SELECT i INTO v_item FROM jsonb_array_elements(v_queue) i WHERE i->>'id'=v_ro::text;
   v_claim := (v_item->>'leased_until')::timestamptz;
-  v_profile := jsonb_build_object('summary',v_summary,'source_urls',jsonb_build_array('https://metal.example/about'),
+  v_profile := jsonb_build_object('summary',v_summary,'source_urls',jsonb_build_array('https://metal.example:443/about','https://metal.example:80/products'),
     'products',jsonb_build_array('structuri metalice'),'revenue_band','10-50m','revenue_year',2024,
     'facts',jsonb_build_object('revenue',jsonb_build_object('quote','18 million lei')));
   BEGIN
@@ -79,6 +79,24 @@ BEGIN
     PERFORM public.net_research2_record(v_ro,v_claim,'RO','metal.example','researched',
       jsonb_set(v_profile,'{source_urls}','["https://external.example/about"]'));
     RAISE EXCEPTION 'external domain accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.net_research2_record(v_ro,v_claim,'RO','metal.example','researched',
+      jsonb_set(v_profile,'{source_urls}','["https://metal.example:444/about"]'));
+    RAISE EXCEPTION 'unsupported HTTPS port accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.net_research2_record(v_ro,v_claim,'RO','metal.example','researched',
+      jsonb_set(v_profile,'{source_urls}','["https://metal.example:443@external.example/about"]'));
+    RAISE EXCEPTION 'URL with userinfo accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.net_research2_record(v_ro,v_claim,'RO','metal.example','researched',
+      jsonb_set(v_profile,'{source_urls}','["https://external.example:443/about"]'));
+    RAISE EXCEPTION 'foreign domain with explicit port accepted';
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
   BEGIN
@@ -102,7 +120,8 @@ BEGIN
   IF v_result->>'status'<>'published' OR NOT EXISTS (
     SELECT 1 FROM private.network_company_research WHERE company_id=v_ro AND status='published'
       AND summary=v_summary AND revenue_band IS NULL AND revenue_year IS NULL AND NOT (facts ? 'revenue')
-      AND leased_until IS NULL AND cardinality(source_urls)=1
+      AND leased_until IS NULL AND cardinality(source_urls)=2
+      AND source_urls @> ARRAY['https://metal.example:443/about','https://metal.example:80/products']
   ) THEN RAISE EXCEPTION 'publication, financial suppression or lease completion failed'; END IF;
   BEGIN
     PERFORM public.net_research2_record(v_ro,v_reclaim,'RO','metal.example','researched',v_profile);
