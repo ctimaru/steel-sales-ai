@@ -86,49 +86,72 @@ try {
         await panel.getByRole("button", { name: "Prezzo", exact: true }).click();
       });
 
-      // C.4.D: private analysis uses this same authenticated synthetic RFQ.
+      // C.4.D/E: same authenticated synthetic RFQ. Wait for hydrated controls and
+      // assert each answer by its actual heading rather than a racing DOM snapshot.
       await check("private offer analysis never enters supplier conversation " + width, async () => {
+        let phase = "assistant-presence";
         const work = page.getByTestId("rfqc1-chat-workspace");
         const assistant = work.getByTestId("commercial-offer-assistant");
-        assert.equal(await assistant.count(), 1);
-        const thread = work.getByRole("tabpanel");
-        const threadBefore = await thread.innerText();
-        const composer = work.getByTestId("rfqc1-composer");
-        const draft = await composer.locator("textarea").first().inputValue();
         const requests = [];
         const onRequest = request => {
           if (request.method() === "POST") requests.push("POST");
         };
-        page.on("request", onRequest);
         try {
-          await assistant.locator("summary").click();
+          await assistant.waitFor({state:"visible",timeout:60000});
+          assert.equal(await assistant.count(), 1);
+          phase = "capture-supplier-thread";
+          const thread = work.getByRole("tabpanel");
+          const threadBefore = await thread.innerText();
+          const composer = work.getByTestId("rfqc1-composer");
+          const supplierDraft = composer.getByRole("textbox",{name:"Messaggio al fornitore",exact:true});
+          const draft = await supplierDraft.inputValue();
+          const initialURL = page.url();
+          page.on("request", onRequest);
+          phase = "open-and-hydrate";
+          if (!await assistant.evaluate(el=>el.open)) await assistant.locator("summary").click();
+          await assistant.locator('[data-assistant-ready="true"]').waitFor({state:"attached",timeout:60000});
           const question = assistant.getByRole("textbox", { name: "Domanda privata", exact: true });
           const answer = assistant.getByTestId("commercial-offer-assistant-answer");
-          assert.ok(await question.isVisible());
+          await question.waitFor({state:"visible",timeout:10000});
+          assert.ok(await question.isEnabled(), "Private input must be hydrated");
+          phase = "service-disabled";
           assert.equal(await assistant.getByRole("combobox", { name: "Ambito analisi", exact: true }).locator('option[value="service"]').isDisabled(), true);
+          const analyze = assistant.getByRole("button", { name: "Analizza", exact: true });
+          phase = "price-answer";
           await question.fill("Quale offerta completa costa meno?");
-          await assistant.getByRole("button", { name: "Analizza", exact: true }).click();
-          await answer.waitFor({ state: "visible", timeout: 10000 });
-          assert.match(await answer.innerText(), /Prezzo netto completo|Benchmark netto condizionato/);
+          await analyze.click();
+          await answer.getByRole("heading",{name:/Prezzo netto completo|Benchmark netto condizionato/}).waitFor({timeout:10000});
           assert.ok(await answer.getByTestId("commercial-offer-assistant-source").count() > 0, "Answer must cite an actual revision");
+          phase = "negotiation-requires-reference";
           await question.fill("Quali condizioni devo negoziare?");
-          await assistant.getByRole("button", { name: "Analizza", exact: true }).click();
-          assert.match(await answer.innerText(), /Seleziona l.offerta e la revisione/);
+          await analyze.click();
+          await answer.getByRole("heading",{name:/Seleziona l.offerta e la revisione/}).waitFor({timeout:10000});
+          phase = "explicit-revision";
           const reference = assistant.getByRole("combobox", { name: "Revisione da analizzare", exact: true });
           const selected = reference.locator("option").filter({ hasText: /DEMO Steel Manufacturing/ }).first();
           assert.equal(await selected.count(), 1);
-          await reference.selectOption(await selected.getAttribute("value"));
-          await assistant.getByRole("button", { name: "Analizza", exact: true }).click();
-          assert.ok((await answer.getByTestId("commercial-offer-assistant-source").innerText()).includes("DEMO Steel Manufacturing"));
+          const selectedValue = await selected.getAttribute("value");
+          assert.ok(selectedValue,"Actual authorized revision key required");
+          await reference.selectOption(selectedValue);
+          await analyze.click();
+          await answer.getByTestId("commercial-offer-assistant-source").filter({hasText:"DEMO Steel Manufacturing"}).waitFor({timeout:10000});
+          assert.equal(await answer.getByTestId("commercial-offer-assistant-source").count(),1);
+          phase = "unsupported-send-command";
           await question.fill("Invia automaticamente l'offerta");
-          await assistant.getByRole("button", { name: "Analizza", exact: true }).click();
-          assert.match(await answer.innerText(), /Domanda non riconosciuta/);
+          await analyze.click();
+          await answer.getByRole("heading",{name:"Domanda non riconosciuta.",exact:true}).waitFor({timeout:10000});
           assert.equal(await answer.getByTestId("commercial-offer-assistant-source").count(), 0);
-          assert.equal(await composer.locator("textarea").first().inputValue(), draft);
+          phase = "verify-no-write";
+          assert.equal(await supplierDraft.inputValue(), draft);
           assert.equal(await thread.innerText(), threadBefore, "Private analysis must not change the supplier timeline");
           assert.equal(await composer.getByRole("button", { name: "Confermo e invio" }).count(), 0);
+          assert.equal(page.url(),initialURL,"Private analysis must not navigate or submit the form to the server");
           assert.deepEqual(requests, [], "Private analysis must not issue a POST");
           await assistant.locator("summary").click();
+        } catch(e) {
+          // Fixed phase labels only, no Playwright error messages or private DOM.
+          console.error("C4D PRIVATE ANALYSIS CHECKPOINT",width,phase,e instanceof Error?e.name:"Error");
+          throw e;
         } finally {
           page.off("request", onRequest);
         }

@@ -488,6 +488,57 @@ jobs:
           path: ${{ runner.temp }}/netro14d-synthetic-visual/*.png
           if-no-files-found: ignore
           retention-days: 7
+      - name: C.4.E — Reuse FLOW1 material offers with local service preview and four synthetic actors
+        working-directory: apps/web
+        shell: bash
+        timeout-minutes: 10
+        env:
+          PGPASSWORD: postgres
+          INDUSTRIAL_SERVICE_LOCAL_PREVIEW: "1"
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$CI" = true
+          test "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:54321"
+          test "$NEXT_PUBLIC_SITE_URL" = "http://127.0.0.1:3000"
+          test "$DEMOTEST23_WEB_URL" = "http://127.0.0.1:3000"
+          test "$FLOW1_LOCAL_PROVIDER" = true
+          test "$RESEND_API_KEY" = flow1-local-synthetic
+          # All preceding FLOW1 journeys ran with the service flag OFF. Reuse
+          # the same disposable database; restart only the isolated dev process.
+          pid="$(cat "$RUNNER_TEMP/flow1-next.pid")"
+          [[ "$pid" =~ ^[0-9]+$ ]]
+          kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null
+          for attempt in $(seq 1 30); do
+            if [ -z "$(ss -H -ltn 'sport = :3000')" ]; then break; fi
+            sleep 1
+          done
+          test -z "$(ss -H -ltn 'sport = :3000')"
+          source "$RUNNER_TEMP/demotest23-local.env"
+          AI_GATEWAY_API_KEY=flow1-rfq-ux3a-synthetic \
+          NODE_OPTIONS="--require=$GITHUB_WORKSPACE/apps/web/tests/comm-rfq-ux3a-local-gateway.cjs" \
+            nohup setsid npm run dev -- --hostname 127.0.0.1 --port 3000 \
+              > "$RUNNER_TEMP/flow1-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/flow1-next.pid"
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail --location --max-time 8 http://127.0.0.1:3000/login > /dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+          DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
+            node tests/product-flow1-c4e-comparison.mjs
+      - name: C.4.E — Retain synthetic combined offer viewport evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agents1-c4e-synthetic-comparison
+          path: ${{ runner.temp }}/agents1-c4e-synthetic-visual/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Stop local processes and destroy temporary data and capabilities
         if: always()
         shell: bash

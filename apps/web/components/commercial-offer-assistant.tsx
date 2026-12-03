@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { answerOfferQuestion, offerQuestions, type AssistantScope } from "@/lib/commercial-offer-assistant";
 import { offerKey, offerLabel, type CommercialOfferView } from "@/lib/commercial-offer-view";
 
@@ -13,6 +13,8 @@ const label = "min-w-0 text-xs font-semibold text-[#405e4b]";
  * The authorized view is refreshed by the existing server reader. Answers are derived afresh.
  */
 export function CommercialOfferAssistant({ view }: { view: CommercialOfferView }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => { setReady(true); }, []);
   const [scope, setScope] = useState<AssistantScope>("material");
   const [reference, setReference] = useState("");
   const [question, setQuestion] = useState("");
@@ -22,7 +24,7 @@ export function CommercialOfferAssistant({ view }: { view: CommercialOfferView }
   const side = scope === "service" ? (serviceAllowed ? view.decision?.service : null) : view.decision?.material;
   const offers = side?.status === "ready" ? side.offers : [];
   const answer = inquiry ? answerOfferQuestion(view, inquiry.question, inquiry.scope, inquiry.reference) : null;
-  const canAsk = Boolean(view.decision) && question.trim().length > 0 && question.length <= 240 &&
+  const canAsk = ready && Boolean(view.decision) && question.trim().length > 0 && question.length <= 240 &&
     (scope === "material" || serviceAllowed);
   function ask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -34,7 +36,8 @@ export function CommercialOfferAssistant({ view }: { view: CommercialOfferView }
       <summary className="min-h-11 cursor-pointer py-3 text-xs font-bold text-[#214f3e] focus-visible:outline-2 focus-visible:outline-[#21634e]">Analisi privata offerte</summary>
       <div className="min-w-0 space-y-3 pb-3">
         <p className="text-xs leading-5 text-[#405e4b]">Interroga le offerte di questa RFQ. Analisi deterministica in sola lettura: non {"\u00e8"} un messaggio al fornitore e non esegue azioni.</p>
-        {!view.decision ? <p className="text-xs text-[#51685a]">Confronto non disponibile. Aggiorna la richiesta.</p> : <form onSubmit={ask} className="min-w-0 space-y-2">
+        {!view.decision ? <p className="text-xs text-[#51685a]">Confronto non disponibile. Aggiorna la richiesta.</p> : <form onSubmit={ask} data-assistant-ready={ready ? "true" : "false"} aria-busy={!ready} className="min-w-0">
+          <fieldset disabled={!ready} className="min-w-0 space-y-2 border-0 p-0">
           <div className="grid min-w-0 gap-2 sm:grid-cols-2">
             <label className={label}>Ambito analisi
               <select aria-label="Ambito analisi" className={field} value={scope} onChange={event => {
@@ -67,6 +70,7 @@ export function CommercialOfferAssistant({ view }: { view: CommercialOfferView }
             </label>
             <button type="submit" disabled={!canAsk} className="min-h-11 rounded-lg bg-[#21634e] px-3 py-2 text-xs font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#21634e] disabled:opacity-50">Analizza</button>
           </div>
+          </fieldset>
         </form>}
         <div aria-live="polite" aria-atomic="true" className="min-w-0">
           {answer && <section data-testid="commercial-offer-assistant-answer" className="min-w-0 space-y-2 rounded-lg border border-[#dce6df] bg-white p-3">
