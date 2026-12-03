@@ -1,0 +1,31 @@
+name: AGENTS1.C3B3A - isolated service workspace components
+on:
+  push:
+    branches: ['feat/agents1-c3b-service-ui']
+    paths:
+      - 'apps/web/components/industrial-service-workspace.tsx'
+      - 'apps/web/lib/industrial-service-quote.ts'
+      - 'apps/web/lib/industrial-service-workspace-model.ts'
+      - 'apps/web/tests/industrial-service-workspace-model.test.mjs'
+      - '.github/workflows/agents1-c3b3a-service-ui.yml'
+permissions:
+  contents: read
+jobs:
+  focused-ui-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install existing dependencies
+        run: npm ci --prefix apps/web --no-audit --no-fund
+      - name: Typecheck only new components and pricing model
+        working-directory: apps/web
+        run: ./node_modules/.bin/tsc --noEmit --strict --skipLibCheck --target ES2017 --lib dom,dom.iterable,esnext --module esnext --moduleResolution bundler --jsx react-jsx --allowImportingTsExtensions components/industrial-service-workspace.tsx lib/industrial-service-quote.ts lib/industrial-service-workspace-model.ts
+      - name: Test pricing regression and controlled UI contract
+        working-directory: apps/web
+        run: node --experimental-strip-types --test tests/industrial-service-quote.test.mjs tests/industrial-service-workspace-model.test.mjs

@@ -41,3 +41,7 @@ The chat connector can inspect logs and results but does not currently expose wo
 ## Maintenance of trusted gates
 
 The DE gate reference is the immutable independently inspected workflow revision `9adc88df8dd8e24c837fa60f2f9bfb021f7dfe96`. The six workflow IDs must be obtained from genuine GitHub Actions run records, and the paths and workflow blobs must match that reference. If an ID or workflow definition changes, update the reviewed tooling allowlist through a separate protected PR; do not disable the gate or reuse a previous PLAN. After merging this runner, reconcile #1672 with the new main before requesting its final review and staging APPLY.
+
+### P0 rotation after AGENTS1.C3
+
+The existing P0 workflow ID 358887567 is pinned to immutable main `0ae24823c28f0bb9dc2c9f8bbffd3ec908f321d6` (AGENTS1.C3, #1675), whose only P0 workflow change adds `agents1_c3b3_service_acl.sql` to the required SQL acceptance list. The other five definitions retain their original reference. No gate removed. For DE staging APPLY, keep #1672 open, current with main and independently reviewed; staging is the acceptance gate before its protected merge. A PLAN from older tooling or candidate is invalid.

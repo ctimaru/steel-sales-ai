@@ -153,6 +153,24 @@ class Guards(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 candidate.workflow_paths(sha)
 
+    def test_p0_reference_rotation_preserves_other_five_gates(self):
+        self.assertEqual(candidate.GATE_REFERENCE_OVERRIDES,
+                         {358887567:"0ae24823c28f0bb9dc2c9f8bbffd3ec908f321d6"})
+        paths={i:f".github/workflows/test-{i}.yml" for i in candidate.GATES}
+        requests=[]
+        def fake_api(path):
+            if "/actions/workflows/" in path:
+                i=int(path.rsplit("/",1)[1])
+                return {"id":i,"name":candidate.GATES[i],"path":paths[i]}
+            requests.append(path)
+            return {"type":"file","sha":"b"*40}
+        with patch.object(candidate,"api",side_effect=fake_api):
+            candidate.workflow_paths("a"*40)
+        for i,path in paths.items():
+            ref=candidate.GATE_REFERENCE_OVERRIDES.get(i,candidate.GATE_REFERENCE)
+            self.assertIn("repos/"+candidate.REPO+"/contents/"+path+"?ref="+ref,requests)
+        self.assertEqual(len(requests),12)
+
     def test_manifest_binds_tooling_revision_and_cli(self):
         files={"one.sql":b"SELECT 1;"}
         first=runner.manifest(files,"a"*40,"b"*40,runner.CLI_VERSION,"f"*64)
