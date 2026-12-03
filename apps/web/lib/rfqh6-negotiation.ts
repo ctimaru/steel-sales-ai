@@ -1,4 +1,4 @@
-import { absoluteUrl } from "@/lib/site";
+import { absoluteUrl } from "./site.ts";
 
 export type Rfqh6NegotiationKind =
   | "message"
@@ -11,8 +11,8 @@ export type Rfqh6NegotiationKind =
 export type Rfqh6SharedTarget = {
   position: number;
   description: string;
-  eurT: number;
-  eurM: number;
+  eurT: number | string;
+  eurM: number | string;
 };
 
 function escapeHtml(value: string) {
@@ -41,6 +41,15 @@ function number(value: number, digits: number) {
   });
 }
 
+// Assisted targets arrive as validated exact NUMERIC strings; preserve all
+// six decimals. Existing manual callers continue using their numeric display.
+function sharedRate(value: number | string, digits: number) {
+  if (typeof value === "number") return number(value, digits);
+  if (!/^\d{1,12}\.\d{6}$/.test(value) || /^0\.0{6}$/.test(value))
+    throw new Error("Invalid exact shared rate");
+  return value.replace(".", ",");
+}
+
 function kindLabel(kind: Rfqh6NegotiationKind) {
   if (kind === "clarification") return "Richiesta di chiarimento";
   if (kind === "revision_request") return "Revisione offerta richiesta";
@@ -59,6 +68,7 @@ export function buildRfqh6NegotiationEmail(input: {
   dueAt: string | null;
   inviteToken: string;
   targets?: Rfqh6SharedTarget[];
+  sourceRevisionNo?: number;
 }) {
   const title = kindLabel(input.kind);
   const deadline = dueLabel(input.dueAt);
@@ -71,6 +81,7 @@ export function buildRfqh6NegotiationEmail(input: {
   const subject =
     title + " · " + input.buyerOrganizationName + " · " + input.rfqTitle;
 
+  const revision = input.sourceRevisionNo === undefined ? null : "Revisione di riferimento: " + input.sourceRevisionNo;
   const targets = input.targets ?? [];
   const targetRowsHtml = targets
     .map(
@@ -80,10 +91,10 @@ export function buildRfqh6NegotiationEmail(input: {
             <strong>Riga ${target.position}</strong> · ${escapeHtml(target.description)}
           </td>
           <td style="padding:9px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;text-align:right;color:#173f35;font-weight:700;">
-            € ${number(target.eurT, 2)}/t
+            € ${sharedRate(target.eurT, 2)}/t
           </td>
           <td style="padding:9px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;text-align:right;color:#173f35;font-weight:700;">
-            € ${number(target.eurM, 4)}/m
+            € ${sharedRate(target.eurM, 4)}/m
           </td>
         </tr>`,
     )
@@ -109,9 +120,9 @@ export function buildRfqh6NegotiationEmail(input: {
         " · " +
         target.description +
         " · € " +
-        number(target.eurT, 2) +
+        sharedRate(target.eurT, 2) +
         "/t · € " +
-        number(target.eurM, 4) +
+        sharedRate(target.eurM, 4) +
         "/m",
     )
     .join("\n");
@@ -137,6 +148,7 @@ export function buildRfqh6NegotiationEmail(input: {
           ${escapeHtml(input.body).replaceAll("\n", "<br/>")}
         </div>
         ${deadline ? `<p style="margin:0 0 18px;font-size:14px;color:#4b5563;"><strong>Risposta richiesta entro:</strong> ${escapeHtml(deadline)}</p>` : ""}
+        ${revision ? `<p style="font-size:13px;color:#52615b;">${escapeHtml(revision)}</p>` : ""}
         ${targetBlockHtml}
         <a href="${escapeHtml(inviteUrl)}" style="display:inline-block;margin-top:22px;background:#173f35;color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;padding:13px 19px;border-radius:10px;">
           Apri trattativa RFQ
@@ -156,6 +168,7 @@ export function buildRfqh6NegotiationEmail(input: {
     title + " · " + input.rfqTitle,
     input.body,
     deadline ? "Risposta richiesta entro: " + deadline : "",
+    revision ?? "",
     targets.length ? "Counter target condiviso:" : "",
     targetRowsText,
     "",

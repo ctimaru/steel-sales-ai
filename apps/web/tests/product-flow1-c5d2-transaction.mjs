@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createHmac, timingSafeEqual, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { prepareDeliveryEvidence, matchVerifiedDeliveryEvent, deliveryReadback } from "../lib/commercial-negotiation-delivery-evidence.ts";
+import { matchVerifiedDeliveryEvent, deliveryReadback } from "../lib/commercial-negotiation-delivery-evidence.ts";
+import { prepareAssistedNegotiationDelivery } from "../lib/commercial-negotiation-delivery-renderer.ts";
 import { readFileSync,existsSync } from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
@@ -258,11 +259,21 @@ try{
   // Exact decimals survive PostgreSQL -> JSON -> renderer as strings, not
   // JS Number. A deliberately synthetic message has no capability link.
   assert.ok(projection.targets.every(x=>[x.value,x.eurT,x.eurM].every(v=>typeof v==="string"&&/^\d+\.\d{6}$/.test(v))));
-  const fixtureText=projection.body+"\n"+projection.targets.map(x=>x.description+" · "+x.value+" "+(x.basis==="eur_t"?"EUR/t":"EUR/m")+" · "+x.eurT+" EUR/t · "+x.eurM+" EUR/m").join("\n");
-  const escaped=fixtureText.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
-  const fixtureMail={from:"Smart Steel Sales CI <rfq@example.test>",to:[projection.recipient],subject:"Counter target · FLOW1 E2E LOCAL 390",text:fixtureText,html:"<p>"+escaped+"</p>"};
-  const fixtureSecret="local-only-c5d2b3-opaque-correlation-"+randomUUID();
-  const prepared=prepareDeliveryEvidence(projection,fixtureMail,Date.now(),fixtureSecret);
+  const fixtureSecret="local-only-c5d4-correlation-"+randomUUID();
+  const prepared=prepareAssistedNegotiationDelivery(projection,{from:"Smart Steel Sales CI <rfq@example.test>",preparedAt:Date.now(),correlationSecret:fixtureSecret});
+  const fixtureMail=JSON.parse(prepared.requestBody);
+  const inviteMatch=fixtureMail.text.match(/https?:\/\/[^\s<>"']+\/rfq\/respond\/[A-Za-z0-9_-]+/g)??[];
+  assert.equal(inviteMatch.length,1,"exactly one private link");
+  const inviteUrl=new URL(inviteMatch[0]);assert.equal(inviteUrl.origin,web);
+  const inviteToken=inviteUrl.pathname.split("/").pop();
+  const realHash=createHash("sha256").update(inviteToken).digest("hex");
+  assert.equal(createHash("sha256").update(realHash).digest("hex"),projection.capabilityFingerprint);
+  assert.match(fixtureMail.text,new RegExp("Revisione di riferimento: "+projection.revisionNo));
+  assert.ok(projection.targets.every(x=>fixtureMail.text.includes(x.value.replace(".",","))));
+  assert.ok(!JSON.stringify(prepared.intent).includes(inviteToken));
+  const captures=readFileSync(path.join(temp,"product-flow1-provider.jsonl"),"utf8").trim().split("\n").filter(Boolean).map(JSON.parse);
+  assert.ok(captures.some(x=>x.recipient===projection.recipient&&x.invitePath===inviteUrl.pathname),"link matches actual synthetic invitation");
+  console.log("C5D4A EXACT RENDERER PASS",JSON.stringify({verifiedCapability:true,existingRenderer:true,exactDecimals:true,recipientBound:true,privateTokenNotPersisted:true}));
   const intentSQL="select c5d2_ci.reserve_with_intent("+opLit+","+json(prepared.intent)+");";
   const wrongIntent={...prepared.intent,identity:{...prepared.intent.identity,recipient:"wrong@example.test"}};
   expect("delivery-intent-wrong-recipient","begin; select c5d2_ci.reserve_with_intent("+opLit+","+json(wrongIntent)+"); commit;","22023","C5D2B3_INTENT");
