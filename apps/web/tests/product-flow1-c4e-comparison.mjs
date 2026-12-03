@@ -102,6 +102,15 @@ try {
     const user=ok(await db.auth.getUser(),"Local actor identity").user;assert.equal(user.id,p.userId);clients.set(role,db);
   }
   const buyer=clients.get("buyer"),processor=clients.get("processor"),producer=clients.get("producer"),trader=clients.get("trader");
+  stage="workspace-notification-read-only-transport";
+  // Compare the same authorized notification snapshot using the new GET
+  // transport and historical POST transport; no mutation or bypass.
+  const inboxArgs={p_organization_id:actors.buyer.org,p_filter:"all",p_limit:5,p_offset:0};
+  const inboxPost=ok(await buyer.rpc("nc31_workspace_notifications_read",inboxArgs),"Existing workspace notification read");
+  const inboxGet=ok(await buyer.rpc("nc31_workspace_notifications_read",inboxArgs,{get:true}).setHeader("Cache-Control","no-store, no-cache"),"Read-only workspace notification GET");
+  assert.deepEqual(inboxGet,inboxPost,"GET and POST must return the same authorized notification snapshot");
+  assert.equal((await processor.rpc("nc31_workspace_notifications_read",inboxArgs,{get:true})).error?.code,"42501","Foreign notification GET must be denied");
+  console.log("C5C NOTIFICATION READ TRANSPORT PASS",JSON.stringify({getMatchesPost:true,foreignDenied:true}));
   const campaigns=ok(await buyer.from("buyer_rfq_campaigns").select("id,title,status,source_distinta_id,owner_user_id,organization_id").in("title",["FLOW1 E2E LOCAL 1440","FLOW1 E2E LOCAL 390"]),"Existing FLOW1 campaigns");
   assert.equal(campaigns.length,2);assert.ok(campaigns.every(c=>uuid(c.id)&&uuid(c.source_distinta_id)&&c.owner_user_id===actors.buyer.userId&&c.organization_id===actors.buyer.org));
   const campaign=campaigns.find(c=>c.title.endsWith("1440")),other=campaigns.find(c=>c.title.endsWith("390"));
@@ -235,7 +244,11 @@ try {
   const classifyPost=r=>{
     const url=new URL(r.url());
     if(url.origin===origin)return url.pathname==="/dashboard"?"dashboard":url.pathname.startsWith("/api/")?"api":"app";
-    if(url.origin==="http://127.0.0.1:54321")return url.pathname.startsWith("/auth/v1/")?"local-auth":"local-supabase";
+    if(url.origin==="http://127.0.0.1:54321"){
+      if(url.pathname==="/rest/v1/rpc/nc31_workspace_notifications_read")return "local-workspace-notification-read";
+      if(url.pathname==="/rest/v1/rpc/nc32_platform_notifications_read")return "local-platform-notification-read";
+      return url.pathname.startsWith("/auth/v1/")?"local-auth":url.pathname.startsWith("/rest/v1/rpc/")?"local-other-rpc":"local-supabase";
+    }
     if(["127.0.0.1","localhost","[::1]"].includes(url.hostname))return "other-loopback";
     if(/(^|\.)google-analytics\.com$|(^|\.)googletagmanager\.com$/.test(url.hostname))return "google-analytics";
     if(/(^|\.)(vercel-scripts\.com|vercel-insights\.com|vercel-analytics\.com)$/.test(url.hostname))return "vercel-analytics";

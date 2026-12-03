@@ -108,7 +108,10 @@ try {
           if (request.method() !== "POST") return;
           // Fixed categories only; never log a URL, query, header, payload or ID.
           const url = new URL(request.url());
-          requests.push(url.origin === "http://127.0.0.1:54321" ? (url.pathname.startsWith("/auth/v1/") ? "local-auth" : "local-supabase") :
+          requests.push(url.origin === "http://127.0.0.1:54321" ? (
+            url.pathname === "/rest/v1/rpc/nc31_workspace_notifications_read" ? "local-workspace-notification-read" :
+            url.pathname === "/rest/v1/rpc/nc32_platform_notifications_read" ? "local-platform-notification-read" :
+            url.pathname.startsWith("/auth/v1/") ? "local-auth" : url.pathname.startsWith("/rest/v1/rpc/") ? "local-other-rpc" : "local-supabase") :
             url.origin !== origin ? (["127.0.0.1","localhost","[::1]"].includes(url.hostname) ? "other-loopback" :
               /(^|\.)google-analytics\.com$|(^|\.)googletagmanager\.com$/.test(url.hostname) ? "google-analytics" :
               /(^|\.)(vercel-scripts\.com|vercel-insights\.com|vercel-analytics\.com)$/.test(url.hostname) ? "vercel-analytics" : "external") :
@@ -182,7 +185,7 @@ try {
             zeroPost: requests.length === 0,
           };
           const postCategories = Object.fromEntries(
-            ["external", "google-analytics", "vercel-analytics", "local-auth", "local-supabase", "other-loopback", "dashboard", "rfq", "api", "other-local"].map(category =>
+            ["external", "google-analytics", "vercel-analytics", "local-auth", "local-workspace-notification-read", "local-platform-notification-read", "local-other-rpc", "local-supabase", "other-loopback", "dashboard", "rfq", "api", "other-local"].map(category =>
               [category, requests.filter(item => item === category).length]),
           );
           console.log("C4D NO-WRITE EVIDENCE", width, JSON.stringify({ ...invariants, postCategories }));
