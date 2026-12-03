@@ -411,3 +411,42 @@ def test_review_shared_subject_grammar_accepts_real_activity(role,prose):
         assert result["outcome"]=="supported" and result["role"]==role
         assert result["publication_eligible"] is False
         assert result["rights_attested"] is False
+
+
+@pytest.mark.parametrize("prose",[
+    "Wir bieten Metallbau-Software für Betriebe.",
+    "Wir bieten Stahlhandel-Software für Unternehmen.",
+    "Wir bieten Metallbau–Software für die Industrie.",
+    "Wir bieten Metallbau / Software für die Industrie.",
+    "Wir bieten Metallbau Software für Unternehmen.",
+    "Unser Angebot umfasst Blechbearbeitung-Maschinen.",
+    "Muster Metall GmbH bietet Rohrhandel-Plattformen.",
+    "Wir sind auf Metallbau-Software spezialisiert.",
+    "Wir verkaufen Stahlrohr-Zubehör für die Industrie.",
+    "Wir produzieren Stahlrohre-Software für Betriebe.",
+    "Wir sind Hersteller von Stahlrohr-Systemen.",
+    "Wir fertigen Maschinen-Ersatzteile für die Industrie.",
+    "Wir verarbeiten Stahl-Software für Unternehmen.",
+    "Wir bieten Metallbau\u00adSoftware für Unternehmen.",
+])
+def test_review_role_noun_must_be_complete_object(prose):
+    assert de.analyze([(HOME,page(org(name="Muster Metall GmbH",description=prose)))],
+                      DOMAIN,set())=={"outcome":"insufficient_evidence"}
+    assert de.analyze([(HOME,"<p>"+prose+"</p>"),(IMPRINT,NOTICE)],
+                      DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+@pytest.mark.parametrize("role,prose",[
+    ("processor_service_provider","Wir bieten Metallbau an. Wir arbeiten zuverlässig."),
+    ("processor_service_provider","Wir bieten Metallbau und Blechbearbeitung für die Industrie."),
+    ("trader_distributor","Wir bieten Stahlhandel für die Industrie."),
+    ("producer","Wir produzieren Stahlrohre für industrielle Anwendungen."),
+    ("end_user","Wir fertigen Maschinen für industrielle Anwendungen."),
+])
+def test_review_complete_role_objects_still_supported(role,prose):
+    for pages in ([(HOME,page(org(name="Muster Metall GmbH",description=prose)))],
+                  [(HOME,"<p>"+prose+"</p>"),(IMPRINT,NOTICE)]):
+        result=de.analyze(pages,DOMAIN,set())
+        assert result["outcome"]=="supported" and result["role"]==role
+        assert result["rights_attested"] is False
+        assert result["publication_eligible"] is False

@@ -62,6 +62,15 @@ def valid_domain(value: object) -> bool:
 # quoted partner, product availability or a bare industry keyword. The same
 # conservative subject/predicate grammar is used for JSON-LD and visible prose.
 # An offer of manufacturing services alone does not establish own production.
+# A role/product noun must end at a complete grammatical object.
+# Hyphenated compounds (including Unicode dashes), slash-joined product
+# names and unknown following nouns are not evidence of own activity.
+# The finite continuation vocabulary deliberately prefers precision.
+_OBJECT_END = (
+    r"\b(?=$|[.!?;]|,\s*|\s+(?:und|sowie|fur|in|an|aus|mit|nach|seit|"
+    r"weltweit|europaweit|deutschlandweit|spezialisiert)\b)"
+)
+
 _PRODUCED_GOOD = r"(?:stahlrohr(?:e|en|s)?|stahlprofil(?:e|en|s)?|hohlprofil(?:e|en|s)?|stahlblech(?:e|en|s)?|stahl)"
 _MANUFACTURER = r"(?:hersteller\s+(?:von\s+)?"+_PRODUCED_GOOD+r"|stahlrohrhersteller|rohrhersteller|stahlprofilhersteller|stahlwerk)"
 _PRODUCTION_OTHER_SUBJECT = re.compile(
@@ -88,13 +97,13 @@ def own_producer_assertion(paragraph, name):
     legal_name=re.escape(fold(name))
     personal = re.compile(
         r"^wir\s+(?:sind\s+(?:(?:ein|der)\s+)?(?:(?:fuhrender|spezialisierter|deutscher)\s+)?"
-        +_MANUFACTURER+r"\b|(?:produzieren|fertigen|herstellen)\s+(?:eigene\s+)?"
-        +_PRODUCED_GOOD+r"\b|stellen\s+(?:eigene\s+)?"+_PRODUCED_GOOD+r"\s+her\b)",re.I)
+        +_MANUFACTURER+_OBJECT_END+r"|(?:produzieren|fertigen|herstellen)\s+(?:eigene\s+)?"
+        +_PRODUCED_GOOD+_OBJECT_END+r"|stellen\s+(?:eigene\s+)?"+_PRODUCED_GOOD+r"\s+her\b)",re.I)
     corporate = re.compile(
         r"^(?:unser\s+unternehmen|(?:die\s+)?"+legal_name+r")\s+"
         r"(?:ist\s+(?:(?:ein|der)\s+)?(?:(?:fuhrender|spezialisierter|deutscher)\s+)?"
-        +_MANUFACTURER+r"\b|(?:produziert|fertigt)\s+(?:eigene\s+)?"
-        +_PRODUCED_GOOD+r"\b|stellt\s+(?:eigene\s+)?"+_PRODUCED_GOOD+r"\s+her\b)",re.I)
+        +_MANUFACTURER+_OBJECT_END+r"|(?:produziert|fertigt)\s+(?:eigene\s+)?"
+        +_PRODUCED_GOOD+_OBJECT_END+r"|stellt\s+(?:eigene\s+)?"+_PRODUCED_GOOD+r"\s+her\b)",re.I)
     for sentence in _assertion_sentences(paragraph,name):
         if (NEGATION.search(sentence) or _THIRD_PARTY.search(sentence)
                 or _THIRD_PARTY_EXTRA.search(sentence)
@@ -236,8 +245,15 @@ _OTHER_SUBJECT = re.compile(
     r"dritte\w*|andere\w*\s+(?:unternehmen|firma)|wobei|damit|dass|sodass|wenn|wahrend|"
     r"deren|welche\w*|lohnfertig\w*|fremdfertig\w*|auftragsfertig\w*|subunternehm\w*|"
     r"extern\w*|ausgelager\w*|outsourc\w*|lassen|vergeben|durch)\b",re.I)
-_SERVICE_ITEM = re.compile(r"(?P<processor>"+_PROCESS_NOUN+r")\b|(?P<trader>"+_TRADE_NOUN+r")\b",re.I)
+_SERVICE_ITEM = re.compile(r"(?:(?P<processor>"+_PROCESS_NOUN+r")|(?P<trader>"+_TRADE_NOUN+r"))"+_OBJECT_END,re.I)
 _LIST_JOIN = re.compile(r"\s*(?:,\s*(?:und\s+)?|\bund\s+|\bsowie\s+)",re.I)
+
+
+_COMPOUND_SUFFIX = re.compile(
+    r"^\s*(?:[-\u2010-\u2015\u2212\u00ad/]|(?:software|apps?|plattform\w*|"
+    r"portal\w*|system\w*|maschinen\w*|anlagen\w*|zubehor|werkzeug\w*|"
+    r"ersatzteil\w*|komponenten\w*|beratung|dienstleistungssoftware|"
+    r"schulung\w*|kurs\w*|seminar\w*|ausbildung|bedarf|losung\w*)\b)",re.I)
 
 
 def _service_list(text):
@@ -248,8 +264,10 @@ def _service_list(text):
         match=_SERVICE_ITEM.match(remainder)
         if not match:
             break
-        roles.add("processor_service_provider" if match.lastgroup=="processor" else "trader_distributor")
         remainder=remainder[match.end():]
+        if _COMPOUND_SUFFIX.match(remainder):
+            break
+        roles.add("processor_service_provider" if match.lastgroup=="processor" else "trader_distributor")
         join=_LIST_JOIN.match(remainder)
         if not join:
             break
@@ -281,19 +299,19 @@ def editorial_roles(paragraph,name):
             match=re.match(prefix,sentence,re.I)
             if match:
                 roles.update(_service_list(sentence[match.end():]))
-        if (re.match(r"^wir\s+(?:handeln\s+mit|vertreiben|verkaufen)\s+"+_MATERIAL_NOUN+r"\b",sentence)
-                or re.match(r"^"+named+r"\s+(?:handelt\s+mit|vertreibt|verkauft)\s+"+_MATERIAL_NOUN+r"\b",sentence)):
+        if (re.match(r"^wir\s+(?:handeln\s+mit|vertreiben|verkaufen)\s+"+_MATERIAL_NOUN+_OBJECT_END,sentence)
+                or re.match(r"^"+named+r"\s+(?:handelt\s+mit|vertreibt|verkauft)\s+"+_MATERIAL_NOUN+_OBJECT_END,sentence)):
             roles.add("trader_distributor")
-        if (re.match(r"^wir\s+"+_PROCESS_PLURAL+r"(?:\s+und\s+"+_PROCESS_PLURAL+r")?\s+"+_MATERIAL_NOUN+r"\b",sentence)
-                or re.match(r"^"+named+r"\s+"+_PROCESS_SINGULAR+r"(?:\s+und\s+"+_PROCESS_SINGULAR+r")?\s+"+_MATERIAL_NOUN+r"\b",sentence)
+        if (re.match(r"^wir\s+"+_PROCESS_PLURAL+r"(?:\s+und\s+"+_PROCESS_PLURAL+r")?\s+"+_MATERIAL_NOUN+_OBJECT_END,sentence)
+                or re.match(r"^"+named+r"\s+"+_PROCESS_SINGULAR+r"(?:\s+und\s+"+_PROCESS_SINGULAR+r")?\s+"+_MATERIAL_NOUN+_OBJECT_END,sentence)
                 or re.match(r"^(?:hier\s+konnen\s+wir|wir\s+konnen)\s+in\s+"+_MATERIAL_NOUN+
                             r"(?:\s+und\s+"+_MATERIAL_NOUN+r")?\s+(?:jede\s+kontur\s+)?"+_PROCESS_PLURAL+r"\b",sentence)):
             roles.add("processor_service_provider")
         # Manufacturing the end product is different from providing steel
         # intended for its manufacture, or merely offering outsourced products.
-        if (re.match(r"^wir\s+(?:produzieren|fertigen|bauen|entwickeln\s+und\s+fertigen)\s+(?:eigene\s+)?"+_MACHINE_NOUN+r"\b",sentence)
-                or re.match(r"^"+named+r"\s+(?:produziert|fertigt|baut|entwickelt\s+und\s+fertigt)\s+(?:eigene\s+)?"+_MACHINE_NOUN+r"\b",sentence)
-                or re.match(r"^(?:wir\s+sind|"+named+r"\s+ist)\s+(?:(?:ein|der)\s+)?hersteller\s+(?:von\s+)?"+_MACHINE_NOUN+r"\b",sentence)):
+        if (re.match(r"^wir\s+(?:produzieren|fertigen|bauen|entwickeln\s+und\s+fertigen)\s+(?:eigene\s+)?"+_MACHINE_NOUN+_OBJECT_END,sentence)
+                or re.match(r"^"+named+r"\s+(?:produziert|fertigt|baut|entwickelt\s+und\s+fertigt)\s+(?:eigene\s+)?"+_MACHINE_NOUN+_OBJECT_END,sentence)
+                or re.match(r"^(?:wir\s+sind|"+named+r"\s+ist)\s+(?:(?:ein|der)\s+)?hersteller\s+(?:von\s+)?"+_MACHINE_NOUN+_OBJECT_END,sentence)):
             roles.add("end_user")
     return roles
 
