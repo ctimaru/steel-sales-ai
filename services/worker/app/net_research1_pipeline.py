@@ -208,11 +208,45 @@ def queue_items(payload: dict, contract: str, *, international: bool) -> list[di
     for item in items:
         if not isinstance(item, dict):
             raise RuntimeError("invalid research queue item")
-        if international and not re.fullmatch(r"[A-Z]{2}", str(item.get("country_code") or "")):
-            raise RuntimeError("international queue item missing explicit country")
+        if international:
+            country = item.get("country_code")
+            if not isinstance(country, str) or not re.fullmatch(r"[A-Z]{2}", country) or country == "IT":
+                raise RuntimeError("international queue item missing explicit foreign country")
+            if not isinstance(item.get("leased_until"), str) or not item["leased_until"]:
+                raise RuntimeError("international queue item missing lease")
+            if not isinstance(item.get("domain"), str) or not item["domain"]:
+                raise RuntimeError("international queue item missing domain")
         if not international and item.get("country_code", "IT") != "IT":
             raise RuntimeError("unexpected non-Italian company in legacy queue")
     return items
+
+
+def record_request(company: dict, outcome: str, profile: dict, *, publish: bool,
+                   international: bool) -> tuple[str, dict]:
+    request = {"p_company_id": company["id"], "p_outcome": outcome, "p_profile": profile}
+    if international:
+        if not publish:
+            raise ValueError("international research requires --publish")
+        request.update(p_leased_until=company["leased_until"],
+                       p_country_code=company["country_code"], p_domain=company["domain"])
+        return "net_research2_record", request
+    request["p_publish"] = publish
+    return "net_research1_record", request
+
+
+def record_outcome(response, outcome: str, *, international: bool) -> str:
+    if response.status_code != 200:
+        return "rejected_by_database"
+    if not international:
+        return outcome
+    try:
+        payload = response.json()
+    except ValueError:
+        return "invalid_record_response"
+    if not isinstance(payload, dict) or payload.get("contract") != "net-research2-record-v1":
+        return "invalid_record_response"
+    status = payload.get("status")
+    return status if status in ("published", "kept_published", "no_content", "failed") else "invalid_record_response"
 
 
 async def execute(*, limit: int, publish: bool, international: bool = False) -> dict:
@@ -239,10 +273,10 @@ async def execute(*, limit: int, publish: bool, international: bool = False) -> 
                     outcome, profile = await research_company(web, reader, company)
                 except Exception as exc:
                     outcome, profile = "failed", {"error": type(exc).__name__}
-                record = await db.post(f"{url}/rest/v1/rpc/net_research1_record", headers=headers,
-                                       json={"p_company_id": company["id"], "p_outcome": outcome,
-                                             "p_profile": profile, "p_publish": publish})
-                return outcome if record.status_code == 200 else "rejected_by_database"
+                record_rpc, record_payload = record_request(company, outcome, profile,
+                                                            publish=publish, international=international)
+                record = await db.post(f"{url}/rest/v1/rpc/{record_rpc}", headers=headers, json=record_payload)
+                return record_outcome(record, outcome, international=international)
 
         for outcome in await asyncio.gather(*(one(c) for c in items)):
             outcomes[outcome] = outcomes.get(outcome, 0) + 1
