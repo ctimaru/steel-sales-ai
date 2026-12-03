@@ -15,7 +15,7 @@ from html.parser import HTMLParser
 import re
 import time
 import unicodedata
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 from .company_discovery import (_extract_structured_data, _walk_structured_nodes,
                                _PublicHTMLParser, _OfficialContentEvidenceParser)
@@ -49,6 +49,47 @@ RESTRICT = re.compile(r"\b(?:scrap\w*|crawl\w*|automatisiert\w*|datenextraktion|
 def fold(value: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", value.casefold())
                    if not unicodedata.combining(c))
+
+
+# Navigation hints only: these labels never establish an industrial role.
+# Decode percent-escaped accents for ranking, not for transport or identity.
+ACTIVITY_PATH = re.compile(
+    r"(?:^|[/_.-])(?:leistungen|fertigung|produkte|services|products|"
+    r"metallbau|stahlbau|blechbearbeitung|blechverarbeitung|rohrbearbeitung|"
+    r"rohrbiegen|rohrlaserschneiden|maschinenbau|zerspanung|laserschneiden|"
+    r"schweissen|stahlhandel|sortiment|kompetenzen|technologien)(?:$|[/_.-])", re.I)
+
+
+def navigation_path(url):
+    return fold(unquote(urlsplit(url).path, errors="replace"))
+
+
+def priority_link(url):
+    path=navigation_path(url)
+    return bool(PRIORITY.search(path) or ACTIVITY_PATH.search(path)
+                or re.search(r"(?:^|/)(?:uber|ueber)(?:/|[.]html?$|$)",path))
+
+
+# Diagnostics are optional, local to an attempted site, and never enter a
+# finding or the immutable persistence contract. Reasons are finite enums.
+DIAGNOSTIC_REASONS = frozenset({
+    "supported_structured","supported_editorial","no_reachable_page",
+    "notice_unverified_or_conflicting","structured_identity_or_activity_conflict",
+    "notice_unverified","missing_verified_notice","multiple_notice_identities",
+    "no_industrial_role","multiple_industrial_roles","structured_identity_mismatch",
+    "structured_role_mismatch","invalid_evidence_url",
+})
+FETCH_REASONS = frozenset({
+    "blocked_or_redirect","crawl_delay_exceeds_budget","http_unavailable",
+    "redirect_chain","unsafe_source","unsafe_dns","dns_failed","not_html",
+    "compressed","html_too_large","redirect_non_firstparty","transport_or_parse",
+})
+
+
+def diagnostic_result(diagnostics, reason, result):
+    if diagnostics is not None:
+        diagnostics["reason"]=reason
+    return result
 
 
 def valid_domain(value: object) -> bool:
@@ -518,7 +559,7 @@ def notice_names(html):
     """Verified German operator names, kept for existing callers."""
     return inspect_notice(html)[0]
 
-def analyze(pages,domain,terms_urls):
+def analyze(pages,domain,terms_urls,*,diagnostics=None):
     structured = analyze_structured(pages,domain,terms_urls)
     if structured["outcome"]=="supported":
         # A visible conflicting corporate identity must never be overridden.
@@ -526,8 +567,9 @@ def analyze(pages,domain,terms_urls):
             if _official_url(url,domain) and IMPRESSUM.search(urlsplit(url).path):
                 names,substantive=inspect_notice(html)
                 if substantive and {fold(n) for n in names}!={fold(structured["legal_name"])}:
-                    return {"outcome":"insufficient_evidence"}
-        return structured
+                    return diagnostic_result(diagnostics,"notice_unverified_or_conflicting",
+                                             {"outcome":"insufficient_evidence"})
+        return diagnostic_result(diagnostics,"supported_structured",structured)
     identities = {}
     notice_url = None
     facts = {}
@@ -541,7 +583,8 @@ def analyze(pages,domain,terms_urls):
             continue
         for name,role,conflict in official_organization(html,domain):
             if conflict:
-                return {"outcome":"insufficient_evidence"}
+                return diagnostic_result(diagnostics,"structured_identity_or_activity_conflict",
+                                         {"outcome":"insufficient_evidence"})
             structured_names.add(fold(name))
             if role:
                 structured_roles.add(role)
@@ -555,7 +598,8 @@ def analyze(pages,domain,terms_urls):
         if IMPRESSUM.search(path):
             names,substantive=inspect_notice(html)
             if substantive and not names:
-                return {"outcome":"insufficient_evidence"}
+                return diagnostic_result(diagnostics,"notice_unverified",
+                                         {"outcome":"insufficient_evidence"})
             for name in names:
                 identities.setdefault(fold(name),name)
                 notice_url=url
@@ -569,32 +613,46 @@ def analyze(pages,domain,terms_urls):
         for url,paragraph in activity_blocks:
             for role in editorial_roles(paragraph,name):
                 facts.setdefault(role,url)
-    if (len(identities)!=1 or not notice_url or len(facts)!=1
-            or (structured_names and structured_names!=set(identities))
-            or (structured_roles and structured_roles!=set(facts))):
-        return {"outcome":"insufficient_evidence"}
+    reason=None
+    if not identities or not notice_url:
+        reason="missing_verified_notice"
+    elif len(identities)!=1:
+        reason="multiple_notice_identities"
+    elif not facts:
+        reason="no_industrial_role"
+    elif len(facts)!=1:
+        reason="multiple_industrial_roles"
+    elif structured_names and structured_names!=set(identities):
+        reason="structured_identity_mismatch"
+    elif structured_roles and structured_roles!=set(facts):
+        reason="structured_role_mismatch"
+    if reason:
+        return diagnostic_result(diagnostics,reason,{"outcome":"insufficient_evidence"})
     name=next(iter(identities.values()))
     role,source=next(iter(facts.items()))
-    return canonical_evidence(
+    result=canonical_evidence(
         {"outcome":"supported","legal_name":name,"role":role,"country_code":"DE",
          "source_url":source,"impressum_source_url":notice_url,
          "terms_checked":terms_source is not None,"terms_source_url":terms_source,
          "restriction_detected":restricted,"rights_attested":False,"publication_eligible":False},domain)
+    return diagnostic_result(diagnostics,
+                             "supported_editorial" if result["outcome"]=="supported" else "invalid_evidence_url",
+                             result)
 
 
 def prioritized_links(candidates):
     """Preserve room for one legal notice, terms page and activity page."""
     def rank(url):
-        path=fold(urlsplit(url).path)
-        if re.search(r"(?:leistungen|fertigung|produkte|services|products)",path):
+        path=navigation_path(url)
+        if ACTIVITY_PATH.search(path):
             priority=0
-        elif re.search(r"(?:unternehmen|uber-uns|ueber-uns|about)",path):
+        elif re.search(r"(?:unternehmen|uber-uns|ueber-uns|about|(?:^|/)(?:uber|ueber)(?:/|[.]html?$|$))",path):
             priority=1
         else:
             priority=2
         return priority,len(path),url
     unique=sorted({u for u in candidates
-                   if not re.search(r"(?:karriere|jobs?|stellenangebote|downloads?|[.]pdf$|datenschutz|privacy)",urlsplit(u).path,re.I)},
+                   if not re.search(r"(?:karriere|jobs?|stellenangebote|downloads?|[.]pdf$|datenschutz|privacy)",navigation_path(u),re.I)},
                   key=rank)
     groups=[
         [u for u in unique if IMPRESSUM.search(urlsplit(u).path)],
@@ -632,7 +690,7 @@ def read_allowed_page(url: str, domain: str, robots: dict) -> tuple[bytes, str]:
     raise DiscoveryProblem("redirect_chain")
 
 
-def inspect(item: dict) -> dict:
+def inspect(item: dict, *, diagnostics=None) -> dict:
     domain = item["domain"]
     root = "https://" + domain + "/"
     robots = {}
@@ -641,6 +699,7 @@ def inspect(item: dict) -> dict:
     queue = [root]
     seen = set()
     blocked = False
+    fetch_errors = Counter()
     while queue and len(seen) < MAX_PAGES:
         url = queue.pop(0)
         if url in seen or not _official_url(url, domain):
@@ -659,13 +718,19 @@ def inspect(item: dict) -> dict:
                 links = [urljoin(final, href) for href in links[:1000]]
                 candidates = [u for u in links if _official_url(u, domain)
                               and not urlsplit(u).query
-                              and (TERMS.search(urlsplit(u).path) or PRIORITY.search(urlsplit(u).path))]
+                              and (TERMS.search(urlsplit(u).path) or priority_link(u))]
                 queue.extend(prioritized_links(candidates))
-        except (DiscoveryProblem, ValueError, OSError):
+        except (DiscoveryProblem, ValueError, OSError) as exc:
             blocked = True
+            reason=str(exc) if isinstance(exc,DiscoveryProblem) else "transport_or_parse"
+            fetch_errors[reason if reason in FETCH_REASONS else "transport_or_parse"]+=1
+    if diagnostics is not None:
+        diagnostics.update(pages_attempted=len(seen),pages_reached=len(pages),
+                           notice_reached=any(IMPRESSUM.search(urlsplit(u).path) for u,_ in pages),
+                           fetch_errors=dict(fetch_errors))
     if not pages:
-        return {"outcome": "source_unreachable"}
-    result = analyze(pages, domain, terms_urls)
+        return diagnostic_result(diagnostics,"no_reachable_page",{"outcome": "source_unreachable"})
+    result = analyze(pages, domain, terms_urls,diagnostics=diagnostics)
     if blocked and result["outcome"] == "supported":
         # A missing/restricted requested page cannot establish a rights check.
         result["terms_checked"] = False
