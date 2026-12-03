@@ -399,6 +399,14 @@ try {
           await prices.nth(0).fill(index === 0 ? "735" : "760");
           await prices.nth(1).fill(index === 0 ? "755" : "780");
           assert.equal(await prices.nth(0).inputValue(), index === 0 ? "735" : "760", "First supplier price survives editing the second row");
+          // Positive C.5 fixture: enter actual supplier-declared commercial terms
+          // through the normal capability portal, not by patching a submitted quote.
+          const validity=new Date(Date.now()+30*86400000).toISOString().slice(0,10);
+          await portal.getByLabel("Validità offerta",{exact:true}).fill(validity);
+          await portal.getByLabel("Incoterm",{exact:true}).fill("EXW");
+          await portal.getByLabel("Pagamento",{exact:true}).fill("30 gg");
+          await portal.getByLabel("Lead time generale",{exact:true}).fill(index===0?"8":"3");
+          assert.equal(await portal.getByLabel("Validità offerta",{exact:true}).inputValue(),validity);
           portalStage = "save-draft";
           await portal.getByRole("button", { name: "Salva bozza", exact: true }).click();
           await portal.getByText("Bozza salvata.", { exact: true }).waitFor({ timeout: 45000 });
@@ -430,6 +438,7 @@ try {
       }
       const comparison = await rows(buyerApi.rpc("rfqh5_quote_comparison", { p_rfq_id: campaign.id }));
       assert.equal(comparison.summary.complete_offer_count, 2, "Both quotes must cover the full bill");
+      assert.ok(comparison.suppliers.every(s=>typeof s.validity_until==="string"&&s.validity_until>=new Date().toISOString().slice(0,10)), "Submitted fixture validity must be documented and current");
       assert.equal(comparison.summary.comparable_supplier_count, 2, "Both quotes must be comparable");
       assert.equal(comparison.lines.length, 2, "Comparison must retain both source lines");
       for (const [index, line] of comparison.lines.entries()) {

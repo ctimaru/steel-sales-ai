@@ -70,7 +70,7 @@ function Opportunity({item,view}:{item:NegotiationOpportunity;view:CommercialOff
 }
 export function CommercialNegotiationInsights({model}:{model:Model}) {
   const {offer,analysis,availability,state,view}=model;
-  return <section id="rfqc1-negotiation-insights" aria-labelledby="negotiation-heading" data-testid="commercial-negotiation-insights" className="min-w-0 border-b border-[#dce6df] bg-[#f3f6f4] p-3 sm:px-4">
+  return <section id="rfqc1-negotiation-insights" aria-labelledby="negotiation-heading" data-testid="commercial-negotiation-insights" className="min-w-0 scroll-mt-24 border-b border-[#dce6df] bg-[#f3f6f4] p-3 sm:px-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 id="negotiation-heading" className="text-sm font-bold text-[#173f35]">Copilota negoziazione</h2>
       <span className="rounded-full border border-[#c7dbce] bg-white px-2 py-1 text-[11px] font-semibold text-[#21634e]">Analisi privata</span>
@@ -85,9 +85,9 @@ export function CommercialNegotiationInsights({model}:{model:Model}) {
       <div aria-live="polite" className="mt-2 space-y-2" data-testid="negotiation-opportunities">
         {analysis?.status==="ready"?analysis.opportunities.length?analysis.opportunities.map((item,i)=><Opportunity key={item.kind+":"+i} item={item} view={view}/>):<p className="rounded-lg border border-[#dce6df] bg-white p-2.5 text-xs leading-5 text-[#405e4b]">Nessuno scostamento documentato per questo obiettivo. Verifica le condizioni prima di negoziare.</p>:<p className="rounded-lg border border-[#dce6df] bg-white p-2.5 text-xs leading-5 text-[#51685a]">{failure(analysis?.reason)}</p>}
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button id="negotiation-open-scenario" type="button" aria-controls="rfqc1-negotiation-scenario" aria-expanded={state.expanded} disabled={availability?.status!=="hypothetical"} className={button+" border-[#21634e] bg-[#21634e] text-white"} onClick={model.open}>Simula controproposta</button>
-        {availability?.status!=="hypothetical"&&<p className="min-w-0 flex-1 text-xs leading-5 text-[#51685a]" data-testid="negotiation-scenario-unavailable">{failure(availability?.reason)}</p>}
+      <div className="mt-2 flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <button id="negotiation-open-scenario" type="button" aria-controls="rfqc1-negotiation-scenario" aria-expanded={state.expanded} disabled={availability?.status!=="hypothetical"} className={button+" w-full whitespace-normal border-[#21634e] bg-[#21634e] text-white sm:w-auto"} onClick={model.open}>Simula controproposta</button>
+        {availability?.status!=="hypothetical"&&<p className="w-full min-w-0 break-words [overflow-wrap:anywhere] text-xs leading-5 text-[#51685a] sm:flex-1 sm:basis-40" data-testid="negotiation-scenario-unavailable">{failure(availability?.reason)}</p>}
       </div>
       <p className="mt-2 text-[11px] leading-5 text-[#51685a]">Evidenze al {view.decision?.asOfDate??"—"} (UTC) · Solo consultazione, nessun invio.</p>
     </>}
@@ -108,7 +108,7 @@ export function CommercialNegotiationScenario({model}:{model:Model}) {
         const entry=state.entries[line.id]??{basis:"eur_t" as const,value:""};
         const label=view.materialLines.find(l=>l.id===line.id);
         const result=scenario?.status==="hypothetical"?scenario.lines.find(l=>l.lineId===line.id):null;
-        return <div key={line.id} className="min-w-0 rounded-lg border border-[#dce6df] bg-white p-2.5" data-testid="negotiation-target-row">
+        return <div key={line.id} className="min-w-0 rounded-lg border border-[#dce6df] bg-white p-2.5" data-testid="negotiation-target-row" data-line-id={line.id}>
           <p className="break-words [overflow-wrap:anywhere] text-xs font-semibold text-[#243e32]">{label?.title??"Riga "+(i+1)}</p>
           {label?.detail&&<p className="mt-0.5 break-words text-[11px] text-[#51685a]">{label.detail}</p>}
           <p className="mt-1 break-words text-xs text-[#405e4b]">Attuale: {rate(line.normalizedEurT)} €/t · {rate(line.normalizedEurM)} €/m</p>

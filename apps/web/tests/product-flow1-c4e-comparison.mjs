@@ -222,47 +222,87 @@ try {
   await assistant.locator("summary").click();
   stage="buyer-negotiation-private-workspace";
   const workspace=page.getByTestId("rfqc1-chat-workspace"),insights=workspace.getByTestId("commercial-negotiation-insights"),scenario=workspace.getByTestId("commercial-negotiation-scenario");
-  const selectedSupplier=comparison.suppliers[0];
+  // Select the costlier valid fixture so that the observed price gap is exercised.
+  const selectedTotal=totals.reduce((a,b)=>a.cents>b.cents?a:b);
+  const selectedSupplier=comparison.suppliers.find(s=>s.quote_id+":"+s.revision_no===selectedTotal.key);
+  assert.ok(selectedSupplier&&selectedSupplier.validity_until>=new Date().toISOString().slice(0,10));
   const supplierTab=workspace.getByTestId("negotiation-supplier-tab").and(page.locator('[data-supplier-id="'+selectedSupplier.supplier_id+'"]'));
   await supplierTab.click();
   await insights.getByTestId("negotiation-selected-offer").getByText(new RegExp("Rev\\. "+selectedSupplier.revision_no)).waitFor();
   const thread=workspace.getByRole("tabpanel"),composer=workspace.getByTestId("rfqc1-composer");
-  const originalThread=await thread.innerText(),originalDraft=await composer.getByRole("textbox",{name:"Messaggio al fornitore",exact:true}).inputValue(),originalURL=page.url();
-  const c5Posts=[];const trackC5=r=>{if(r.method()==="POST")c5Posts.push("POST");};page.on("request",trackC5);
+  const draftInput=composer.getByRole("textbox",{name:"Messaggio al fornitore",exact:true});
+  const originalThread=await thread.textContent(),originalDraft=await draftInput.inputValue(),originalURL=page.url();
+  const classifyPost=r=>{
+    const url=new URL(r.url());
+    if(url.origin===origin)return url.pathname==="/dashboard"?"dashboard":url.pathname.startsWith("/api/")?"api":"app";
+    if(url.origin==="http://127.0.0.1:54321")return url.pathname.startsWith("/auth/v1/")?"local-auth":"local-supabase";
+    if(["127.0.0.1","localhost","[::1]"].includes(url.hostname))return "other-loopback";
+    if(/(^|\.)google-analytics\.com$|(^|\.)googletagmanager\.com$/.test(url.hostname))return "google-analytics";
+    if(/(^|\.)(vercel-scripts\.com|vercel-insights\.com|vercel-analytics\.com)$/.test(url.hostname))return "vercel-analytics";
+    return "other-external";
+  };
+  const c5Posts=[];const trackC5=r=>{if(r.method()==="POST")c5Posts.push(classifyPost(r));};page.on("request",trackC5);
   try {
     for(const width of [1440,390,320]){
       await page.setViewportSize({width,height:900});
+      // Compare rendered timeline at the SAME viewport, and semantic DOM text
+      // across all widths. Responsive whitespace is not a commercial mutation.
+      const renderedBefore=await thread.innerText();
       await insights.getByRole("button",{name:"Consegna",exact:true}).click();
       assert.equal(await insights.getByRole("button",{name:"Consegna",exact:true}).getAttribute("aria-pressed"),"true");
       await insights.getByRole("button",{name:"Prezzo",exact:true}).click();
+      const gap=selectedTotal.cents-Math.min(...totals.map(t=>t.cents));
+      assert.ok(gap>0);
+      assert.match(await insights.getByTestId("negotiation-opportunities").innerText(),/Scostamento netto osservato/);
+      assert.ok((await insights.getByTestId("negotiation-opportunities").innerText()).includes(money(gap)));
       const openScenario=insights.getByRole("button",{name:"Simula controproposta",exact:true});
-      if(await openScenario.isEnabled()){
-        await openScenario.click();
-        const row=comparison.lines[0].quotes.find(q=>q.quote_id===selectedSupplier.quote_id);
-        assert.ok(row&&row.normalized_eur_t!==null);
-        await scenario.getByRole("textbox",{name:"Target riga 1",exact:true}).fill(String(row.normalized_eur_t));
-        await scenario.getByTestId("negotiation-scenario-result").waitFor();
-        assert.equal(await scenario.getByTestId("negotiation-proposed-total").innerText(),money(totals[0].cents));
-        await fit(page);
-        await scenario.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
-        await page.screenshot({path:path.join(visual,"buyer-negotiation-scenario-"+width+".png"),animations:"disabled",fullPage:false});
-        await scenario.getByRole("button",{name:"Annulla",exact:true}).click();
-        assert.equal(await scenario.getByTestId("negotiation-scenario-result").count(),0);
-        console.log("C5C SCENARIO PASS",width);
-      }else{
-        assert.ok((await insights.getByTestId("negotiation-scenario-unavailable").innerText()).trim().length>0);
-        assert.equal(await scenario.getByTestId("negotiation-scenario-result").count(),0);
-        console.log("C5C SCENARIO EXPLICITLY UNAVAILABLE",width);
+      // Never allow an unavailable branch to pass the positive scenario fixture.
+      if(!await openScenario.isEnabled()){
+        const msg=await insights.getByTestId("negotiation-scenario-unavailable").innerText();
+        const code=msg.includes("validità")?"validity":msg.includes("coerenti")?"source-parity":msg.includes("completa")?"coverage":msg.includes("attuale")?"revision":"other";
+        console.error("C5C POSITIVE SCENARIO BLOCKED",width,code);
+        assert.fail("Current complete fixture must support the private scenario");
       }
+      await openScenario.click();
+      const rowControl=scenario.getByTestId("negotiation-target-row").first();
+      const lineId=await rowControl.getAttribute("data-line-id");
+      const sourceLine=before.lines.find(l=>l.id===lineId);
+      const row=comparison.lines.find(l=>l.line_id===lineId)?.quotes.find(q=>q.quote_id===selectedSupplier.quote_id);
+      assert.ok(sourceLine&&row&&row.normalized_eur_t!==null);
+      const target=rowControl.getByRole("textbox",{name:"Target riga 1",exact:true});
+      await target.fill(String(row.normalized_eur_t));
+      await scenario.getByTestId("negotiation-scenario-result").waitFor();
+      assert.equal(await scenario.getByTestId("negotiation-proposed-total").innerText(),money(selectedTotal.cents));
+      // Cross-check one changed line against independent local PostgreSQL NUMERIC
+      // arithmetic. No database writes or production connection.
+      const mass=String(sourceLine.line_tonnes),rate="700";
+      assert.match(mass,/^\d+(?:\.\d+)?$/);
+      assert.ok(Number(row.normalized_eur_t)>Number(rate));
+      const proposedLine=materialCents(sql("select round("+rate+"::numeric*"+mass+"::numeric,2)"));
+      const expected=selectedTotal.cents-materialCents(row.line_offer_total_eur)+proposedLine;
+      await target.fill(rate);
+      assert.equal(await scenario.getByTestId("negotiation-proposed-total").innerText(),money(expected));
+      await fit(page);
+      await scenario.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
+      await page.screenshot({path:path.join(visual,"buyer-negotiation-scenario-"+width+".png"),animations:"disabled",fullPage:false});
+      await target.fill("0");
+      assert.equal(await scenario.getByTestId("negotiation-scenario-result").count(),0);
+      await scenario.getByRole("button",{name:"Annulla",exact:true}).click();
+      assert.equal(await scenario.getByTestId("negotiation-scenario-result").count(),0);
       await fit(page);
       await insights.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
       await page.screenshot({path:path.join(visual,"buyer-negotiation-"+width+".png"),animations:"disabled",fullPage:false});
+      const invariants={
+        draftUnchanged:(await draftInput.inputValue())===originalDraft,
+        timelineUnchanged:(await thread.textContent())===originalThread&&(await thread.innerText())===renderedBefore,
+        urlUnchanged:page.url()===originalURL,
+        noConfirmation:(await composer.getByRole("button",{name:"Confermo e invio",exact:true}).count())===0,
+        zeroPost:c5Posts.length===0
+      };
+      console.log("C5C NO-WRITE EVIDENCE",width,JSON.stringify({...invariants,postCategories:Object.fromEntries([...new Set(c5Posts)].map(k=>[k,c5Posts.filter(x=>x===k).length]))}));
+      assert.deepEqual(invariants,{draftUnchanged:true,timelineUnchanged:true,urlUnchanged:true,noConfirmation:true,zeroPost:true});
+      console.log("C5C SCENARIO PASS",width,JSON.stringify({originalCents:selectedTotal.cents,proposedCents:expected,sqlParity:true}));
     }
-    assert.equal(await thread.innerText(),originalThread);
-    assert.equal(await composer.getByRole("textbox",{name:"Messaggio al fornitore",exact:true}).inputValue(),originalDraft);
-    assert.equal(page.url(),originalURL);
-    assert.deepEqual(c5Posts,[]);
-    assert.equal(await composer.getByRole("button",{name:"Confermo e invio",exact:true}).count(),0);
     console.log("C5C PRIVATE WORKSPACE PASS",JSON.stringify({viewports:3,zeroPost:true,draftUnchanged:true,timelineUnchanged:true}));
   } finally {page.off("request",trackC5);}
   stage="buyer-two-combinations-desktop-mobile";
