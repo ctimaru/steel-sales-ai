@@ -171,7 +171,7 @@ def candidate(sha):
     require(compare.get("behind_by") == 0, "GEO4 candidate behind protected main")
     for _, path, blob in GATES.values():
         pinned_file(path, sha, blob)
-    pinned_file(*((REUSABLE_GATE[0], sha, REUSABLE_GATE[1])))
+    pinned_file(REUSABLE_GATE[0], sha, REUSABLE_GATE[1])
     rs = api("repos/" + REPO + "/actions/runs?head_sha=" + sha + "&event=pull_request&per_page=100")
     require(rs.get("total_count", 101) <= 100, "Incomplete GEO4 CI inspection")
     verify_runs(rs["workflow_runs"], sha)
@@ -192,7 +192,7 @@ def in_sql(values):
 
 
 def guard(condition, message):
-    return "DO $geo4check$ BEGIN IF NOT (" + condition + ") THEN RAISE EXCEPTION '" + message + "'; END IF; END $geo4check$;\n"
+    return "DO $geo4check$ BEGIN IF (" + condition + ") IS DISTINCT FROM TRUE THEN RAISE EXCEPTION '" + message + "'; END IF; END $geo4check$;\n"
 
 
 def parent_guard():
@@ -274,7 +274,7 @@ def verify_schema(installed, migration):
             condition += " AND c.relrowsecurity AND c.relacl::text='{postgres=arwdDxtm/postgres}' AND pg_get_userbyid(c.relowner)='postgres') AND EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid=to_regclass('" + rel + "') AND k.conname='net_geo3b_backfill_policy_daily_claim_cap_check' AND pg_get_constraintdef(k.oid)='CHECK (((daily_claim_cap >= 0) AND (daily_claim_cap <= 1000)))')"
         else:
             condition += " AND " + table_digest() + "='" + digest + "')"
-        sql += guard(condition, "GEO4 private table catalog drift")
+        sql += guard(condition, "GEO4 private table catalog drift: " + table)
         if table != "net_geo3b_backfill_policy":
             sql += guard("NOT EXISTS (SELECT 1 FROM " + rel + ")", "GEO4 staging private rows are not empty")
     sql += guard("(SELECT count(*) FROM private.net_geo3b_backfill_policy)=1 AND EXISTS "
@@ -311,6 +311,7 @@ def transaction(sql, commit=False):
     return ("BEGIN;\nSET LOCAL search_path=public,pg_catalog;\n"
             "SET LOCAL lock_timeout='5s';\nSET LOCAL statement_timeout='45s';\n"
             "SELECT pg_catalog.pg_advisory_xact_lock(810021,20267);\n" +
+            "LOCK TABLE " + ", ".join(PARENTS) + " IN ACCESS SHARE MODE;\n" +
             parent_guard() + sql + "\n" + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
@@ -357,6 +358,8 @@ def run_staging():
         cli_env = workspace_plan(url, env, history, {MIGRATION: migration}, pending, workspace)
         print("GEO4_SELECTIVE_CLI_PLAN=PASS")
         print("GEO4_STAGE_STATE=" + status)
+        print("GEO4_CANDIDATE_SHA=" + sha)
+        print("GEO4_TOOLING_SHA=" + tooling)
         print("GEO4_PLAN_MANIFEST_SHA256=" + digest)
         if mode == "plan":
             print("GEO4_PLAN_COMPLETE=1; COMMITTED_WRITES=0")
