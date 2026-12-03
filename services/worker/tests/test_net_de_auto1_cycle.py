@@ -46,3 +46,29 @@ def test_no_fetch_if_disabled():
          patch.object(c,"psql_json",return_value={"contract":c.CONTRACT,"status":"disabled","claimed":0,"items":[],"published":0}), \
          patch.object(c.reviewer,"run",side_effect=AssertionError):
         assert c.run(execute=True,project_ref=REF)["claim_status"]=="disabled"
+
+
+def test_record_sql_canonicalizes_all_evidence_urls_and_holds_invalid_ones():
+    import base64
+    import re
+    from copy import deepcopy
+    finding={"outcome":"supported","legal_name":"Muster Metall GmbH",
+             "role":"processor_service_provider","country_code":"DE",
+             "source_url":"https://"+DOMAIN+":443/produkte",
+             "impressum_source_url":"https://"+DOMAIN+":443/impressum",
+             "terms_source_url":"https://www."+DOMAIN+":443/agb",
+             "terms_checked":True,"restriction_detected":False,
+             "rights_attested":False,"publication_eligible":False}
+    def payload(value):
+        sql=c.record_sql(DOMAIN,TOKEN,value)
+        encoded=re.search(r"decode\('([A-Za-z0-9+/=]+)'",sql).group(1)
+        return json.loads(base64.b64decode(encoded))["finding"]
+    saved=payload(finding)
+    for key in ("source_url","impressum_source_url","terms_source_url"):
+        assert saved[key]==finding[key].replace(":443","")
+    assert ":443" in finding["source_url"]
+    assert saved["publication_eligible"] is False
+    for key in ("source_url","impressum_source_url","terms_source_url"):
+        invalid=deepcopy(finding)
+        invalid[key]="https://outside.example:443/"
+        assert payload(invalid)=={"outcome":"insufficient_evidence"}

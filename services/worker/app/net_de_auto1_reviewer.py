@@ -156,6 +156,45 @@ def official_organization(html: str, domain: str) -> list[tuple[str, str | None,
     return found
 
 
+def persisted_evidence_url(url, domain):
+    """Match the immutable SQL URL contract without changing transport.
+
+    An explicitly fetched default HTTPS port has the same origin. Remove only
+    that port (and normalize DNS case); never rewrite the fetched path or
+    accept credentials, another host, a query, fragment or unverified port.
+    """
+    if not isinstance(url,str) or not valid_domain(domain) or not _official_url(url,domain):
+        return None
+    if any(ch.isspace() or ord(ch)<32 or 127<=ord(ch)<=159 for ch in url):
+        return None
+    if any(ch in url for ch in ("?","#","\\")):
+        return None
+    parsed=urlsplit(url)
+    host=parsed.hostname or ""
+    if host not in (domain,"www."+domain) or parsed.netloc.lower() not in (host,host+":443"):
+        return None
+    canonical="https://"+host+parsed.path
+    return canonical if 9<=len(canonical)<=1200 else None
+
+
+def canonical_evidence(finding,domain):
+    """A malformed evidence URL is a held finding, never an invalid DB lease."""
+    if finding.get("outcome")!="supported":
+        return finding
+    result=dict(finding)
+    for key in ("source_url","impressum_source_url","terms_source_url"):
+        if key not in finding:
+            return {"outcome":"insufficient_evidence"}
+        url=finding[key]
+        if url is None and key!="source_url":
+            continue
+        normalized=persisted_evidence_url(url,domain)
+        if normalized is None:
+            return {"outcome":"insufficient_evidence"}
+        result[key]=normalized
+    return result
+
+
 def analyze_structured(pages: list[tuple[str, str]], domain: str, terms_urls: set[str]) -> dict:
     if not valid_domain(domain):
         raise ValueError("Invalid corporate domain")
@@ -183,12 +222,13 @@ def analyze_structured(pages: list[tuple[str, str]], domain: str, terms_urls: se
     if len(facts) != 1 or len(identities) != 1 or conflict:
         return {"outcome": "insufficient_evidence"}
     name, role, source = next(iter(facts.values()))
-    return {"outcome": "supported", "legal_name": name, "role": role,
-            "country_code": "DE", "source_url": source,
-            "impressum_source_url": impressum_source,
-            "terms_checked": terms_source is not None, "terms_source_url": terms_source,
-            "restriction_detected": restricted,
-            "rights_attested": False, "publication_eligible": False}
+    return canonical_evidence(
+        {"outcome": "supported", "legal_name": name, "role": role,
+         "country_code": "DE", "source_url": source,
+         "impressum_source_url": impressum_source,
+         "terms_checked": terms_source is not None, "terms_source_url": terms_source,
+         "restriction_detected": restricted,
+         "rights_attested": False, "publication_eligible": False},domain)
 
 
 
@@ -510,10 +550,11 @@ def analyze(pages,domain,terms_urls):
         return {"outcome":"insufficient_evidence"}
     name=next(iter(identities.values()))
     role,source=next(iter(facts.items()))
-    return {"outcome":"supported","legal_name":name,"role":role,"country_code":"DE",
-            "source_url":source,"impressum_source_url":notice_url,
-            "terms_checked":terms_source is not None,"terms_source_url":terms_source,
-            "restriction_detected":restricted,"rights_attested":False,"publication_eligible":False}
+    return canonical_evidence(
+        {"outcome":"supported","legal_name":name,"role":role,"country_code":"DE",
+         "source_url":source,"impressum_source_url":notice_url,
+         "terms_checked":terms_source is not None,"terms_source_url":terms_source,
+         "restriction_detected":restricted,"rights_attested":False,"publication_eligible":False},domain)
 
 
 def prioritized_links(candidates):

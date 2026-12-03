@@ -450,3 +450,56 @@ def test_review_complete_role_objects_still_supported(role,prose):
         assert result["outcome"]=="supported" and result["role"]==role
         assert result["rights_attested"] is False
         assert result["publication_eligible"] is False
+
+
+@pytest.mark.parametrize("structured",[True,False])
+def test_review_default_https_port_all_evidence_urls(structured):
+    origin="https://"+DOMAIN+":443/"
+    activity=origin+"produkte"
+    notice=origin+"impressum"
+    terms=origin+"agb"
+    body=page(org(name="Muster Metall GmbH",url=activity)) if structured else (
+        "<p>Wir bieten Metallbau und Blechbearbeitung für die Industrie.</p>")
+    html="<h1>Allgemeine Geschäftsbedingungen</h1><p>"+"Lieferbedingungen für Geschäftskunden. "*8+"</p>"
+    result=de.analyze([(activity,body),(notice,NOTICE),(terms,html)],DOMAIN,{terms})
+    assert result["outcome"]=="supported"
+    assert result["source_url"]==HOME+"produkte"
+    assert result["impressum_source_url"]==IMPRINT
+    assert result["terms_source_url"]==TERMS and result["terms_checked"] is True
+    assert result["publication_eligible"] is False
+    assert result["rights_attested"] is False
+
+
+@pytest.mark.parametrize("url,expected",[
+    ("https://"+DOMAIN+":443/produkte","https://"+DOMAIN+"/produkte"),
+    ("https://WWW."+DOMAIN.upper()+":443/a%20b","https://www."+DOMAIN+"/a%20b"),
+    ("https://"+DOMAIN,"https://"+DOMAIN),
+    ("https://"+DOMAIN+":444/produkte",None),
+    ("https://"+DOMAIN+":443@outside.example/",None),
+    ("https://"+DOMAIN+":443/produkte?secret=x",None),
+    ("https://"+DOMAIN+":443/produkte#",None),
+    ("https://"+DOMAIN+":443/produkte?",None),
+    ("https://"+DOMAIN+":443/a\\b",None),
+    ("https://"+DOMAIN+":443/a\nb",None),
+    ("https://"+DOMAIN+":443/a b",None),
+    ("https://"+DOMAIN+".:443/produkte",None),
+    ("https://"+DOMAIN+":0443/produkte",None),
+    ("https://outside.example:443/produkte",None),
+    ("http://"+DOMAIN+":443/produkte",None),
+    ("https://"+DOMAIN+":443/"+"x"*1200,None),
+])
+def test_review_persisted_url_contract(url,expected):
+    assert de.persisted_evidence_url(url,DOMAIN)==expected
+
+
+def test_review_redirect_keeps_transport_and_canonicalizes_only_evidence():
+    redirected="https://"+DOMAIN+":443/produkte"
+    with patch.object(de,"_robots_allows",return_value=True) as robots, \
+         patch.object(de,"_read_firstparty_bytes",side_effect=[
+             (302,b"",redirected),(200,page(org(url=redirected)).encode(),"")]) as read, \
+         patch.object(de.time,"sleep"):
+        body,source=de.read_allowed_page(HOME,DOMAIN,{})
+    assert source==redirected
+    assert robots.call_count==read.call_count==2
+    result=de.analyze([(source,body.decode())],DOMAIN,set())
+    assert result["source_url"]==HOME+"produkte"

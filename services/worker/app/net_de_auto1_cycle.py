@@ -67,6 +67,9 @@ def claim_sql(limit: int) -> str:
 def record_sql(domain: str, token: str, finding: dict) -> str:
     if not reviewer.valid_domain(domain) or str(UUID(token)) != token:
         raise ValueError("Invalid DE lease identity")
+    # Keep persistence compatible with the immutable SQL contract even if an
+    # upstream caller supplies explicit default-port evidence URLs.
+    finding=reviewer.canonical_evidence(finding,domain)
     # Base64 text contains no SQL syntax; exact UTF-8 data restored by Postgres.
     encoded = base64.b64encode(json.dumps(
         {"domain": domain, "token": token, "finding": finding},
