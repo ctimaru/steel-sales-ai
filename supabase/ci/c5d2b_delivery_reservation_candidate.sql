@@ -17,6 +17,7 @@ create table c5d2_ci.delivery_reservations(
   message_id uuid not null unique references public.buyer_rfq_negotiation_messages(id),
   ledger_id uuid not null unique references public.buyer_rfq_dispatch_messages(id),
   projection jsonb not null,
+  source_digest text not null check(source_digest ~ '^[0-9a-f]{64}$'),
   status text not null default 'held' check(status in ('held','reserved_local','uncertain')),
   lease_id uuid unique,
   lease_until timestamptz,
@@ -67,6 +68,7 @@ returns jsonb language sql stable set search_path='' set timezone='UTC' as $$
     and d.attempt_count>0 and d.provider='resend'
     and q.status='submitted' and q.validity_until>=(clock_timestamp() at time zone 'UTC')::date
     and not exists(select 1 from public.buyer_rfq_quotes newer where newer.dispatch_id=d.id and newer.revision_no>q.revision_no)
+    and s.delivery_channel in ('email','both')
     and s.supplier_email_normalized is not null and btrim(s.supplier_email_normalized)<>''
     and not exists(select 1 from public.buyer_rfq_email_suppressions x where x.email_normalized=s.supplier_email_normalized)
     and m.sender_role='buyer' and m.message_type='counter_target' and m.body=g.preview->>'body'
@@ -83,7 +85,7 @@ revoke all on function c5d2_ci.delivery_projection(uuid,uuid) from public,anon,a
 -- intentionally not enrolled. No client can create or mutate this record.
 create function c5d2_ci.capture_delivery()
 returns trigger language plpgsql security definer set search_path='' as $$
-declare p jsonb;
+declare p jsonb; digest text;
 begin
   if not exists(select 1 from c5d2_ci.review_grants g where g.operation_id=new.operation_id
       and g.actor_id=new.actor_id and g.organization_id=new.organization_id)
@@ -91,8 +93,10 @@ begin
   p:=c5d2_ci.delivery_projection(new.operation_id,new.message_id);
   if p is null or jsonb_typeof(p->'targets') is distinct from 'array' or jsonb_array_length(p->'targets')=0
   then raise exception 'C5D2B2_SCOPE' using errcode='40001'; end if;
-  insert into c5d2_ci.delivery_reservations(operation_id,message_id,ledger_id,projection)
-  values(new.operation_id,new.message_id,(p->>'ledgerId')::uuid,p);
+  digest:=c5d2_ci.evidence((p->>'rfqId')::uuid,(p->>'supplierId')::uuid,(p->>'dispatchId')::uuid,(p->>'quoteId')::uuid);
+  if digest is null then raise exception 'C5D2B2_SCOPE' using errcode='40001'; end if;
+  insert into c5d2_ci.delivery_reservations(operation_id,message_id,ledger_id,projection,source_digest)
+  values(new.operation_id,new.message_id,(p->>'ledgerId')::uuid,p,digest);
   return new;
 end
 $$;
@@ -147,11 +151,12 @@ begin
     and m.status='active' and m.role in ('admin','member')
     and (m.role='admin' or m.business_role is distinct from 'salesperson') for share nowait;
   if not found then raise exception 'C5D2B2_AUTH' using errcode='42501'; end if;
-  perform 1 from public.buyer_rfq_dispatches x where x.id=(g.request->>'dispatchId')::uuid for share nowait;
+  perform 1 from public.buyer_rfq_dispatches x where x.id=(g.request->>'dispatchId')::uuid for update nowait;
   perform 1 from public.buyer_rfq_campaigns x where x.id=(g.request->>'rfqId')::uuid for share nowait;
   perform 1 from public.buyer_rfq_suppliers x where x.id=(g.request->>'supplierId')::uuid for share nowait;
-  perform 1 from public.buyer_distintas x where x.id=(g.request->>'snapshotId')::uuid for share nowait;
-  perform 1 from public.buyer_rfq_quotes x where x.id=(g.request->>'quoteId')::uuid for share nowait;
+  perform 1 from public.buyer_distintas x where x.id=(g.request->>'snapshotId')::uuid for update nowait;
+  perform 1 from public.buyer_rfq_quotes x where x.id=(g.request->>'quoteId')::uuid for update nowait;
+  perform 1 from public.buyer_rfq_quote_lines x where x.quote_id=(g.request->>'quoteId')::uuid order by x.id for share nowait;
   perform 1 from public.organizations x where x.id=g.organization_id for share nowait;
   perform 1 from public.buyer_rfq_negotiation_threads x where x.id=(r.projection->>'threadId')::uuid for share nowait;
   perform 1 from public.buyer_rfq_negotiation_messages x where x.id=r.message_id for share nowait;
@@ -162,7 +167,9 @@ begin
   -- NOT a lock on an absent row or authorization of an external call.
   perform 1 from public.buyer_rfq_email_suppressions x where x.email_normalized=r.projection->>'recipient' for share nowait;
   p:=c5d2_ci.delivery_projection(p_operation,r.message_id);
-  if p is distinct from r.projection then raise exception 'C5D2B2_STALE' using errcode='40001'; end if;
+  if p is distinct from r.projection or c5d2_ci.evidence((g.request->>'rfqId')::uuid,(g.request->>'supplierId')::uuid,
+    (g.request->>'dispatchId')::uuid,(g.request->>'quoteId')::uuid) is distinct from r.source_digest
+  then raise exception 'C5D2B2_STALE' using errcode='40001'; end if;
   lease:=pg_catalog.gen_random_uuid();
   update c5d2_ci.delivery_reservations set status='reserved_local',lease_id=lease,
     lease_until=clock_timestamp()+interval '60 seconds' where operation_id=p_operation;

@@ -234,6 +234,8 @@ try{
   const probe=(label,before,code="40001",marker="C5D2B2_STALE")=>expect(label,"begin; "+before+" "+rq+" commit;",code,marker);
   probe("delivery-recipient-changed","update public.buyer_rfq_suppliers set supplier_email_normalized='c5d2b2-changed@example.test' where id="+supplierLit+";");
   probe("delivery-attempt-changed","update public.buyer_rfq_dispatches set attempt_count=attempt_count+1 where id="+dispatchLit+";");
+  probe("delivery-channel-changed","update public.buyer_rfq_suppliers set delivery_channel='platform' where id="+supplierLit+";");
+  probe("delivery-offer-evidence-changed","update public.buyer_rfq_quotes set validity_until=validity_until+1 where id="+literal(bo.quoteId)+"::uuid;");
   probe("delivery-awarded","update public.buyer_rfq_campaigns set status='awarded' where id="+literal(bc.id)+"::uuid;");
   probe("delivery-suppressed","insert into public.buyer_rfq_email_suppressions(email_normalized,reason) select supplier_email_normalized,'hard_bounce' from public.buyer_rfq_suppliers where id="+supplierLit+" on conflict (email_normalized) do nothing;");
   probe("delivery-member-revoked","update public.organization_memberships set status='suspended'"+membershipWhere,"42501","C5D2B2_AUTH");

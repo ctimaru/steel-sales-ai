@@ -249,9 +249,9 @@ $$;
 revoke all on function c5d2_ci.material_operation(jsonb,boolean) from public,anon,authenticated,service_role;
 -- A's original harness exercises this wrapper. B revokes it before HTTP tests.
 create function c5d2_ci.confirm_material(p_request jsonb)
-returns jsonb language sql security definer set search_path='' as $
+returns jsonb language sql security definer set search_path='' as $confirm$
   select c5d2_ci.material_operation(p_request,false)
-$;
+$confirm$;
 revoke all on function c5d2_ci.confirm_material(jsonb) from public,anon,authenticated,service_role;
 grant execute on function c5d2_ci.confirm_material(jsonb) to authenticated;
 commit;
