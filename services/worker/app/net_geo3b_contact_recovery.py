@@ -30,6 +30,10 @@ from .net_it_seed1_pipeline import _official_home_variants
 from .netcompact4b_geo_batch import contact_links
 
 MAX_SITES = 20
+MAX_CLAIM_WAVE = 5
+MAX_CONCURRENT_SITES = 3
+SITE_TIMEOUT_SECONDS = 120.0
+START_SPACING_SECONDS = 0.35
 MAX_PAGES = 4
 FALLBACK_CONTACT_PATHS = ("/contatti/", "/contact/", "/dove-siamo/", "/sedi/")
 POSTAL = re.compile(r"[0-9]{5}")
@@ -168,54 +172,91 @@ async def run(*, limit: int = MAX_SITES, persist: bool = False) -> dict[str, obj
         "claimed": 0, "processed": 0, "observations_recorded": 0,
         "sourced": 0, "multiple_localities": 0, "no_evidence": 0,
         "blocked": 0, "errors": 0, "published": 0,
+        "claim_waves": 0, "site_timeouts": 0,
     }
     async with httpx.AsyncClient(timeout=httpx.Timeout(35.0)) as db, \
             httpx.AsyncClient(timeout=httpx.Timeout(12.0),
                 follow_redirects=False) as web:
-        claim = await db.post(base + "/rest/v1/rpc/net_geo3b_contact_claim",
-            headers=headers, json={"p_max": limit})
-        claim.raise_for_status()
-        cohort = claim.json()
-        rows = cohort.get("items")
-        if (cohort.get("contract") != "net-geo3b-contact-claim-v1"
-                or cohort.get("published") != 0
-                or not isinstance(rows, list) or len(rows) > limit):
-            raise RuntimeError("Unexpected or unbounded geographic claim")
-        report["claimed"] = len(rows)
-        report["claim_status"] = cohort.get("status")
-        for index, row in enumerate(rows):
-            if index:
-                await asyncio.sleep(0.35)
+        # Keep the existing daily and per-run claim limits. Only lease the
+        # next small wave when the previous wave is finished. A stopped
+        # runner therefore leaves at most five newly leased sites outstanding.
+        site_slots = asyncio.Semaphore(MAX_CONCURRENT_SITES)
+        start_lock = asyncio.Lock()
+        domain_locks: dict[str, asyncio.Lock] = {}
+
+        async def process(row: dict[str, object]) -> None:
             try:
                 UUID(str(row["company_id"]))
                 UUID(str(row["claim_token"]))
-                proof = await inspect_company(web, row)
-                result = await db.post(base + "/rest/v1/rpc/net_geo3b_contact_record",
-                    headers=headers, json={
-                        "p_company_id": row["company_id"],
-                        "p_claim_token": row["claim_token"],
-                        "p_status": proof["status"],
-                        "p_pages": proof["pages"],
-                        "p_source_url": proof.get("source_url"),
-                        "p_excerpt": proof.get("excerpt"),
-                        "p_postal_code": proof.get("postal_code"),
-                        "p_city": proof.get("city"),
-                        "p_province_code": proof.get("province_code"),
-                    })
-                result.raise_for_status()
-                saved = result.json()
-                if (saved.get("contract") != "net-geo3b-contact-record-v1"
-                        or saved.get("published") != 0):
-                    raise RuntimeError("Unexpected persistence/publication response")
-                report["processed"] = int(report["processed"]) + 1
-                status = str(proof["status"])
-                report[status] = int(report[status]) + 1
-                report["observations_recorded"] = (int(report["observations_recorded"])
-                    + int(saved.get("observations_recorded", 0)))
-            except (ValueError, KeyError, TypeError, httpx.HTTPError, RuntimeError):
+                domain = str(row["domain"]).strip().lower().rstrip(".").removeprefix("www.")
+                if not domain:
+                    raise ValueError("Missing claimed domain")
+                # Distinct companies may share a domain; never inspect that
+                # domain concurrently within this worker. Site fetches still
+                # use the existing protected, sequential per-site crawler.
+                domain_lock = domain_locks.setdefault(domain, asyncio.Lock())
+                async with domain_lock, site_slots:
+                    async with start_lock:
+                        await asyncio.sleep(START_SPACING_SECONDS)
+                    proof = await asyncio.wait_for(
+                        inspect_company(web, row), timeout=SITE_TIMEOUT_SECONDS)
+                    status = str(proof["status"])
+                    if status not in ("sourced", "multiple_localities", "no_evidence", "blocked"):
+                        raise RuntimeError("Unexpected site outcome")
+                    result = await db.post(base + "/rest/v1/rpc/net_geo3b_contact_record",
+                        headers=headers, json={
+                            "p_company_id": row["company_id"],
+                            "p_claim_token": row["claim_token"],
+                            "p_status": status,
+                            "p_pages": proof["pages"],
+                            "p_source_url": proof.get("source_url"),
+                            "p_excerpt": proof.get("excerpt"),
+                            "p_postal_code": proof.get("postal_code"),
+                            "p_city": proof.get("city"),
+                            "p_province_code": proof.get("province_code"),
+                        })
+                    result.raise_for_status()
+                    saved = result.json()
+                    if (saved.get("contract") != "net-geo3b-contact-record-v1"
+                            or saved.get("published") != 0
+                            or saved.get("status") != status):
+                        raise RuntimeError("Unexpected persistence/publication response")
+                    recorded = int(saved.get("observations_recorded", 0))
+                    report["processed"] = int(report["processed"]) + 1
+                    report[status] = int(report[status]) + 1
+                    report["observations_recorded"] = (
+                        int(report["observations_recorded"]) + recorded)
+            except TimeoutError:
+                # A timed-out inspection is not negative evidence. Do not
+                # fabricate an outcome; leave its lease for bounded recovery.
+                report["site_timeouts"] = int(report["site_timeouts"]) + 1
                 report["errors"] = int(report["errors"]) + 1
-                # A failed claim expires after two hours and is retryable only
-                # after its 72-hour cooldown; never fake a result or publish.
+            except (ValueError, KeyError, TypeError, httpx.HTTPError,
+                    RuntimeError, CompanyDiscoveryError):
+                report["errors"] = int(report["errors"]) + 1
+                # Leave interrupted claims to the existing lease recovery.
+
+        while int(report["claimed"]) < limit:
+            wave_limit = min(MAX_CLAIM_WAVE, limit - int(report["claimed"]))
+            claim = await db.post(base + "/rest/v1/rpc/net_geo3b_contact_claim",
+                headers=headers, json={"p_max": wave_limit})
+            claim.raise_for_status()
+            cohort = claim.json()
+            rows = cohort.get("items")
+            if (cohort.get("contract") != "net-geo3b-contact-claim-v1"
+                    or cohort.get("published") != 0
+                    or not isinstance(rows, list) or len(rows) > wave_limit):
+                raise RuntimeError("Unexpected or unbounded geographic claim")
+            report["claim_status"] = cohort.get("status")
+            if not rows:
+                break
+            report["claim_waves"] = int(report["claim_waves"]) + 1
+            report["claimed"] = int(report["claimed"]) + len(rows)
+            await asyncio.gather(*(process(row) for row in rows))
+            if len(rows) < wave_limit:
+                break
+    if report["errors"]:
+        report["status"] = "partial"
     return report
 
 
