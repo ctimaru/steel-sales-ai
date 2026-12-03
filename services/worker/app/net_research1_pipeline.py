@@ -18,14 +18,15 @@ import asyncio
 import json
 import os
 import re
-from urllib.parse import urljoin, urlsplit
+import unicodedata
+from urllib.parse import unquote, urljoin, urlsplit
 
 import httpx
 
 from .company_discovery import CompanyDiscoveryError, _fetch_page, canonical_domain, canonicalize_seed_url
 from .net_research1_extract import clean_page_text, parse_model_json, validate_profile
 
-VERSION = "net-research1-v1"
+VERSION = "net-research2-a-v1"
 MAX_PAGES = 10
 CONCURRENCY = 4
 MAX_CORPUS = 9000
@@ -36,6 +37,26 @@ PAGE_HINTS = (
     ("storia", 1), ("history", 1), ("prodott", 1), ("products", 1), ("lavorazion", 1), ("servizi", 1),
     ("services", 1), ("produzione", 1), ("certificaz", 2), ("qualita", 2), ("quality", 2),
     ("settori", 2), ("applicazion", 2), ("industries", 2), ("contatt", 3), ("contact", 3),
+)
+# Local-language routes for official company/product pages. Existing Italian
+# jobs retain their original ranking and limits. These are navigation hints,
+# never evidence of a role or product.
+INTERNATIONAL_HINTS = (
+    ("despre-noi", 0), ("despre", 0), ("companie", 0), ("prezentare", 0),
+    ("unternehmen", 0), ("uber-uns", 0), ("ueber-uns", 0), ("firmenprofil", 0),
+    ("a-propos", 0), ("qui-sommes", 0), ("entreprise", 0), ("societe", 0),
+    ("nosotros", 0), ("quienes-somos", 0), ("empresa", 0), ("sobre-nos", 0),
+    ("o-firmie", 0), ("o-nas", 0), ("om-oss", 0), ("over-ons", 0),
+    ("istoric", 1), ("produse", 1), ("servicii", 1), ("productie", 1),
+    ("prelucrari", 1), ("produkte", 1), ("leistungen", 1), ("fertigung", 1),
+    ("bearbeitung", 1), ("geschichte", 1), ("produits", 1), ("fabrication", 1),
+    ("usinage", 1), ("productos", 1), ("servicios", 1),
+    ("produtos", 1), ("servicos", 1), ("produkty", 1), ("uslugi", 1),
+    ("obrobka", 1), ("producten", 1), ("diensten", 1),
+    ("certificari", 2), ("calitate", 2), ("domenii", 2),
+    ("zertifikat", 2), ("qualitat", 2), ("qualitaet", 2), ("branchen", 2),
+    ("qualite", 2), ("secteurs", 2), ("certificados", 2), ("calidad", 2),
+    ("kontakt", 3), ("impressum", 3), ("contacto", 3),
 )
 SYSTEM_PROMPT = """Sei un analista del settore siderurgico. Leggi il testo del sito ufficiale di
 un'azienda e rispondi SOLO con un oggetto JSON con queste chiavi:
@@ -58,21 +79,27 @@ un'azienda e rispondi SOLO con un oggetto JSON con queste chiavi:
 Se un dato non c'è nel testo usa null o una lista vuota. Non inventare nulla."""
 
 
-def _rank(url: str) -> int | None:
+def _rank(url: str, *, international: bool = False) -> int | None:
     path = urlsplit(url).path.casefold()
-    ranks = [rank for hint, rank in PAGE_HINTS if hint in path]
+    hints = PAGE_HINTS
+    if international:
+        path = "".join(c for c in unicodedata.normalize("NFKD", unquote(path).casefold())
+                       if not unicodedata.combining(c)).replace("_", "-")
+        hints += INTERNATIONAL_HINTS
+    ranks = [rank for hint, rank in hints if hint in path]
     return min(ranks) if ranks else None
 
 
-def research_links(home, domain: str, limit: int = MAX_PAGES - 1) -> list[str]:
+def research_links(home, domain: str, limit: int = MAX_PAGES - 1, *,
+                   international: bool = False) -> list[str]:
     seen, ranked = {home.url}, []
     for position, href in enumerate(home.links):
         try:
             url = canonicalize_seed_url(urljoin(home.url, href))
         except (CompanyDiscoveryError, ValueError):
             continue
-        rank = _rank(url)
-        if url in seen or rank is None or canonical_domain(url) != domain:
+        rank = _rank(url, international=international)
+        if url in seen or rank is None or canonical_domain(url) != domain or not url.startswith("https://"):
             continue
         seen.add(url)
         ranked.append((rank, position, url))
@@ -92,10 +119,10 @@ async def read_site(client: httpx.AsyncClient, company: dict) -> list[tuple[str,
         home = await _fetch_page(client, home_url, home_url)
     except (CompanyDiscoveryError, httpx.HTTPError, ValueError):
         return []
-    if not home or canonical_domain(home.url) != domain:
+    if not home or canonical_domain(home.url) != domain or not home.url.startswith("https://"):
         return []
     pages = [(home.url, str(home.text))]
-    for link in research_links(home, domain):
+    for link in research_links(home, domain, international=company.get("country_code", "IT") != "IT"):
         try:
             page = await _fetch_page(client, link, home.url)
         except (CompanyDiscoveryError, httpx.HTTPError, ValueError):
@@ -107,6 +134,12 @@ async def read_site(client: httpx.AsyncClient, company: dict) -> list[tuple[str,
 
 def model_input(company: dict, pages: list[tuple[str, str]]) -> str:
     parts, used = [f"Azienda: {company.get('name', '')}"], 0
+    country = company.get("country_code", "IT")
+    if country != "IT":
+        parts.append(f"Paese della sede: {country}. Il sito può essere in qualunque lingua. "
+                     "Riassunto in italiano, senza numeri, importi, stime o dichiarazioni finanziarie. "
+                     "Usa le parole nella lingua originale delle fonti per attività, prodotti, "
+                     "settori e mercati; non tradurre le citazioni. Lascia revenue a null.")
     for url, text in pages:
         chunk = clean_page_text(text, PAGE_CHARS)
         if not chunk:
@@ -151,13 +184,39 @@ async def research_company(client, reader, company: dict) -> tuple[str, dict]:
         reason = re.sub(r"\s+", " ", str(exc))[-62:]
         print(json.dumps({"model_error": type(exc).__name__, "reason": str(exc)[-400:]}), flush=True)
         return "failed", {"error": f"model_{type(exc).__name__[:8]}: {reason}"[:80]}
-    profile = validate_profile(raw, cleaned)
+    profile = validate_profile(raw, cleaned, country_code=company.get("country_code", "IT"))
     outcome = profile.pop("outcome")
     profile.update(source_urls=[url for url, _ in cleaned], extractor_version=VERSION, model=reader.model)
     return outcome, profile
 
 
-async def execute(*, limit: int, publish: bool) -> dict:
+def queue_request(*, limit: int, publish: bool, international: bool) -> tuple[str, dict, str]:
+    """The existing worker never switches queues unless the operator opts in."""
+    if international:
+        if not publish:
+            raise ValueError("international research requires --publish")
+        return "net_research2_queue", {"p_max": limit}, "net-research2-queue-v1"
+    return "net_research1_queue", {"p_max": limit, "p_pilot": not publish}, "net-research1-queue-v1"
+
+
+def queue_items(payload: dict, contract: str, *, international: bool) -> list[dict]:
+    if not isinstance(payload, dict) or payload.get("contract") != contract:
+        raise RuntimeError("unexpected research queue contract")
+    items = payload.get("items")
+    if not isinstance(items, list):
+        raise RuntimeError("invalid research queue items")
+    for item in items:
+        if not isinstance(item, dict):
+            raise RuntimeError("invalid research queue item")
+        if international and not re.fullmatch(r"[A-Z]{2}", str(item.get("country_code") or "")):
+            raise RuntimeError("international queue item missing explicit country")
+        if not international and item.get("country_code", "IT") != "IT":
+            raise RuntimeError("unexpected non-Italian company in legacy queue")
+    return items
+
+
+async def execute(*, limit: int, publish: bool, international: bool = False) -> dict:
+    rpc, request, contract = queue_request(limit=limit, publish=publish, international=international)
     url = os.environ.get("SUPABASE_URL", "").rstrip("/")
     key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
     if not url or not key:
@@ -167,12 +226,9 @@ async def execute(*, limit: int, publish: bool) -> dict:
     outcomes: dict[str, int] = {}
     async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as db, \
             httpx.AsyncClient(timeout=httpx.Timeout(10.0), follow_redirects=False) as web:
-        queue = await db.post(f"{url}/rest/v1/rpc/net_research1_queue", headers=headers,
-                              json={"p_max": limit, "p_pilot": not publish})
+        queue = await db.post(f"{url}/rest/v1/rpc/{rpc}", headers=headers, json=request)
         queue.raise_for_status()
-        payload = queue.json()
-        if payload.get("contract") != "net-research1-queue-v1":
-            raise RuntimeError("unexpected research queue contract")
+        items = queue_items(queue.json(), contract, international=international)
         # NET-RESEARCH1 automatic mode: a few companies at a time (different sites,
         # bounded load on the model provider), each recorded as soon as it is done.
         semaphore = asyncio.Semaphore(CONCURRENCY)
@@ -188,9 +244,10 @@ async def execute(*, limit: int, publish: bool) -> dict:
                                              "p_profile": profile, "p_publish": publish})
                 return outcome if record.status_code == 200 else "rejected_by_database"
 
-        for outcome in await asyncio.gather(*(one(c) for c in payload.get("items", []))):
+        for outcome in await asyncio.gather(*(one(c) for c in items)):
             outcomes[outcome] = outcomes.get(outcome, 0) + 1
-    return {"version": VERSION, "mode": "publish" if publish else "pilot", "outcomes": outcomes}
+    return {"version": VERSION, "mode": "publish" if publish else "pilot",
+            "scope": "international" if international else "italy", "outcomes": outcomes}
 
 
 def main() -> int:
@@ -198,11 +255,15 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=5, help="Companies per run, maximum 25")
     parser.add_argument("--publish", action="store_true",
                         help="Publish automatically (only after the founder approved the pilot)")
+    parser.add_argument("--international", action="store_true",
+                        help="Use the explicitly enabled international queue (requires --publish)")
     args = parser.parse_args()
+    if args.international and not args.publish:
+        parser.error("--international requires --publish")
     if not 1 <= args.limit <= 25:
         parser.error("limit must be 1..25")
     try:
-        result = asyncio.run(execute(limit=args.limit, publish=args.publish))
+        result = asyncio.run(execute(limit=args.limit, publish=args.publish, international=args.international))
     except (ValueError, RuntimeError, httpx.HTTPError) as exc:
         print(json.dumps({"status": "research_failed", "error_type": type(exc).__name__}))
         return 1
