@@ -11,7 +11,8 @@ from net_geo4_staging_runner import restore_body
 
 STATE = {
     "target_ok": True, "claim_secure": True, "claim_hash": geo.OLD_HASH,
-    "acl": geo.ACL, "constraint": geo.OLD_CHECK, "ledger": False,
+    "acl": geo.ACL, "claim_owner":"postgres", "policy_catalog":dict(geo.POLICY_CATALOG),
+    "constraint": geo.OLD_CHECK, "ledger": False,
     "policy_count": 1, "policy": {"singleton": True, "enabled": True,
         "daily_claim_cap":360, "owner_decision":"synthetic"},
     "fresh":0, "future":0, "day":"2026-12-03", "rows":1,"charge":2,
@@ -45,9 +46,15 @@ class Guards(unittest.TestCase):
         for key,value in [("target_ok",False),("claim_secure",False),("acl","{PUBLIC=X}"),
                           ("ledger",True),("fresh",1),("future",1),
                           ("claim_hash","other"),("constraint",geo.NEW_CHECK),
-                          ("policy_count",2)]:
+                          ("policy_count",2),("claim_owner","unexpected"),("claim_owner",None),
+                          ("policy_catalog",None)]:
             with self.subTest(key=key),self.assertRaises(RuntimeError):
                 geo.check_before(dict(STATE,**{key:value}))
+        for key,value in [("owner","unexpected"),("rls",False),("force_rls",True),
+                          ("acl","{postgres=arwdDxtm/postgres,anon=r/postgres}"),
+                          ("policies",1),("custom_triggers",1)]:
+            with self.subTest(catalog=key),self.assertRaises(RuntimeError):
+                geo.check_before(dict(STATE,policy_catalog=dict(geo.POLICY_CATALOG,**{key:value})))
         for key,value in [("daily_claim_cap",480),("enabled",False)]:
             with self.assertRaises(RuntimeError):
                 geo.check_before(dict(STATE,policy=dict(STATE["policy"],**{key:value})))
@@ -102,6 +109,22 @@ VALUES('10000000-0000-0000-0000-000000000003',2,'no_evidence',clock_timestamp())
         before=geo.read_json(env,geo.STATE+";")
         geo.check_before(before)
         self.assertEqual((before["rows"],before["charge"]),(1,2))
+        # Actual catalog drift in the disposable database, not just mocked JSON.
+        for change in [
+            "ALTER FUNCTION public.net_geo3b_contact_claim(integer) OWNER TO service_role;",
+            "ALTER TABLE private.net_geo3b_backfill_policy DISABLE ROW LEVEL SECURITY;",
+            "ALTER TABLE private.net_geo3b_backfill_policy FORCE ROW LEVEL SECURITY;",
+            "GRANT SELECT ON private.net_geo3b_backfill_policy TO anon;",
+            "CREATE POLICY unexpected ON private.net_geo3b_backfill_policy FOR SELECT TO anon USING (true);",
+        ]:
+            with self.subTest(change=change):
+                drift = geo.read_json(env,"SELECT to_jsonb(1);")  # local connectivity only
+                self.assertEqual(drift,1)
+                # Read guarded state inside the same transaction, then rollback.
+                actual = json.loads(sql("BEGIN;\nSET LOCAL search_path=public,pg_catalog;\n"+change+"\n"+geo.STATE+";\nROLLBACK;"))
+                with self.assertRaises(RuntimeError):
+                    geo.check_before(actual)
+                self.assertEqual(geo.read_json(env,geo.STATE+";"),before)
         sql(geo.tx(geo.state_guard(before)+geo.migration_body(raw)+"\n"+
                    geo.state_guard(geo.expected(before,migrated=True))+geo.ledger_guard(before)))
         self.assertEqual(geo.read_json(env,geo.STATE+";"),before)

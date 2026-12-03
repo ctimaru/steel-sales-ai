@@ -37,12 +37,15 @@ ACL = "{postgres=X/postgres,service_role=X/postgres}"
 OLD_CHECK = "CHECK (((daily_claim_cap >= 0) AND (daily_claim_cap <= 480)))"
 NEW_CHECK = "CHECK (((daily_claim_cap >= 0) AND (daily_claim_cap <= 1000)))"
 WORKFLOW = "net-it-piemonte2-contact-research.yml"
+POLICY_CATALOG = {"owner":"postgres","rls":True,"force_rls":False,
+                  "acl":"{postgres=arwdDxtm/postgres}","policies":0,"custom_triggers":0}
 
 # Aggregate only. The policy snapshot is hashed in the manifest, not printed.
 STATE = """SELECT jsonb_build_object(
  'target_ok',current_database()='postgres' AND session_user='postgres' AND NOT pg_is_in_recovery(),
  'claim_hash',(SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.net_geo3b_contact_claim(integer)')),
  'acl',(SELECT proacl::text FROM pg_proc WHERE oid=to_regprocedure('public.net_geo3b_contact_claim(integer)')),
+ 'claim_owner',(SELECT pg_get_userbyid(proowner) FROM pg_proc WHERE oid=to_regprocedure('public.net_geo3b_contact_claim(integer)')),
  'claim_secure',(SELECT prosecdef AND proconfig=ARRAY['search_path=""']
     AND NOT has_function_privilege('anon',oid,'execute')
     AND NOT has_function_privilege('authenticated',oid,'execute')
@@ -51,6 +54,11 @@ STATE = """SELECT jsonb_build_object(
  'constraint',(SELECT pg_get_constraintdef(oid) FROM pg_constraint
     WHERE conrelid='private.net_geo3b_backfill_policy'::regclass
       AND conname='net_geo3b_backfill_policy_daily_claim_cap_check'),
+ 'policy_catalog',(SELECT jsonb_build_object(
+    'owner',pg_get_userbyid(c.relowner),'rls',c.relrowsecurity,'force_rls',c.relforcerowsecurity,
+    'acl',c.relacl::text,'policies',(SELECT count(*) FROM pg_policy p WHERE p.polrelid=c.oid),
+    'custom_triggers',(SELECT count(*) FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal))
+    FROM pg_class c WHERE c.oid=to_regclass('private.net_geo3b_backfill_policy')),
  'policy_count',(SELECT count(*) FROM private.net_geo3b_backfill_policy),
  'policy',(SELECT to_jsonb(p) FROM private.net_geo3b_backfill_policy p WHERE singleton),
  'ledger',to_regclass('private.net_geo4_claim_attempts') IS NOT NULL,
@@ -148,6 +156,7 @@ def idle_worker():
 def check_before(s):
     require(s.get("target_ok") is True and s.get("claim_secure") is True
             and s.get("claim_hash")==OLD_HASH and s.get("acl")==ACL
+            and s.get("claim_owner")=="postgres" and s.get("policy_catalog")==POLICY_CATALOG
             and s.get("constraint")==OLD_CHECK and s.get("ledger") is False
             and s.get("policy_count")==1 and s.get("fresh")==s.get("future")==0
             and s.get("policy",{}).get("singleton") is True
