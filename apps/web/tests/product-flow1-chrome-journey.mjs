@@ -419,6 +419,15 @@ try {
       const body = await page.locator("body").innerText();
       assert.ok(body.includes(producer.name) && body.includes(trader.name), "Both suppliers must appear in comparison");
       assert.ok(body.includes("735") && body.includes("780"), "Both submitted supplier prices must appear");
+      // C.4.D regression: values must be visible in the Buyer comparison itself,
+      // not merely present in a supplier thread or hidden in a closed details element.
+      const pricePreview = page.getByTestId("commercial-offer-line-prices");
+      await pricePreview.waitFor({ state: "visible", timeout: 60000 });
+      assert.equal(await pricePreview.evaluate(el => el.open), true, "Article price preview must be open by default");
+      for (const price of ["735", "755", "760", "780"]) {
+        assert.ok(await pricePreview.getByText(price + " EUR/t", { exact: true }).isVisible(),
+          "All four submitted unit prices must remain visible in the shared comparison");
+      }
       const comparison = await rows(buyerApi.rpc("rfqh5_quote_comparison", { p_rfq_id: campaign.id }));
       assert.equal(comparison.summary.complete_offer_count, 2, "Both quotes must cover the full bill");
       assert.equal(comparison.summary.comparable_supplier_count, 2, "Both quotes must be comparable");

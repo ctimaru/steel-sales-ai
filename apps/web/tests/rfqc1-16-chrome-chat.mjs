@@ -86,6 +86,54 @@ try {
         await panel.getByRole("button", { name: "Prezzo", exact: true }).click();
       });
 
+      // C.4.D: private analysis uses this same authenticated synthetic RFQ.
+      await check("private offer analysis never enters supplier conversation " + width, async () => {
+        const work = page.getByTestId("rfqc1-chat-workspace");
+        const assistant = work.getByTestId("commercial-offer-assistant");
+        assert.equal(await assistant.count(), 1);
+        const thread = work.getByRole("tabpanel");
+        const threadBefore = await thread.innerText();
+        const composer = work.getByTestId("rfqc1-composer");
+        const draft = await composer.locator("textarea").first().inputValue();
+        const requests = [];
+        const onRequest = request => {
+          if (request.method() === "POST") requests.push("POST");
+        };
+        page.on("request", onRequest);
+        try {
+          await assistant.locator("summary").click();
+          const question = assistant.getByRole("textbox", { name: "Domanda privata", exact: true });
+          const answer = assistant.getByTestId("commercial-offer-assistant-answer");
+          assert.ok(await question.isVisible());
+          assert.equal(await assistant.getByRole("combobox", { name: "Ambito analisi", exact: true }).locator('option[value="service"]').isDisabled(), true);
+          await question.fill("Quale offerta completa costa meno?");
+          await assistant.getByRole("button", { name: "Analizza", exact: true }).click();
+          await answer.waitFor({ state: "visible", timeout: 10000 });
+          assert.match(await answer.innerText(), /Prezzo netto completo|Benchmark netto condizionato/);
+          assert.ok(await answer.getByTestId("commercial-offer-assistant-source").count() > 0, "Answer must cite an actual revision");
+          await question.fill("Quali condizioni devo negoziare?");
+          await assistant.getByRole("button", { name: "Analizza", exact: true }).click();
+          assert.match(await answer.innerText(), /Seleziona l.offerta e la revisione/);
+          const reference = assistant.getByRole("combobox", { name: "Revisione da analizzare", exact: true });
+          const selected = reference.locator("option").filter({ hasText: /DEMO Steel Manufacturing/ }).first();
+          assert.equal(await selected.count(), 1);
+          await reference.selectOption(await selected.getAttribute("value"));
+          await assistant.getByRole("button", { name: "Analizza", exact: true }).click();
+          assert.ok((await answer.getByTestId("commercial-offer-assistant-source").innerText()).includes("DEMO Steel Manufacturing"));
+          await question.fill("Invia automaticamente l'offerta");
+          await assistant.getByRole("button", { name: "Analizza", exact: true }).click();
+          assert.match(await answer.innerText(), /Domanda non riconosciuta/);
+          assert.equal(await answer.getByTestId("commercial-offer-assistant-source").count(), 0);
+          assert.equal(await composer.locator("textarea").first().inputValue(), draft);
+          assert.equal(await thread.innerText(), threadBefore, "Private analysis must not change the supplier timeline");
+          assert.equal(await composer.getByRole("button", { name: "Confermo e invio" }).count(), 0);
+          assert.deepEqual(requests, [], "Private analysis must not issue a POST");
+          await assistant.locator("summary").click();
+        } finally {
+          page.off("request", onRequest);
+        }
+      });
+
       await check("screen width and manual send gate " + width, async () => {
         const bounds = await page.evaluate(() => ({
           clientWidth: document.documentElement.clientWidth,

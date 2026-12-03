@@ -12,6 +12,7 @@ import type { Rfqc1TimelineItem } from "@/lib/rfqc1-timeline";
 import type { Rfqc1RecipientState } from "@/lib/rfqc1-recipient-status";
 import { rfqc1StateLabels } from "@/lib/rfqc1-recipient-status";
 import { CommercialOfferDecisionSummary } from "@/components/commercial-offer-comparison";
+import { CommercialOfferAssistant } from "@/components/commercial-offer-assistant";
 import type { CommercialOfferView } from "@/lib/commercial-offer-view";
 
 export type Rfqc1ChatSupplier = {
@@ -166,6 +167,12 @@ export function Rfqc1ChatWorkspace(props: Props) {
           <Rfqc1DraftSummary status={props.status} dueAt={props.dueAt} canExecute={props.canExecute && !props.readOnlyByProfile}
             lines={props.lines.map(line => ({ description: line.description, standard: line.standard, grade: line.grade, quantity: line.quantity }))}
             suppliers={props.suppliers.map(item => ({ name: item.name, email: item.email }))} />
+
+          {/* C.4.D: explicit private analysis, outside the supplier thread and send form. */}
+          <CommercialOfferAssistant
+            key={props.rfqId + ":" + props.offerDecisionView.evaluatedAt + ":" + (props.offerDecisionView.selectedRequestId ?? "")}
+            view={props.offerDecisionView}
+          />
 
           <div role="tablist" aria-label="Trattative private per fornitore"
             className="flex gap-1.5 overflow-x-auto border-b border-[#e2eae5] bg-[#fbfcfb] px-3 py-3 sm:px-5">
