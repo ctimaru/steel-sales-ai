@@ -97,7 +97,8 @@ BEGIN
     END IF;
     IF jsonb_array_length(p_profile->'source_urls') NOT BETWEEN 1 AND 12 OR EXISTS (
       SELECT 1 FROM jsonb_array_elements_text(p_profile->'source_urls') AS t(u)
-      WHERE u IS NULL OR u !~ '^https://[A-Za-z0-9.-]+(/|$)'
+      -- Match the protected fetcher's canonical HTTPS URLs (ports 80/443 only).
+      WHERE u IS NULL OR u !~ '^https://[A-Za-z0-9.-]+(:(80|443))?(/|$)'
         OR private.net_vat1_host(u) IS NULL
         OR (private.net_vat1_host(u) <> v_domain
             AND private.net_vat1_host(u) NOT LIKE '%.' || v_domain)
