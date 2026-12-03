@@ -69,6 +69,23 @@ try {
         assert.ok(await work.getByRole("heading", { name: "Confronto offerte", exact: true }).isVisible());
       });
 
+      // C.4.C: extend the existing synthetic session, no extra logins or provider calls.
+      await check("shared Buyer decision panel " + width, async () => {
+        const panel = page.getByTestId("commercial-offer-decision");
+        await panel.waitFor({ state: "visible", timeout: 60000 });
+        assert.equal(await panel.count(), 1);
+        assert.equal(await page.getByTestId("commercial-offer-summary").count(), 1);
+        assert.ok(await panel.getByTestId("commercial-offer-row").count() > 0, "Authorized material RPC evidence missing");
+        await panel.getByRole("button", { name: "Giorni", exact: true }).click();
+        assert.equal(await panel.getByRole("button", { name: "Giorni", exact: true }).getAttribute("aria-pressed"), "true");
+        await panel.getByRole("button", { name: "Lavorazioni", exact: true }).click();
+        assert.ok(await panel.getByText(/Lavorazioni non disponibili in questo ambiente/).isVisible(), "Service gate must remain off in this fixture");
+        await panel.getByRole("button", { name: "Combinazione", exact: true }).click();
+        assert.equal(await panel.getByTestId("commercial-offer-combined-total").count(), 0, "Missing service cannot become a free cost");
+        await panel.getByRole("button", { name: "Materiali", exact: true }).click();
+        await panel.getByRole("button", { name: "Prezzo", exact: true }).click();
+      });
+
       await check("screen width and manual send gate " + width, async () => {
         const bounds = await page.evaluate(() => ({
           clientWidth: document.documentElement.clientWidth,

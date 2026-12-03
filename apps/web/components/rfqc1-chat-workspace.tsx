@@ -11,7 +11,8 @@ import { useState } from "react";
 import type { Rfqc1TimelineItem } from "@/lib/rfqc1-timeline";
 import type { Rfqc1RecipientState } from "@/lib/rfqc1-recipient-status";
 import { rfqc1StateLabels } from "@/lib/rfqc1-recipient-status";
-import type { RfqComparisonData } from "@/components/rfq-quote-comparison";
+import { CommercialOfferDecisionSummary } from "@/components/commercial-offer-comparison";
+import type { CommercialOfferView } from "@/lib/commercial-offer-view";
 
 export type Rfqc1ChatSupplier = {
   id: string;
@@ -47,7 +48,7 @@ type Props = {
   suppliers: Rfqc1ChatSupplier[];
   lines: Rfqc1ChatLine[];
   responseLabel: string;
-  comparison: RfqComparisonData | null;
+  offerDecisionView: CommercialOfferView;
   canExecute: boolean;
   /** Può aprire una nuova richiesta dalla chat (profilo con scrittura sugli acquisti). */
   canStartRequest?: boolean;
@@ -81,9 +82,6 @@ export function Rfqc1ChatWorkspace(props: Props) {
   const [showList, setShowList] = useState(false);
   const [requestExpanded, setRequestExpanded] = useState(false);
   const supplier = props.suppliers.find(item => item.id === supplierId) ?? props.suppliers[0] ?? null;
-  const compared = props.comparison?.suppliers ?? [];
-  const bestPrice = compared.find(item => item.is_best_full_price) ?? null;
-  const bestDelivery = compared.find(item => item.is_best_lead_time) ?? null;
 
   return (
     <section aria-label="RFQ come chat" data-testid="rfqc1-chat-workspace" className="overflow-hidden rounded-[22px] border border-[#d3dfd8] bg-white shadow-sm">
@@ -237,52 +235,8 @@ export function Rfqc1ChatWorkspace(props: Props) {
         </div>
 
         <aside id="rfqc1-comparison" aria-label="Confronto offerte"
-          className="border-t border-[#dce6df] bg-white p-3 xl:border-l xl:border-t-0">
-          <p className="text-[10px] font-bold uppercase tracking-[.1em] text-[#2c7656]">Confronto RFQH5</p>
-          <h2 className="mt-1 text-sm font-bold text-[#1c4232]">Confronto offerte</h2>
-          {props.comparison ? (
-            <div className="mt-3 space-y-3">
-              <div className="rounded-xl border border-[#dce9df] bg-[#f4faf5] p-3">
-                <p className="text-[11px] text-[#62776a]">Migliore offerta completa</p>
-                <p className="mt-1 text-sm font-bold text-[#24583c]">{bestPrice?.supplier_name || "Non disponibile"}</p>
-                <p className="mt-1 text-xl font-extrabold tabular-nums text-[#183f2b]">€ {number(bestPrice?.full_request_total_eur, 2)}</p>
-              </div>
-              <div className="rounded-xl border border-[#e1e8df] p-3">
-                <p className="text-[11px] text-[#64766b]">Consegna più rapida</p>
-                <p className="mt-1 text-sm font-bold text-[#28533d]">{bestDelivery?.supplier_name || "Non disponibile"}</p>
-                <p className="text-sm text-[#446353]">{bestDelivery?.effective_lead_time_days ?? "—"} giorni</p>
-              </div>
-              <p className="text-xs text-[#53695d]">{props.comparison.summary.comparable_supplier_count} offerte confrontabili · {props.comparison.summary.complete_offer_count} complete</p>
-              <section aria-label="Prezzi comparati per articolo" className="rounded-xl border border-[#dce6de] bg-[#fcfdfc] p-2.5">
-                <h3 className="text-xs font-bold text-[#205039]">Prezzi €/t per articolo</h3>
-                <div className="mt-2 space-y-2">
-                  {props.comparison.lines.slice(0, 6).map(line => (
-                    <div key={line.line_id} className="rounded-lg border border-[#e3eae4] bg-white px-2 py-2">
-                      <p className="line-clamp-2 text-[11px] font-semibold text-[#41584a]">
-                        {line.position}. {line.description}
-                      </p>
-                      {line.quotes.filter(quote => quote.response_status === "quoted").map(quote => (
-                        <div key={quote.quote_id + ":" + quote.supplier_id}
-                          className="mt-1 flex items-baseline justify-between gap-1.5 text-[11px]">
-                          <span className="min-w-0 truncate text-[#586b5e]">
-                            {quote.supplier_name || compared.find(s => s.supplier_id === quote.supplier_id)?.supplier_name || "Fornitore"}
-                          </span>
-                          <span className="shrink-0 font-bold tabular-nums text-[#1c593a]">
-                            € {number(quote.normalized_eur_t, 2)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                  {props.comparison.lines.length > 6 &&
-                    <p className="text-[11px] text-[#65786b]">Altre {props.comparison.lines.length - 6} righe nel confronto completo</p>}
-                </div>
-              </section>
-              <p className="text-[11px] leading-5 text-[#6f7f73]">Il confronto completo, l'aggiudicazione e gli ordini di acquisto restano disponibili nella gestione sottostante.</p>
-            </div>
-          ) : (
-            <p className="mt-3 rounded-xl bg-[#f5f7f5] p-3 text-xs text-[#4f6457]">In attesa di offerte confrontabili.</p>
-          )}
+          className="min-w-0 border-t border-[#dce6df] bg-white p-3 xl:border-l xl:border-t-0">
+          <CommercialOfferDecisionSummary view={props.offerDecisionView} />
         </aside>
       </div>
     </section>
