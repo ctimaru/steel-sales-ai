@@ -54,7 +54,7 @@ class FirstCycle(unittest.TestCase):
         for bad in (dict(result,leased=1),dict(result,attempts=7),
                     dict(result,disabled=False),dict(result,states={"held":6})):
             with self.assertRaises(RuntimeError):
-                c.verify_readback(bad)
+                c.verify_readback(bad,states)
 
     def test_closes_authorization_even_when_worker_fails(self):
         import tempfile
