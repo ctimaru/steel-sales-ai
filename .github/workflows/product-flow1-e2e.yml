@@ -551,6 +551,24 @@ jobs:
           test "$ready" = true
           DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
             node tests/product-flow1-c4e-comparison.mjs
+      - name: C.5.D2.A — Disposable transaction candidate, two-session replay and revision race
+        working-directory: apps/web
+        shell: bash
+        timeout-minutes: 5
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          test "$CI" = true
+          test "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:54321"
+          test "$NEXT_PUBLIC_SITE_URL" = "http://127.0.0.1:3000"
+          test "$FLOW1_LOCAL_PROVIDER" = true
+          test "$RESEND_API_KEY" = flow1-local-synthetic
+          source "$RUNNER_TEMP/demotest23-local.env"
+          # The candidate is never in supabase/migrations and has no API wrapper.
+          psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f ../../supabase/ci/c5d2_material_confirmation_candidate.sql
+          node tests/product-flow1-c5d2-transaction.mjs
       - name: C.4.E — Retain synthetic combined offer viewport evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,0 +1,159 @@
+/** C.5.D2.A — actual local SQL, separate sessions, never a hosted test.
+ * Runs only after C4E read-only acceptance. Existing local RFQH6 persistence
+ * is exercised without invoking the application notification sender.
+ */
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync,existsSync } from "node:fs";
+import path from "node:path";
+import { createClient } from "@supabase/supabase-js";
+import { buildOfferDecision } from "../lib/commercial-offer-decision.ts";
+import { negotiationReference,simulateMaterialTargets } from "../lib/commercial-negotiation-engine.ts";
+
+const url="http://127.0.0.1:54321",web="http://127.0.0.1:3000";
+assert.equal(process.env.CI,"true");assert.equal(process.env.NEXT_PUBLIC_SUPABASE_URL,url);
+assert.equal(process.env.NEXT_PUBLIC_SITE_URL,web);assert.equal(process.env.FLOW1_LOCAL_PROVIDER,"true");
+assert.equal(process.env.RESEND_API_KEY,"flow1-local-synthetic");assert.equal(process.env.PGPASSWORD,"postgres");
+assert.ok(!process.env.VERCEL_ENV&&process.env.VERCEL!=="1");
+const temp=process.env.RUNNER_TEMP;
+assert.ok(temp&&path.isAbsolute(temp));
+const people=JSON.parse(readFileSync(path.join(temp,"demotest23-personas.json"),"utf8"));
+const owner=people.find(p=>p.id==="buyer"),foreign=people.find(p=>p.id==="processor");
+const uuid=v=>typeof v==="string"&&/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
+assert.ok(owner?.email==="dt23-buyer@example.test"&&foreign?.email==="dt23-processor@example.test"&&uuid(owner.userId)&&uuid(foreign.userId));
+assert.equal(owner.org,"00000000-0000-0000-0000-000000023301");
+assert.equal(foreign.org,"00000000-0000-0000-0000-000000023304");
+const args=["-XAtq","-h","127.0.0.1","-p","54322","-U","postgres","-d","postgres","-v","ON_ERROR_STOP=1","-v","VERBOSITY=verbose"];
+const literal=s=>"'"+String(s).replaceAll("'","''")+"'";
+const json=x=>literal(JSON.stringify(x))+"::jsonb";
+const errCode=e=>String(e?.stderr??"").match(/ERROR:\s+([0-9A-Z]{5}):/)?.[1]??"unknown";
+const sql=(query,label="readback")=>{
+ try{return execFileSync("psql",args,{input:query+"\n",encoding:"utf8",stdio:["pipe","pipe","pipe"],timeout:20000}).trim();}
+ catch(e){throw new Error(label+" SQLSTATE "+errCode(e));}
+};
+const read=q=>JSON.parse(sql(q));
+const auth=p=>"set local role authenticated; set local request.jwt.claim.sub="+literal(p.userId)+"; set local request.jwt.claims="+literal(JSON.stringify({sub:p.userId,role:"authenticated"}))+";";
+const statement=p=>"select c5d2_ci.confirm_material("+json(p)+");";
+const call=(p,person=owner,before="",finish="commit")=>read("begin; "+before+" "+auth(person)+" "+statement(p)+" "+finish+";");
+const expect=(label,query,code,marker)=>{
+ let failure;
+ try{execFileSync("psql",args,{input:query+"\n",encoding:"utf8",stdio:["pipe","pipe","pipe"],timeout:20000});}
+ catch(e){failure=e;}
+ assert.ok(failure,label+" must fail");
+ assert.equal(errCode(failure),code,label+" SQLSTATE");
+ if(marker)assert.ok(String(failure.stderr).includes(marker),label+" rejection");
+ console.log("C5D2 DENIED",label,code);
+};
+const denied=(label,p,code,marker,person=owner,before="")=>expect(label,"begin; "+before+" "+auth(person)+" "+statement(p)+" commit;",code,marker);
+// A real second PostgreSQL session is held open until explicit release.
+// Never print query output: legacy portal responses can contain private fields.
+async function hold(query){
+ const child=spawn("psql",args,{stdio:["pipe","pipe","pipe"]});
+ let out="",error="",done=false;
+ child.stdout.on("data",b=>{out+=b.toString();});child.stderr.on("data",b=>{error+=b.toString();});
+ const closed=new Promise(resolve=>child.on("close",code=>{done=true;resolve(code);}));
+ try{
+  child.stdin.write("begin;\n"+query+"\n\\echo C5D2_LOCK_READY\n");
+  const until=Date.now()+15000;
+  while(!out.includes("C5D2_LOCK_READY")){if(done||Date.now()>until)throw new Error("Holder failed "+(error.match(/ERROR:\s+([0-9A-Z]{5}):/)?.[1]??"timeout"));await new Promise(r=>setTimeout(r,25));}
+  return {async release(commit){child.stdin.end((commit?"commit;":"rollback;")+"\n\\q\n");assert.equal(await closed,0,"holder close");},kill(){if(!done)child.kill();}};
+ }catch(e){if(!done)child.kill();await closed;throw e;}
+}
+const providerFiles=["product-flow1-provider.jsonl","product-flow1-provider-guard-codes.txt"];
+const capture=()=>providerFiles.map(name=>{const f=path.join(temp,name);return existsSync(f)?createHash("sha256").update(readFileSync(f)).digest("hex"):null;});
+const providerBefore=capture();assert.ok(providerBefore[0]);
+const options={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
+const client=createClient(url,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,options);
+let stage="login",holder;
+try{
+ // Actual GoTrue identity verified, then SQL role/claims emulation in psql.
+ // Not an HTTP-exposed RPC or a proof of production JWT/session admission.
+ const login=await client.auth.signInWithPassword({email:owner.email,password:owner.password});assert.equal(login.error,null);assert.equal(login.data.user.id,owner.userId);
+ const check=await client.auth.getUser();assert.equal(check.error,null);assert.equal(check.data.user.id,owner.userId);
+ stage="local-acl";
+ assert.equal(sql("select (not has_schema_privilege('anon','c5d2_ci','usage') and not has_schema_privilege('service_role','c5d2_ci','usage') and not has_table_privilege('authenticated','c5d2_ci.confirmations','select') and not has_function_privilege('authenticated','c5d2_ci.evidence(uuid,uuid,uuid,uuid)','execute') and has_function_privilege('authenticated','c5d2_ci.confirm_material(jsonb)','execute'))"),"t");
+ stage="prepare-from-real-flow1";
+ const c=read("select to_jsonb(c) from public.buyer_rfq_campaigns c where c.title='FLOW1 E2E LOCAL 1440' and c.organization_id="+literal(owner.org)+"::uuid and c.owner_user_id="+literal(owner.userId)+"::uuid;");
+ assert.ok(uuid(c.id)&&uuid(c.source_distinta_id));
+ const suppliers=read("select jsonb_agg(jsonb_build_object('id',id,'status',status) order by id) from public.buyer_rfq_suppliers where rfq_id="+literal(c.id)+"::uuid;");
+ const comp=await client.rpc("rfqh5_quote_comparison",{p_rfq_id:c.id});assert.equal(comp.error,null);
+ const lines=read("select jsonb_agg(jsonb_build_object('id',id,'lineTonnes',line_tonnes::text,'weightKgM',weight_kg_m::text) order by line_position) from public.buyer_distinta_lines where distinta_id="+literal(c.source_distinta_id)+"::uuid;");
+ assert.equal(lines.length,2);
+ const scope={rfqId:c.id,snapshotId:c.source_distinta_id,campaignStatus:c.status,sourceLineIds:lines.map(l=>l.id),suppliers};
+ const decision=buildOfferDecision(scope,comp.data,null,new Date().toISOString().slice(0,10));
+ const offer=decision.material.offers.filter(o=>o.lifecycle==="current"&&o.coverage==="full"&&o.validity==="current"&&o.fullTotalCents!==null).sort((a,b)=>b.fullTotalCents-a.fullTotalCents)[0];
+ assert.ok(offer&&uuid(offer.quoteId)&&uuid(offer.supplierId));
+ const dispatch=read("select jsonb_build_object('id',id,'attemptCount',attempt_count) from public.buyer_rfq_dispatches where rfq_id="+literal(c.id)+"::uuid and supplier_id="+literal(offer.supplierId)+"::uuid;");
+ const targets=[{lineId:lines[0].id,basis:"eur_t",value:"700.000000"},{lineId:lines[1].id,basis:"eur_m",value:"10.000000"}];
+ const scenario=simulateMaterialTargets(decision,negotiationReference(decision,offer),{rfqId:c.id,snapshotId:c.source_distinta_id,lines},targets);
+ assert.equal(scenario.status,"hypothetical");
+ const evidence=()=>sql("select c5d2_ci.evidence("+[c.id,offer.supplierId,dispatch.id,offer.quoteId].map(v=>literal(v)+"::uuid").join(",")+");");
+ const p={operationId:randomUUID(),organizationId:owner.org,rfqId:c.id,snapshotId:c.source_distinta_id,supplierId:offer.supplierId,dispatchId:dispatch.id,attemptCount:dispatch.attemptCount,quoteId:offer.quoteId,revisionNo:offer.revisionNo,evidence:evidence(),originalCents:scenario.originalCents,proposedCents:scenario.proposedCents,targets};
+ assert.match(p.evidence,/^[a-f0-9]{64}$/);
+ const fresh=(patch={})=>({...p,operationId:randomUUID(),...patch});
+ const where=" where rfq_id="+literal(c.id)+"::uuid";
+ const counts=()=>read("select jsonb_build_array((select count(*) from c5d2_ci.confirmations),(select count(*) from public.buyer_rfq_negotiation_messages"+where+"),(select count(*) from public.buyer_rfq_dispatch_messages"+where+" and message_kind='negotiation'))");
+ const base=counts();
+ const noWrites=()=>assert.deepEqual(counts(),base,"Rejected or rolled-back operation must leave no confirmation/message/ledger");
+ stage="authorization-input";
+ denied("foreign-owner",p,"42501","C5D2_AUTH",foreign);
+ denied("foreign-rfq",fresh({rfqId:randomUUID()}),"42501","C5D2_SCOPE");
+ denied("wrong-supplier",fresh({supplierId:randomUUID()}),"42501","C5D2_SCOPE");
+ denied("wrong-dispatch",fresh({dispatchId:randomUUID()}),"42501","C5D2_SCOPE");
+ denied("wrong-snapshot",fresh({snapshotId:randomUUID()}),"40001","C5D2_STALE");
+ denied("wrong-attempt",fresh({attemptCount:p.attemptCount+1}),"40001","C5D2_STALE");
+ denied("wrong-revision",fresh({revisionNo:p.revisionNo+1}),"40001","C5D2_STALE");
+ denied("wrong-quote",fresh({quoteId:randomUUID()}),"40001","C5D2_STALE");
+ denied("stale-evidence",fresh({evidence:"0".repeat(64)}),"40001","C5D2_STALE");
+ denied("tampered-total",fresh({proposedCents:p.proposedCents+1}),"22023","C5D2_PRICE");
+ denied("private-extra-field",fresh({competitor:"not-shareable"}),"22023","C5D2_INPUT");
+ denied("duplicate-target",fresh({targets:[targets[0],targets[0]]}),"22023","C5D2_TARGET");
+ denied("foreign-line",fresh({targets:[{...targets[0],lineId:randomUUID()}]}),"22023","C5D2_TARGET");
+ denied("zero-rate",fresh({targets:[{...targets[0],value:"0.000000"}]}),"22023","C5D2_TARGET");
+ denied("overprecision",fresh({targets:[{...targets[0],value:"700.0000001"}]}),"22023","C5D2_TARGET");
+ const membershipWhere=" where organization_id="+literal(owner.org)+"::uuid and user_id="+literal(owner.userId)+"::uuid;";
+ denied("viewer",p,"42501","C5D2_AUTH",owner,"update public.organization_memberships set role='viewer'"+membershipWhere);
+ denied("commercial-only",p,"42501","C5D2_AUTH",owner,"update public.organization_memberships set role='member',business_role='salesperson'"+membershipWhere);
+ denied("suspended",p,"42501","C5D2_AUTH",owner,"update public.organization_memberships set status='suspended'"+membershipWhere);
+ denied("expired",p,"40001","C5D2_STALE",owner,"update public.buyer_rfq_quotes set validity_until=current_date-1 where id="+literal(p.quoteId)+"::uuid;");
+ expect("anonymous","begin; set local role anon; "+statement(p)+" commit;","42501");
+ noWrites();
+ stage="legacy-lock-contention";
+ // Campaign-first legacy writer and dispatch-first supplier writer.
+ for(const [table,id] of [["buyer_rfq_campaigns",p.rfqId],["buyer_rfq_dispatches",p.dispatchId]]){
+  holder=await hold("select id from public."+table+" where id="+literal(id)+"::uuid for update;");
+  try{denied("locked-"+table,p,"55P03");}finally{await holder.release(false);holder=undefined;}
+  noWrites();
+ }
+ stage="transaction-rollback";
+ const rolled=call(p,owner,"","rollback");assert.equal(rolled.notificationAllowed,false);noWrites();
+ stage="concurrent-replay";
+ holder=await hold(auth(owner)+" "+statement(p));
+ try{denied("concurrent-same-confirmation",p,"55P03");}finally{await holder.release(true);holder=undefined;}
+ const result=call(p);
+ assert.notEqual(result.messageId,rolled.messageId);assert.equal(result.operationId,p.operationId);
+ assert.equal(result.dispatchId,p.dispatchId);assert.equal(result.quoteId,p.quoteId);
+ assert.equal(result.revisionNo,p.revisionNo);assert.equal(result.originalCents,scenario.originalCents);
+ assert.equal(result.proposedCents,scenario.proposedCents);assert.equal(result.notificationAllowed,false);
+ assert.deepEqual(call({...p,targets:[...targets].reverse()}),result,"Order-independent exact replay");
+ assert.deepEqual(counts(),base.map(n=>n+1),"Exactly one durable confirmation/message/ledger");
+ denied("same-key-different-payload",{...p,targets:[{...targets[0],value:"701.000000"},targets[1]]},"22023","C5D2_REPLAY_MISMATCH");
+ denied("suspended-replay",p,"42501","C5D2_AUTH",owner,"update public.organization_memberships set status='suspended'"+membershipWhere);
+ const actual=read("select jsonb_agg(jsonb_build_object('lineId',rfq_line_id,'basis',target_basis,'value',target_value::text,'eurT',normalized_eur_t::text,'eurM',normalized_eur_m::text) order by rfq_line_id) from public.buyer_rfq_negotiation_targets where message_id="+literal(result.messageId)+"::uuid;");
+ const expected=scenario.lines.map(l=>({lineId:l.lineId,basis:l.basis,value:l.targetValue,eurT:l.normalizedEurT,eurM:l.normalizedEurM})).sort((a,b)=>a.lineId.localeCompare(b.lineId));
+ assert.deepEqual(actual,expected,"Persisted RFQH6 target normalization equals C5B TS exactly for EUR/t and EUR/m");
+ const ledger=read("select jsonb_build_object('dispatchId',dispatch_id,'status',status,'providerNull',provider_message_id is null) from public.buyer_rfq_dispatch_messages where idempotency_key="+literal("rfqh6-"+result.messageId)+";");
+ assert.deepEqual(ledger,{dispatchId:p.dispatchId,status:"queued",providerNull:true});
+ stage="real-supplier-revision-race";
+ // Invoke the existing supplier capability routine in a separate local SQL
+ // session, with the synthetic hash selected server-side (never printed).
+ holder=await hold("select public.rfqh4_start_revision((select token_hash from public.buyer_rfq_dispatches where id="+literal(p.dispatchId)+"::uuid));");
+ try{denied("revision-in-flight",fresh(),"55P03");}finally{await holder.release(true);holder=undefined;}
+ denied("revision-now-stale",fresh(),"40001","C5D2_STALE");
+ assert.deepEqual(call(p),result,"Lost-response replay returns the prior receipt after a new revision");
+ assert.deepEqual(counts(),base.map(n=>n+1),"No duplicate after revision");
+ assert.deepEqual(capture(),providerBefore,"No additional provider calls");
+ console.log("C5D2 LOCAL TRANSACTION PASS",JSON.stringify({originalCents:result.originalCents,proposedCents:result.proposedCents,units:["eur_t","eur_m"],roleIsolation:true,rollback:true,lockContention:true,revisionRace:true,replay:true,confirmationRows:1,messageRows:1,ledgerRows:1,additionalProviderCaptures:0,deliveryEnabled:false}));
+}catch(e){console.error("C5D2 LOCAL TRANSACTION FAIL",stage,e instanceof Error?e.message:"Error");throw new Error("C5D2 failed at "+stage);}
+finally{holder?.kill();await client.auth.signOut({scope:"local"});}
