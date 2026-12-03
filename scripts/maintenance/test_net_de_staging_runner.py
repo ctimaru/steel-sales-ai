@@ -36,7 +36,12 @@ class Guards(unittest.TestCase):
                       runner.SYSTEM_CA.read_text(encoding="ascii"),re.S).group(0)
         with tempfile.TemporaryDirectory() as tmp:
             directory=Path(tmp)
-            self.assertEqual(runner.configured_ca(directory,""),runner.SYSTEM_CA)
+            bundled_directory=directory/"bundled"
+            bundled_directory.mkdir()
+            fallback=runner.configured_ca(bundled_directory,"")
+            self.assertEqual(fallback.read_bytes(),runner.BUNDLED_CA.read_bytes())
+            self.assertEqual(fallback.read_text(encoding="ascii").count("-----BEGIN CERTIFICATE-----"),2)
+            self.assertEqual(fallback.stat().st_mode & 0o777,0o600)
             for bad in ("not a cert","-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----",
                         pem+"\n-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----",
                         "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"):
@@ -50,6 +55,31 @@ class Guards(unittest.TestCase):
             self.assertEqual(env["PGSSLROOTCERT"],str(ca))
             self.assertEqual(env["PGSSLMODE"],"verify-full")
             self.assertEqual(parse_qs(urlsplit(url).query),{"sslmode":["verify-full"],"sslrootcert":[str(ca)]})
+
+    def test_protected_main_push_is_read_only_plan_not_apply(self):
+        env={"GITHUB_REF":"refs/heads/main","GITHUB_REPOSITORY":candidate.REPO,
+             "GITHUB_EVENT_NAME":"push","GITHUB_REF_PROTECTED":"true"}
+        auto="SSS_STAGING_PLAN_ON_PROTECTED_MAIN"
+        with patch.dict(os.environ,env,clear=True):
+            runner.hosted_intent("plan",auto)
+            for mode,approval in (("apply","SSS_STAGING_APPLY_REVIEWED"),
+                                  ("plan","SSS_STAGING_PLAN"),("offline",auto)):
+                with self.assertRaises(RuntimeError):
+                    runner.hosted_intent(mode,approval)
+        for override in ({"GITHUB_REF_PROTECTED":"false"},
+                         {"GITHUB_REF":"refs/heads/feature"},
+                         {"GITHUB_REPOSITORY":"another/repo"},
+                         {"GITHUB_EVENT_NAME":"pull_request"},
+                         {"MAINT_APPROVED_MANIFEST":"a"*64},
+                         {"MAINT_REQUESTED_SHA":"a"*40}):
+            with patch.dict(os.environ,dict(env,**override),clear=True):
+                with self.assertRaises(RuntimeError):
+                    runner.hosted_intent("plan",auto)
+        with patch.dict(os.environ,dict(env,GITHUB_EVENT_NAME="workflow_dispatch"),clear=True):
+            runner.hosted_intent("plan","SSS_STAGING_PLAN")
+            runner.hosted_intent("apply","SSS_STAGING_APPLY_REVIEWED")
+            with self.assertRaises(RuntimeError):
+                runner.hosted_intent("plan",auto)
 
     def test_failure_diagnostics_never_return_raw_error(self):
         cases=[
