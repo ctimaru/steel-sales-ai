@@ -56,3 +56,16 @@ The fallback file `scripts/maintenance/supabase-hosted-ca.pem` contains only the
 [Official CLI TLS trust selection](https://github.com/supabase/cli/blob/7e9503114580b26487648e7261644632c5088040/apps/cli/src/command-internal/supabase-tls.ts) uses these roots for hosted Supabase. Our application staging is a hosted project, not the vendor's internal staging platform. Only these two hosted roots are included; do not download certificates from the unverified database endpoint. Both clients retain verify-full, existing target guard and CA manifest digest; configured project-specific CA remains preferred.
 
 A protected-main merge changing the public bundle automatically runs the existing read-only PLAN against staging, with the current exact open #1672 candidate. This is the only new trigger. It cannot APPLY, even if a manifest is present, and is rejected on unprotected branches or other repositories. PR jobs remain credential-free. Manual dispatch and exact review/manifest gates for APPLY are unchanged. Hosted PLAN evidence must be verified; if the official roots do not match the hosted endpoint or the staging Environment requires approval, stop. A later candidate/tooling change requires a fresh PLAN; no automatic production action is introduced.
+
+## Explicit owner command alternative (DE staging only)
+
+When the founder cannot open GitHub Actions, the existing owner-authenticated connector may post a new, exact command on the open #1672. This is a separate reviewed ingress equivalent to explicit workflow dispatch, not an automatic APPLY on push. Only original, unedited owner comments (owner login ctimaru, immutable GitHub user ID 22219219), created on #1672 in this repository, first run attempt, within two hours and on protected main are accepted. The trusted workflow reads the event file as data, verifies the live comment via GitHub API and confirms current main before any hosted credential use. It never checks out or executes candidate code; only the two pinned SQL files may be fetched. Ordinary comments, bots, collaborators, edited/deleted comments, replayed run attempts and other PRs are rejected. Existing staging Environment protections and exact CI/review/thread/manifest gates remain unchanged.
+
+Exact forms (replace placeholders with hex, do not paste literal brackets):
+
+```
+SSS_STAGING_PLAN <40-character-current-candidate-sha>
+SSS_STAGING_APPLY_REVIEWED <40-character-current-candidate-sha> <64-character-successful-plan-manifest>
+```
+
+Post the second command only following a successful current PLAN, explicit founder authorization for the staging application, exact reviewed candidate, closed review threads, and all required gates. No production command is supported. If environment approval is required, do not bypass it. A new commit or CA change invalidates the plan digest. A rerun of an owner-comment action is rejected; use a fresh explicitly authorized command after inspecting any partial state.

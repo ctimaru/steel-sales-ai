@@ -11,6 +11,7 @@ import re
 import subprocess
 
 from net_de_staging_runner import FILES, require, hosted_intent
+from net_de_owner_command import owner_command, verify_live_comment
 
 REPO = "ctimaru/steel-sales-ai"
 PR = 1672
@@ -150,7 +151,17 @@ def main():
         fetch_files(OFFLINE_SHA,output)
         print("OFFLINE_PINNED_FILES=PASS")
         return
-    hosted_intent(mode, os.environ.get("MAINT_APPROVAL",""))
+    approval=os.environ.get("MAINT_APPROVAL","")
+    manifest=os.environ.get("MAINT_APPROVED_MANIFEST","")
+    comment=None
+    if os.environ.get("GITHUB_EVENT_NAME")=="issue_comment":
+        (mode,approval,requested,manifest),comment=owner_command()
+        verify_live_comment(comment,api("repos/"+REPO+"/issues/comments/"+str(comment["id"])))
+        os.environ["MAINT_REQUESTED_SHA"]=requested
+        os.environ["MAINT_APPROVED_MANIFEST"]=manifest
+        require(api("repos/"+REPO+"/git/ref/heads/main")["object"]["sha"]==os.environ.get("GITHUB_SHA"),
+                "Owner command tooling is not current main")
+    hosted_intent(mode,approval)
     pr = api("repos/"+REPO+"/pulls/"+str(PR))
     sha = verify_pr(pr)
     require(not requested or requested==sha,"Requested candidate no longer current")
@@ -160,7 +171,18 @@ def main():
     fetch_files(sha,output)
     # Recheck after fetch; never run code from the candidate checkout.
     require(verify_pr(api("repos/"+REPO+"/pulls/"+str(PR)))==sha,"Candidate changed")
+    if comment is not None:
+        verify_live_comment(comment,api("repos/"+REPO+"/issues/comments/"+str(comment["id"])))
+        require(api("repos/"+REPO+"/git/ref/heads/main")["object"]["sha"]==os.environ.get("GITHUB_SHA"),
+                "Main changed during owner command validation")
+    # All outputs are validated enum/hex strings, never arbitrary comment text.
+    require(re.fullmatch(r"[a-f0-9]{40}",requested) or not requested,"Invalid requested SHA")
+    require(re.fullmatch(r"[a-f0-9]{64}",manifest) or not manifest,"Invalid approved manifest")
     with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as handle:
+        handle.write("mode="+mode+"\n")
+        handle.write("approval="+approval+"\n")
+        handle.write("requested_sha="+requested+"\n")
+        handle.write("manifest="+manifest+"\n")
         handle.write("candidate_sha="+sha+"\n")
         handle.write("review_gate="+("passed" if mode=="apply" else "not_required")+"\n")
     print("CANDIDATE_FILES=PASS")

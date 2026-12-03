@@ -17,6 +17,7 @@ import ssl
 import subprocess
 import tempfile
 from urllib.parse import unquote, urlencode, urlsplit
+from net_de_owner_command import owner_command
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -368,11 +369,18 @@ def workspace_plan(url, env, history, files, pending, workspace):
 
 
 def hosted_intent(mode, approval):
-    """Manual APPLY is unchanged. Protected-main push is PLAN only."""
+    """Manual APPLY and explicit owner commands only. Push is PLAN only."""
     require(os.environ.get("GITHUB_REF") == "refs/heads/main"
             and os.environ.get("GITHUB_REPOSITORY") == "ctimaru/steel-sales-ai",
             "Hosted runner must use trusted main")
     event = os.environ.get("GITHUB_EVENT_NAME")
+    if event == "issue_comment":
+        (command_mode, command_approval, requested, digest), _ = owner_command()
+        require((mode,approval)==(command_mode,command_approval)
+                and os.environ.get("MAINT_REQUESTED_SHA")==requested
+                and os.environ.get("MAINT_APPROVED_MANIFEST","")==digest,
+                "Validated owner command differs from runner inputs")
+        return
     if event == "workflow_dispatch":
         require((mode, approval) in {("plan","SSS_STAGING_PLAN"),
                                      ("apply","SSS_STAGING_APPLY_REVIEWED")},
@@ -390,6 +398,9 @@ def main(ca_directory):
     approval = os.environ.get("MAINT_APPROVAL", "")
     sha = os.environ.get("MAINT_CANDIDATE_SHA", "")
     hosted_intent(mode, approval)
+    if os.environ.get("GITHUB_EVENT_NAME")=="issue_comment":
+        require(sha==os.environ.get("MAINT_REQUESTED_SHA"),
+                "Owner command candidate differs")
     files = candidate_files(Path(os.environ["MAINT_CANDIDATE_DIR"]))
     tooling_sha, cli_version = trusted_tooling()
     operator_ca=os.environ.get("STAGING_READY1_DB_CA_PEM","")

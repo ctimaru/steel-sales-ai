@@ -12,6 +12,9 @@ from urllib.parse import parse_qs, urlsplit
 
 import net_de_staging_runner as runner
 import net_de_maintenance_candidate as candidate
+import net_de_owner_command as command
+from datetime import datetime, timezone
+from copy import deepcopy
 
 
 class Guards(unittest.TestCase):
@@ -80,6 +83,60 @@ class Guards(unittest.TestCase):
             runner.hosted_intent("apply","SSS_STAGING_APPLY_REVIEWED")
             with self.assertRaises(RuntimeError):
                 runner.hosted_intent("plan",auto)
+
+    def test_owner_command_exact_original_event_and_no_replay(self):
+        sha="a"*40
+        digest="b"*64
+        now=datetime(2026,12,3,12,0,tzinfo=timezone.utc)
+        owner={"id":22219219,"login":"ctimaru"}
+        env={"GITHUB_EVENT_NAME":"issue_comment","GITHUB_REF":"refs/heads/main",
+             "GITHUB_REF_PROTECTED":"true","GITHUB_REPOSITORY":command.REPO,
+             "GITHUB_ACTOR":"ctimaru","GITHUB_ACTOR_ID":"22219219",
+             "GITHUB_TRIGGERING_ACTOR":"ctimaru","GITHUB_RUN_ATTEMPT":"1"}
+        comment={"id":42,"user":owner,"author_association":"OWNER",
+                 "created_at":"2026-12-03T11:59:00Z","updated_at":"2026-12-03T11:59:00Z",
+                 "body":command.APPLY+" "+sha+" "+digest,
+                 "issue_url":"https://api.github.com/repos/"+command.REPO+"/issues/1672"}
+        event={"action":"created","repository":{"full_name":command.REPO,"owner":owner},
+               "sender":owner,"issue":{"number":1672,"state":"open","pull_request":{"url":"fixture"}},
+               "comment":comment}
+        args,saved=command.owner_command(env,event,now)
+        self.assertEqual(args,("apply",command.APPLY,sha,digest))
+        command.verify_live_comment(saved,deepcopy(saved))
+        for key,value in (("GITHUB_REF_PROTECTED","false"),("GITHUB_RUN_ATTEMPT","2"),
+                          ("GITHUB_TRIGGERING_ACTOR","collaborator"),("GITHUB_ACTOR_ID","1"),
+                          ("GITHUB_REF","refs/pull/1672/merge")):
+            with self.assertRaises(RuntimeError):
+                command.owner_command(dict(env,**{key:value}),event,now)
+        for key,value in (("body",command.APPLY+" "+sha+" "+digest+"\n"),
+                          ("author_association","MEMBER"),("updated_at","2026-12-03T11:59:01Z"),
+                          ("user",{"id":999,"login":"ctimaru"})):
+            altered=deepcopy(event)
+            altered["comment"][key]=value
+            with self.assertRaises(RuntimeError):
+                command.owner_command(env,altered,now)
+        altered=deepcopy(event); altered["issue"]["number"]=1677
+        with self.assertRaises(RuntimeError):
+            command.owner_command(env,altered,now)
+        with self.assertRaises(RuntimeError):
+            command.owner_command(env,event,datetime(2026,12,3,15,0,tzinfo=timezone.utc))
+        for change in ({"body":command.PLAN+" "+sha},{"updated_at":"2026-12-03T12:00:00Z"},
+                       {"issue_url":"https://api.github.com/repos/"+command.REPO+"/issues/1677"}):
+            with self.assertRaises(RuntimeError):
+                command.verify_live_comment(saved,dict(saved,**change))
+        self.assertEqual(command.parse_command(command.PLAN+" "+sha),("plan",command.PLAN,sha,""))
+        for bad in (command.APPLY+" "+sha, command.PLAN+" "+sha+"; echo x",
+                    command.PLAN+" "+sha+"\n"+command.APPLY+" "+sha+" "+digest):
+            with self.assertRaises(RuntimeError):
+                command.parse_command(bad)
+        with patch.dict(os.environ,dict(env,MAINT_REQUESTED_SHA=sha,MAINT_APPROVED_MANIFEST=digest),clear=True), \
+             patch.object(runner,"owner_command",return_value=(args,saved)):
+            runner.hosted_intent("apply",command.APPLY)
+            with self.assertRaises(RuntimeError):
+                runner.hosted_intent("plan",command.PLAN)
+            os.environ["MAINT_APPROVED_MANIFEST"]="c"*64
+            with self.assertRaises(RuntimeError):
+                runner.hosted_intent("apply",command.APPLY)
 
     def test_failure_diagnostics_never_return_raw_error(self):
         cases=[
