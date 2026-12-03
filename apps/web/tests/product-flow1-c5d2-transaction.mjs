@@ -160,6 +160,9 @@ try{
  // only in the same disposable local database, never in migrations.
  execFileSync("psql",[...args,"-f","../../supabase/ci/c5d2b_confirmation_grant_candidate.sql"],{stdio:["ignore","pipe","pipe"],timeout:20000});
  assert.equal(sql("select (not has_function_privilege('authenticated','c5d2_ci.confirm_material(jsonb)','execute') and not has_function_privilege('authenticated','c5d2_ci.material_operation(jsonb,boolean)','execute') and not has_table_privilege('authenticated','c5d2_ci.review_grants','select') and not has_function_privilege('anon','public.c5d2_ci_prepare_material(jsonb)','execute') and not has_function_privilege('service_role','public.c5d2_ci_confirm_material(uuid)','execute'))"),"t");
+ stage="d2b2-install";
+ execFileSync("psql",[...args,"-f","../../supabase/ci/c5d2b_delivery_reservation_candidate.sql"],{stdio:["ignore","pipe","pipe"],timeout:20000});
+ assert.equal(sql("select (not has_table_privilege('authenticated','c5d2_ci.delivery_reservations','select') and not has_function_privilege('authenticated','c5d2_ci.reserve_delivery(uuid)','execute') and not has_function_privilege('service_role','c5d2_ci.reserve_delivery(uuid)','execute') and not has_function_privilege('anon','c5d2_ci.delivery_projection(uuid,uuid)','execute'))"),"t");
  stage="d2b-fresh-fixture";
  const bc=read("select to_jsonb(c) from public.buyer_rfq_campaigns c where c.title='FLOW1 E2E LOCAL 390' and c.organization_id="+literal(owner.org)+"::uuid and c.owner_user_id="+literal(owner.userId)+"::uuid;");
  assert.ok(uuid(bc.id)&&uuid(bc.source_distinta_id)&&bc.id!==c.id);
@@ -222,6 +225,37 @@ try{
   assert.deepEqual(bcounts(),bbase.map(n=>n+1),"one confirmation/message/ledger across duplicate HTTP requests");
   assert.deepEqual(capture(),providerBefore,"B must not call delivery provider");
   console.log("C5D2B HTTP GRANT PASS",JSON.stringify({jwt:true,sessionBinding:true,revokedDenied:true,foreignDenied:true,expiryDenied:true,privateGrant:true,prepareReplay:true,confirmReplay:true,confirmationRows:1,messageRows:1,ledgerRows:1,deliveryEnabled:false}));
+  stage="d2b2-delivery-reservation";
+  const opLit=literal(br.operationId)+"::uuid",dispatchLit=literal(br.dispatchId)+"::uuid",supplierLit=literal(bo.supplierId)+"::uuid";
+  const rq="select c5d2_ci.reserve_delivery("+opLit+");";
+  const reservedState=()=>read("select jsonb_build_object('status',status,'leaseNull',lease_id is null,'ledgerId',ledger_id,'exact',projection=c5d2_ci.delivery_projection(operation_id,message_id),'recipientMatches',projection->>'recipient'=(select supplier_email_normalized from public.buyer_rfq_suppliers where id="+supplierLit+"),'noPrivate',not (projection ?| array['originalCents','proposedCents','evidence','token','competitor'])) from c5d2_ci.delivery_reservations where operation_id="+opLit+";");
+  const startState=reservedState();assert.equal(startState.status,"held");assert.equal(startState.leaseNull,true);assert.equal(startState.exact,true);assert.equal(startState.recipientMatches,true);assert.equal(startState.noPrivate,true);assert.ok(uuid(startState.ledgerId));
+  const noReservation=()=>assert.deepEqual(reservedState(),startState,"Rejected or rolled-back reservation remains held");
+  const probe=(label,before,code="40001",marker="C5D2B2_STALE")=>expect(label,"begin; "+before+" "+rq+" commit;",code,marker);
+  probe("delivery-recipient-changed","update public.buyer_rfq_suppliers set supplier_email_normalized='c5d2b2-changed@example.test' where id="+supplierLit+";");
+  probe("delivery-attempt-changed","update public.buyer_rfq_dispatches set attempt_count=attempt_count+1 where id="+dispatchLit+";");
+  probe("delivery-awarded","update public.buyer_rfq_campaigns set status='awarded' where id="+literal(bc.id)+"::uuid;");
+  probe("delivery-suppressed","insert into public.buyer_rfq_email_suppressions(email_normalized,reason) select supplier_email_normalized,'hard_bounce' from public.buyer_rfq_suppliers where id="+supplierLit+" on conflict (email_normalized) do nothing;");
+  probe("delivery-member-revoked","update public.organization_memberships set status='suspended'"+membershipWhere,"42501","C5D2B2_AUTH");
+  expect("delivery-unauthorized-role","begin; "+auth(owner)+" "+rq+" commit;","42501");
+  const mark="select public.rfqh6_mark_notification("+literal(br.messageId)+"::uuid,'sent','synthetic-c5d2b2-forbidden',null);";
+  expect("legacy-assisted-mark","begin; "+auth(owner)+" "+mark+" commit;","42501","C5D2B2_LEGACY_FENCED");
+  noReservation();
+  holder=await hold("select id from public.buyer_rfq_dispatch_messages where id="+literal(startState.ledgerId)+"::uuid for update;");
+  try{expect("delivery-ledger-locked","begin; "+rq+" commit;","55P03");}finally{await holder.release(false);holder=undefined;}
+  noReservation();
+  const rolledLease=read("begin; "+rq+" rollback;");assert.equal(rolledLease.newReservation,true);assert.equal(rolledLease.notificationAllowed,false);noReservation();
+  holder=await hold(rq);
+  try{expect("delivery-concurrent-reservation","begin; "+rq+" commit;","55P03");}finally{await holder.release(true);holder=undefined;}
+  const existing=read(rq);assert.deepEqual(existing,{status:"reserved_local",newReservation:false,notificationAllowed:false});
+  assert.equal(reservedState().leaseNull,false);
+  sql("update c5d2_ci.delivery_reservations set lease_until=clock_timestamp()-interval '1 second' where operation_id="+opLit+";");
+  const uncertain=read(rq);assert.deepEqual(uncertain,{status:"uncertain",newReservation:false,notificationAllowed:false});
+  assert.deepEqual(read(rq),uncertain,"No blind retry after an ambiguous reservation");
+  const finalLedger=read("select jsonb_build_object('status',status,'providerNull',provider_message_id is null) from public.buyer_rfq_dispatch_messages where id="+literal(startState.ledgerId)+"::uuid;");
+  assert.deepEqual(finalLedger,{status:"queued",providerNull:true});
+  assert.deepEqual(bcounts(),bbase.map(n=>n+1));assert.deepEqual(capture(),providerBefore);
+  console.log("C5D2B2 LOCAL DELIVERY RESERVATION PASS",JSON.stringify({recipientBound:true,attemptBound:true,suppressionDenied:true,awardDenied:true,roleDenied:true,legacyFenced:true,concurrentReservation:true,rollback:true,expiredUncertain:true,providerCalls:0,deliveryEnabled:false}));
  }finally{await other.auth.signOut({scope:"local"});await second.auth.signOut({scope:"local"});}
 }catch(e){console.error("C5D2 LOCAL TRANSACTION FAIL",stage,e instanceof Error?e.message:"Error");throw new Error("C5D2 failed at "+stage);}
 finally{holder?.kill();await client.auth.signOut({scope:"local"});}
