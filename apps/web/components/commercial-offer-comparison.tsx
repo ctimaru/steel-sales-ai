@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { DecisionSide, OfferFact, Reason } from "@/lib/commercial-offer-decision";
 import { combinationOptions, formatOfferMoney as money, offerKey, offerLabel, orderedOffers, rankBasis, selectedCombination, summaryLinePrices, type CommercialOfferView, type DecisionLineLabel, type OfferObjective } from "@/lib/commercial-offer-view";
@@ -113,16 +113,18 @@ function Combined({view}:{view:CommercialOfferView}) {
 
 export function CommercialOfferDecisionPanel({view}:{view:CommercialOfferView}) {
   const router=useRouter();const [pending,start]=useTransition();
+  const [ready,setReady]=useState(false);
+  useEffect(()=>{setReady(true);},[]);
   const [tab,setTab]=useState<Tab>(view.selectedRequestId?"service":"material");const [objective,setObjective]=useState<OfferObjective>("price");
   const d=view.decision;
-  const open=(requestId:string)=>{if(requestId&&!view.serviceRequests.some(r=>r.id===requestId))return;const params=new URLSearchParams(window.location.search);if(requestId)params.set("lavorazioni",requestId);else params.delete("lavorazioni");const search=params.toString();start(()=>router.replace(window.location.pathname+(search?"?"+search:"")+"#commercial-offer-decision",{scroll:false}));};
-  return <section id="commercial-offer-decision" aria-labelledby="commercial-offer-decision-heading" aria-busy={pending} data-testid="commercial-offer-decision" className="min-w-0 scroll-mt-20 rounded-xl border border-[#ccdcd1] bg-white p-3 sm:p-4">
-    <div className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><h2 id="commercial-offer-decision-heading" className="text-base font-bold text-[#173f35]">Confronto decisionale</h2><p className="text-xs text-[#51685a]">Evidenze delle offerte · nessuna azione automatica</p></div><button type="button" className={button+" bg-white"} disabled={pending} onClick={()=>start(()=>router.refresh())}>Aggiorna</button></div>
-    <div role="group" aria-label="Ambito confronto" className="mt-3 flex flex-wrap gap-1.5">{tabs.map(t=><button type="button" key={t.id} aria-pressed={tab===t.id} className={button+(tab===t.id?" bg-[#e4f0e8] border-[#699a7e]":" bg-white")} onClick={()=>setTab(t.id)} disabled={pending}>{t.label}</button>)}</div>
+  const open=(requestId:string)=>{if(!ready||pending||requestId&&!view.serviceRequests.some(r=>r.id===requestId))return;const params=new URLSearchParams(window.location.search);if(requestId)params.set("lavorazioni",requestId);else params.delete("lavorazioni");const search=params.toString();start(()=>router.replace(window.location.pathname+(search?"?"+search:"")+"#commercial-offer-decision",{scroll:false}));};
+  return <section id="commercial-offer-decision" aria-labelledby="commercial-offer-decision-heading" aria-busy={!ready||pending} data-testid="commercial-offer-decision" data-decision-ready={ready?"true":"false"} className="min-w-0 scroll-mt-20 rounded-xl border border-[#ccdcd1] bg-white p-3 sm:p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><h2 id="commercial-offer-decision-heading" className="text-base font-bold text-[#173f35]">Confronto decisionale</h2><p className="text-xs text-[#51685a]">Evidenze delle offerte · nessuna azione automatica</p></div><button type="button" className={button+" bg-white"} disabled={!ready||pending} onClick={()=>start(()=>router.refresh())}>Aggiorna</button></div>
+    <div role="group" aria-label="Ambito confronto" className="mt-3 flex flex-wrap gap-1.5">{tabs.map(t=><button type="button" key={t.id} aria-pressed={tab===t.id} className={button+(tab===t.id?" bg-[#e4f0e8] border-[#699a7e]":" bg-white")} onClick={()=>setTab(t.id)} disabled={!ready||pending}>{t.label}</button>)}</div>
     {pending?<p role="status" className="mt-3 text-xs text-[#51685a]">Aggiornamento delle offerte autorizzate...</p>:<div className="mt-3 min-w-0 space-y-3">
       {!d?<p className="text-xs text-[#51685a]">Confronto non disponibile per questa richiesta.</p>:<>
-        {tab!=="material"&&<RequestPicker key={view.evaluatedAt} view={view} pending={pending} onOpen={open}/>}
-        {tab!=="combined"&&(tab==="material"||view.serviceState==="selected")&&<div role="group" aria-label="Criterio confronto" className="flex flex-wrap gap-1.5">{objectives.map(o=><button type="button" key={o.id} aria-pressed={objective===o.id} className={button+(objective===o.id?" bg-[#e4f0e8] border-[#699a7e]":" bg-white")} onClick={()=>setObjective(o.id)}>{o.label}</button>)}</div>}
+        {tab!=="material"&&<RequestPicker key={view.evaluatedAt} view={view} pending={!ready||pending} onOpen={open}/>}
+        {tab!=="combined"&&(tab==="material"||view.serviceState==="selected")&&<div role="group" aria-label="Criterio confronto" className="flex flex-wrap gap-1.5">{objectives.map(o=><button type="button" key={o.id} aria-pressed={objective===o.id} className={button+(objective===o.id?" bg-[#e4f0e8] border-[#699a7e]":" bg-white")} disabled={!ready||pending} onClick={()=>setObjective(o.id)}>{o.label}</button>)}</div>}
         {tab==="material"&&<>{d.targetCents!==null&&<p className="text-xs text-[#405e4b]">Target completo: <strong>{money(d.targetCents)}</strong></p>}<OfferList side={d.material} objective={objective} labels={view.materialLines}/>{d.splitBenchmark&&<details className="rounded-lg border border-[#dce6df] p-2"><summary className="min-h-11 cursor-pointer py-3 text-xs font-semibold text-[#214f3e]">Benchmark split teorico</summary><p className="text-xs leading-5 text-[#51685a]">{money(d.splitBenchmark.totalCents)} · riferimento RFQH5 non filtrato per condizioni e validità. Non costituisce una combinazione eseguibile o un'assegnazione.</p></details>}</>}
         {tab==="service"&&view.serviceState==="selected"&&<OfferList side={d.service} objective={objective} labels={view.serviceLines}/>}
         {tab==="combined"&&<Combined key={view.evaluatedAt+":"+(view.selectedRequestId??"")} view={view}/>}

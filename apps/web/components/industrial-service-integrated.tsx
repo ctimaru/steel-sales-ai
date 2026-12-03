@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState,useRef,useTransition } from "react";
+import { useEffect,useState,useRef,useTransition } from "react";
 import { IndustrialServiceDraftPanel,IndustrialServiceOfferPanel,type MaterialReference } from "./industrial-service-workspace";
 import type { ServiceLine,ServiceOffer } from "@/lib/industrial-service-quote";
 import { networkLabelIt } from "@/lib/network-taxonomy-it";
@@ -52,15 +52,17 @@ export function IndustrialServiceBuyerWorkspace({snapshotId,materials,initial,ca
  </section>;
 }
 export function IndustrialServiceProcessorInbox({initial,canWrite}:{initial:ProcessorServiceWorkspace;canWrite:boolean}){
+ const [ready,setReady]=useState(false);
+ useEffect(()=>{setReady(true);},[]);
  const [data,setData]=useState(initial),[rows,setRows]=useState<ServiceFormRow[]>([]),[error,setError]=useState<string|null>(null),[pending,start]=useTransition();
  const run=(action:()=>Promise<ServiceActionResult<ProcessorServiceWorkspace>>)=>start(async()=>{
   setError(null);try{const r=await action();if(!r.ok){setError(r.message);return;}setData(r.value);setRows(r.value.detail?initialServiceRows(r.value.detail.lines,r.value.detail.savedDraft?.offer??null):[]);}catch{setError("Operazione non verificabile. Aggiorna la pagina.");}
  });
  const detail=data.detail;
  if(!data.inbox.length)return null;
- return <section id="richieste-lavorazioni" aria-label="Richieste lavorazioni ricevute" data-testid="industrial-service-processor-inbox" className={box+" space-y-3"}>
+ return <section id="richieste-lavorazioni" aria-label="Richieste lavorazioni ricevute" data-testid="industrial-service-processor-inbox" data-service-ready={ready?"true":"false"} aria-busy={!ready||pending} className={box+" space-y-3"}>
   <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-bold text-[#173f35]">Richieste lavorazioni ricevute</h2><span className="text-xs text-[#566b5f]">{data.inbox.length} recenti · conto lavoro</span></div>
-  <label className="block text-xs font-semibold text-[#405e4b]">Richiesta<select aria-label="Richiesta" className="mt-1 block min-h-11 w-full rounded-lg border border-[#bfd0c5] bg-white px-2 text-sm" disabled={pending} value={detail?.recipientId??""} onChange={e=>{const id=e.target.value;if(id)run(()=>loadServiceProcessor(id));else{setData({...data,detail:null});setRows([]);}}}><option value="">Apri una richiesta</option>{data.inbox.map((r,i)=><option key={r.id} value={r.id}>{date(r.releasedAt)} · {serviceCountLabel(r.lineCount,"operazione","operazioni")} · {serviceCountLabel(r.revisionCount,"revisione","revisioni")} · {i+1}</option>)}</select></label>
+  <label className="block text-xs font-semibold text-[#405e4b]">Richiesta<select aria-label="Richiesta" className="mt-1 block min-h-11 w-full rounded-lg border border-[#bfd0c5] bg-white px-2 text-sm" disabled={!ready||pending} value={detail?.recipientId??""} onChange={e=>{if(!ready||pending)return;const id=e.target.value;if(id)run(()=>loadServiceProcessor(id));else{setData({...data,detail:null});setRows([]);}}}><option value="">Apri una richiesta</option>{data.inbox.map((r,i)=><option key={r.id} value={r.id}>{date(r.releasedAt)} · {serviceCountLabel(r.lineCount,"operazione","operazioni")} · {serviceCountLabel(r.revisionCount,"revisione","revisioni")} · {i+1}</option>)}</select></label>
   {detail&&<IndustrialServiceOfferPanel key={detail.recipientId+":"+detail.version} lines={detail.lines} materials={detail.lines.flatMap(l=>l.materials.map(materialView)).filter((m,i,all)=>all.findIndex(x=>JSON.stringify(x)===JSON.stringify(m))===i)} materialsByLine={Object.fromEntries(detail.lines.map(l=>[l.id,l.materials.map(materialView)]))} rows={rows} onChange={setRows} version={detail.version} savedDraft={detail.savedDraft} revisions={detail.revisions} canWrite={canWrite} pending={pending} error={error} onSave={(offer:ServiceOffer,version:number)=>run(()=>saveServiceProcessor(detail.recipientId,offer,version))} onSubmit={(version:number,confirmed:true)=>run(()=>submitServiceProcessor(detail.recipientId,version,confirmed))}/>}
   {error&&!detail&&<p role="alert" className="text-xs text-[#982f21]">{error}</p>}
  </section>;

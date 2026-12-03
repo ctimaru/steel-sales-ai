@@ -72,18 +72,28 @@ async function session(person,width,target) {
   await context.route("**/*",route=>["127.0.0.1","localhost","[::1]"].includes(new URL(route.request().url()).hostname)?route.continue():route.abort());
   const page=await context.newPage();
   const errors=[];page.on("pageerror",e=>errors.push(e.name));
-  await page.goto(origin+"/login",{waitUntil:"domcontentloaded",timeout:90000});
+  const actor=person.id==="processor"?"processor":"buyer";
+  stage=actor+"-browser-login";
+  const targetUrl=new URL(target,origin);
+  assert.equal(targetUrl.origin,origin);
+  await page.goto(origin+"/login?next="+encodeURIComponent(target),{waitUntil:"domcontentloaded",timeout:90000});
+  const consent=page.getByRole("dialog",{name:"Cookie e privacy",exact:true});
+  if(await consent.isVisible())await consent.getByRole("button",{name:"Accetta necessari",exact:true}).click();
   await page.locator('input[name="email"]').fill(person.email);
   await page.locator('input[name="password"]').fill(person.password);
   await page.getByRole("button",{name:"Accedi",exact:true}).click();
-  await page.waitForURL(u=>u.pathname==="/dashboard",{timeout:90000});
-  const consent=page.getByTestId("mobile-cookie-consent");
-  if(await consent.isVisible())await consent.getByRole("button",{name:"Accetta necessari"}).click();
-  await page.goto(origin+target,{waitUntil:"domcontentloaded",timeout:90000});
+  await page.waitForURL(u=>u.origin===origin&&u.pathname===targetUrl.pathname,{timeout:90000});
+  if(await consent.isVisible())await consent.getByRole("button",{name:"Accetta necessari",exact:true}).click();
+  console.log("C4E BROWSER LOGIN PASS",actor,width);
   return {page,context,errors};
 }
 async function fit(page) { const x=await page.evaluate(()=>[document.documentElement.clientWidth,document.documentElement.scrollWidth]);assert.ok(x[1]<=x[0]+12,"Document overflow"); }
-async function tab(panel,name) { await panel.getByRole("button",{name,exact:true}).click(); }
+async function tab(panel,name) {
+  await panel.page().locator('[data-testid="commercial-offer-decision"][data-decision-ready="true"]').waitFor({state:"visible",timeout:60000});
+  const control=panel.getByRole("button",{name,exact:true});
+  await control.click();
+  await control.and(panel.page().locator('[aria-pressed="true"]')).waitFor({state:"visible",timeout:10000});
+}
 try {
   assert.equal(sql("select count(*) from supabase_migrations.schema_migrations where version in ('20261202124930','20261202130838')"),"2");
   assert.equal(sql("select count(*) from industrial_service_private.pilot_admissions"),"0","Fresh local service admissions only");
@@ -134,13 +144,40 @@ try {
   const recipient=released.recipients[0].id;assert.ok(uuid(recipient));
   for(const actor of [producer,trader]) { await denied(actor,"buyer_read",{p_id:request});await denied(actor,"processor_read",{p_recipient:recipient}); }
   await denied(processor,"buyer_read",{p_id:request});
-  stage="processor-real-browser";
+  stage="processor-authorized-rpc-preflight";
+  const processorIndex=await rpc(processor,"processor_index",{p_org:p.org});
+  assert.equal(processorIndex.length,1,"Only the reserved synthetic service invitation");
+  assert.equal(processorIndex[0].id,recipient);
+  assert.equal(processorIndex[0].requestId,request);
+  assert.equal(processorIndex[0].lineCount,2);
+  assert.equal(processorIndex[0].revisionCount,0);
+  const processorDetail=await rpc(processor,"processor_read",{p_recipient:recipient});
+  assert.equal(processorDetail.recipientId,recipient);
+  assert.equal(processorDetail.requestId,request);
+  assert.equal(processorDetail.materialOwnership,"customer_supplied");
+  assert.deepEqual(processorDetail.lines.map(l=>l.id),[cut,setup]);
+  assert.equal(processorDetail.draftVersion,0);
+  assert.equal(processorDetail.draft,null);
+  assert.deepEqual(processorDetail.revisions,[]);
+  console.log("C4E PROCESSOR RPC PREFLIGHT PASS",JSON.stringify({invitations:1,operations:2,draftVersion:0}));
+  stage="processor-browser-launch";
   browser=await chromium.launch({headless:true,channel:"chrome"});
   const proc=await session(p,1440,"/commercial"),inbox=proc.page.getByTestId("industrial-service-processor-inbox");
+  stage="processor-browser-inbox";
   await inbox.waitFor({state:"visible",timeout:60000});
-  const select=inbox.getByRole("combobox",{name:"Richiesta",exact:true});assert.equal(await select.locator("option").count(),2);
-  await select.selectOption({index:1});
-  const editor=inbox.getByTestId("industrial-service-offer");await editor.waitFor({state:"visible",timeout:60000});
+  stage="processor-browser-hydration";
+  await proc.page.locator('[data-testid="industrial-service-processor-inbox"][data-service-ready="true"]').waitFor({state:"visible",timeout:60000});
+  const select=inbox.getByRole("combobox",{name:"Richiesta",exact:true});
+  assert.equal(await select.locator("option").count(),2);
+  assert.equal(await select.locator('option[value="'+recipient+'"]').count(),1,"Actual authorized recipient");
+  stage="processor-browser-open-recipient";
+  await select.selectOption(recipient);
+  const editor=inbox.getByTestId("industrial-service-offer");
+  stage="processor-browser-editor";
+  await editor.waitFor({state:"visible",timeout:60000});
+  assert.equal(await select.inputValue(),recipient);
+  console.log("C4E PROCESSOR EDITOR PASS",JSON.stringify({operations:2}));
+  stage="processor-browser-fill-quote";
   for(const [i,qty,rate] of [[0,"40","3,50"],[1,"1","60"]]) {
     const row=editor.getByTestId("industrial-service-quote-row").nth(i);await row.waitFor({state:"visible"});
     await row.getByRole("combobox",{name:"Risposta",exact:true}).selectOption("quoted");
@@ -148,8 +185,11 @@ try {
   }
   assert.match(await editor.innerText(),/200,00/);
   const submit=editor.getByRole("button",{name:"Conferma offerta",exact:true});assert.equal(await submit.isEnabled(),false);
+  stage="processor-browser-save";
   await editor.getByRole("button",{name:"Salva bozza",exact:true}).click();
+  stage="processor-browser-confirm";
   await editor.getByRole("checkbox",{name:/Ho verificato la bozza salvata/}).check({timeout:60000});
+  stage="processor-browser-submit";
   await submit.click();await editor.getByRole("region",{name:"Storico revisioni",exact:true}).getByText("Revisione 1",{exact:true}).waitFor({timeout:60000});
   await fit(proc.page);assert.deepEqual(proc.errors,[]);
   let detail=await rpc(buyer,"buyer_read",{p_id:request});const revision=detail.recipients[0].revisions[0];assert.equal(revision.offer.fullServiceTotalCents,20000);
@@ -157,6 +197,7 @@ try {
   console.log("C4E PROCESSOR PASS",JSON.stringify({revision:1,fullCents:20000}));
   stage="buyer-explicit-service-selection";
   const buyerSession=await session(actors.buyer,1440,rfqPath),page=buyerSession.page;
+  stage="buyer-explicit-service-selection";
   const panel=page.getByTestId("commercial-offer-decision");await panel.waitFor({state:"visible",timeout:60000});
   await tab(panel,"Lavorazioni");await panel.getByText("Seleziona esplicitamente una richiesta lavorazioni condivisa.",{exact:true}).waitFor();
   assert.equal(await panel.getByTestId("commercial-offer-row").count(),0,"No implicit selection");
