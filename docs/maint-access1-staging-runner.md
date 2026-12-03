@@ -69,3 +69,7 @@ SSS_STAGING_APPLY_REVIEWED <40-character-current-candidate-sha> <64-character-su
 ```
 
 Post the second command only following a successful current PLAN, explicit founder authorization for the staging application, exact reviewed candidate, closed review threads, and all required gates. No production command is supported. If environment approval is required, do not bypass it. A new commit or CA change invalidates the plan digest. A rerun of an owner-comment action is rejected; use a fresh explicitly authorized command after inspecting any partial state.
+
+### Live authorization revalidation
+
+The credentialed runner revalidates the live owner comment, current protected main, and exact open candidate immediately before its first staging connection, before rollback rehearsal, before committing prerequisite restore, and before migration push. Full exact-CI/review gate is repeated at initial connection and durable-write boundaries; a changed/deleted command, expired authorization, new main or changed candidate stops execution. GitHub CLI receives only its read-only GitHub token and minimal environment, never staging credentials; DB CLI continues to receive only its existing allowlisted environment. A stop after prerequisite restore requires readback and a new PLAN, not replay.

@@ -37,8 +37,12 @@ OFFLINE_SHA = "d30e652bfef2aac15fd054a92be87630169ebcff"
 
 
 def api(path, *args):
+    # The runner can also call this after its credential-bearing step starts.
+    # Do not let GitHub CLI inherit database URLs, passwords or libpq variables.
+    env={k:os.environ[k] for k in ("PATH","HOME","LANG","LC_ALL","GH_TOKEN") if k in os.environ}
+    require(bool(env.get("GH_TOKEN")),"Missing read-only GitHub credential")
     p = subprocess.run(["gh","api",path,*args], text=True, capture_output=True,
-                       check=False, timeout=60)
+                       check=False, timeout=60,env=env)
     require(p.returncode == 0, "GitHub API read failed")
     return json.loads(p.stdout)
 
@@ -128,6 +132,29 @@ def apply_gate(pr, sha):
         "{ pullRequest(number: 1672) { reviewThreads(first: 100) "
         "{ nodes { isResolved } pageInfo { hasNextPage } } } } }")
     verify_review(comments,sha,graphql["data"]["repository"]["pullRequest"]["reviewThreads"])
+
+
+def current_owner_command(sha, mode, *, full_gate=False):
+    """Live revalidation, including after setup-cli and immediately before writes."""
+    (command_mode,approval,requested,digest),comment=owner_command()
+    require(command_mode==mode and requested==sha
+            and os.environ.get("MAINT_APPROVAL")==approval
+            and os.environ.get("MAINT_REQUESTED_SHA")==requested
+            and os.environ.get("MAINT_APPROVED_MANIFEST","")==digest,
+            "Owner authorization no longer matches operation")
+    def check_live():
+        require(api("repos/"+REPO+"/git/ref/heads/main")["object"]["sha"]==os.environ.get("GITHUB_SHA"),
+                "Owner command tooling is not current main")
+        verify_live_comment(comment,api("repos/"+REPO+"/issues/comments/"+str(comment["id"])))
+        pr=api("repos/"+REPO+"/pulls/"+str(PR))
+        require(verify_pr(pr)==sha,"Owner command candidate changed")
+        return pr
+    pr=check_live()
+    if mode=="apply" and full_gate:
+        apply_gate(pr,sha)
+        # Recheck after the potentially slow CI and review API calls.
+        check_live()
+    return True
 
 
 def fetch_files(sha, out):

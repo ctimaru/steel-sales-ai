@@ -133,6 +133,7 @@ jobs:
           version: 2.118.0
       - name: Run exact staging plan or approved application
         env:
+          GH_TOKEN: ${{ github.token }}
           STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
           STAGING_READY1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
           MAINT_MODE: ${{ steps.candidate.outputs.mode }}

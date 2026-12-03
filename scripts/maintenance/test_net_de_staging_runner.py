@@ -138,6 +138,53 @@ class Guards(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 runner.hosted_intent("apply",command.APPLY)
 
+    def test_live_owner_authorization_revalidated_before_hosted_work(self):
+        sha="a"*40
+        main="c"*40
+        digest="b"*64
+        args=("apply",command.APPLY,sha,digest)
+        comment={"id":42}
+        env={"MAINT_APPROVAL":command.APPLY,"MAINT_REQUESTED_SHA":sha,
+             "MAINT_APPROVED_MANIFEST":digest,"GITHUB_SHA":main,
+             "GITHUB_EVENT_NAME":"issue_comment"}
+        pr={"head":{"repo":{"full_name":candidate.REPO},"ref":candidate.BRANCH,"sha":sha},
+            "base":{"ref":"main"},"state":"open"}
+        current={"object":{"sha":main}}
+        with patch.dict(os.environ,env,clear=True), \
+             patch.object(candidate,"owner_command",return_value=(args,comment)), \
+             patch.object(candidate,"verify_live_comment") as verify, \
+             patch.object(candidate,"apply_gate") as gate, \
+             patch.object(candidate,"api",side_effect=[current,comment,pr,current,comment,pr]) as api:
+            runner.revalidate_owner_command(sha,"apply",full_gate=True)
+            self.assertEqual(api.call_count,6)
+            self.assertEqual(verify.call_count,2)
+            gate.assert_called_once_with(pr,sha)
+        for replies in ([{"object":{"sha":"d"*40}}],
+                        [current,comment,dict(pr,state="closed")],
+                        [current,comment,pr,{"object":{"sha":"d"*40}}]):
+            with patch.dict(os.environ,env,clear=True), \
+                 patch.object(candidate,"owner_command",return_value=(args,comment)), \
+                 patch.object(candidate,"verify_live_comment"), \
+                 patch.object(candidate,"apply_gate"), \
+                 patch.object(candidate,"api",side_effect=replies):
+                with self.assertRaises(RuntimeError):
+                    runner.revalidate_owner_command(sha,"apply",full_gate=True)
+        with patch.dict(os.environ,env,clear=True), \
+             patch.object(candidate,"owner_command",return_value=(args,comment)), \
+             patch.object(candidate,"verify_live_comment",side_effect=RuntimeError("revoked")), \
+             patch.object(candidate,"api",side_effect=[current,comment]):
+            with self.assertRaises(RuntimeError):
+                runner.revalidate_owner_command(sha,"apply",full_gate=True)
+
+    def test_github_reads_do_not_inherit_database_credentials(self):
+        env={"GH_TOKEN":"fixture-read-only","PATH":"/usr/bin",
+             "STAGING_READY1_DB_URL":"fixture-db","PGPASSWORD":"fixture-password"}
+        with patch.dict(os.environ,env,clear=True), \
+             patch.object(candidate.subprocess,"run",return_value=subprocess.CompletedProcess(
+                 ["gh"],0,'{"ok":true}',"")) as proc:
+            self.assertEqual(candidate.api("repos/"+candidate.REPO),{"ok":True})
+        self.assertEqual(proc.call_args.kwargs["env"],{"GH_TOKEN":"fixture-read-only","PATH":"/usr/bin"})
+
     def test_failure_diagnostics_never_return_raw_error(self):
         cases=[
             ("SSL error: certificate verify failed","TLS_CERTIFICATE"),

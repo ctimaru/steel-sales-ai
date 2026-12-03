@@ -393,6 +393,14 @@ def hosted_intent(mode, approval):
             "Automatic execution is restricted to read-only PLAN on protected main")
 
 
+def revalidate_owner_command(sha,mode,*,full_gate=False):
+    if os.environ.get("GITHUB_EVENT_NAME")=="issue_comment":
+        # Import only at execution time; candidate imports this module for the
+        # shared file and intent contract. GitHub API uses a separate filtered env.
+        from net_de_maintenance_candidate import current_owner_command
+        current_owner_command(sha,mode,full_gate=full_gate)
+
+
 def main(ca_directory):
     mode = os.environ.get("MAINT_MODE", "")
     approval = os.environ.get("MAINT_APPROVAL", "")
@@ -410,6 +418,7 @@ def main(ca_directory):
         require(os.environ.get("MAINT_APPROVED_MANIFEST") == digest
                 and os.environ.get("MAINT_REVIEW_GATE") == "passed",
                 "Apply requires exact reviewed candidate and approved plan hash")
+    revalidate_owner_command(sha,mode,full_gate=True)
     url, env = connection(os.environ.get("STAGING_READY1_DB_URL", ""),ca)
     print("STAGING_CA_SOURCE="+("configured" if operator_ca else "supabase-bundled"),flush=True)
     require(read_json(env, "SELECT to_jsonb(current_database()='postgres' AND session_user='postgres' "
@@ -439,11 +448,13 @@ def main(ca_directory):
         # Apply is always preceded by a transactional rehearsal and readback.
         require(ledger(env) == history and catalog_state(env) == state,
                 "Staging changed before rehearsal")
+        revalidate_owner_command(sha,mode)
         rehearse(env, state, files, pending)
         require(ledger(env) == history and catalog_state(env) == state,
                 "Rehearsal did not roll back cleanly")
         print("ROLLBACK_REHEARSAL=PASS")
         if state == "missing":
+            revalidate_owner_command(sha,mode,full_gate=True)
             query(env, transaction(RESTORE.read_text(encoding="utf-8") +
                                    "\n" + catalog_guard_sql(), commit=True))
             require(catalog_state(env) == "restored", "Staging repair readback failed")
@@ -453,6 +464,7 @@ def main(ca_directory):
                            cli_env, cwd=workspace, label="Final selective CLI dry run")
             plan_names(out + "\n" + err, pending)
             require(ledger(env) == history, "Staging ledger drift; stop")
+            revalidate_owner_command(sha,mode,full_gate=True)
             run(["supabase","db","push","--db-url",url,"--yes"], cli_env,
                 cwd=workspace, timeout=240, label="Selective DE migration apply")
         expected = dict(history)
