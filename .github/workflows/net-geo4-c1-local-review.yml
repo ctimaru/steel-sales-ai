@@ -1,0 +1,54 @@
+name: NETWORK-GEO4.C1 - Isolated attempt-budget acceptance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "supabase/ci/candidates/network_geo4_c1_*.sql"
+      - "supabase/ci/candidates/run_network_geo4_c1_acceptance.py"
+      - "supabase/migrations/20261201152225_net_geo3b_claim_lease_recovery.sql"
+      - "supabase/migrations/20261203124402_net_geo4_c1_attempt_budget.sql"
+      - ".github/workflows/net-geo4-c1-local-review.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: net-geo4-c1-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  acceptance:
+    name: GEO4.C1 synthetic PostgreSQL acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: geo4_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d geo4_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run existing-source and real concurrent lease acceptance
+        run: |
+          set -euo pipefail
+          command -v psql
+          python3 supabase/ci/candidates/run_network_geo4_c1_acceptance.py
+      - name: Rehearse missing staging schema in a separate disposable database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d geo4_ci -c "CREATE DATABASE geo4_stage_ci"
+          psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d geo4_stage_ci -f supabase/ci/candidates/network_geo4_c1_staging_schema_test.sql
