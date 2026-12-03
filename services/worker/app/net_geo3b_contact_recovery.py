@@ -33,6 +33,8 @@ MAX_SITES = 20
 MAX_CLAIM_WAVE = 5
 MAX_CONCURRENT_SITES = 3
 SITE_TIMEOUT_SECONDS = 120.0
+RECORD_TIMEOUT_SECONDS = 40.0
+RUN_BUDGET_SECONDS = 720.0
 START_SPACING_SECONDS = 0.35
 MAX_PAGES = 4
 FALLBACK_CONTACT_PATHS = ("/contatti/", "/contact/", "/dove-siamo/", "/sedi/")
@@ -172,19 +174,29 @@ async def run(*, limit: int = MAX_SITES, persist: bool = False) -> dict[str, obj
         "claimed": 0, "processed": 0, "observations_recorded": 0,
         "sourced": 0, "multiple_localities": 0, "no_evidence": 0,
         "blocked": 0, "errors": 0, "published": 0,
-        "claim_waves": 0, "site_timeouts": 0,
+        "claim_waves": 0, "site_timeouts": 0, "record_timeouts": 0,
+        "budget_exhausted": False, "error_categories": {},
     }
     async with httpx.AsyncClient(timeout=httpx.Timeout(35.0)) as db, \
             httpx.AsyncClient(timeout=httpx.Timeout(12.0),
                 follow_redirects=False) as web:
         # Keep the existing daily and per-run claim limits. Only lease the
         # next small wave when the previous wave is finished. A stopped
-        # runner therefore leaves at most five newly leased sites outstanding.
+        # runner therefore interrupts at most five sites in the current wave.
+        # Earlier failed claims remain subject to the existing lease recovery.
         site_slots = asyncio.Semaphore(MAX_CONCURRENT_SITES)
         start_lock = asyncio.Lock()
         domain_locks: dict[str, asyncio.Lock] = {}
 
+        def failure(category: str) -> None:
+            # Aggregate only; never log source excerpts, domains, claim tokens,
+            # response bodies, or server credentials.
+            categories = report["error_categories"]
+            categories[category] = categories.get(category, 0) + 1
+            report["errors"] = int(report["errors"]) + 1
+
         async def process(row: dict[str, object]) -> None:
+            phase = "inspect"
             try:
                 UUID(str(row["company_id"]))
                 UUID(str(row["claim_token"]))
@@ -203,7 +215,8 @@ async def run(*, limit: int = MAX_SITES, persist: bool = False) -> dict[str, obj
                     status = str(proof["status"])
                     if status not in ("sourced", "multiple_localities", "no_evidence", "blocked"):
                         raise RuntimeError("Unexpected site outcome")
-                    result = await db.post(base + "/rest/v1/rpc/net_geo3b_contact_record",
+                    phase = "record"
+                    result = await asyncio.wait_for(db.post(base + "/rest/v1/rpc/net_geo3b_contact_record",
                         headers=headers, json={
                             "p_company_id": row["company_id"],
                             "p_claim_token": row["claim_token"],
@@ -214,14 +227,17 @@ async def run(*, limit: int = MAX_SITES, persist: bool = False) -> dict[str, obj
                             "p_postal_code": proof.get("postal_code"),
                             "p_city": proof.get("city"),
                             "p_province_code": proof.get("province_code"),
-                        })
+                        }), timeout=RECORD_TIMEOUT_SECONDS)
                     result.raise_for_status()
                     saved = result.json()
-                    if (saved.get("contract") != "net-geo3b-contact-record-v1"
+                    if (not isinstance(saved, dict)
+                            or saved.get("contract") != "net-geo3b-contact-record-v1"
                             or saved.get("published") != 0
                             or saved.get("status") != status):
                         raise RuntimeError("Unexpected persistence/publication response")
-                    recorded = int(saved.get("observations_recorded", 0))
+                    recorded = saved.get("observations_recorded")
+                    if type(recorded) is not int or not 0 <= recorded <= int(status == "sourced"):
+                        raise RuntimeError("Unexpected observation count")
                     report["processed"] = int(report["processed"]) + 1
                     report[status] = int(report[status]) + 1
                     report["observations_recorded"] = (
@@ -229,33 +245,48 @@ async def run(*, limit: int = MAX_SITES, persist: bool = False) -> dict[str, obj
             except TimeoutError:
                 # A timed-out inspection is not negative evidence. Do not
                 # fabricate an outcome; leave its lease for bounded recovery.
-                report["site_timeouts"] = int(report["site_timeouts"]) + 1
-                report["errors"] = int(report["errors"]) + 1
-            except (ValueError, KeyError, TypeError, httpx.HTTPError,
+                counter = "site_timeouts" if phase == "inspect" else "record_timeouts"
+                report[counter] = int(report[counter]) + 1
+                failure(phase + "_deadline")
+            except httpx.HTTPStatusError as exc:
+                failure(f"{phase}_http_{exc.response.status_code}")
+            except httpx.HTTPError:
+                failure(phase + "_transport")
+            except (ValueError, KeyError, TypeError, AttributeError,
                     RuntimeError, CompanyDiscoveryError):
-                report["errors"] = int(report["errors"]) + 1
+                failure(phase + "_contract")
                 # Leave interrupted claims to the existing lease recovery.
 
-        while int(report["claimed"]) < limit:
-            wave_limit = min(MAX_CLAIM_WAVE, limit - int(report["claimed"]))
-            claim = await db.post(base + "/rest/v1/rpc/net_geo3b_contact_claim",
-                headers=headers, json={"p_max": wave_limit})
-            claim.raise_for_status()
-            cohort = claim.json()
-            rows = cohort.get("items")
-            if (cohort.get("contract") != "net-geo3b-contact-claim-v1"
-                    or cohort.get("published") != 0
-                    or not isinstance(rows, list) or len(rows) > wave_limit):
-                raise RuntimeError("Unexpected or unbounded geographic claim")
-            report["claim_status"] = cohort.get("status")
-            if not rows:
-                break
-            report["claim_waves"] = int(report["claim_waves"]) + 1
-            report["claimed"] = int(report["claimed"]) + len(rows)
-            await asyncio.gather(*(process(row) for row in rows))
-            if len(rows) < wave_limit:
-                break
-    if report["errors"]:
+        try:
+            async with asyncio.timeout(RUN_BUDGET_SECONDS):
+                while int(report["claimed"]) < limit:
+                    wave_limit = min(MAX_CLAIM_WAVE, limit - int(report["claimed"]))
+                    claim = await db.post(base + "/rest/v1/rpc/net_geo3b_contact_claim",
+                        headers=headers, json={"p_max": wave_limit})
+                    claim.raise_for_status()
+                    cohort = claim.json()
+                    if not isinstance(cohort, dict):
+                        raise RuntimeError("Unexpected geographic claim type")
+                    rows = cohort.get("items")
+                    if (cohort.get("contract") != "net-geo3b-contact-claim-v1"
+                            or cohort.get("published") != 0
+                            or not isinstance(rows, list) or len(rows) > wave_limit
+                            or (rows and cohort.get("status") != "claimed")
+                            or any(not isinstance(row, dict) for row in rows)):
+                        raise RuntimeError("Unexpected or unbounded geographic claim")
+                    report["claim_status"] = cohort.get("status")
+                    if not rows:
+                        break
+                    report["claim_waves"] = int(report["claim_waves"]) + 1
+                    report["claimed"] = int(report["claimed"]) + len(rows)
+                    await asyncio.gather(*(process(row) for row in rows))
+                    if len(rows) < wave_limit:
+                        break
+        except TimeoutError:
+            # The global budget cancels the current wave, not future leases.
+            # Do not mark the cancelled sites as negative observations.
+            report["budget_exhausted"] = True
+    if report["errors"] or report["budget_exhausted"]:
         report["status"] = "partial"
     return report
 
@@ -272,7 +303,7 @@ def main() -> int:
             "status": "unavailable", "error_type": type(exc).__name__}))
         return 1
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
-    return 0
+    return 1 if result.get("status") == "partial" else 0
 
 
 if __name__ == "__main__":
