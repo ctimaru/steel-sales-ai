@@ -4,7 +4,7 @@ This is a tooling-only candidate. It does not activate the German crawler, grant
 
 ## One-time owner setup
 
-Existing staging credential: `STAGING_READY1_DB_URL` (Supabase ref `lwrrrphakpbjhbzljqhn`, direct/session pooler port 5432). The password is not changed. For verified TLS, configure the official staging project CA PEM as environment secret `STAGING_READY1_DB_CA_PEM` (Supabase Dashboard → Database → Settings → SSL Configuration → Download Certificate; copy the PEM certificate, not a private key). When absent, the runner uses the system trust store. Both psql and the pinned CLI receive the same explicit CA path and `verify-full`; no unverified fallback. The CA digest is part of the approval manifest. Do not copy its value to chat or logs. In GitHub Settings → Environments → staging, restrict deployment branches to protected `main` and configure owner approval where available. Prefer the environment-scoped credential; do not remove the existing repository secret until other consumers have migrated. The workflow never receives a production URL.
+Existing staging credential: `STAGING_READY1_DB_URL` (Supabase ref `lwrrrphakpbjhbzljqhn`, direct/session pooler port 5432). The password is not changed. For verified TLS, configure the official staging project CA PEM as environment secret `STAGING_READY1_DB_CA_PEM` (Supabase Dashboard → Database → Settings → SSL Configuration → Download Certificate; copy the PEM certificate, not a private key). When absent, the runner uses the reviewed bundled public roots from the official hosted Supabase CLI source (see below). An invalid nonempty override fails closed. Both psql and the pinned CLI receive the same explicit CA path and `verify-full`; no unverified fallback. The CA digest is part of the approval manifest. Do not copy the database URL or password to chat or logs. The public CA is not a private key. In GitHub Settings → Environments → staging, restrict deployment branches to protected `main` and configure owner approval where available. Prefer the environment-scoped credential; do not remove the existing repository secret until other consumers have migrated. The workflow never receives a production URL.
 
 After this tooling PR is independently reviewed and merged, open Actions → SSS Maintenance Runner - DE staging → Run workflow (branch main). First run:
 
@@ -45,3 +45,14 @@ The DE gate reference is the immutable independently inspected workflow revision
 ### P0 rotation after AGENTS1.C3
 
 The existing P0 workflow ID 358887567 is pinned to immutable main `0ae24823c28f0bb9dc2c9f8bbffd3ec908f321d6` (AGENTS1.C3, #1675), whose only P0 workflow change adds `agents1_c3b3_service_acl.sql` to the required SQL acceptance list. The other five definitions retain their original reference. No gate removed. For DE staging APPLY, keep #1672 open, current with main and independently reviewed; staging is the acceptance gate before its protected merge. A PLAN from older tooling or candidate is invalid.
+
+## Public hosted CA fallback and protected-main PLAN
+
+The fallback file `scripts/maintenance/supabase-hosted-ca.pem` contains only the two public hosted-production roots from official `supabase/cli` at immutable upstream commit `7e9503114580b26487648e7261644632c5088040`:
+
+- `apps/cli/src/command-internal/supabase-ca-templates/prod-ca-2021.ts` (blob `bb81be6980c90343c56501375897767f80399207`).
+- `apps/cli/src/command-internal/supabase-ca-templates/prod-ca-2025.ts` (blob `cbc3299123ef6475424adf0695c5c11fcb68e32a`).
+
+[Official CLI TLS trust selection](https://github.com/supabase/cli/blob/7e9503114580b26487648e7261644632c5088040/apps/cli/src/command-internal/supabase-tls.ts) uses these roots for hosted Supabase. Our application staging is a hosted project, not the vendor's internal staging platform. Only these two hosted roots are included; do not download certificates from the unverified database endpoint. Both clients retain verify-full, existing target guard and CA manifest digest; configured project-specific CA remains preferred.
+
+A protected-main merge changing the public bundle automatically runs the existing read-only PLAN against staging, with the current exact open #1672 candidate. This is the only new trigger. It cannot APPLY, even if a manifest is present, and is rejected on unprotected branches or other repositories. PR jobs remain credential-free. Manual dispatch and exact review/manifest gates for APPLY are unchanged. Hosted PLAN evidence must be verified; if the official roots do not match the hosted endpoint or the staging Environment requires approval, stop. A later candidate/tooling change requires a fresh PLAN; no automatic production action is introduced.
