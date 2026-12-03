@@ -155,5 +155,73 @@ try{
  assert.deepEqual(counts(),base.map(n=>n+1),"No duplicate after revision");
  assert.deepEqual(capture(),providerBefore,"No additional provider calls");
  console.log("C5D2 LOCAL TRANSACTION PASS",JSON.stringify({originalCents:result.originalCents,proposedCents:result.proposedCents,units:["eur_t","eur_m"],roleIsolation:true,rollback:true,lockContention:true,revisionRace:true,replay:true,confirmationRows:1,messageRows:1,ledgerRows:1,additionalProviderCaptures:0,deliveryEnabled:false}));
+ stage="d2b-install";
+ // A has passed and its direct SQL grant is now removed. B is HTTP-exposed
+ // only in the same disposable local database, never in migrations.
+ execFileSync("psql",[...args,"-f","../../supabase/ci/c5d2b_confirmation_grant_candidate.sql"],{stdio:["ignore","pipe","pipe"],timeout:20000});
+ assert.equal(sql("select (not has_function_privilege('authenticated','c5d2_ci.confirm_material(jsonb)','execute') and not has_function_privilege('authenticated','c5d2_ci.material_operation(jsonb,boolean)','execute') and not has_table_privilege('authenticated','c5d2_ci.review_grants','select') and not has_function_privilege('anon','public.c5d2_ci_prepare_material(jsonb)','execute') and not has_function_privilege('service_role','public.c5d2_ci_confirm_material(uuid)','execute'))"),"t");
+ stage="d2b-fresh-fixture";
+ const bc=read("select to_jsonb(c) from public.buyer_rfq_campaigns c where c.title='FLOW1 E2E LOCAL 390' and c.organization_id="+literal(owner.org)+"::uuid and c.owner_user_id="+literal(owner.userId)+"::uuid;");
+ assert.ok(uuid(bc.id)&&uuid(bc.source_distinta_id)&&bc.id!==c.id);
+ const bs=read("select jsonb_agg(jsonb_build_object('id',id,'status',status) order by id) from public.buyer_rfq_suppliers where rfq_id="+literal(bc.id)+"::uuid;");
+ const bcomp=await client.rpc("rfqh5_quote_comparison",{p_rfq_id:bc.id});assert.equal(bcomp.error,null);
+ const blines=read("select jsonb_agg(jsonb_build_object('id',id,'lineTonnes',line_tonnes::text,'weightKgM',weight_kg_m::text) order by line_position) from public.buyer_distinta_lines where distinta_id="+literal(bc.source_distinta_id)+"::uuid;");
+ const bd=buildOfferDecision({rfqId:bc.id,snapshotId:bc.source_distinta_id,campaignStatus:bc.status,sourceLineIds:blines.map(l=>l.id),suppliers:bs},bcomp.data,null,new Date().toISOString().slice(0,10));
+ const bo=bd.material.offers.find(o=>o.lifecycle==="current"&&o.coverage==="full"&&o.validity==="current"&&o.fullTotalCents!==null);
+ assert.ok(bo);
+ const bt=[{lineId:blines[0].id,basis:"eur_t",value:"700.000000"}];
+ const bscenario=simulateMaterialTargets(bd,negotiationReference(bd,bo),{rfqId:bc.id,snapshotId:bc.source_distinta_id,lines:blines},bt);
+ assert.equal(bscenario.status,"hypothetical");
+ const review={reviewKey:randomUUID(),rfqId:bc.id,snapshotId:bc.source_distinta_id,supplierId:bo.supplierId,quoteId:bo.quoteId,revisionNo:bo.revisionNo,originalCents:bscenario.originalCents,proposedCents:bscenario.proposedCents,targets:bt};
+ const prepare=async (who,payload)=>who.rpc("c5d2_ci_prepare_material",{p_review:payload});
+ const consume=async (who,operation)=>who.rpc("c5d2_ci_confirm_material",{p_operation_id:operation});
+ const denyHttp=(label,response,code)=>{assert.ok(response.error,label);assert.equal(response.error.code,code,label);console.log("C5D2B HTTP DENIED",label,code);};
+ const bwhere=" where rfq_id="+literal(bc.id)+"::uuid";
+ const bcounts=()=>read("select jsonb_build_array((select count(*) from c5d2_ci.confirmations),(select count(*) from public.buyer_rfq_negotiation_messages"+bwhere+"),(select count(*) from public.buyer_rfq_dispatch_messages"+bwhere+" and message_kind='negotiation'))");
+ const bbase=bcounts();
+ // PostgREST schema reload may be asynchronous; retry only a missing function
+ // before any successful prepare, never retry unknown mutation results blindly.
+ let first;
+ for(let i=0;i<20;i++){first=await prepare(client,review);if(first.error?.code!=="PGRST202")break;await new Promise(r=>setTimeout(r,250));}
+ assert.equal(first.error,null,"real JWT review admission");const grant=first.data;
+ assert.ok(uuid(grant.operationId)&&grant.operationId!==review.reviewKey);
+ assert.equal(grant.quoteId,bo.quoteId);assert.equal(grant.revisionNo,bo.revisionNo);
+ assert.equal(grant.originalCents,bscenario.originalCents);assert.equal(grant.proposedCents,bscenario.proposedCents);
+ assert.equal(grant.notificationAllowed,false);assert.equal(grant.targets.length,1);
+ assert.ok(!("evidence" in grant)&&!("organizationId" in grant)&&!("request" in grant));
+ assert.deepEqual(bcounts(),bbase,"prepare does not create negotiation messages");
+ const repeated=await prepare(client,review);assert.equal(repeated.error,null);assert.deepEqual(repeated.data,grant);
+ denyHttp("changed-review-key",await prepare(client,{...review,proposedCents:review.proposedCents+1}),"22023");
+ denyHttp("client-operation-injection",await prepare(client,{...review,operationId:randomUUID()}),"22023");
+ denyHttp("fresh-tampered-total",await prepare(client,{...review,reviewKey:randomUUID(),proposedCents:review.proposedCents+1}),"22023");
+ const other=createClient(url,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,options);
+ const second=createClient(url,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,options);
+ try{
+  assert.equal((await other.auth.signInWithPassword({email:foreign.email,password:foreign.password})).error,null);
+  assert.equal((await second.auth.signInWithPassword({email:owner.email,password:owner.password})).error,null);
+  denyHttp("foreign-prepare",await prepare(other,{...review,reviewKey:randomUUID()}),"42501");
+  denyHttp("foreign-consume",await consume(other,grant.operationId),"42501");
+  denyHttp("same-user-other-session",await consume(second,grant.operationId),"42501");
+  const expired=await prepare(client,{...review,reviewKey:randomUUID()});assert.equal(expired.error,null);
+  sql("update c5d2_ci.review_grants set expires_at=clock_timestamp()-interval '1 second' where operation_id="+literal(expired.data.operationId)+"::uuid;");
+  denyHttp("expired-grant",await consume(client,expired.data.operationId),"40001");
+  const revoked=await prepare(second,{...review,reviewKey:randomUUID()});assert.equal(revoked.error,null);
+  const oldJwt=(await second.auth.getSession()).data.session?.access_token;assert.ok(oldJwt);
+  assert.equal((await second.auth.signOut({scope:"local"})).error,null);
+  const revokedReply=await fetch(url+"/rest/v1/rpc/c5d2_ci_confirm_material",{method:"POST",headers:{apikey:process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,Authorization:"Bearer "+oldJwt,"Content-Type":"application/json"},body:JSON.stringify({p_operation_id:revoked.data.operationId})});
+  assert.equal(revokedReply.ok,false,"revoked JWT cannot confirm");
+  assert.ok([401,403].includes(revokedReply.status),"revoked JWT denied by Auth or session guard");
+  assert.deepEqual(bcounts(),bbase,"all denials leave no negotiation write");
+  const pair=await Promise.all([consume(client,grant.operationId),consume(client,grant.operationId)]);
+  assert.ok(pair.some(x=>x.error===null),"at least one concurrent confirmation succeeds");
+  for(const x of pair)if(x.error)assert.equal(x.error.code,"55P03");
+  const receiptReply=await consume(client,grant.operationId);assert.equal(receiptReply.error,null);
+  const br=receiptReply.data;assert.equal(br.operationId,grant.operationId);assert.equal(br.dispatchId,grant.dispatchId);
+  assert.equal(br.quoteId,grant.quoteId);assert.equal(br.notificationAllowed,false);
+  for(const x of pair)if(!x.error)assert.deepEqual(x.data,br);
+  assert.deepEqual(bcounts(),bbase.map(n=>n+1),"one confirmation/message/ledger across duplicate HTTP requests");
+  assert.deepEqual(capture(),providerBefore,"B must not call delivery provider");
+  console.log("C5D2B HTTP GRANT PASS",JSON.stringify({jwt:true,sessionBinding:true,revokedDenied:true,foreignDenied:true,expiryDenied:true,privateGrant:true,prepareReplay:true,confirmReplay:true,confirmationRows:1,messageRows:1,ledgerRows:1,deliveryEnabled:false}));
+ }finally{await other.auth.signOut({scope:"local"});await second.auth.signOut({scope:"local"});}
 }catch(e){console.error("C5D2 LOCAL TRANSACTION FAIL",stage,e instanceof Error?e.message:"Error");throw new Error("C5D2 failed at "+stage);}
 finally{holder?.kill();await client.auth.signOut({scope:"local"});}

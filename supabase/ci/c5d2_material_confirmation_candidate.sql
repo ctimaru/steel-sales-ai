@@ -54,7 +54,7 @@ revoke all on function c5d2_ci.evidence(uuid,uuid,uuid,uuid) from public,anon,au
 -- The internal legacy writer needs to be called with the authenticated actor
 -- while the exact private records are locked. This definer is intentionally in
 -- a test-only unexposed schema, with explicit membership/ownership checks.
-create function c5d2_ci.confirm_material(p_request jsonb)
+create function c5d2_ci.material_operation(p_request jsonb,p_preview boolean)
 returns jsonb language plpgsql security definer
 set search_path='' set timezone='UTC' set lock_timeout='1500ms'
 as $$
@@ -213,6 +213,13 @@ begin
     or new_cents<>(p_request->>'proposedCents')::numeric
   then raise exception 'C5D2_PRICE' using errcode='22023'; end if;
 
+  -- The D2.B grant is issued from this same validator, not from a weaker
+  -- client total or a read-before-write replica. No legacy write in preview.
+  if p_preview then
+    return jsonb_build_object('operationId',op,'rfqId',rfq,'supplierId',supplier,
+      'dispatchId',dispatch,'quoteId',quote,'revisionNo',rev,'originalCents',old_cents,
+      'proposedCents',new_cents,'body',shared_body,'targets',target_rows,'notificationAllowed',false);
+  end if;
   -- Do not duplicate RFQH6 persistence. Its existing quota/thread policy and
   -- delivery-ledger trigger are still in force. No user text or deadline in
   -- this first prototype. A failed postcondition aborts the whole operation.
@@ -239,6 +246,12 @@ begin
   return receipt;
 end
 $$;
+revoke all on function c5d2_ci.material_operation(jsonb,boolean) from public,anon,authenticated,service_role;
+-- A's original harness exercises this wrapper. B revokes it before HTTP tests.
+create function c5d2_ci.confirm_material(p_request jsonb)
+returns jsonb language sql security definer set search_path='' as $
+  select c5d2_ci.material_operation(p_request,false)
+$;
 revoke all on function c5d2_ci.confirm_material(jsonb) from public,anon,authenticated,service_role;
 grant execute on function c5d2_ci.confirm_material(jsonb) to authenticated;
 commit;
