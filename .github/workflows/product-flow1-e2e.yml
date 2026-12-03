@@ -158,8 +158,28 @@ jobs:
           umask 077
           cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
           cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
-          supabase start > "$RUNNER_TEMP/flow1-supabase-start.log" 2>&1
-          supabase db reset --local > "$RUNNER_TEMP/flow1-supabase-reset.log" 2>&1
+          # Never publish raw Supabase logs: they may contain generated local credentials.
+          # Fixed classifications distinguish infrastructure, reset and migration failures.
+          report_db_failure() {
+            local phase="$1" log="$2"
+            echo "FLOW1 LOCAL DB FAIL phase=$phase"
+            if grep -Eiq 'toomanyrequests|too many requests|pull rate limit|429 Too Many Requests' "$log"; then echo "FLOW1 LOCAL DB HINT registry-rate-limit"; fi
+            if grep -Eiq 'no space left on device|disk quota exceeded' "$log"; then echo "FLOW1 LOCAL DB HINT disk-space"; fi
+            if grep -Eiq 'temporary failure in name resolution|i/o timeout|connection timed out|TLS handshake timeout|context deadline exceeded|network is unreachable' "$log"; then echo "FLOW1 LOCAL DB HINT network-or-timeout"; fi
+            if grep -Eiq 'address already in use|port is already allocated|bind: address already in use' "$log"; then echo "FLOW1 LOCAL DB HINT port-conflict"; fi
+            if grep -Eiq 'unhealthy|failed health check|health check failed' "$log"; then echo "FLOW1 LOCAL DB HINT service-health"; fi
+            if grep -Eiq 'SQLSTATE|error applying migration|migration failed' "$log"; then echo "FLOW1 LOCAL DB HINT sql-or-migration"; fi
+            echo "FLOW1 LOCAL DB diagnostics complete; raw logs withheld"
+            return 0
+          }
+          if ! supabase start > "$RUNNER_TEMP/flow1-supabase-start.log" 2>&1; then
+            report_db_failure start "$RUNNER_TEMP/flow1-supabase-start.log"
+            exit 1
+          fi
+          if ! supabase db reset --local > "$RUNNER_TEMP/flow1-supabase-reset.log" 2>&1; then
+            report_db_failure reset "$RUNNER_TEMP/flow1-supabase-reset.log"
+            exit 1
+          fi
           echo "Disposable local Supabase ready"
       - name: Capture local keys and create ephemeral internal secrets privately
         shell: bash

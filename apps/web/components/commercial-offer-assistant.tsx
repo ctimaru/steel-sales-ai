@@ -54,7 +54,7 @@ export function CommercialOfferAssistant({ view }: { view: CommercialOfferView }
                 setReference(event.target.value); setInquiry(null);
               }}>
                 <option value="">Tutte le offerte</option>
-                {offers.map(offer => <option key={offerKey(offer)} value={offerKey(offer)}>{offerLabel(offer)} - rev. {offer.revisionNo}{offer.advisory === "excluded" ? " (non selezionabile)" : ""}</option>)}
+                {offers.map(offer => <option key={offerKey(offer)} value={offerKey(offer)}>{offerLabel(offer)} - rev. {offer.revisionNo}{offer.advisory === "excluded" ? " (solo consultazione)" : ""}</option>)}
               </select>
             </label>
           </div>

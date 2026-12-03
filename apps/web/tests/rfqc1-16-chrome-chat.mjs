@@ -115,7 +115,17 @@ try {
           await question.waitFor({state:"visible",timeout:10000});
           assert.ok(await question.isEnabled(), "Private input must be hydrated");
           phase = "service-disabled";
-          assert.equal(await assistant.getByRole("combobox", { name: "Ambito analisi", exact: true }).locator('option[value="service"]').isDisabled(), true);
+          // Playwright isDisabled() does not recognize native HTMLOptionElement disabled.
+          // Assert the actual DOM contract, not the driver's generalized role helper.
+          const scopeControl = assistant.getByRole("combobox", { name: "Ambito analisi", exact: true });
+          const serviceOption = scopeControl.locator('option[value="service"]');
+          assert.equal(await serviceOption.count(),1,"Exactly one service choice");
+          assert.deepEqual(await serviceOption.evaluate(el=>({
+            option:el instanceof HTMLOptionElement,
+            disabled:el.disabled,
+            nativeDisabled:el.matches(":disabled"),
+          })),{option:true,disabled:true,nativeDisabled:true},"Service choice must be natively disabled");
+          assert.equal(await scopeControl.inputValue(),"material","Only material scope is active");
           const analyze = assistant.getByRole("button", { name: "Analizza", exact: true });
           phase = "price-answer";
           await question.fill("Quale offerta completa costa meno?");
