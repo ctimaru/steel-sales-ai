@@ -12,6 +12,9 @@ on:
     branches: [main]
     paths:
       - "scripts/maintenance/supabase-hosted-ca.pem"
+  # Authenticated owner command; no PR checkout and no arbitrary command body.
+  issue_comment:
+    types: [created]
   workflow_dispatch:
     inputs:
       mode:
@@ -87,7 +90,17 @@ jobs:
           python3 -m unittest discover -s scripts/maintenance -p test_net_de_staging_runner.py -v
 
   staging:
-    if: github.ref == 'refs/heads/main' && github.repository == 'ctimaru/steel-sales-ai' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_protected))
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository == 'ctimaru/steel-sales-ai' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref_protected) ||
+      (github.event_name == 'issue_comment' && github.ref_protected &&
+      github.event.issue.number == 1672 && github.event.issue.pull_request &&
+      github.event.action == 'created' && github.event.comment.user.id == 22219219 &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.actor == 'ctimaru' && github.triggering_actor == 'ctimaru' &&
+      (startsWith(github.event.comment.body, 'SSS_STAGING_PLAN ') ||
+      startsWith(github.event.comment.body, 'SSS_STAGING_APPLY_REVIEWED '))))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: staging
@@ -112,26 +125,23 @@ jobs:
           MAINT_MODE: ${{ github.event_name == 'push' && 'plan' || inputs.mode }}
           MAINT_APPROVAL: ${{ github.event_name == 'push' && 'SSS_STAGING_PLAN_ON_PROTECTED_MAIN' || inputs.approval }}
           MAINT_REQUESTED_SHA: ${{ inputs.candidate_sha }}
+          MAINT_APPROVED_MANIFEST: ${{ inputs.manifest_sha256 }}
           MAINT_CANDIDATE_DIR: ${{ runner.temp }}/maint-candidate
-        run: |
-          set -euo pipefail
-          case "$MAINT_MODE:$MAINT_APPROVAL" in
-            plan:SSS_STAGING_PLAN|plan:SSS_STAGING_PLAN_ON_PROTECTED_MAIN|apply:SSS_STAGING_APPLY_REVIEWED) ;;
-            *) echo "::error::Wrong mode-specific approval"; exit 1 ;;
-          esac
-          python3 scripts/maintenance/net_de_maintenance_candidate.py
+        run: python3 scripts/maintenance/net_de_maintenance_candidate.py
       - uses: supabase/setup-cli@v3
         with:
           version: 2.118.0
       - name: Run exact staging plan or approved application
         env:
+          GH_TOKEN: ${{ github.token }}
           STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
           STAGING_READY1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
-          MAINT_MODE: ${{ github.event_name == 'push' && 'plan' || inputs.mode }}
-          MAINT_APPROVAL: ${{ github.event_name == 'push' && 'SSS_STAGING_PLAN_ON_PROTECTED_MAIN' || inputs.approval }}
+          MAINT_MODE: ${{ steps.candidate.outputs.mode }}
+          MAINT_APPROVAL: ${{ steps.candidate.outputs.approval }}
+          MAINT_REQUESTED_SHA: ${{ steps.candidate.outputs.requested_sha }}
           MAINT_CANDIDATE_SHA: ${{ steps.candidate.outputs.candidate_sha }}
           MAINT_REVIEW_GATE: ${{ steps.candidate.outputs.review_gate }}
-          MAINT_APPROVED_MANIFEST: ${{ inputs.manifest_sha256 }}
+          MAINT_APPROVED_MANIFEST: ${{ steps.candidate.outputs.manifest }}
           MAINT_CANDIDATE_DIR: ${{ runner.temp }}/maint-candidate
         run: |
           set -euo pipefail
