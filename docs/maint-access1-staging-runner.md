@@ -1,0 +1,47 @@
+# MAINT-ACCESS1 — staging maintenance access
+
+This is a tooling-only candidate. It does not activate the German crawler, grant access to the agent, change production, or deploy Vercel. The first fixed operation is the reviewed DE staging schema repair and migrations from PR #1672. No arbitrary SQL, URL, repository or project input.
+
+## One-time owner setup
+
+Existing staging credential: `STAGING_READY1_DB_URL` (Supabase ref `lwrrrphakpbjhbzljqhn`, direct/session pooler port 5432). The password is not changed. For verified TLS, configure the official staging project CA PEM as environment secret `STAGING_READY1_DB_CA_PEM` (Supabase Dashboard → Database → Settings → SSL Configuration → Download Certificate; copy the PEM certificate, not a private key). When absent, the runner uses the system trust store. Both psql and the pinned CLI receive the same explicit CA path and `verify-full`; no unverified fallback. The CA digest is part of the approval manifest. Do not copy its value to chat or logs. In GitHub Settings → Environments → staging, restrict deployment branches to protected `main` and configure owner approval where available. Prefer the environment-scoped credential; do not remove the existing repository secret until other consumers have migrated. The workflow never receives a production URL.
+
+After this tooling PR is independently reviewed and merged, open Actions → SSS Maintenance Runner - DE staging → Run workflow (branch main). First run:
+
+- mode: `plan`
+- approval: `SSS_STAGING_PLAN`
+- candidate_sha: blank (current exact #1672 head) or exact SHA
+- manifest_sha256: blank
+
+This is read-only against hosted staging. It verifies connectivity, TLS, target, catalog and exact migration history. It fetches already-applied migration files into a private disposable runner directory, checks their version set against the same staging ledger, adds only the two hash-pinned candidates and checks that the official CLI dry run lists exactly the expected pending files. No global migration push, repair, seed, reset or data import. The run emits only fixed diagnostic categories and phase markers, access state, catalog state, candidate SHA, manifest hash and pending filenames. A TLS_CERTIFICATE failure requires the official CA; AUTHENTICATION requires verifying the existing staging connection secret in GitHub; DNS or NETWORK failures require checking the staging session-pooler route. No raw database stderr is printed. No historical SQL or credential values are uploaded.
+
+## Actual staging application
+
+Only after a successful PLAN, current exact #1672 P0, Chrome, A/B/C/C2 gates, and clean independent Codex review with all review threads resolved:
+
+- mode: `apply`
+- approval: `SSS_STAGING_APPLY_REVIEWED`
+- candidate_sha: exact current reviewed SHA from PLAN
+- manifest_sha256: exact hash from PLAN
+
+The trusted main workflow obtains only the fixed SQL bytes via GitHub API and verifies SHA256. It checks the current PR head/review/gates and refuses a candidate behind main. The required workflow IDs, paths and definition blobs are pinned to an immutable examined reference; a trusted workflow change requires review of the tooling allowlist. The manifest also binds the exact main tooling commit and the pinned CLI version and CA fingerprint, so any main or trust-store change requires a fresh PLAN. The runner rehearses the restoration of nine missing schema objects and two DE migrations in a transaction rolled back; verifies the original state; restores the nine objects only when all absent, with catalog signature, ACL/RLS and empty legacy view checked before commit; repeats the official CLI selective dry run and applies only pending DE versions in the isolated history workspace. Verify both ledger and schema after application. A partial failure stops and requires readback; never use reset/repair to bypass it.
+
+The schema snapshot was reconstructed from read-only production catalog metadata (not a pg_dump or production data copy). It restores structure only, including the original relation and column descriptions; it does not claim older migration versions applied. The fixture uses synthetic empty dependencies. It is not a full staging/production parity guarantee. The hosted credential, CA trust and actual CLI history format must be verified by PLAN. Production promotion and activation are explicitly separate, not supported by this workflow.
+
+## Manual start from CLI
+
+With an authenticated GitHub CLI belonging to an authorized operator (no token shared with ChatGPT):
+
+```sh
+gh workflow run sss-maintenance-staging.yml --repo ctimaru/steel-sales-ai --ref main -f mode=plan -f approval=SSS_STAGING_PLAN
+```
+
+The chat connector can inspect logs and results but does not currently expose workflow dispatch. Use the Actions interface or the authenticated CLI for the explicit start. Do not re-run the old pristine-state STAGING-READY1 apply on the nonempty staging database.
+
+## Maintenance of trusted gates
+
+The DE gate reference is the immutable independently inspected workflow revision `9adc88df8dd8e24c837fa60f2f9bfb021f7dfe96`. The six workflow IDs must be obtained from genuine GitHub Actions run records, and the paths and workflow blobs must match that reference. If an ID or workflow definition changes, update the reviewed tooling allowlist through a separate protected PR; do not disable the gate or reuse a previous PLAN. After merging this runner, reconcile #1672 with the new main before requesting its final review and staging APPLY.
+
+### P0 rotation after AGENTS1.C3
+
+The existing P0 workflow ID 358887567 is pinned to immutable main `0ae24823c28f0bb9dc2c9f8bbffd3ec908f321d6` (AGENTS1.C3, #1675), whose only P0 workflow change adds `agents1_c3b3_service_acl.sql` to the required SQL acceptance list. The other five definitions retain their original reference. No gate removed. For DE staging APPLY, keep #1672 open, current with main and independently reviewed; staging is the acceptance gate before its protected merge. A PLAN from older tooling or candidate is invalid.
