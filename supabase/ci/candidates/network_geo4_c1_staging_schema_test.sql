@@ -40,7 +40,7 @@ CREATE TABLE public.network_facilities (
 );
 CREATE TABLE public.network_it_municipalities (
  istat_code text PRIMARY KEY, municipality_name text NOT NULL,
- region_name text NOT NULL, province_code text NOT NULL,
+ region_name text NOT NULL, province_code text NOT NULL, province_name text NOT NULL,
  is_current boolean NOT NULL DEFAULT true
 );
 CREATE TABLE public.network_it_geo_evidence_candidates(company_id uuid);
@@ -117,7 +117,7 @@ VALUES('10000000-0000-0000-0000-000000000005','10000000-0000-0000-0000-000000000
 INSERT INTO private.net_it_auto3_publications(candidate_id,company_id,evidence_id,authorized_by)
 VALUES('10000000-0000-0000-0000-000000000004','10000000-0000-0000-0000-000000000003',
        '10000000-0000-0000-0000-000000000005','10000000-0000-0000-0000-000000000001');
-INSERT INTO public.network_it_municipalities VALUES('024116','Vicenza','Veneto','VI',true);
+INSERT INTO public.network_it_municipalities VALUES('024116','Vicenza','Veneto','VI','Vicenza',true);
 INSERT INTO private.net_it_region_geo_auto_policy(region,enabled,owner_decision)
 VALUES('Veneto',true,'synthetic-rollback-only');
 UPDATE private.net_geo3b_backfill_policy SET enabled=true,daily_claim_cap=1 WHERE singleton;
