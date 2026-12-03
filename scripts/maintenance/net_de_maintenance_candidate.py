@@ -20,6 +20,9 @@ BRANCH = "feat/net-de-auto1-integrated-release"
 # The workflow definitions are additionally frozen to the previously examined
 # immutable reference. Changes to trusted CI require a new reviewed tooling PR.
 GATE_REFERENCE = "9adc88df8dd8e24c837fa60f2f9bfb021f7dfe96"
+# Main's P0 changed only to add the industrial-service SQL acceptance.
+# Retain the immutable DE reference for the other five definitions.
+GATE_REFERENCE_OVERRIDES = {358887567: "0ae24823c28f0bb9dc2c9f8bbffd3ec908f321d6"}
 GATES = {
     358887567: "P0 Required Gate",
     431857632: "COMPANY-UX2 Chrome Responsive Acceptance",
@@ -57,7 +60,8 @@ def workflow_paths(sha):
         require(wf.get("id")==workflow_id and wf.get("name")==name
                 and re.fullmatch(r"[.]github/workflows/[A-Za-z0-9_.-]+[.]ya?ml",path),
                 "Trusted workflow identity differs")
-        old = api("repos/"+REPO+"/contents/"+path+"?ref="+GATE_REFERENCE)
+        reference = GATE_REFERENCE_OVERRIDES.get(workflow_id,GATE_REFERENCE)
+        old = api("repos/"+REPO+"/contents/"+path+"?ref="+reference)
         current = api("repos/"+REPO+"/contents/"+path+"?ref="+sha)
         require(old.get("type")=="file" and current.get("type")=="file"
                 and re.fullmatch(r"[a-f0-9]{40}",old.get("sha",""))

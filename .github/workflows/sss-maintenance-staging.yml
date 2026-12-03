@@ -120,6 +120,7 @@ jobs:
       - name: Run exact staging plan or approved application
         env:
           STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          STAGING_READY1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
           MAINT_MODE: ${{ inputs.mode }}
           MAINT_APPROVAL: ${{ inputs.approval }}
           MAINT_CANDIDATE_SHA: ${{ steps.candidate.outputs.candidate_sha }}
