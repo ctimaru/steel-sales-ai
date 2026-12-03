@@ -42,8 +42,8 @@ returns jsonb language sql stable set search_path='' set timezone='UTC' as $$
     'capabilityFingerprint',pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(d.token_hash,'UTF8')),'hex'),
     'body',m.body,'kind',m.message_type,'dueAt',m.request_due_at,'targets',(
       select jsonb_agg(jsonb_build_object('lineId',t.rfq_line_id,'position',l.line_position,
-        'description',l.description,'basis',t.target_basis,'value',t.target_value,
-        'eurT',t.normalized_eur_t,'eurM',t.normalized_eur_m) order by t.rfq_line_id)
+        'description',l.description,'basis',t.target_basis,'value',t.target_value::text,
+        'eurT',t.normalized_eur_t::text,'eurM',t.normalized_eur_m::text) order by t.rfq_line_id)
       from public.buyer_rfq_negotiation_targets t
       join public.buyer_distinta_lines l on l.id=t.rfq_line_id and l.distinta_id=c.source_distinta_id
       where t.message_id=m.id and t.thread_id=nt.id
