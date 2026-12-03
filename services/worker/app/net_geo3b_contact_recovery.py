@@ -21,6 +21,7 @@ import httpx
 from .company_discovery import (
     CompanyDiscoveryError,
     _fetch_page,
+    _redact_personal_channels,
     _walk_structured_nodes,
     canonical_domain,
     canonicalize_seed_url,
@@ -41,6 +42,132 @@ FALLBACK_CONTACT_PATHS = ("/contatti/", "/contact/", "/dove-siamo/", "/sedi/")
 POSTAL = re.compile(r"[0-9]{5}")
 PROVINCE = re.compile(r"[A-Z]{2}")
 BUSINESS_TYPES = ("organization", "business", "corporation", "factory", "store", "place")
+# Explicit alternate postal syntax only: a literal CAP, municipality, and
+# independently delimited two-letter province. Never infer from CAP/domain.
+TEXT_POSTAL = re.compile(
+    r"(?<!\d)(?P<postal>[0-9]{5})[\s,]+"
+    r"(?P<city>[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’ .-]{1,119}?)"
+    r"\s*(?:\((?P<paren>[A-Za-z]{2})\)|"
+    r"\s*[,–—-]\s*(?P<separator>[A-Za-z]{2})(?=$|[\s,.;|/)]))",
+    re.IGNORECASE,
+)
+ADDRESS_CONTEXT = re.compile(
+    r"(?:\b(?:via|viale|strada|corso|piazza|sede)\s+|"
+    r"\bstabilimento\b|\bunit[aà]\s+locale\b|\bloc[.]|\bcontatti\b)",
+    re.IGNORECASE,
+)
+# Both the record RPC and separate maintenance publisher must accept the
+# evidence. Their existing SQL remains authoritative; this is preflight only.
+PUBLISHABLE_CONTEXT = re.compile(
+    r"(via |viale |strada |corso |piazza |sede |stabilimento|unit[aà] locale|loc[.]|address|contatti)",
+    re.IGNORECASE,
+)
+EMAIL = re.compile(r"[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}", re.IGNORECASE)
+ISTAT_TIMEOUT_SECONDS = 12.0
+
+
+class LocalityRejected(RuntimeError):
+    """Fixed aggregate reason; unresolved evidence is not negative evidence."""
+
+    def __init__(self, category: str):
+        super().__init__(category)
+        self.category = category
+
+
+def explicit_text_localities(pages: list[object], domain: str) -> list[Locality]:
+    """Recover literal alternate separators and longer address context."""
+    found: dict[tuple[str, str, str, str], Locality] = {}
+    for page in pages[:MAX_PAGES]:
+        url = str(getattr(page, "url", ""))
+        try:
+            if not url.startswith("https://") or canonical_domain(url) != domain:
+                continue
+        except (CompanyDiscoveryError, ValueError, TypeError):
+            continue
+        text = " ".join(str(getattr(page, "text", ""))[:24000].split())
+        for match in list(TEXT_POSTAL.finditer(text))[:12]:
+            postal = match["postal"]
+            city = match["city"].strip(" ,.-")
+            province = (match["paren"] or match["separator"]).upper()
+            prefix = text[max(0, match.start()-95):match.start()]
+            if len(city) < 2 or not ADDRESS_CONTEXT.search(prefix):
+                continue
+            # Keep the actual CAP/city/province string. Redact surrounding
+            # channels separately so the phone redactor cannot erase the CAP.
+            excerpt = " ".join((
+                _redact_personal_channels(prefix) + " " + match.group(0) + " "
+                + _redact_personal_channels(text[match.end():match.end()+30])
+            ).split())
+            proof = Locality(url, excerpt, postal, city, province)
+            found.setdefault((city.casefold(), province, postal, url), proof)
+    return list(found.values())
+
+
+def record_compatible(proof: Locality, domain: str) -> bool:
+    """Fail closed before submission; preserve literal evidence and conflicts."""
+    try:
+        if (not proof.source_url.startswith("https://")
+                or len(proof.source_url) > 2000 or re.search(r"\s", proof.source_url)
+                or canonical_domain(proof.source_url) != domain):
+            return False
+    except (ValueError, TypeError, CompanyDiscoveryError):
+        return False
+    excerpt = proof.excerpt
+    if not (POSTAL.fullmatch(proof.postal_code)
+            and PROVINCE.fullmatch(proof.province_code)
+            and 2 <= len(proof.city.strip()) <= 120
+            and 18 <= len(excerpt) <= 500
+            and proof.postal_code in excerpt
+            and proof.city.strip().lower() in excerpt.lower()
+            and PUBLISHABLE_CONTEXT.search(excerpt)
+            and not EMAIL.search(excerpt)):
+        return False
+    # Match the SQL's alphabetic boundary, not a substring of a word.
+    return bool(re.search(r"(?<![^\W\d_])" + re.escape(proof.province_code)
+                          + r"(?![^\W\d_])", excerpt, re.IGNORECASE))
+
+
+async def exact_istat_preflight(db, base: str, headers: dict[str, str],
+                                proof: dict[str, object]) -> None:
+    """Use the existing read-only matcher; no fuzzy or inferred municipality."""
+    city, province = str(proof["city"]), str(proof["province_code"])
+    response = await asyncio.wait_for(db.post(
+        base + "/rest/v1/rpc/crawl_it4_match_municipality", headers=headers,
+        json={"p_city": city, "p_province_code": province},
+    ), timeout=ISTAT_TIMEOUT_SECONDS)
+    response.raise_for_status()
+    rows = response.json()
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise LocalityRejected("istat_contract")
+    if len(rows) == 0:
+        raise LocalityRejected("istat_no_exact_match")
+    if len(rows) != 1:
+        raise LocalityRejected("istat_ambiguous")
+    row = rows[0]
+    canonical = row.get("municipality_name")
+    if (not isinstance(canonical, str) or not canonical.strip()
+            or canonical.strip().lower() != city.strip().lower()
+            or canonical.strip().lower() not in str(proof["excerpt"]).lower()
+            or row.get("province_code") != province
+            or not row.get("istat_code") or not row.get("region_name")):
+        raise LocalityRejected("istat_literal_mismatch")
+
+
+def record_error_category(exc: httpx.HTTPStatusError, phase: str) -> str:
+    """Classify known SQL rejections without logging arbitrary response text."""
+    if phase == "record" and exc.response.status_code == 400:
+        try:
+            error = exc.response.json()
+            if isinstance(error, dict) and error.get("code") == "22023":
+                known = {
+                    "Exact ISTAT city+province or region policy missing": "record_istat_rejected",
+                    "Incomplete or untrusted first-party business locality": "record_evidence_rejected",
+                }
+                if error.get("message") in known:
+                    return known[error["message"]]
+        except (ValueError, TypeError):
+            pass
+    return f"{phase}_http_{exc.response.status_code}"
 
 
 def structured_localities(pages: list[object], domain: str) -> list[Locality]:
@@ -141,15 +268,21 @@ async def inspect_company(client: httpx.AsyncClient, item: dict[str, object]) ->
         except (CompanyDiscoveryError, httpx.HTTPError, ValueError):
             continue
 
-    proofs = first_party_text_localities(pages, domain) + structured_localities(pages, domain)
+    proofs = (first_party_text_localities(pages, domain)
+              + explicit_text_localities(pages, domain)
+              + structured_localities(pages, domain))
     distinct = {(p.city.casefold(), p.province_code) for p in proofs}
     if len(distinct) > 1:
         return {"status": "multiple_localities", "pages": len(pages)}
     if not proofs:
         return {"status": "no_evidence", "pages": len(pages)}
-    # All available address observations agree on city+province.
-    # Prefer a contact-page proof; text is favored over structured data.
-    proof = next((p for p in proofs if "contatt" in p.source_url.lower()), proofs[0])
+    # Never discard conflicting localities merely because one is invalid.
+    # Once all observations agree, select a complete literal excerpt instead
+    # of preferring a truncated contact-page excerpt over a valid one.
+    compatible = [p for p in proofs if record_compatible(p, domain)]
+    if not compatible:
+        raise LocalityRejected("evidence_incomplete")
+    proof = next((p for p in compatible if "contatt" in p.source_url.lower()), compatible[0])
     return {"status": "sourced", "pages": len(pages),
         "source_url": proof.source_url, "excerpt": proof.excerpt,
         "postal_code": proof.postal_code, "city": proof.city,
@@ -174,7 +307,7 @@ async def run(*, limit: int = MAX_SITES, persist: bool = False) -> dict[str, obj
         "claimed": 0, "processed": 0, "observations_recorded": 0,
         "sourced": 0, "multiple_localities": 0, "no_evidence": 0,
         "blocked": 0, "errors": 0, "published": 0,
-        "claim_waves": 0, "site_timeouts": 0, "record_timeouts": 0,
+        "claim_waves": 0, "site_timeouts": 0, "record_timeouts": 0, "istat_timeouts": 0,
         "budget_exhausted": False, "error_categories": {},
     }
     async with httpx.AsyncClient(timeout=httpx.Timeout(35.0)) as db, \
@@ -215,6 +348,9 @@ async def run(*, limit: int = MAX_SITES, persist: bool = False) -> dict[str, obj
                     status = str(proof["status"])
                     if status not in ("sourced", "multiple_localities", "no_evidence", "blocked"):
                         raise RuntimeError("Unexpected site outcome")
+                    if status == "sourced":
+                        phase = "istat"
+                        await exact_istat_preflight(db, base, headers, proof)
                     phase = "record"
                     result = await asyncio.wait_for(db.post(base + "/rest/v1/rpc/net_geo3b_contact_record",
                         headers=headers, json={
@@ -245,11 +381,14 @@ async def run(*, limit: int = MAX_SITES, persist: bool = False) -> dict[str, obj
             except TimeoutError:
                 # A timed-out inspection is not negative evidence. Do not
                 # fabricate an outcome; leave its lease for bounded recovery.
-                counter = "site_timeouts" if phase == "inspect" else "record_timeouts"
+                counter = {"inspect": "site_timeouts", "record": "record_timeouts",
+                           "istat": "istat_timeouts"}[phase]
                 report[counter] = int(report[counter]) + 1
                 failure(phase + "_deadline")
+            except LocalityRejected as exc:
+                failure(exc.category)
             except httpx.HTTPStatusError as exc:
-                failure(f"{phase}_http_{exc.response.status_code}")
+                failure(record_error_category(exc, phase))
             except httpx.HTTPError:
                 failure(phase + "_transport")
             except (ValueError, KeyError, TypeError, AttributeError,
