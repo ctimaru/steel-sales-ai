@@ -274,3 +274,133 @@ def test_geo4_partial_cli_exits_nonzero(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["geo4", "--persist"])
     assert geo.main() == 1
     assert '"status": "partial"' in capsys.readouterr().out
+
+
+# GEO4.D: literal postal syntax and conservative preflight acceptance.
+@pytest.mark.parametrize("address", [
+    "Via Industria 5, 36100 Vicenza, VI.",
+    "Sede Via Industria 5 - 36100 Vicenza - VI",
+    "Stabilimento Via Industria 5, 36100 Vicenza (vi)",
+    "Contatti Via Industria 5, 36100 Vicenza (VI)",
+])
+def test_geo4d_literal_postal_formats(address):
+    proofs = geo.explicit_text_localities([page("https://fabrica.it/contatti", address)], "fabrica.it")
+    assert len(proofs) == 1
+    proof = proofs[0]
+    assert (proof.city, proof.province_code, proof.postal_code) == ("Vicenza", "VI", "36100")
+    assert geo.record_compatible(proof, "fabrica.it")
+    assert "36100 Vicenza" in proof.excerpt
+
+
+def test_geo4d_rejects_non_address_and_wrong_host():
+    assert not geo.explicit_text_localities([
+        page("https://fabrica.it/", "Mercati serviti: 36100 Vicenza, VI."),
+        page("https://otherco.it/", "Via Industria 5, 36100 Vicenza, VI."),
+        page("http://fabrica.it/", "Via Industria 5, 36100 Vicenza, VI."),
+        page("https://fabrica.it/", "Via Industria 5, 1236100 Vicenza, VI."),
+    ], "fabrica.it")
+
+
+def test_geo4d_longer_literal_address_context_survives_redaction():
+    source = "Via Zona Industriale Settore Lavorazioni Meccaniche Edificio Nord Ingresso B 5 36100 Vicenza (vi)"
+    proofs = geo.explicit_text_localities([page("https://fabrica.it/", source)], "fabrica.it")
+    assert len(proofs) == 1
+    assert "Via Zona Industriale" in proofs[0].excerpt
+    assert geo.record_compatible(proofs[0], "fabrica.it")
+
+
+def test_geo4d_alternate_source_does_not_override_conflicting_municipality(monkeypatch):
+    home = "https://fabrica.it/"
+    contact = "https://fabrica.it/contatti/"
+    pages = {
+        home: page(home, "Sede Via Roma 12 20100 Milano (MI)"),
+        contact: page(contact, "Contatti Via Industria 6 25100 Brescia, BS."),
+    }
+
+    async def fetched(_client, url, _base):
+        return pages.get(url)
+
+    monkeypatch.setattr(geo, "_fetch_page", fetched)
+    monkeypatch.setattr(geo, "contact_links", lambda _home, _domain: [contact])
+    result = asyncio.run(geo.inspect_company(object(), {"domain": "fabrica.it", "site": home}))
+    assert result == {"status": "multiple_localities", "pages": 2}
+
+
+def test_geo4d_prefers_complete_evidence_for_same_literal_city(monkeypatch):
+    home = "https://fabrica.it/"
+    contact = "https://fabrica.it/contatti/"
+    pages = {
+        home: page(home, "Sede Via Industria 5, 36100 Vicenza, VI."),
+        contact: page(contact, "36100 Vicenza (VI)"),
+    }
+
+    async def fetched(_client, url, _base):
+        return pages.get(url)
+
+    monkeypatch.setattr(geo, "_fetch_page", fetched)
+    monkeypatch.setattr(geo, "contact_links", lambda _home, _domain: [contact])
+    monkeypatch.setattr(geo, "first_party_text_localities", lambda _pages, _domain: [
+        geo.Locality(contact, "36100 Vicenza (VI)", "36100", "Vicenza", "VI"),
+    ])
+    result = asyncio.run(geo.inspect_company(object(), {"domain": "fabrica.it", "site": home}))
+    assert result["status"] == "sourced" and result["source_url"] == home
+
+
+@pytest.mark.parametrize("rows,category", [
+    ([], "istat_no_exact_match"),
+    ([{"municipality_name": "Vicenza"}, {"municipality_name": "Vicenza"}], "istat_ambiguous"),
+    ([{"municipality_name": "Vicenza", "province_code": "PD", "istat_code": "024116", "region_name": "Veneto"}], "istat_literal_mismatch"),
+    ([{"municipality_name": "Vicenza Sud", "province_code": "VI", "istat_code": "024116", "region_name": "Veneto"}], "istat_literal_mismatch"),
+    ({}, "istat_contract"),
+    ([{"municipality_name": "Vicenza", "province_code": "VI", "istat_code": "024116", "region_name": "Veneto"}], None),
+])
+def test_geo4d_istat_preflight_is_exact_and_read_only(rows, category):
+    class DB:
+        async def post(self, url, *, headers, json):
+            assert url.endswith("/rest/v1/rpc/crawl_it4_match_municipality")
+            assert json == {"p_city": "Vicenza", "p_province_code": "VI"}
+            return httpx.Response(200, request=httpx.Request("POST", url), json=rows)
+
+    coro = geo.exact_istat_preflight(DB(), "https://db.example.test", {},
+                                    {"city": "Vicenza", "province_code": "VI",
+                                     "excerpt": "Via Industria 5, 36100 Vicenza, VI"})
+    if category:
+        with pytest.raises(geo.LocalityRejected) as exc:
+            asyncio.run(coro)
+        assert exc.value.category == category
+    else:
+        asyncio.run(coro)
+
+
+def test_geo4d_unresolved_istat_is_not_recorded_as_no_evidence(monkeypatch):
+    state = _mock_queue(monkeypatch, _rows(1))
+
+    async def inspect(_web, _row):
+        return {"status": "sourced", "pages": 1, "city": "Vicenza",
+                "province_code": "VI", "postal_code": "36100",
+                "source_url": "https://company-0.example.test/",
+                "excerpt": "Via Industria 5 36100 Vicenza (VI)"}
+
+    async def reject(*_args):
+        raise geo.LocalityRejected("istat_no_exact_match")
+
+    monkeypatch.setattr(geo, "inspect_company", inspect)
+    monkeypatch.setattr(geo, "exact_istat_preflight", reject)
+    report = asyncio.run(geo.run(limit=1, persist=True))
+    assert report["status"] == "partial"
+    assert report["error_categories"] == {"istat_no_exact_match": 1}
+    assert report["processed"] == report["no_evidence"] == report["published"] == 0
+    assert not state["attempts"]
+
+
+def test_geo4d_only_allowlisted_server_rejection_categories_are_reported():
+    request = httpx.Request("POST", "https://db.example.test/")
+    for message, expected in [
+        ("Exact ISTAT city+province or region policy missing", "record_istat_rejected"),
+        ("Incomplete or untrusted first-party business locality", "record_evidence_rejected"),
+        ("sensitive arbitrary error contents", "record_http_400"),
+    ]:
+        response = httpx.Response(400, request=request, json={"code": "22023", "message": message})
+        with pytest.raises(httpx.HTTPStatusError) as exc:
+            response.raise_for_status()
+        assert geo.record_error_category(exc.value, "record") == expected
