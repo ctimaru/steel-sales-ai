@@ -3,6 +3,10 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from uuid import UUID
+
+import httpx
+import pytest
 
 from app.company_discovery import CrawledPage
 from app import net_geo3b_contact_recovery as geo
@@ -115,3 +119,158 @@ def test_sql_is_bounded_private_and_publishing_uses_existing_guarded_maintenance
     assert "INSERT INTO public.network_facilities" not in migration
     assert "INSERT INTO private.net_it_region_official_locality_observations" in migration
     assert migration.count("SELECT cron.schedule(") == 1
+
+
+# GEO4.A: deterministic transport fixtures. Never access a real site or database.
+def _rows(count, domains=None):
+    return [{"company_id": str(UUID(int=i+1)), "claim_token": str(UUID(int=i+100)),
+             "domain": domains[i] if domains else f"company-{i}.example.test",
+             "site": f"https://{domains[i] if domains else f'company-{i}.example.test'}/"}
+            for i in range(count)]
+
+
+def _mock_queue(monkeypatch, rows, *, record_codes=None, empty_status="daily_limit_reached"):
+    queue = list(rows)
+    state = {"claims": [], "records": [], "attempts": [], "clients": 0}
+    codes = record_codes or {}
+
+    class Client:
+        def __init__(self, **_kwargs):
+            state["clients"] += 1
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def post(self, url, *, headers, json):
+            assert url.startswith("https://db.example.test/rest/v1/rpc/")
+            assert headers["Authorization"] == "Bearer synthetic-test-key"
+            request = httpx.Request("POST", url)
+            if url.endswith("/net_geo3b_contact_claim"):
+                limit = json["p_max"]
+                state["claims"].append(limit)
+                items = queue[:limit]
+                del queue[:limit]
+                return httpx.Response(200, request=request, json={
+                    "contract": "net-geo3b-contact-claim-v1",
+                    "status": "claimed" if items else empty_status,
+                    "published": 0, "items": items})
+            assert url.endswith("/net_geo3b_contact_record")
+            state["attempts"].append(json)
+            code = codes.get(json["p_company_id"], 200)
+            if code != 200:
+                return httpx.Response(code, request=request, text="synthetic redacted error")
+            state["records"].append(json)
+            return httpx.Response(200, request=request, json={
+                "contract": "net-geo3b-contact-record-v1", "published": 0,
+                "status": json["p_status"], "observations_recorded": 0})
+
+    monkeypatch.setattr(geo.httpx, "AsyncClient", Client)
+    monkeypatch.setenv("SUPABASE_URL", "https://db.example.test")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "synthetic-test-key")
+    monkeypatch.setattr(geo, "START_SPACING_SECONDS", 0)
+    return state
+
+
+def test_geo4_waves_concurrency_and_same_domain_serialization(monkeypatch):
+    domains = ["same.example.test", "same.example.test", "b.example.test",
+               "c.example.test", "d.example.test"] + [
+                   f"other-{i}.example.test" for i in range(15)]
+    rows = _rows(20, domains)
+    state = _mock_queue(monkeypatch, rows)
+    active = set()
+    peak = 0
+
+    async def inspect(_web, row):
+        nonlocal peak
+        domain = row["domain"]
+        assert domain not in active
+        active.add(domain)
+        peak = max(peak, len(active))
+        try:
+            await asyncio.sleep(0.01)
+            return {"status": "no_evidence", "pages": 1}
+        finally:
+            active.remove(domain)
+
+    monkeypatch.setattr(geo, "inspect_company", inspect)
+    report = asyncio.run(geo.run(limit=20, persist=True))
+    assert state["claims"] == [5, 5, 5, 5]
+    assert peak == 3
+    assert report["claimed"] == report["processed"] == report["no_evidence"] == 20
+    assert report["claim_waves"] == 4 and report["errors"] == report["published"] == 0
+    assert report["status"] == "ok" and not active
+    assert len({r["p_claim_token"] for r in state["records"]}) == 20
+
+
+def test_geo4_site_timeout_and_rpc_rejection_are_not_negative_evidence(monkeypatch):
+    rows = _rows(6)
+    state = _mock_queue(monkeypatch, rows, record_codes={rows[1]["company_id"]: 400})
+    monkeypatch.setattr(geo, "SITE_TIMEOUT_SECONDS", 0.02)
+
+    async def inspect(_web, row):
+        if row["company_id"] == rows[0]["company_id"]:
+            await asyncio.Event().wait()
+        return {"status": "no_evidence", "pages": 1}
+
+    monkeypatch.setattr(geo, "inspect_company", inspect)
+    report = asyncio.run(geo.run(limit=6, persist=True))
+    assert state["claims"] == [5, 1]
+    assert report["status"] == "partial" and report["processed"] == 4
+    assert report["claimed"] == 6 and report["errors"] == 2
+    assert report["site_timeouts"] == 1
+    assert report["error_categories"] == {"inspect_deadline": 1, "record_http_400": 1}
+    assert rows[0]["company_id"] not in [r["p_company_id"] for r in state["attempts"]]
+    assert rows[1]["company_id"] not in [r["p_company_id"] for r in state["records"]]
+    assert report["published"] == 0
+
+
+def test_geo4_global_budget_stops_additional_claims(monkeypatch):
+    state = _mock_queue(monkeypatch, _rows(20))
+    monkeypatch.setattr(geo, "RUN_BUDGET_SECONDS", 0.02)
+
+    async def inspect(_web, _row):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(geo, "inspect_company", inspect)
+    report = asyncio.run(geo.run(limit=20, persist=True))
+    assert report["status"] == "partial" and report["budget_exhausted"]
+    assert state["claims"] == [5] and report["claimed"] == 5
+    assert report["processed"] == report["published"] == 0
+    assert not state["attempts"]
+
+
+def test_geo4_short_claim_and_empty_policy_are_bounded(monkeypatch):
+    state = _mock_queue(monkeypatch, _rows(2))
+
+    async def inspect(_web, _row):
+        return {"status": "no_evidence", "pages": 1}
+
+    monkeypatch.setattr(geo, "inspect_company", inspect)
+    report = asyncio.run(geo.run(limit=20, persist=True))
+    assert state["claims"] == [5] and report["processed"] == 2
+    assert report["published"] == 0
+    state = _mock_queue(monkeypatch, [], empty_status="policy_disabled")
+    report = asyncio.run(geo.run(limit=20, persist=True))
+    assert report["claim_status"] == "policy_disabled"
+    assert state["claims"] == [5] and not state["attempts"]
+    assert report["claimed"] == 0
+    with pytest.raises(ValueError):
+        asyncio.run(geo.run(limit=21, persist=False))
+    state = _mock_queue(monkeypatch, _rows(20))
+    report = asyncio.run(geo.run(limit=20, persist=False))
+    assert report["status"] == "dry_run" and state["clients"] == 0
+
+
+def test_geo4_partial_cli_exits_nonzero(monkeypatch, capsys):
+    import sys
+
+    async def run(**_kwargs):
+        return {"status": "partial", "published": 0, "errors": 1}
+
+    monkeypatch.setattr(geo, "run", run)
+    monkeypatch.setattr(sys, "argv", ["geo4", "--persist"])
+    assert geo.main() == 1
+    assert '"status": "partial"' in capsys.readouterr().out
