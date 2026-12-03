@@ -503,3 +503,54 @@ def test_review_redirect_keeps_transport_and_canonicalizes_only_evidence():
     assert robots.call_count==read.call_count==2
     result=de.analyze([(source,body.decode())],DOMAIN,set())
     assert result["source_url"]==HOME+"produkte"
+
+
+# Review: inability to verify the visible operator is not absence of evidence.
+@pytest.mark.parametrize("notice",[
+    NOTICE.replace("Muster Metall GmbH","Andere Metall e.K."),
+    NOTICE.replace("Muster Metall GmbH","Andere Metall GbR"),
+    NOTICE.replace("Muster Metall GmbH","Andere Metall GmbH").replace("Deutschland","Österreich"),
+    NOTICE.replace("Deutschland","Schweiz"),
+    NOTICE.replace("Muster Metall GmbH","Andere Metall GmbH").replace("Handelsregister: HRB 12345","Kontakt"),
+    NOTICE.replace("Handelsregister: HRB 12345","Kontakt"),
+    NOTICE.replace("Muster Metall GmbH","Andere Metall GmbH"),
+    NOTICE+"<p>Andere Metall GmbH</p>",
+    NOTICE.replace("<h1>Impressum</h1>","").replace("Muster Metall GmbH","Andere Metall e.K."),
+    "<p>Inhaber: Max Muster<br>Musterstraße 10<br>12345 Musterstadt<br>Deutschland</p>",
+    "<h1>Impressum</h1><p>Firma: Andere Metall GmbH, Musterstraße 10, 12345 Musterstadt, Österreich</p>",
+])
+def test_review_structured_cannot_override_substantive_unverified_notice(notice):
+    structured=page(org(name="Muster Metall GmbH"))
+    assert de.analyze([(HOME,structured),(IMPRINT,notice)],DOMAIN,set())=={"outcome":"insufficient_evidence"}
+    # A second valid notice cannot rescue a contradictory substantive notice.
+    for pages in (
+        [(HOME,structured),(IMPRINT,NOTICE),(HOME+"impressum-2",notice)],
+        [(HOME,"<p>Wir bieten Metallbau an.</p>"),(IMPRINT,NOTICE),(HOME+"impressum-2",notice)],
+    ):
+        assert de.analyze(pages,DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+@pytest.mark.parametrize("notice",[
+    "",
+    "<h1>Impressum</h1>",
+    "<h1>Impressum</h1><p>Kontaktinformationen</p>",
+    NOTICE,
+    DOMESTIC_NOTICE,
+    NOTICE+"<p>Webdesign</p><p>Andere Agentur e.K.</p>",
+])
+def test_review_structured_allows_absent_or_matching_notice(notice):
+    result=de.analyze([(HOME,page(org(name="Muster Metall GmbH"))),(IMPRINT,notice)],DOMAIN,set())
+    assert result["outcome"]=="supported"
+    assert result["legal_name"]=="Muster Metall GmbH"
+    assert result["publication_eligible"] is False
+    assert result["rights_attested"] is False
+
+
+@pytest.mark.parametrize("other",[
+    org(name="Andere Metall e.K."),
+    org(name="Andere Metall GbR"),
+    org(name="Andere Metall e.K.",country="Austria"),
+])
+def test_review_unsupported_structured_operator_cannot_be_ignored(other):
+    result=de.analyze([(HOME,page(org(name="Muster Metall GmbH"),other)),(IMPRINT,NOTICE)],DOMAIN,set())
+    assert result=={"outcome":"insufficient_evidence"}

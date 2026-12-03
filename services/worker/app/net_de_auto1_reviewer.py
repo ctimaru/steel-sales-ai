@@ -136,6 +136,10 @@ def official_organization(html: str, domain: str) -> list[tuple[str, str | None,
             name = " ".join(name.split())
             if not (5 <= len(name) <= 120 and LEGAL.search(fold(name)) and not BAD_NAME.search(name)
                     and all(c.isalnum() or c in " .&'’()-," for c in name)):
+                # An explicit same-site legalName with address and country
+                # is still contradictory evidence when its form is unsupported.
+                if name:
+                    found.append((name,None,True))
                 continue
             if fold(country.strip()) not in COUNTRIES:
                 found.append((name, None, True))
@@ -451,26 +455,34 @@ _NOTICE_STREET = re.compile(
     r"^[a-z][a-z0-9 ./'-]{1,90}\s+\d{1,5}[a-z]?(?:\s*[-/]\s*\d{1,5}[a-z]?)?$",re.I)
 
 
-def notice_names(html):
+def inspect_notice(html):
+    """Return (verified names, substantive notice present).
+
+    Negative evidence must not disappear merely because it cannot establish a
+    supported German operator. No notice text or unsupported name is persisted.
+    """
     parser = _NoticeLines()
     parser.feed(html)
     parser.flush()
     folded = [fold(x) for x in parser.lines]
     headings = [i for i,x in enumerate(folded)
                 if re.fullmatch(r"(?:impressum|anbieterkennzeichnung)(?:\s*[:.]?)",x)]
-    if not headings:
-        return set()
-    # Restrict country/register corroboration to the operator portion, not
-    # later vendor/privacy credits. Require a first postal address there.
-    start=headings[0]+1
+    # With no exact heading, inspect the visible text for contradictory
+    # evidence but never use it to positively establish a notice identity.
+    start=headings[0]+1 if headings else 0
     end=next((i for i in range(start,len(folded)) if _NOTICE_VENDOR.search(folded[i])),len(folded))
     lines=parser.lines[start:end]
     normalized=folded[start:end]
-    if not any(_NOTICE_REGISTER.search(x) for x in normalized) or not notice_country(normalized):
-        return set()
+    # The only ignorable visible notices are empty or generic placeholders.
+    # An unrecognized operator/address layout (including an unsupported legal
+    # form or country) is held rather than overridden by structured metadata.
+    generic = re.compile(r"(?:impressum|imprint|anbieterkennzeichnung|kontakt|kontaktinformationen|contact|contact information|anschrift|adresse|angaben)(?:\s*[:.]?)",re.I)
+    substantive = any(not generic.fullmatch(x) for x in normalized)
+    if not headings or not any(_NOTICE_REGISTER.search(x) for x in normalized) or not notice_country(normalized):
+        return set(),substantive
     postal=next((i for i,x in enumerate(normalized) if _NOTICE_POSTAL.fullmatch(x)),None)
     if postal is None:
-        return set()
+        return set(),substantive
     # Include unsupported entity forms in the ambiguity check; never choose
     # a GmbH vendor because the actual operator is an unsupported e.K.
     candidates={}
@@ -482,7 +494,7 @@ def notice_names(html):
                 and all(ch.isalnum() or ch in " .&'’()-," for ch in name)):
             candidates.setdefault(n,[]).append((i,name))
     if len(candidates)!=1:
-        return set()
+        return set(),substantive
     for i,name in next(iter(candidates.values())):
         if not LEGAL.search(fold(name)) or not 1<=postal-i<=4:
             continue
@@ -492,9 +504,14 @@ def notice_names(html):
         if (between and _NOTICE_STREET.fullmatch(between[-1])
                 and not _NOTICE_NON_NAME.search(between[-1])
                 and not any(_NOTICE_VENDOR.search(x) or _NOTICE_ANY_ENTITY.search(x) for x in between)):
-            return {name}
-    return set()
+            return {name},True
+    return set(),substantive
 
+
+
+def notice_names(html):
+    """Verified German operator names, kept for existing callers."""
+    return inspect_notice(html)[0]
 
 def analyze(pages,domain,terms_urls):
     structured = analyze_structured(pages,domain,terms_urls)
@@ -502,8 +519,8 @@ def analyze(pages,domain,terms_urls):
         # A visible conflicting corporate identity must never be overridden.
         for url,html in pages:
             if _official_url(url,domain) and IMPRESSUM.search(urlsplit(url).path):
-                names=notice_names(html)
-                if names and {fold(n) for n in names}!={fold(structured["legal_name"])}:
+                names,substantive=inspect_notice(html)
+                if substantive and {fold(n) for n in names}!={fold(structured["legal_name"])}:
                     return {"outcome":"insufficient_evidence"}
         return structured
     identities = {}
@@ -531,7 +548,10 @@ def analyze(pages,domain,terms_urls):
             terms_source=url
         path=urlsplit(url).path
         if IMPRESSUM.search(path):
-            for name in notice_names(html):
+            names,substantive=inspect_notice(html)
+            if substantive and not names:
+                return {"outcome":"insufficient_evidence"}
+            for name in names:
                 identities.setdefault(fold(name),name)
                 notice_url=url
         elif not TERMS.search(path):
