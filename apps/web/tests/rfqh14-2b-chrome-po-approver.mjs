@@ -126,9 +126,64 @@ try {
   supplierContext=await browser.newContext({viewport:{width:430,height:932},isMobile:true,
     deviceScaleFactor:2,locale:"it-IT"});
   const supplierPage=await supplierContext.newPage();
-  await step("supplier opens valid versioned PO without buyer credentials",async()=>{
-    // URL comes only from the local clipboard and MUST remain on localhost.
+  await step("supplier PO response controls fail closed before hydration",async()=>{
+    // A separate no-JS context proves native SSR protection without holding
+    // Next.js script requests or resolving labels while hydration is blocked.
+    // The local capability is used only in memory; this context performs GET only.
+    const ssrContext=await browser.newContext({
+      javaScriptEnabled:false,viewport:{width:430,height:932},isMobile:true,
+      deviceScaleFactor:2,locale:"it-IT",serviceWorkers:"block"
+    });
+    let ssrFieldsPresent=false,ssrFieldsetDisabled=false,ssrControlsDisabled=false;
+    try {
+      await ssrContext.route("**/*",route=>{
+        const url=new URL(route.request().url());
+        if (url.origin!==origin || route.request().method()!=="GET") return route.abort();
+        return route.continue();
+      });
+      const ssrPage=await ssrContext.newPage();
+      const response=await ssrPage.goto(supplierUrl,{waitUntil:"domcontentloaded",timeout:90000});
+      assert.ok(response?.ok(),"Local PO SSR failed");
+      const fields=ssrPage.locator('fieldset[data-po-response-ready="false"]');
+      // Streaming SSR may attach a subtree before it is visually revealed;
+      // native disabled semantics must already apply to that HTML.
+      await fields.waitFor({state:"attached",timeout:60000});
+      ssrFieldsPresent=await fields.count()===1;
+      assert.ok(ssrFieldsPresent,"Expected one SSR PO fieldset");
+      ssrFieldsetDisabled=await ssrPage.locator('fieldset[data-po-response-ready="false"][disabled]').count()===1;
+      assert.ok(ssrFieldsetDisabled,"SSR PO fieldset must be natively disabled");
+      const selectors=["select","textarea",'input[type="date"]','input[maxlength="200"]','button[type="button"]'];
+      ssrControlsDisabled=true;
+      for (const selector of selectors) {
+        const present=await fields.locator(selector).count()===1;
+        const disabled=await fields.locator(selector+":disabled").count()===1;
+        ssrControlsDisabled=ssrControlsDisabled && present && disabled;
+      }
+      assert.ok(ssrControlsDisabled,"Every SSR PO input and submit button must be natively disabled");
+    } finally {
+      console.log("RFQH14.2b SSR READINESS DIAGNOSTIC",JSON.stringify({
+        ssrFieldsPresent,ssrFieldsetDisabled,ssrControlsDisabled
+      }));
+      await ssrContext.close();
+    }
+    // A fresh JS-enabled context follows the genuine supplier journey.
     await supplierPage.goto(supplierUrl,{waitUntil:"domcontentloaded",timeout:90000});
+    const ready=supplierPage.locator('fieldset[data-po-response-ready="true"]');
+    try {
+      await ready.waitFor({state:"visible",timeout:60000});
+      assert.equal(await ready.locator('input[maxlength="200"]:enabled').count(),1,
+        "Hydrated supplier reference must be editable");
+      assert.equal(await ready.locator('button[type="button"]:enabled').count(),1,
+        "Hydrated supplier confirmation must be enabled");
+    } finally {
+      console.log("RFQH14.2b HYDRATED READINESS DIAGNOSTIC",JSON.stringify({
+        readyVisible:await ready.isVisible().catch(()=>false),
+        referenceEnabled:await ready.locator('input[maxlength="200"]:enabled').count().then(n=>n===1).catch(()=>false),
+        submitEnabled:await ready.locator('button[type="button"]:enabled').count().then(n=>n===1).catch(()=>false)
+      }));
+    }
+  });
+  await step("supplier opens valid versioned PO without buyer credentials",async()=>{
     await supplierPage.getByRole("heading",{name:/^PO-/}).first()
       .waitFor({state:"visible",timeout:60000});
     const body=await supplierPage.locator("body").innerText();
@@ -142,8 +197,9 @@ try {
     assert.ok(widths.body<=widths.viewport+12,"PO mobile horizontal overflow");
   });
   await step("supplier confirms the exact PO version through real UI",async()=>{
-    await supplierPage.getByLabel("Riferimento ordine supplier")
-      .fill("RFQH14-LOCAL-ONLY");
+    const reference = supplierPage.getByLabel("Riferimento ordine supplier");
+    await reference.fill("RFQH14-LOCAL-ONLY");
+    assert.equal(await reference.inputValue(),"RFQH14-LOCAL-ONLY","Hydrated supplier reference missing before submit");
     await supplierPage.getByRole("button",{name:"Registra risposta",exact:true}).click();
     await supplierPage.waitForFunction(() => {
       const text=document.body.innerText;
@@ -167,13 +223,30 @@ try {
       .waitFor({state:"visible",timeout:30000});
     assert.equal(await supplierPage.getByRole("button",{name:"Registra risposta"}).count(),0,
       "Confirmation action must not be available after decision");
+    const persistedReference = supplierPage.getByText("Riferimento supplier: RFQH14-LOCAL-ONLY",{exact:true});
+    try {
+      await persistedReference.waitFor({state:"visible",timeout:30000});
+    } finally {
+      console.log("RFQH14.2b SUPPLIER READBACK DIAGNOSTIC",JSON.stringify({
+        referenceVisible:await persistedReference.isVisible().catch(()=>false),
+      }));
+    }
   });
   await step("buyer sees supplier-confirmed immutable PO after refresh",async()=>{
     await onCampaign(buyerPage);
-    await buyerPage.getByText("Confermato supplier",{exact:true}).first()
-      .waitFor({state:"visible",timeout:45000});
-    const body=await buyerPage.locator("body").innerText();
-    assert.ok(body.includes("RFQH14-LOCAL-ONLY"),"Supplier confirmation missing");
+    const confirmed=buyerPage.getByText("Confermato supplier",{exact:true}).first();
+    const reference=buyerPage.getByText(/rif\. RFQH14-LOCAL-ONLY/).first();
+    try {
+      await confirmed.waitFor({state:"visible",timeout:45000});
+      await reference.waitFor({state:"visible",timeout:45000});
+      const body=await buyerPage.locator("body").innerText();
+      assert.ok(body.includes("RFQH14-LOCAL-ONLY"),"Supplier confirmation missing");
+    } finally {
+      console.log("RFQH14.2b BUYER READBACK DIAGNOSTIC",JSON.stringify({
+        confirmedVisible:await confirmed.isVisible().catch(()=>false),
+        referenceVisible:await reference.isVisible().catch(()=>false),
+      }));
+    }
   });
 
   // No supplier token, RFQ customer data, secrets, screenshots or traces leave this runner.

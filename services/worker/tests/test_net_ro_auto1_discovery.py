@@ -66,3 +66,44 @@ class TestRenewal(unittest.TestCase):
         stage.assert_not_called()
         self.assertEqual(result["new_private_seeds"], 0)
         self.assertEqual(result["published"], 0)
+
+
+class TestAutoRefill(unittest.TestCase):
+    def test_expanded_typed_source_keeps_original_taxonomy(self):
+        row = ("00000000-0000-4000-8000-000000000012", "ATELIER TUBURI SRL",
+               "https://atelier-test.ro/", "steel_fabricator", "meta", None, 24.4, 45.9, .91)
+        result = feed.refill_items([row, row])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["category"], "metal_fabricator")
+        self.assertEqual(result[0]["source_taxonomy"], "steel_fabricator")
+        for changed in (
+            (*row[:3], "keyword_industrial_hint", *row[4:]),
+            (*row[:4], "foursquare", *row[5:]),
+            (*row[:5], "ODbL-1.0", *row[6:]),
+        ):
+            self.assertEqual(feed.refill_items([changed]), [])
+        self.assertEqual(feed.page_bounds(31, refill=True), (4960, 5120))
+        with self.assertRaises(ValueError):
+            feed.page_bounds(32, refill=True)
+
+    def test_backpressure_skips_expensive_scan(self):
+        import os
+        with patch.dict(os.environ, {"CRAWL_IT65B_SUPABASE_URL": "https://ecrafjdummcdfycznitx.supabase.co",
+                                    "CRAWL_IT65B_SUPABASE_SECRET_KEY": "sb_secret_test"}), \
+             patch("httpx.Client"), patch.object(feed, "resolve_latest_release", return_value=feed.RELEASE), \
+             patch.object(feed, "refill_rpc", return_value={"status": "queue_sufficient", "published": 0}), \
+             patch.object(feed, "query_places") as query:
+            self.assertEqual(feed.run_refill()["status"], "queue_sufficient")
+        query.assert_not_called()
+
+    def test_checkpoint_controls_next_scan_and_stage(self):
+        import os
+        with patch.dict(os.environ, {"CRAWL_IT65B_SUPABASE_URL": "https://ecrafjdummcdfycznitx.supabase.co",
+                                    "CRAWL_IT65B_SUPABASE_SECRET_KEY": "sb_secret_test"}), \
+             patch("httpx.Client"), patch.object(feed, "resolve_latest_release", return_value=feed.RELEASE), \
+             patch.object(feed, "refill_rpc", side_effect=[{"status": "ready", "page": 7, "published": 0},
+                                                          {"status": "staged", "published": 0}]) as rpc, \
+             patch.object(feed, "query_places", return_value=[]) as query:
+            self.assertEqual(feed.run_refill()["status"], "staged")
+        query.assert_called_once_with(feed.RELEASE, 7, refill=True)
+        self.assertEqual(rpc.call_args.kwargs, {"p_page": 7, "p_observed": 0, "p_items": []})

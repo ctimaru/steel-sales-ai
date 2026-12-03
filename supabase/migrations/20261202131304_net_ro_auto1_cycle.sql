@@ -4,6 +4,7 @@
 CREATE TABLE private.net_ro_auto1_policy (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
   enabled boolean NOT NULL DEFAULT false,
+  refill_enabled boolean NOT NULL DEFAULT false CHECK (NOT refill_enabled OR enabled),
   publication_enabled boolean NOT NULL DEFAULT false,
   minimal_facts_attested boolean NOT NULL DEFAULT false,
   valid_until timestamptz NOT NULL DEFAULT now(),
@@ -253,3 +254,168 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.net_ro_auto1_cycle(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.net_ro_auto1_cycle(text,jsonb) TO service_role;
+
+
+-- NET-RO-AUTOFEED1: durable private intake; reuse the existing source validator
+-- and seed bridge. Never authorize publication or change prior evidence.
+CREATE TABLE private.net_ro_auto1_feed_pages (
+  dataset_release text NOT NULL,
+  scan_page integer NOT NULL CHECK (scan_page BETWEEN 0 AND 31),
+  observed integer NOT NULL CHECK (observed BETWEEN 0 AND 1280),
+  received integer NOT NULL CHECK (received BETWEEN 0 AND observed),
+  new_leads integer NOT NULL CHECK (new_leads BETWEEN 0 AND received),
+  new_seeds integer NOT NULL CHECK (new_seeds BETWEEN 0 AND received),
+  completed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(dataset_release,scan_page)
+);
+CREATE INDEX net_ro_auto1_feed_pages_at ON private.net_ro_auto1_feed_pages(completed_at);
+CREATE TABLE private.net_ro_auto1_feed_provenance (
+  dataset_release text NOT NULL,
+  canonical_domain text NOT NULL,
+  gers_id uuid NOT NULL,
+  source_taxonomy text NOT NULL,
+  scan_page integer NOT NULL,
+  PRIMARY KEY(dataset_release,canonical_domain),
+  FOREIGN KEY(dataset_release,canonical_domain)
+    REFERENCES private.net_ro_overture_leads(dataset_release,canonical_domain),
+  FOREIGN KEY(dataset_release,scan_page)
+    REFERENCES private.net_ro_auto1_feed_pages(dataset_release,scan_page)
+);
+ALTER TABLE private.net_ro_auto1_feed_pages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.net_ro_auto1_feed_provenance ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON private.net_ro_auto1_feed_pages,private.net_ro_auto1_feed_provenance
+  FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT,INSERT ON private.net_ro_auto1_feed_pages,private.net_ro_auto1_feed_provenance TO service_role;
+
+CREATE FUNCTION public.net_ro_auto1_refill(
+  p_operation text,p_release text,p_page integer DEFAULT NULL,
+  p_observed integer DEFAULT NULL,p_items jsonb DEFAULT NULL
+) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=''
+AS $$
+DECLARE
+  policy private.net_ro_auto1_policy%ROWTYPE;
+  next_page integer;
+  backlog integer;
+  received integer;
+  daily_remaining integer;
+  batch jsonb;
+  response jsonb;
+  v_leads integer:=0;
+  v_seeds integer:=0;
+  result_base jsonb:=jsonb_build_object('contract','net-ro-auto1-refill-v1','published',0);
+  day_start timestamptz:=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+BEGIN
+  IF current_user<>'service_role' THEN
+    RAISE EXCEPTION 'Romania refill restricted to service role' USING ERRCODE='42501';
+  END IF;
+  IF p_operation IS NULL OR p_operation NOT IN ('plan','stage')
+     OR p_release IS NULL OR p_release !~ '^20[0-9]{2}-[0-9]{2}-[0-9]{2}[.][0-9]{1,4}$'
+  THEN RAISE EXCEPTION 'Invalid refill request'; END IF;
+  IF split_part(p_release,'.',1)::date < DATE '2026-11-18'
+     OR split_part(p_release,'.',1)::date > (now() AT TIME ZONE 'UTC')::date
+  THEN RAISE EXCEPTION 'Invalid refill release'; END IF;
+  -- Same lock as reviewer claim and record. Page and source provenance commit
+  -- atomically; an interrupted scan or failed stage cannot advance the cursor.
+  PERFORM pg_advisory_xact_lock(hashtext('NET-RO-AUTO1-CYCLE'));
+  SELECT * INTO STRICT policy FROM private.net_ro_auto1_policy WHERE singleton;
+  IF NOT policy.enabled OR NOT policy.refill_enabled OR policy.valid_until<=now() THEN
+    RETURN result_base||jsonb_build_object('status','disabled');
+  END IF;
+  SELECT coalesce(max(scan_page)+1,0) INTO next_page
+    FROM private.net_ro_auto1_feed_pages WHERE dataset_release=p_release;
+  IF EXISTS(SELECT 1 FROM private.net_ro_auto1_feed_pages
+      WHERE dataset_release=p_release AND observed=0) THEN
+    RETURN result_base||jsonb_build_object('status','release_exhausted');
+  END IF;
+  IF next_page>=32 THEN RETURN result_base||jsonb_build_object('status','scan_limit'); END IF;
+  IF p_operation='stage' AND p_page IS DISTINCT FROM next_page THEN
+    RETURN result_base||jsonb_build_object('status','stale_page','page',next_page);
+  END IF;
+  -- Include leased and delayed retry candidates in backlog. No recycling
+  -- terminal or held evidence, no fake supply from already published domains.
+  SELECT count(*)::integer INTO backlog
+  FROM private.network_web_research_seeds s
+  LEFT JOIN private.net_ro_auto1_attempts a ON a.seed_id=s.id
+  LEFT JOIN private.net_ro1_domain_verification_evidence e ON e.seed_id=s.id
+  WHERE s.country_code='RO' AND s.source_kind IN ('overture_places','first_party_web')
+    AND s.publication_status='not_published' AND s.claim_status='unclaimed'
+    AND s.verification_status='web_sourced_unverified' AND s.source_url LIKE 'https://%'
+    AND (a.seed_id IS NULL OR a.status IN ('leased','retry'))
+    AND (e.seed_id IS NULL OR (e.verdict='source_unreachable' AND NOT e.published))
+    AND NOT EXISTS(SELECT 1 FROM public.network_netfast3_suppressed_domains x WHERE x.domain=s.canonical_domain)
+    AND NOT EXISTS(SELECT 1 FROM public.network_companies c WHERE c.archived_at IS NULL AND c.website_domain=s.canonical_domain)
+    AND NOT EXISTS(SELECT 1 FROM private.network_ro14c_publication_links l WHERE l.seed_id=s.id OR l.research_id=s.research_id);
+  IF backlog>=500 THEN RETURN result_base||jsonb_build_object('status','queue_sufficient','backlog',backlog); END IF;
+  SELECT greatest(0,5000-coalesce(sum(received),0)::integer) INTO daily_remaining
+    FROM private.net_ro_auto1_feed_pages WHERE completed_at>=day_start;
+  IF daily_remaining=0 THEN RETURN result_base||jsonb_build_object('status','daily_intake_cap'); END IF;
+  IF p_operation='plan' THEN
+    RETURN result_base||jsonb_build_object('status','ready','page',next_page,'backlog',backlog,'daily_remaining',daily_remaining);
+  END IF;
+  IF p_observed IS NULL OR p_observed NOT BETWEEN 0 AND 1280 OR p_items IS NULL OR jsonb_typeof(p_items)<>'array'
+  THEN RAISE EXCEPTION 'Invalid refill page payload'; END IF;
+  received:=jsonb_array_length(p_items);
+  IF received>p_observed THEN RAISE EXCEPTION 'Invalid refill page count'; END IF;
+  IF received>daily_remaining OR backlog+received>2000 THEN
+    RETURN result_base||jsonb_build_object('status','capacity_hold','page',next_page);
+  END IF;
+  IF (SELECT count(DISTINCT value->>'domain') FROM jsonb_array_elements(p_items))<>received
+     OR (SELECT count(DISTINCT value->>'gers_id') FROM jsonb_array_elements(p_items))<>received
+     OR EXISTS(
+       SELECT 1 FROM jsonb_to_recordset(p_items) x(
+         domain text,website text,category text,source_taxonomy text,source_dataset text,license text
+       ) WHERE x.domain IS NULL OR x.website IS DISTINCT FROM ('https://'||x.domain||'/')
+         OR x.license IS DISTINCT FROM 'CDLA-Permissive-2.0'
+         OR lower(coalesce(x.source_dataset,'')) NOT IN ('meta','microsoft','uberall','brightquery','krick','pinmeto','opentravel','birdeye','dac')
+         OR x.category IS NULL OR x.category IS DISTINCT FROM CASE x.source_taxonomy
+           WHEN 'iron_fabricator' THEN 'metal_fabricator'
+           WHEN 'steel_fabricator' THEN 'metal_fabricator'
+           WHEN 'welder' THEN 'welding_service'
+           WHEN 'laser_cutting_service' THEN 'metal_processing'
+           WHEN 'sheet_metal_contractor' THEN 'sheet_metal_fabricator'
+           WHEN 'turnery' THEN 'machine_shop'
+           WHEN 'industrial_equipment_manufacturer' THEN 'metalworking'
+           WHEN 'machinery_and_tool_manufacturer' THEN 'metalworking'
+           WHEN 'metal_fabricator' THEN 'metal_fabricator'
+           WHEN 'sheet_metal_fabricator' THEN 'sheet_metal_fabricator'
+           WHEN 'metal_supplier' THEN 'metal_supplier'
+           WHEN 'steel_mill' THEN 'steel_mill'
+           WHEN 'steel_supplier' THEN 'steel_supplier'
+           WHEN 'machine_shop' THEN 'machine_shop'
+           WHEN 'welding_service' THEN 'welding_service'
+           WHEN 'metal_processing' THEN 'metal_processing'
+           WHEN 'metalworking' THEN 'metalworking'
+           ELSE NULL END
+     ) THEN RAISE EXCEPTION 'Invalid refill provenance or duplicate items'; END IF;
+  FOR batch IN
+    SELECT jsonb_agg(value ORDER BY ord)
+    FROM jsonb_array_elements(p_items) WITH ORDINALITY AS x(value,ord)
+    WHERE NOT EXISTS(SELECT 1 FROM public.network_companies c WHERE c.archived_at IS NULL AND c.website_domain=x.value->>'domain')
+      AND NOT EXISTS(SELECT 1 FROM public.network_netfast3_suppressed_domains d WHERE d.domain=x.value->>'domain')
+    GROUP BY (ord-1)/100 ORDER BY (ord-1)/100
+  LOOP
+    response:=public.net_ro_overture1_stage(p_release,batch);
+    IF response->>'contract' IS DISTINCT FROM 'net-ro-overture1-v1'
+       OR response->>'release' IS DISTINCT FROM p_release
+       OR (response->>'received')::integer IS DISTINCT FROM jsonb_array_length(batch)
+       OR (response->>'published')::integer IS DISTINCT FROM 0
+       OR coalesce((response->>'new_leads')::integer,-1) NOT BETWEEN 0 AND jsonb_array_length(batch)
+       OR coalesce((response->>'new_private_seeds')::integer,-1) NOT BETWEEN 0 AND jsonb_array_length(batch)
+    THEN RAISE EXCEPTION 'Unexpected existing discovery stage contract'; END IF;
+    v_leads:=v_leads+(response->>'new_leads')::integer;
+    v_seeds:=v_seeds+(response->>'new_private_seeds')::integer;
+  END LOOP;
+  INSERT INTO private.net_ro_auto1_feed_pages(dataset_release,scan_page,observed,received,new_leads,new_seeds)
+    VALUES(p_release,next_page,p_observed,received,v_leads,v_seeds);
+  INSERT INTO private.net_ro_auto1_feed_provenance(dataset_release,canonical_domain,gers_id,source_taxonomy,scan_page)
+    SELECT p_release,l.canonical_domain,l.gers_id,x.source_taxonomy,next_page
+    FROM jsonb_to_recordset(p_items) x(domain text,gers_id uuid,category text,source_taxonomy text)
+    JOIN private.net_ro_overture_leads l ON l.dataset_release=p_release AND l.canonical_domain=x.domain
+      AND l.gers_id=x.gers_id AND l.place_category=x.category
+    ON CONFLICT DO NOTHING;
+  RETURN result_base||jsonb_build_object('status','staged','page',next_page,'observed',p_observed,
+    'received',received,'new_leads',v_leads,'new_private_seeds',v_seeds);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.net_ro_auto1_refill(text,text,integer,integer,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.net_ro_auto1_refill(text,text,integer,integer,jsonb) TO service_role;

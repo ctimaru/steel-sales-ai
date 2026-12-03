@@ -1,0 +1,132 @@
+name: SSS Maintenance Runner - DE staging
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/sss-maintenance-staging.yml"
+      - "scripts/maintenance/**"
+      - "scripts/staging-ready1-target-guard.py"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Plan is read-only. Apply is explicit, reviewed, staging-only."
+        required: true
+        default: plan
+        type: choice
+        options: [plan, apply]
+      approval:
+        description: "SSS_STAGING_PLAN or SSS_STAGING_APPLY_REVIEWED"
+        required: true
+        type: string
+      candidate_sha:
+        description: "Optional for PLAN; exact current reviewed #1672 SHA for APPLY"
+        required: false
+        type: string
+      manifest_sha256:
+        description: "Required only for APPLY: exact manifest from matching PLAN"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sss-maintenance-staging
+  cancel-in-progress: false
+
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: maint_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch only two pinned SQL files without hosted credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAINT_MODE: offline
+          MAINT_CANDIDATE_DIR: ${{ runner.temp }}/maint-candidate
+        run: python3 scripts/maintenance/net_de_maintenance_candidate.py
+      - name: Isolated catalog and rollback rehearsal
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: local_test_only
+          PGDATABASE: maint_test
+          MAINT_OFFLINE_SQL_TEST: "1"
+          MAINT_CANDIDATE_DIR: ${{ runner.temp }}/maint-candidate
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f scripts/maintenance/net_de_staging_catalog_fixture.sql
+          python3 -m unittest discover -s scripts/maintenance -p test_net_de_staging_runner.py -v
+
+  staging:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'ctimaru/steel-sales-ai'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: staging
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Offline guard tests before any database connection
+        run: python3 -m unittest discover -s scripts/maintenance -p test_net_de_staging_runner.py -v
+      - name: Validate explicit intent, candidate and apply gate
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAINT_MODE: ${{ inputs.mode }}
+          MAINT_APPROVAL: ${{ inputs.approval }}
+          MAINT_REQUESTED_SHA: ${{ inputs.candidate_sha }}
+          MAINT_CANDIDATE_DIR: ${{ runner.temp }}/maint-candidate
+        run: |
+          set -euo pipefail
+          case "$MAINT_MODE:$MAINT_APPROVAL" in
+            plan:SSS_STAGING_PLAN|apply:SSS_STAGING_APPLY_REVIEWED) ;;
+            *) echo "::error::Wrong mode-specific approval"; exit 1 ;;
+          esac
+          python3 scripts/maintenance/net_de_maintenance_candidate.py
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.118.0
+      - name: Run exact staging plan or approved application
+        env:
+          STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          MAINT_MODE: ${{ inputs.mode }}
+          MAINT_APPROVAL: ${{ inputs.approval }}
+          MAINT_CANDIDATE_SHA: ${{ steps.candidate.outputs.candidate_sha }}
+          MAINT_REVIEW_GATE: ${{ steps.candidate.outputs.review_gate }}
+          MAINT_APPROVED_MANIFEST: ${{ inputs.manifest_sha256 }}
+          MAINT_CANDIDATE_DIR: ${{ runner.temp }}/maint-candidate
+        run: |
+          set -euo pipefail
+          supabase --version
+          python3 scripts/maintenance/net_de_staging_runner.py

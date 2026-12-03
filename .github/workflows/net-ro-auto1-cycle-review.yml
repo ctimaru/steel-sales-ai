@@ -42,6 +42,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_ro_auto1_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119010500_net_ro1_auto2_private_evidence_register.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119011000_net_ro1_auto2_guarded_publisher.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119095500_net_ro_overture1_private_discovery.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119172000_net_ro_overture4_precision_industrial_only.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/net-ro-auto1-cycle-review.sql
           psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_ro_auto1_acceptance.sql
       - name: Install pinned Supabase CLI

@@ -199,6 +199,10 @@ select pg_temp.hp13_assert(
       and p.prosecdef
       and has_function_privilege('authenticated',p.oid,'EXECUTE')
       and not has_function_privilege('anon',p.oid,'EXECUTE')
+      -- NET-LAUNCH5E historical production facade; exact signature only.
+      -- Its ACL, delegation and runtime tenant denials are asserted below.
+      -- Any other overload still fails the original exposure audit.
+      and p.oid is distinct from to_regprocedure('public.netlaunch4b_browse_page(uuid,text,text,text,text,text,text,integer,integer)')::oid
       and p.proname not in (
         'p1_acknowledge_operational_alert',
         'p1_operational_alert_audit_read',
@@ -381,6 +385,30 @@ select pg_temp.hp13_assert(
       )
   ),
   'no unreviewed authenticated SECURITY DEFINER function may be exposed'
+);
+
+-- NET-LAUNCH5E: only the exact existing production facade is a candidate for
+-- explicit review. Never grant direct execution of the private implementation.
+select pg_temp.hp13_assert(
+  exists (
+    select 1 from pg_proc p
+    where p.oid=to_regprocedure('public.netlaunch4b_browse_page(uuid,text,text,text,text,text,text,integer,integer)')
+      and p.prosecdef and p.provolatile='s'
+      and p.proconfig @> array['search_path=""']
+      and has_function_privilege('authenticated',p.oid,'EXECUTE')
+      and not has_function_privilege('anon',p.oid,'EXECUTE')
+      and strpos(pg_get_functiondef(p.oid),'private.netlaunch4b_browse_page_impl(')>0
+  ) and exists (
+    select 1 from pg_proc p
+    where p.oid=to_regprocedure('private.netlaunch4b_browse_page_impl(uuid,text,text,text,text,text,text,integer,integer)')
+      and p.prosecdef and p.provolatile='s'
+      and p.proconfig @> array['search_path=""']
+      and not has_function_privilege('authenticated',p.oid,'EXECUTE')
+      and not has_function_privilege('anon',p.oid,'EXECUTE')
+      and strpos(pg_get_functiondef(p.oid),'private.netux11_require_active_company(p_organization_id)')>0
+      and strpos(pg_get_functiondef(p.oid),'private.pa1_3_require_network_access(p_organization_id)')>0
+  ),
+  'NET-LAUNCH5E exact facade and private implementation must retain guarded ACL and fixed search path'
 );
 
 -- NET-UX-MAP1 reviewed facade: explicit tenant guard remains in the private
@@ -594,6 +622,20 @@ select pg_temp.hp13_assert(
   'Applicant B must read its own registration recovery state'
 );
 
+-- NET-LAUNCH5E: B is linked to its own published company, but no PRO grant
+-- was seeded. Positive Free read and negative PRO read must use actual RPCs.
+select pg_temp.hp13_assert(
+  (public.netlaunch4b_browse_page(
+    '00000000-0000-0000-0000-0000000013f2'::uuid,'free','published','HP13 Network B'
+  )->'items'->0->>'id')='00000000-0000-0000-0000-0000000013d2',
+  'NET-LAUNCH5E active linked B must read its own Free browse'
+);
+select pg_temp.hp13_assert_raises(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
+    '00000000-0000-0000-0000-0000000013f2'::uuid,'pro','published'
+  )$netlaunch5e$,'Network entitlement required'
+);
+
 -- ---------------------------------------------------------------------------
 -- 4. Cross-tenant attempts: A must never access B
 -- ---------------------------------------------------------------------------
@@ -602,6 +644,23 @@ select set_config(
   'request.jwt.claim.sub',
   '00000000-0000-0000-0000-0000000013a1',
   true
+);
+
+-- Authenticated A cannot borrow B's active link or entitlement.
+select pg_temp.hp13_assert_raises(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
+    '00000000-0000-0000-0000-0000000013f2'::uuid,'free','published'
+  )$netlaunch5e$,'No active authorized company for Network Free'
+);
+select pg_temp.hp13_assert_raises(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
+    '00000000-0000-0000-0000-0000000013f2'::uuid,'pro','published'
+  )$netlaunch5e$,'active organization membership required'
+);
+select pg_temp.hp13_assert_raises(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
+    '00000000-0000-0000-0000-0000000013f1'::uuid,'free','published'
+  )$netlaunch5e$,'No active authorized company for Network Free'
 );
 
 select pg_temp.hp13_assert_raises(
@@ -813,6 +872,12 @@ select pg_temp.hp13_assert_raises(
 
 reset role;
 set local role anon;
+
+select pg_temp.hp13_assert_raises(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
+    '00000000-0000-0000-0000-0000000013f2'::uuid,'free','published'
+  )$netlaunch5e$,'permission denied'
+);
 
 select pg_temp.hp13_assert(
   not has_function_privilege('anon','public.dash_feed7_platform_insights(integer)','EXECUTE'),

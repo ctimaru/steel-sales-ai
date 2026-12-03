@@ -238,4 +238,73 @@ BEGIN
  THEN RAISE EXCEPTION 'crawl quota readback or evidence-only gate failed'; END IF;
 END $$;
 RESET ROLE;
+
+-- Refill acceptance: real existing stage and private durable checkpoint.
+DO $$
+BEGIN
+ IF has_function_privilege('anon','public.net_ro_auto1_refill(text,text,integer,integer,jsonb)','EXECUTE')
+    OR has_function_privilege('authenticated','public.net_ro_auto1_refill(text,text,integer,integer,jsonb)','EXECUTE')
+    OR NOT has_function_privilege('service_role','public.net_ro_auto1_refill(text,text,integer,integer,jsonb)','EXECUTE')
+    OR has_table_privilege('service_role','private.net_ro_auto1_policy','UPDATE')
+ THEN RAISE EXCEPTION 'refill ACL failed'; END IF;
+END $$;
+SET ROLE service_role;
+SET request.jwt.claim.role='service_role';
+DO $$
+BEGIN
+ IF public.net_ro_auto1_refill('plan','2026-11-18.0')->>'status'<>'disabled'
+ THEN RAISE EXCEPTION 'refill must be disabled until owner activation'; END IF;
+END $$;
+RESET ROLE;
+UPDATE private.net_ro_auto1_policy SET refill_enabled=true;
+SET ROLE service_role;
+DO $$
+DECLARE r jsonb; item jsonb; r2 jsonb;
+BEGIN
+ r:=public.net_ro_auto1_refill('plan','2026-11-18.0');
+ IF r->>'status'<>'ready' OR r->>'page'<>'0' THEN RAISE EXCEPTION 'first refill plan failed: %',r; END IF;
+ item:=jsonb_build_object('domain','refill-test.ro','website','https://refill-test.ro/',
+   'gers_id','00000000-0000-4000-8000-000000000101','label','REFILL TEST SRL',
+   'category','metal_fabricator','source_taxonomy','steel_fabricator','source_dataset','meta',
+   'license','CDLA-Permissive-2.0','country','RO','longitude',25,'latitude',46,'confidence',0.95);
+ BEGIN
+   PERFORM public.net_ro_auto1_refill('stage','2026-11-18.0',0,1,jsonb_build_array(item||'{"source_dataset":"foursquare"}'));
+   RAISE EXCEPTION 'unapproved source accepted';
+ EXCEPTION WHEN raise_exception THEN
+   IF SQLERRM<>'Invalid refill provenance or duplicate items' THEN RAISE; END IF;
+ END;
+ IF EXISTS(SELECT 1 FROM private.net_ro_auto1_feed_pages) THEN RAISE EXCEPTION 'failed page advanced cursor'; END IF;
+ r:=public.net_ro_auto1_refill('stage','2026-11-18.0',0,1,jsonb_build_array(item));
+ IF r->>'status'<>'staged' OR r->>'new_private_seeds'<>'1' OR r->>'published'<>'0'
+ THEN RAISE EXCEPTION 'refill failed: %',r; END IF;
+ IF NOT EXISTS(SELECT 1 FROM private.net_ro_auto1_feed_provenance
+    WHERE canonical_domain='refill-test.ro' AND source_taxonomy='steel_fabricator')
+    OR NOT EXISTS(SELECT 1 FROM private.network_web_research_seeds
+       WHERE canonical_domain='refill-test.ro' AND source_kind='overture_places' AND publication_status='not_published')
+ THEN RAISE EXCEPTION 'private provenance/seed readback failed'; END IF;
+ IF public.net_ro_auto1_refill('stage','2026-11-18.0',0,1,jsonb_build_array(item))->>'status'<>'stale_page'
+ THEN RAISE EXCEPTION 'page replay not rejected'; END IF;
+ r:=public.net_ro_auto1_refill('plan','2026-11-18.0');
+ IF r->>'page'<>'1' THEN RAISE EXCEPTION 'durable next window failed'; END IF;
+ r:=public.net_ro_auto1_refill('stage','2026-11-18.0',1,1,jsonb_build_array(item));
+ IF r->>'new_private_seeds'<>'0' OR r->>'published'<>'0' THEN RAISE EXCEPTION 'repeat seed not idempotent'; END IF;
+ r:=public.net_ro_auto1_refill('stage','2026-11-18.0',2,0,'[]');
+ IF r->>'status'<>'staged' OR public.net_ro_auto1_refill('plan','2026-11-18.0')->>'status'<>'release_exhausted'
+ THEN RAISE EXCEPTION 'release exhaustion failed'; END IF;
+ IF public.net_ro_auto1_refill('plan','2026-11-18.1')->>'page'<>'0'
+ THEN RAISE EXCEPTION 'new release did not reset page'; END IF;
+ IF EXISTS(SELECT 1 FROM public.network_companies WHERE website_domain='refill-test.ro')
+ THEN RAISE EXCEPTION 'discovery published a company'; END IF;
+END $$;
+RESET ROLE;
+INSERT INTO private.network_web_research_seeds(country_code,canonical_domain,display_name,proposed_role,source_url,research_id)
+SELECT 'RO','refill-backlog-'||g||'.test','Backlog '||g,'processor_service_provider',
+ 'https://refill-backlog-'||g||'.test/','refill-backlog-'||g FROM generate_series(1,500) g;
+SET ROLE service_role;
+DO $$
+BEGIN
+ IF public.net_ro_auto1_refill('plan','2026-11-18.1')->>'status'<>'queue_sufficient'
+ THEN RAISE EXCEPTION 'refill low water failed'; END IF;
+END $$;
+RESET ROLE;
 SELECT 'NET-RO-AUTO1 SQL acceptance passed' AS result;

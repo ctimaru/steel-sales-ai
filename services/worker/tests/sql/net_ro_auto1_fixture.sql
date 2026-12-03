@@ -41,3 +41,8 @@ CREATE TABLE private.network_ro14c_publication_links (
 GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA public,private TO service_role;
 -- Evidence register and publisher are loaded from their existing real migrations
 -- (20261119010500 and 20261119011000), not stubbed for this test.
+
+-- Disposable auth.role stub for the existing service-only Overture RPC.
+CREATE SCHEMA auth;
+CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_setting('request.jwt.claim.role',true) $$;
+GRANT USAGE ON SCHEMA auth TO service_role;
