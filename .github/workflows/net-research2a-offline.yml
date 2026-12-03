@@ -1,0 +1,96 @@
+name: NET-RESEARCH2.A - Isolated international acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "supabase/tools/net_research2a_*.sql"
+      - "supabase/migrations/*_net_research2a_international.sql"
+      - "supabase/tests/net_research2a_international.sql"
+      - "services/worker/app/net_research1_*.py"
+      - "services/worker/tests/test_net_research*.py"
+      - ".github/workflows/net-research2a-offline.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: net-research2a-offline-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: local_ci_only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.118.0
+      - name: Generate or verify exact CLI migration filename
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          matches=(supabase/migrations/*_net_research2a_international.sql)
+          if [ "${#matches[@]}" -eq 0 ]; then
+            supabase migration new net_research2a_international
+            matches=(supabase/migrations/*_net_research2a_international.sql)
+            [ "${#matches[@]}" -eq 1 ]
+            cp supabase/tools/net_research2a_international.sql "${matches[0]}"
+          elif [ "${#matches[@]}" -eq 1 ]; then
+            cmp supabase/tools/net_research2a_international.sql "${matches[0]}"
+          else
+            echo "Duplicate migration filenames" >&2
+            exit 1
+          fi
+          mkdir -p research2a-evidence
+          cp "${matches[0]}" research2a-evidence/
+          printf '%s\n' "${matches[0]}" | tee research2a-evidence/migration-path.txt
+          sha256sum "${matches[0]}" | tee research2a-evidence/migration-sha256.txt
+          printf '%s\n' "${GITHUB_SHA}" > research2a-evidence/ci-sha.txt
+      - name: Real PostgreSQL isolated acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          migration="$(cat research2a-evidence/migration-path.txt)"
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tools/net_research2a_test_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261126160000_net_research1_profiles.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261126180000_net_research1_auto_refresh.sql
+          psql -X -v ON_ERROR_STOP=1 -f "$migration"
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/net_research2a_international.sql | tee research2a-evidence/sql-acceptance.txt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/worker/pyproject.toml
+      - name: Worker regression without external calls
+        working-directory: services/worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          pip install -e '.[test]'
+          python -m pytest -q tests/test_net_research1_pipeline.py tests/test_net_research1_extract.py tests/test_net_research2a_international.py | tee ../../research2a-evidence/worker-acceptance.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: net-research2a-isolated-evidence
+          path: research2a-evidence/
+          retention-days: 14
