@@ -8,6 +8,8 @@ import { materialScenarioAvailability, negotiationViewKey, privateMaterialScenar
 
 import { privateServiceAnalysis, privateServiceScenario, selectedServiceNegotiationOffer, serviceNegotiationOffers, serviceNegotiationRows, serviceScenarioAvailability } from "@/lib/commercial-service-negotiation-view";
 import type { ServiceUnit } from "@/lib/industrial-service-quote";
+import { prepareMaterialNegotiationReview } from "@/lib/commercial-negotiation-review";
+import { CommercialNegotiationReviewDialog } from "@/components/commercial-negotiation-review-dialog";
 
 const serviceUnits:Record<ServiceUnit,string>={piece:"pezzo",lot:"lotto",hour:"ora",meter:"metro"};
 const objectives: readonly {id:NegotiationObjective;label:string}[]=[
@@ -125,10 +127,15 @@ export function CommercialNegotiationInsights({model}:{model:Model}) {
     </>}
   </section>;
 }
-export function CommercialNegotiationScenario({model}:{model:Model}) {
+export function CommercialNegotiationScenario({model,reviewDisabled=false}:{model:Model;reviewDisabled?:boolean}) {
   const {offer,state,scenario,serviceScenario,serviceRows,view}=model;
   const serviceMode=state.scope==="service",activeScenario=serviceMode?serviceScenario:scenario;
   const heading=useRef<HTMLHeadingElement>(null);
+  const review=!serviceMode&&state.expanded&&scenario?.status==="hypothetical"&&scenario.source
+    ?prepareMaterialNegotiationReview(view,scenario.source.supplierId,{evaluatedAt:view.evaluatedAt,reference:scenario.source,targets:model.targets}):null;
+  const signature=review?.status==="prepared"?JSON.stringify([state.key,review,scenario?.lines,offer?.validityUntil,view.materialLines]):null;
+  const [openedReview,setOpenedReview]=useState<string|null>(null);
+  useEffect(()=>{if(openedReview!==null&&(openedReview!==signature||reviewDisabled))setOpenedReview(null);},[openedReview,signature,reviewDisabled]);
   useEffect(()=>{if(state.expanded)heading.current?.focus();},[state.expanded]);
   function cancel(){model.close();document.getElementById("negotiation-open-scenario")?.focus();}
   return <section id="rfqc1-negotiation-scenario" tabIndex={-1} aria-labelledby="negotiation-scenario-heading" data-testid="commercial-negotiation-scenario" className="min-w-0 scroll-mt-20 rounded-lg border border-[#d5e4d9] bg-[#f7faf8] p-3">
@@ -137,6 +144,17 @@ export function CommercialNegotiationScenario({model}:{model:Model}) {
     {offer&&<p className="mt-2 break-words [overflow-wrap:anywhere] text-xs font-semibold text-[#405e4b]">{offerLabel(offer)} · Rev. {offer.revisionNo}</p>}
     {!state.expanded?<p className="mt-2 text-xs leading-5 text-[#405e4b]">{serviceMode?"Imposta una tariffa per operazione dal copilota. Quantità e unità restano quelle quotate.":"Imposta un target per articolo dal copilota. Le righe senza target mantengono il prezzo originale."}</p>:offer&&<>
       <div className="mt-2 rounded-lg border border-[#dce6df] bg-white p-2.5"><p className="text-xs text-[#51685a]">Offerta netta attuale</p><p className="mt-1 break-words text-lg font-bold tabular-nums text-[#173f35]">{money(offer.fullTotalCents)}</p></div>
+      <div aria-live="polite" className="mt-2">
+        {activeScenario?.status==="hypothetical"?<div className="rounded-lg border border-[#c7dbce] bg-[#e8f3eb] p-3" data-testid="negotiation-scenario-result">
+          <p className="text-xs font-semibold text-[#315844]">Totale netto ipotetico</p>
+          <p className="mt-1 break-words text-xl font-bold tabular-nums text-[#173f35]" data-testid="negotiation-proposed-total">{money(activeScenario.proposedCents)}</p>
+          <p className="mt-1 break-words text-xs font-semibold text-[#243e32]">{activeScenario.reductionCents!==null&&activeScenario.reductionCents<0?"Aumento ipotetico":"Riduzione richiesta"}: {money(activeScenario.reductionCents===null?null:Math.abs(activeScenario.reductionCents))} {percent(activeScenario.reductionBasisPoints)}</p>
+        </div>:<p className="text-xs leading-5 text-[#51685a]" data-testid="negotiation-scenario-feedback">{activeScenario?(serviceMode&&activeScenario.reason==="invalid_target"?"Inserisci una tariffa non negativa, senza separatori delle migliaia e con massimo quattro decimali.":failure(activeScenario.reason)):"Inserisci almeno un target esplicito."}</p>}
+      </div>
+      {!serviceMode&&review?.status==="prepared"&&signature&&<div className="mt-2">
+        <button type="button" disabled={reviewDisabled} className={button+" w-full border-[#21634e] bg-[#21634e] text-white"} onClick={()=>setOpenedReview(signature)}>Rivedi controproposta</button>
+        {reviewDisabled&&<p className="mt-1 text-xs text-[#51685a]">Il profilo o lo stato della richiesta non consente la conferma.</p>}
+      </div>}
       {serviceMode?<div className="mt-2 space-y-2" data-testid="negotiation-service-targets">{serviceRows.map((row,i)=>{
         const label=view.serviceLines.find(l=>l.id===row.lineId);
         const result=serviceScenario?.status==="hypothetical"?serviceScenario.lines.find(line=>line.lineId===row.lineId):null;
@@ -162,14 +180,9 @@ export function CommercialNegotiationScenario({model}:{model:Model}) {
           {result&&<p className="mt-1 break-words text-xs leading-5 text-[#405e4b]">{rate(result.normalizedEurT)} €/t · {rate(result.normalizedEurM)} €/m<br/><strong className="tabular-nums">{money(result.proposedCents)}</strong></p>}
         </div>;
       })}</div>}
-      <div aria-live="polite" className="mt-2">
-        {activeScenario?.status==="hypothetical"?<div className="rounded-lg border border-[#c7dbce] bg-[#e8f3eb] p-3" data-testid="negotiation-scenario-result">
-          <p className="text-xs font-semibold text-[#315844]">Totale netto ipotetico</p>
-          <p className="mt-1 break-words text-xl font-bold tabular-nums text-[#173f35]" data-testid="negotiation-proposed-total">{money(activeScenario.proposedCents)}</p>
-          <p className="mt-1 break-words text-xs font-semibold text-[#243e32]">{activeScenario.reductionCents!==null&&activeScenario.reductionCents<0?"Aumento ipotetico":"Riduzione richiesta"}: {money(activeScenario.reductionCents===null?null:Math.abs(activeScenario.reductionCents))} {percent(activeScenario.reductionBasisPoints)}</p>
-        </div>:<p className="text-xs leading-5 text-[#51685a]" data-testid="negotiation-scenario-feedback">{activeScenario?(serviceMode&&activeScenario.reason==="invalid_target"?"Inserisci una tariffa non negativa, senza separatori delle migliaia e con massimo quattro decimali.":failure(activeScenario.reason)):"Inserisci almeno un target esplicito."}</p>}
-      </div>
       <p className="mt-2 text-xs leading-5 text-[#405e4b]">IVA, trasporto e altri oneri esclusi. Consegna e accettazione non confermate. L'invio assistito non è abilitato.</p>
+      {!reviewDisabled&&openedReview!==null&&openedReview===signature&&review?.status==="prepared"&&scenario?.status==="hypothetical"&&
+        <CommercialNegotiationReviewDialog key={openedReview} review={review} lines={view.materialLines} scenarioLines={scenario.lines} validUntil={offer.validityUntil} onDismiss={()=>setOpenedReview(null)}/>}
     </>}
   </section>;
 }
