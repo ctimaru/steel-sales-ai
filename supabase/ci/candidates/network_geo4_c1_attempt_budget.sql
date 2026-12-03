@@ -85,6 +85,12 @@ BEGIN
  IF p_max IS NULL OR p_max NOT BETWEEN 1 AND 20 THEN
    RAISE EXCEPTION 'GEO3B accepts 1 to 20 sites per run' USING ERRCODE='22023';
  END IF;
+ -- The ledger read must observe committed charges after the advisory lock.
+ -- PostgREST uses READ COMMITTED; reject stale-snapshot transactions rather
+ -- than allow a caller to exhaust the daily cap against an older snapshot.
+ IF current_setting('transaction_isolation') <> 'read committed' THEN
+   RAISE EXCEPTION 'GEO4 claim requires read committed isolation' USING ERRCODE='25001';
+ END IF;
  -- Explicit owner policy, kill switch and serialized daily crawl ceiling.
  PERFORM pg_catalog.pg_advisory_xact_lock(810021,20267);
  SELECT * INTO v_policy FROM private.net_geo3b_backfill_policy
