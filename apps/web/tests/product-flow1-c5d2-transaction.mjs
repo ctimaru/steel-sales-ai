@@ -278,13 +278,6 @@ try{
   expect("delivery-intent-changed","begin; select c5d2_ci.reserve_with_intent("+opLit+","+json({...prepared.intent,payloadHash:"0".repeat(64)})+"); commit;","22023","C5D2B3_INTENT_MISMATCH");
   const existing=read(rq);assert.deepEqual(existing,{status:"reserved_local",newReservation:false,notificationAllowed:false});
   assert.equal(reservedState().leaseNull,false);
-  sql("update c5d2_ci.delivery_reservations set lease_until=clock_timestamp()-interval '1 second' where operation_id="+opLit+";");
-  const uncertain=read(rq);assert.deepEqual(uncertain,{status:"uncertain",newReservation:false,notificationAllowed:false});
-  assert.deepEqual(read(rq),uncertain,"No blind retry after an ambiguous reservation");
-  const finalLedger=read("select jsonb_build_object('status',status,'providerNull',provider_message_id is null) from public.buyer_rfq_dispatch_messages where id="+literal(startState.ledgerId)+"::uuid;");
-  assert.deepEqual(finalLedger,{status:"queued",providerNull:true});
-  assert.deepEqual(bcounts(),bbase.map(n=>n+1));assert.deepEqual(capture(),providerBefore);
-  console.log("C5D2B2 LOCAL DELIVERY RESERVATION PASS",JSON.stringify({recipientBound:true,attemptBound:true,suppressionDenied:true,awardDenied:true,roleDenied:true,legacyFenced:true,concurrentReservation:true,rollback:true,expiredUncertain:true,providerCalls:0,deliveryEnabled:false}));
   stage="d2b3-provider-recovery";
   // A separate loopback-only fake provider accepts the exact bytes once and
   // deliberately drops the response. It never uses the real Resend endpoint
@@ -307,10 +300,18 @@ try{
   await new Promise((resolve,reject)=>{mock.once("error",reject);mock.listen(0,"127.0.0.1",resolve);});
   try{
    const addr=mock.address();assert.ok(addr&&typeof addr==="object"&&addr.address==="127.0.0.1");
+   assert.equal(sql("select (status=\'reserved_local\' and lease_until>clock_timestamp()) from c5d2_ci.delivery_reservations where operation_id="+opLit+";"),"t","POST only under fresh local lease");
    await assert.rejects(fetch("http://127.0.0.1:"+addr.port+"/emails",{method:"POST",redirect:"error",signal:AbortSignal.timeout(3000),
      headers:{"content-type":"application/json","idempotency-key":prepared.idempotencyKey},body:prepared.requestBody}));
    assert.equal(acceptedRequests,1);
   }finally{mock.closeAllConnections();await new Promise(resolve=>mock.close(resolve));}
+  sql("update c5d2_ci.delivery_reservations set lease_until=clock_timestamp()-interval '1 second' where operation_id="+opLit+";");
+  const uncertain=read(rq);assert.deepEqual(uncertain,{status:"uncertain",newReservation:false,notificationAllowed:false});
+  assert.deepEqual(read(rq),uncertain,"No blind retry after an ambiguous reservation");
+  const finalLedger=read("select jsonb_build_object('status',status,'providerNull',provider_message_id is null) from public.buyer_rfq_dispatch_messages where id="+literal(startState.ledgerId)+"::uuid;");
+  assert.deepEqual(finalLedger,{status:"queued",providerNull:true});
+  assert.deepEqual(bcounts(),bbase.map(n=>n+1));assert.deepEqual(capture(),providerBefore);
+  console.log("C5D2B2 LOCAL DELIVERY RESERVATION PASS",JSON.stringify({recipientBound:true,attemptBound:true,suppressionDenied:true,awardDenied:true,roleDenied:true,legacyFenced:true,concurrentReservation:true,rollback:true,expiredUncertain:true,providerCalls:0,deliveryEnabled:false}));
   assert.equal(deliveryReadback(null,[]).status,"uncertain");
   assert.deepEqual(read(rq),uncertain,"No repeat provider POST after lost response");
   // Synthetic signed callback. The real Resend/Svix webhook route is NOT
