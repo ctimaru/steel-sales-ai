@@ -13,13 +13,12 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('geo4-stage-offline-{0}', github.event.pull_request.number) || 'sss-maintenance-staging' }}
-  cancel-in-progress: false
-
 jobs:
   offline:
     if: github.event_name == 'pull_request'
+    concurrency:
+      group: geo4-stage-offline-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     services:
@@ -59,6 +58,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: staging
+    # Share the existing staging maintenance queue only for a matching
+    # authorized command, not unrelated issue comments or PR review events.
+    concurrency:
+      group: sss-maintenance-staging
+      cancel-in-progress: false
     permissions:
       contents: read
       actions: read
