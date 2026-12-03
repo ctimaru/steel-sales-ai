@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from net_de_staging_runner import FILES, require
+from net_de_staging_runner import FILES, require, hosted_intent
 
 REPO = "ctimaru/steel-sales-ai"
 PR = 1672
@@ -150,9 +150,7 @@ def main():
         fetch_files(OFFLINE_SHA,output)
         print("OFFLINE_PINNED_FILES=PASS")
         return
-    require(mode in {"plan","apply"} and os.environ.get("GITHUB_REF")=="refs/heads/main"
-            and os.environ.get("GITHUB_EVENT_NAME")=="workflow_dispatch",
-            "Hosted candidate selection requires main manual dispatch")
+    hosted_intent(mode, os.environ.get("MAINT_APPROVAL",""))
     pr = api("repos/"+REPO+"/pulls/"+str(PR))
     sha = verify_pr(pr)
     require(not requested or requested==sha,"Requested candidate no longer current")

@@ -45,14 +45,17 @@ def require(ok, message):
 
 
 SYSTEM_CA = Path("/etc/ssl/certs/ca-certificates.crt")
+BUNDLED_CA = HERE / "supabase-hosted-ca.pem"
 
 
 def configured_ca(directory, pem):
-    """Use only the operator-provided Supabase CA or the system trust store.
-    Never retrieve a certificate from the unauthenticated database endpoint.
+    """Use the operator CA or the checked-in official hosted Supabase roots.
+
+    No endpoint trust-on-first-use, dynamic download or verification downgrade.
+    A nonempty invalid operator override fails closed.
     """
     if not pem:
-        return SYSTEM_CA
+        pem = BUNDLED_CA.read_text(encoding="ascii")
     normalized = pem.strip().replace("\r\n","\n") + "\n"
     block = r"-----BEGIN CERTIFICATE-----\n(?:[A-Za-z0-9+/=]+\n)+-----END CERTIFICATE-----\n"
     require(len(normalized)<=65536 and re.fullmatch("(?:"+block+r"\n*)+",normalized),
@@ -364,27 +367,40 @@ def workspace_plan(url, env, history, files, pending, workspace):
     return cli_env
 
 
+def hosted_intent(mode, approval):
+    """Manual APPLY is unchanged. Protected-main push is PLAN only."""
+    require(os.environ.get("GITHUB_REF") == "refs/heads/main"
+            and os.environ.get("GITHUB_REPOSITORY") == "ctimaru/steel-sales-ai",
+            "Hosted runner must use trusted main")
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    if event == "workflow_dispatch":
+        require((mode, approval) in {("plan","SSS_STAGING_PLAN"),
+                                     ("apply","SSS_STAGING_APPLY_REVIEWED")},
+                "Mode-specific approval required")
+        return
+    require(event == "push" and os.environ.get("GITHUB_REF_PROTECTED") == "true"
+            and mode == "plan" and approval == "SSS_STAGING_PLAN_ON_PROTECTED_MAIN"
+            and not os.environ.get("MAINT_APPROVED_MANIFEST")
+            and not os.environ.get("MAINT_REQUESTED_SHA"),
+            "Automatic execution is restricted to read-only PLAN on protected main")
+
+
 def main(ca_directory):
     mode = os.environ.get("MAINT_MODE", "")
     approval = os.environ.get("MAINT_APPROVAL", "")
     sha = os.environ.get("MAINT_CANDIDATE_SHA", "")
-    require((mode, approval) in {("plan","SSS_STAGING_PLAN"),
-                                 ("apply","SSS_STAGING_APPLY_REVIEWED")},
-            "Mode-specific approval required")
-    require(os.environ.get("GITHUB_REF") == "refs/heads/main"
-            and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-            and os.environ.get("GITHUB_REPOSITORY") == "ctimaru/steel-sales-ai",
-            "Hosted runner must use trusted main and manual dispatch")
+    hosted_intent(mode, approval)
     files = candidate_files(Path(os.environ["MAINT_CANDIDATE_DIR"]))
     tooling_sha, cli_version = trusted_tooling()
-    ca=configured_ca(ca_directory,os.environ.get("STAGING_READY1_DB_CA_PEM",""))
+    operator_ca=os.environ.get("STAGING_READY1_DB_CA_PEM","")
+    ca=configured_ca(ca_directory,operator_ca)
     digest = manifest(files, sha, tooling_sha, cli_version, hashlib.sha256(ca.read_bytes()).hexdigest())
     if mode == "apply":
         require(os.environ.get("MAINT_APPROVED_MANIFEST") == digest
                 and os.environ.get("MAINT_REVIEW_GATE") == "passed",
                 "Apply requires exact reviewed candidate and approved plan hash")
     url, env = connection(os.environ.get("STAGING_READY1_DB_URL", ""),ca)
-    print("STAGING_CA_SOURCE="+("configured" if ca!=SYSTEM_CA else "system"),flush=True)
+    print("STAGING_CA_SOURCE="+("configured" if operator_ca else "supabase-bundled"),flush=True)
     require(read_json(env, "SELECT to_jsonb(current_database()='postgres' AND session_user='postgres' "
                       "AND NOT pg_is_in_recovery());", label="Staging identity/TLS connection") is True,
             "Unexpected staging database role/identity")
