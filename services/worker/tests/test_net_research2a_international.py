@@ -75,6 +75,16 @@ class InternationalTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request, {"p_company_id": "it", "p_outcome": "researched",
                                    "p_profile": {}, "p_publish": True})
 
+    async def test_canonical_https_port_preserved_in_sources(self):
+        company = dict(COMPANY, website_url="https://metal.example:443/")
+        reader = SimpleNamespace(model="synthetic", read=AsyncMock(return_value={
+            "summary": SUMMARY, "products": ["structuri metalice"]}))
+        home = SimpleNamespace(url=company["website_url"], text=TEXT, links=[])
+        with patch("app.net_research1_pipeline._fetch_page", new=AsyncMock(return_value=home)):
+            outcome, profile = await research_company(None, reader, company)
+        self.assertEqual(outcome, "researched")
+        self.assertEqual(profile["source_urls"], ["https://metal.example:443/"])
+
     async def test_synthetic_foreign_pipeline_no_real_calls(self):
         reader = SimpleNamespace(model="synthetic", read=AsyncMock(return_value={
             "summary": SUMMARY, "products": ["structuri metalice"], "certifications": ["ISO 9001"]}))
