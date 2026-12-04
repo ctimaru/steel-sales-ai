@@ -76,8 +76,9 @@ BEGIN
  IF NOT private.net_eu_engine1_ai_reconcile(rid,'gen-first',repeat('c',64),0.00123456789,repeat('e',64))
  OR NOT private.net_eu_engine1_ai_reconcile(rid,'gen-first',repeat('c',64),0.00123456789,repeat('e',64))
  OR private.net_eu_engine1_ai_reconcile(rid,'gen-first',repeat('c',64),0.002,repeat('e',64))
- OR (SELECT charged_microusd FROM private.net_eu_engine1_ai_reservations WHERE id=rid)<>1235
  THEN RAISE EXCEPTION 'actual charge and exact replay'; END IF;
+ IF (SELECT charged_microusd FROM private.net_eu_engine1_ai_reservations WHERE id=rid) IS DISTINCT FROM 1235::bigint
+ THEN RAISE EXCEPTION 'rounded charge readback'; END IF;
  IF pg_temp.reserve(req,repeat('1',64),repeat('2',64)) IS NOT NULL
  OR pg_temp.reserve(gen_random_uuid(),repeat('1',64),repeat('b',64)) IS NOT NULL THEN RAISE EXCEPTION 'timestamp-independent duplicate allowed'; END IF;
 
@@ -94,11 +95,13 @@ BEGIN
  tok:=private.net_eu_engine1_ai_claim(rid,repeat('5',64),repeat('c',64));
  IF NOT private.net_eu_engine1_ai_pause(1) OR private.net_eu_engine1_ai_pause(1) THEN RAISE EXCEPTION 'pause CAS'; END IF;
  IF private.net_eu_engine1_ai_record(rid,repeat('5',64),tok,'response_received','gen-paused',800,100,true)
- OR NOT EXISTS(SELECT 1 FROM private.net_eu_engine1_ai_reservations WHERE id=rid AND state='response_received' AND NOT accepted)
- THEN RAISE EXCEPTION 'late paused result'; END IF;
+ THEN RAISE EXCEPTION 'late paused result accepted'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM private.net_eu_engine1_ai_reservations WHERE id=rid AND state='response_received' AND NOT accepted)
+ THEN RAISE EXCEPTION 'late paused receipt not retained'; END IF;
  IF pg_temp.authorize(2) THEN RAISE EXCEPTION 'unresolved bypass by new pilot'; END IF;
- IF NOT private.net_eu_engine1_ai_reconcile(rid,'gen-paused',repeat('c',64),0.002,repeat('7',64)) OR NOT pg_temp.authorize(2)
- THEN RAISE EXCEPTION 'new authorization after reconciliation'; END IF;
+ IF NOT private.net_eu_engine1_ai_reconcile(rid,'gen-paused',repeat('c',64),0.002,repeat('7',64))
+ THEN RAISE EXCEPTION 'paused receipt reconciliation'; END IF;
+ IF NOT pg_temp.authorize(2) THEN RAISE EXCEPTION 'new authorization after reconciliation'; END IF;
 
  -- Expired reservation fixtures preserve timestamp constraints. Recovery
  -- before claim is safe; after claim it must keep the entire reserve held.
@@ -108,7 +111,8 @@ BEGIN
  p:=pg_temp.reserve(gen_random_uuid(),repeat('a',64),repeat('0',64));rid:=(p->>'id')::uuid;
  tok:=private.net_eu_engine1_ai_claim(rid,repeat('a',64),repeat('c',64));
  UPDATE private.net_eu_engine1_ai_reservations SET reserved_at=clock_timestamp()-interval '2 minutes',expires_at=clock_timestamp()-interval '1 minute 5 seconds' WHERE id=rid;
- IF private.net_eu_engine1_ai_recover()<>'uncertain' OR NOT EXISTS(SELECT 1 FROM private.net_eu_engine1_ai_reservations WHERE id=rid AND state='uncertain')
+ IF private.net_eu_engine1_ai_recover()<>'uncertain' THEN RAISE EXCEPTION 'crashed claim recovery'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM private.net_eu_engine1_ai_reservations WHERE id=rid AND state='uncertain')
  OR private.net_eu_engine1_ai_record(rid,repeat('a',64),tok,'not_sent',NULL,NULL,NULL,false) THEN RAISE EXCEPTION 'crashed claim refunded'; END IF;
  IF NOT private.net_eu_engine1_ai_reconcile(rid,'gen-recovered',repeat('c',64),0.001,repeat('e',64)) THEN RAISE EXCEPTION 'recovered actual cost'; END IF;
  IF pg_temp.reserve(gen_random_uuid(),repeat('e',64),repeat('f',64)) IS NOT NULL THEN RAISE EXCEPTION 'daily cap reset by new trial'; END IF;
@@ -154,9 +158,11 @@ BEGIN
  p:=pg_temp.reserve(gen_random_uuid(),repeat('a',64),repeat('b',64));rid:=(p->>'id')::uuid;
  tok:=private.net_eu_engine1_ai_claim(rid,repeat('a',64),repeat('c',64));
  IF NOT private.net_eu_engine1_ai_record(rid,repeat('a',64),tok,'response_received','gen-overrun',800,100,false)
- OR NOT private.net_eu_engine1_ai_reconcile(rid,'gen-overrun',repeat('c',64),0.030001,repeat('e',64))
- OR NOT EXISTS(SELECT 1 FROM private.net_eu_engine1_ai_policy WHERE overrun AND NOT enabled)
- OR (SELECT charged_microusd FROM private.net_eu_engine1_ai_reservations WHERE id=rid)<>30001
+ THEN RAISE EXCEPTION 'overrun response missing'; END IF;
+ IF NOT private.net_eu_engine1_ai_reconcile(rid,'gen-overrun',repeat('c',64),0.030001,repeat('e',64))
+ THEN RAISE EXCEPTION 'overrun reconciliation missing'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM private.net_eu_engine1_ai_policy WHERE overrun AND NOT enabled)
+ OR (SELECT charged_microusd FROM private.net_eu_engine1_ai_reservations WHERE id=rid) IS DISTINCT FROM 30001::bigint
  OR pg_temp.authorize(4) OR pg_temp.reserve(gen_random_uuid(),repeat('3',64),repeat('4',64)) IS NOT NULL
  THEN RAISE EXCEPTION 'overrun not recorded and latched'; END IF;
  RAISE NOTICE 'EU_G2B_SQL_OVERRUN_PASS: record actual above reserve, disable and latch';
