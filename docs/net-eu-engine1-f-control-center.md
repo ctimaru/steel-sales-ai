@@ -37,7 +37,7 @@ catalog absence/conflict, strict frontend parser, actual view rendered with
 isolated SQL data at 1440/390/320 and unavailable state. This is not a hosted
 authenticated browser acceptance or a production performance benchmark.
 
-## F2 — Controlled operations (next implementation)
+## F2 — Controlled operations (implemented candidate)
 
 - Reuse the same owner guard in server action AND inside a narrow database
   command boundary. No service credentials in web code. Separate read and
@@ -59,6 +59,35 @@ authenticated browser acceptance or a production performance benchmark.
   succeed; lower cap cannot raise effective allocation; weight change cannot
   override market/global policy; concurrency tests, rollback, accessible
   confirmation and refresh. Reenable requires independently verified runtime.
+
+### Implemented contract and operating limits
+
+F2 exposes only `net_eu_engine1_owner_operations()` and
+`net_eu_engine1_owner_operation(jsonb)` through the authenticated invoker
+wrappers. The private command checks current owner and locks the active
+authority row after acquiring the established scheduler and native locks.
+Application audit is append-only; the history projection is capped at 12
+receipts and contains no actor UUID, raw sources, or policy internals.
+The database records actor UUID for maintenance audit.
+
+The expected-state SHA256 digest covers configuration and revisions, including
+E3 runtime fields and national expiry. It is not authentication. A confirmation
+expires after five minutes, and exact replay of an already committed UUID
+returns the original result without another change. Unknown outcome in the
+browser requires checking the ledger before creating a new request.
+A pause stops future **periodic** dispatch only; separately authorized E2
+maintenance and independent native workers are not disabled. Lower cap changes
+only E3 automatic cycle capacity; E2/global/native limits still apply.
+Relative weight changes require current attestation and all applicable
+authorization gates, invalidate outstanding E2 plans, and never raise a quota.
+No cap increase, resume, authorization renewal, new country, schedule,
+publication or native worker control from the page.
+
+GET previews perform no mutation. POST requires a current expected-state token,
+explicit checkbox, selected reason and a fresh owner session. F1 telemetry and
+F2 policy reads remain independent. Missing F2 backend hides all command
+controls; if only F1 telemetry fails, a verified F2 pause remains possible.
+All commands still require real hosted acceptance before release.
 
 ## F3 — Operational coverage and health
 
