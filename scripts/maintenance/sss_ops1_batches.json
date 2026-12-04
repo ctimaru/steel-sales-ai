@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "batches": {
+    "commercial-1676": {
+      "pr": 1676,
+      "branch": "feat/agents1-c4-commercial-comparison",
+      "accepted_sha": "a538b49bd19f979e8c92e2c0d175389653dd45ab",
+      "migrations": [
+        {
+          "name": "20261202124930_agents1_c3b2_service_persistence.sql",
+          "blob": "30d152dc2c2039d589d17df442a6e9e1c10d184f"
+        },
+        {
+          "name": "20261202130838_agents1_c3b3_service_workspace.sql",
+          "blob": "d2cec801d77c6152fe5852e83a583cd18afd129c"
+        },
+        {
+          "name": "20261204100919_rfqh6_assisted_delivery.sql",
+          "blob": "31023c14bafa72fd67287d3ff7d7d81aa0749197"
+        }
+      ],
+      "gates": [
+        [
+          388781003,
+          "UI-SYSTEM2 Action Contrast Guard",
+          ".github/workflows/ui-system2-action-contrast.yml",
+          "c632c7afe433a9c5c1f27707d97a5a75ca19a0a5"
+        ],
+        [
+          358887567,
+          "P0 Required Gate",
+          ".github/workflows/p0-required-gate.yml",
+          "7ed61385dce2e63be3ce8ba47a4687d837191cc3"
+        ],
+        [
+          396102467,
+          "FLOW1 Search to Supplier Response Acceptance",
+          ".github/workflows/product-flow1-e2e.yml",
+          "93a89465ae10cf65d67a87bee08b3870a829af4c"
+        ],
+        [
+          379598113,
+          "PERF2.1 Mobile UX & Payload Acceptance",
+          ".github/workflows/perf2-1-mobile-acceptance.yml",
+          "eec6409807a1ad8046bd4c2a630321c218594d8a"
+        ],
+        [
+          379501427,
+          "DEMOTEST2.3 Chrome Real Multi-Account Acceptance",
+          ".github/workflows/demotest2-3-chrome-auth.yml",
+          "68990a9312bf66da5cfa2f4fa92d8edc2150afe4"
+        ],
+        [
+          431857632,
+          "COMPANY-UX2 Chrome Responsive Acceptance",
+          ".github/workflows/company-ux2-responsive.yml",
+          "54a81ae0f298155fe676efc4775860783f69c6e7"
+        ]
+      ]
+    }
+  }
+}
