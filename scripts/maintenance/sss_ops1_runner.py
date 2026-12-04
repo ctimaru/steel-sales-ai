@@ -24,6 +24,7 @@ from net_de_staging_runner import (
     read_json, require, run, trusted_tooling, connection as staging_connection,
 )
 from net_geo4_staging_runner import pinned_file
+import net_eu_engine1_c1_stage as eu_c1
 
 REPO = "ctimaru/steel-sales-ai"
 OWNER, OWNER_ID = "ctimaru", 22219219
@@ -36,6 +37,12 @@ SHA = r"[a-f0-9]{40}"
 DIGEST = r"[a-f0-9]{64}"
 RUNID = r"[1-9][0-9]{0,15}"
 VERSIONS = ("20261202124930", "20261202130838", "20261204100919")
+NETWORK_C1 = "network-c1-1690"
+
+
+def versions_for(batch):
+    require(batch in ("commercial-1676", NETWORK_C1), "No catalog adapter for this batch")
+    return (eu_c1.VERSION,) if batch == NETWORK_C1 else VERSIONS
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
@@ -50,6 +57,8 @@ def parse_command(body):
     action, target, batch, sha = p[:4]
     require(target in TARGETS and batch in REGISTRY["batches"] and re.fullmatch(SHA, sha),
             "Unknown target or unregistered batch")
+    require(target in REGISTRY["batches"][batch].get("targets", tuple(TARGETS)),
+            "Batch not authorized for this target")
     # The registry is executable approval scope, not a mutable PR comment.
     require(REGISTRY["batches"][batch]["accepted_sha"] == sha, "Release SHA not registered")
     apply = action == "SSS_OPS1_APPLY"
@@ -80,7 +89,8 @@ def owner_event(env=None, event=None, now=None):
     require(event["action"] == "created" and repo["full_name"] == REPO
             and owner(repo["owner"]) and owner(event["sender"]) and owner(c["user"])
             and c["author_association"] == "OWNER" and c["created_at"] == c["updated_at"]
-            and type(c["id"]) is int and c["id"] > 0 and issue["state"] == "open"
+            and type(c["id"]) is int and c["id"] > 0
+            and issue["state"] == ("closed" if cmd["batch"] == NETWORK_C1 else "open")
             and bool(issue.get("pull_request"))
             and issue["number"] == REGISTRY["batches"][cmd["batch"]]["pr"],
             "Unexpected or edited owner command")
@@ -115,14 +125,24 @@ def verify_runs(runs, batch):
 
 def candidate(cmd):
     batch = REGISTRY["batches"][cmd["batch"]]
-    require(cmd["batch"] == "commercial-1676", "No catalog adapter for this batch")
-    require(os.environ.get("GITHUB_SHA") == api(f"repos/{REPO}/git/ref/heads/main")["object"]["sha"],
-            "Protected main changed: obtain a fresh PLAN")
+    versions_for(cmd["batch"])
+    require(cmd["target"] in batch.get("targets", tuple(TARGETS)), "Batch target not authorized")
+    main_sha = api(f"repos/{REPO}/git/ref/heads/main")["object"]["sha"]
+    require(os.environ.get("GITHUB_SHA") == main_sha, "Protected main changed: obtain a fresh PLAN")
     p = api(f"repos/{REPO}/pulls/{batch['pr']}")
-    require(p["state"] == "open" and not p["draft"] and not p["merged"]
-            and p["base"]["ref"] == "main" and p["base"]["repo"]["full_name"] == REPO
+    require(not p["draft"] and p["base"]["ref"] == "main"
+            and p["base"]["repo"]["full_name"] == REPO
             and p["head"]["sha"] == cmd["sha"] and p["head"]["ref"] == batch["branch"]
             and p["head"]["repo"]["full_name"] == REPO, "Accepted release changed")
+    if cmd["batch"] == NETWORK_C1:
+        # Only the already merged, immutable C1 migration is eligible for
+        # this staging-only branch of OPS1. Do not relax the commercial path.
+        require(p["state"] == "closed" and p["merged"] is True
+                and p["merge_commit_sha"] == batch["merged_sha"], "C1 merged evidence changed")
+        compare = api(f"repos/{REPO}/compare/{batch['merged_sha']}...{main_sha}")
+        require(compare.get("status") in ("identical","ahead"), "C1 merge not on protected main")
+    else:
+        require(p["state"] == "open" and not p["merged"], "Accepted release changed")
     result = api(f"repos/{REPO}/actions/runs?head_sha={cmd['sha']}&per_page=100")
     require(result["total_count"] <= 100, "Ambiguous CI run history")
     verify_runs(result["workflow_runs"], batch)
@@ -133,7 +153,12 @@ def candidate(cmd):
         name = m["name"]
         require(re.fullmatch(r"\d{14}_[a-z0-9_]+\.sql", name), "Invalid registry filename")
         files[name] = pinned_file("supabase/migrations/" + name, cmd["sha"], m["blob"])
-    require(tuple(n[:14] for n in files) == VERSIONS, "Unexpected commercial scope")
+        if cmd["batch"] == NETWORK_C1:
+            require(name == eu_c1.FILE and hashlib.sha256(files[name]).hexdigest() == eu_c1.DIGEST,
+                    "C1 immutable migration digest mismatch")
+            require(pinned_file("supabase/migrations/" + name, main_sha, m["blob"]) == files[name],
+                    "C1 migration not identical on main")
+    require(tuple(n[:14] for n in files) == versions_for(cmd["batch"]), "Unexpected batch scope")
     return files
 
 def connection(target, raw, ca):
@@ -262,6 +287,32 @@ def state(env, history):
                 and s["webhook"] == "f29b7781dd76f04d9aee0bfd64fbdfae", "Legacy functions drifted")
     return s
 
+def batch_state(env, history, cmd):
+    if cmd["batch"] != NETWORK_C1:
+        return state(env, history)
+    require(cmd["target"] == "staging", "C1 staging only")
+    require(read_json(env,"SELECT to_jsonb(current_database()='postgres' AND session_user='postgres' AND NOT pg_is_in_recovery());") is True,
+            "Unexpected staging identity")
+    pending = eu_c1.pending(history)
+    status = eu_c1.installed_state(env)
+    require((status == "missing") == bool(pending), "C1 catalog/history mismatch")
+    query(env,eu_c1.transaction(eu_c1.PRECHECK,readonly=True),label="C1 dependency readback")
+    if status == "installed":
+        query(env,eu_c1.transaction(eu_c1.VERIFY,readonly=True),label="C1 RLS/default-closed readback")
+    return {"c1":status,"dependency":"verified","disabled_empty":status=="installed"}
+
+
+def c1_rehearsal(env, history, files, cmd):
+    if cmd["batch"] != NETWORK_C1 or not eu_c1.pending(history):
+        return
+    require(ledger(env)==history and batch_state(env,history,cmd)["c1"]=="missing",
+            "C1 staging drift before rehearsal")
+    query(env,eu_c1.transaction(eu_c1.PRECHECK+"\n"+files[eu_c1.FILE].decode("utf-8")+"\n"+eu_c1.VERIFY),
+          label="C1 rollback rehearsal")
+    require(ledger(env)==history and batch_state(env,history,cmd)["c1"]=="missing",
+            "C1 rollback rehearsal did not restore state")
+
+
 def selective_workspace(url, env, history, files, pending, workspace):
     cli = {k:v for k,v in env.items() if k in BASE_ENV}
     cli.update(SUPABASE_TELEMETRY_DISABLED="1")
@@ -330,6 +381,7 @@ def execute():
     cmd=command_live()
     tooling, _=trusted_tooling()
     files=candidate(cmd)
+    versions=versions_for(cmd['batch'])
     require(os.environ.get("OPS1_ENABLED")=="1", "Dedicated maintenance environment not enabled")
     require(os.environ.get("OPS1_TARGET")==cmd["target"], "Workflow target mismatch")
     with tempfile.TemporaryDirectory(prefix="sss-ops1-") as tmp:
@@ -337,7 +389,7 @@ def execute():
         stage_receipt=None
         if cmd["target"]=="production":
             p=receipt_from(cmd["staging_run"],tooling,"apply","staging",cmd,root)
-            require(p.get("result")=="verified" and p.get("versions")==list(VERSIONS),
+            require(p.get("result")=="verified" and p.get("versions")==list(versions),
                     "Staging cutover not verified")
             stage_receipt=digest(p)
         plan=None
@@ -347,8 +399,8 @@ def execute():
                     "APPLY requires the actual successful PLAN receipt")
         ca=configured_ca(root,os.environ.get("OPS1_DB_CA_PEM"))
         url,env=connection(cmd["target"],os.environ.get("OPS1_DB_URL"),ca)
-        history=ledger(env);before=state(env,history);pending=pending_files(files,history)
-        if cmd["target"]=="staging":
+        history=ledger(env);before=batch_state(env,history,cmd);pending=pending_files(files,history)
+        if cmd["target"]=="staging" and cmd["batch"]=="commercial-1676":
             require(all(v in history for v in VERSIONS[:2]), "C3 staging prerequisite missing")
         work=root/"workspace";work.mkdir(mode=0o700)
         cli=selective_workspace(url,env,history,files,pending,work)
@@ -356,7 +408,11 @@ def execute():
         if cmd["mode"]=="apply":
             require(current==cmd["manifest"], "PLAN changed: obtain fresh PLAN")
             require(command_live()==cmd and candidate(cmd)==files and
-                    ledger(env)==history and state(env,history)==before, "State changed before APPLY")
+                    ledger(env)==history and batch_state(env,history,cmd)==before, "State changed before APPLY")
+            c1_rehearsal(env,history,files,cmd)
+            if cmd["batch"]==NETWORK_C1:
+                require(command_live()==cmd and candidate(cmd)==files and ledger(env)==history
+                        and batch_state(env,history,cmd)==before, "C1 state changed after rehearsal")
             if pending:
                 try:
                     run(["supabase","db","push","--db-url",url,"--include-all","--yes"],
@@ -368,17 +424,17 @@ def execute():
             expected.update({n[:14]:n[15:-4] for n in pending})
             final=ledger(env)
             require(final==expected,"Unexpected history after APPLY: stop and reconcile")
-            state(env,final)
+            batch_state(env,final,cmd)
             result="verified"
         else:
             require(command_live()==cmd and candidate(cmd)==files and
-                    ledger(env)==history and state(env,history)==before, "State changed during PLAN")
+                    ledger(env)==history and batch_state(env,history,cmd)==before, "State changed during PLAN")
             final=history;result="planned"
         # Do not export SQL, rows, connection details, secrets or fetched history.
         receipt=dict(schema=1,run_id=int(os.environ["GITHUB_RUN_ID"]),tooling=tooling,
             mode=cmd["mode"],target=cmd["target"],batch=cmd["batch"],sha=cmd["sha"],
             manifest=current,result=result,pending=[n[:14] for n in pending],
-            versions=[v for v in VERSIONS if v in final],
+            versions=[v for v in versions if v in final],
             history_count=len(final),created_at=datetime.now(timezone.utc).isoformat())
         out=Path(os.environ["RUNNER_TEMP"])/"sss-ops1-receipt"
         out.mkdir(mode=0o700)

@@ -73,3 +73,31 @@ configuration and production release remain separate evidence gates.
 ## Staging connection compatibility (4 Dec 2026)
 
 The first hosted PLAN [47341429711](https://github.com/ctimaru/steel-sales-ai/actions/runs/47341429711) passed owner/CI preflight but stopped at connection parsing, before SQL. OPS1 now reuses the established staging-only guard that normalizes reserved URI password characters while enforcing the exact staging project, session port 5432 and verify-full TLS. Production retains its separate strict URI path. Regression tests use only synthetic credentials; no existing secret is read, changed, disclosed or copied across environments. A new successful PLAN on protected main is required before APPLY.
+
+
+## Network C1 adapter (staging only)
+
+The `network-c1-1690` batch is deliberately different from the commercial
+candidate: C1 is **already merged** at e96fc604, exact original head
+37a4caf7282f2e9a62b256a3d31ae1e93315c11b. OPS1 accepts this one closed
+merged PR only, confirms its merge is still an ancestor of protected main,
+pins its four original workflow blobs and the exact C1 migration on both
+the accepted head and main, and checks its SHA256 against the existing
+C1 installer. No production target is permitted. The original owner-only
+event/authentication requirements remain unchanged.
+
+Once this adapter is on protected main, the actual owner must post a new
+comment on merged PR #1690:
+`SSS_OPS1_PLAN staging network-c1-1690 37a4caf7282f2e9a62b256a3d31ae1e93315c11b`
+
+After the successful PLAN receipt, the actual owner posts:
+`SSS_OPS1_APPLY staging network-c1-1690 37a4caf7282f2e9a62b256a3d31ae1e93315c11b <plan-run-id> <manifest>`
+
+This reuses the existing staging credential/environment, verifies the
+original DE prerequisite and exact catalog/history, rehearses the C1
+migration with rollback, and applies exactly one version via pinned CLI.
+Post-apply verification requires private RLS/ACL, owner, empty queue and
+disabled initial policy. No other migration, cron, scan or activation is
+in scope. A chat instruction or app-generated comment is not the genuine
+owner event; never impersonate it. Further RO/DE and European migrations
+require separate pinned batch adapters and staging acceptance.

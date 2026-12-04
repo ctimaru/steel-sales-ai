@@ -37,6 +37,42 @@ class Contract(unittest.TestCase):
         with self.assertRaises(RuntimeError):m.owner_event(env,{**e,"comment":{**e["comment"],"updated_at":"edited"}},now)
         with self.assertRaises(RuntimeError):m.owner_event(env,{**e,"issue":{**e["issue"],"number":1677}},now)
 
+    def test_network_c1_staging_only_merged_owner_event(self):
+        batch=m.REGISTRY["batches"][m.NETWORK_C1]
+        sha=batch["accepted_sha"]
+        cmd="SSS_OPS1_PLAN staging "+m.NETWORK_C1+" "+sha
+        self.assertEqual(m.parse_command(cmd)["batch"],m.NETWORK_C1)
+        self.assertEqual(m.versions_for(m.NETWORK_C1),(m.eu_c1.VERSION,))
+        with self.assertRaises(RuntimeError):
+            m.parse_command("SSS_OPS1_PLAN production "+m.NETWORK_C1+" "+sha+" 123")
+        env=dict(GITHUB_EVENT_NAME="issue_comment",GITHUB_REF="refs/heads/main",
+                 GITHUB_REF_PROTECTED="true",GITHUB_REPOSITORY=m.REPO,GITHUB_ACTOR=m.OWNER,
+                 GITHUB_ACTOR_ID=str(m.OWNER_ID),GITHUB_TRIGGERING_ACTOR=m.OWNER,GITHUB_RUN_ATTEMPT="1")
+        owner=dict(login=m.OWNER,id=m.OWNER_ID);now=datetime.now(timezone.utc)
+        event=dict(action="created",repository=dict(full_name=m.REPO,owner=owner),sender=owner,
+            issue=dict(number=1690,state="closed",pull_request={"url":"synthetic"}),
+            comment=dict(body=cmd,id=2,user=owner,author_association="OWNER",
+                         created_at=now.isoformat(),updated_at=now.isoformat()))
+        self.assertEqual(m.owner_event(env,event,now)[0]["batch"],m.NETWORK_C1)
+        for state,number in [("open",1690),("closed",1676)]:
+            with self.assertRaises(RuntimeError):
+                m.owner_event(env,{**event,"issue":{**event["issue"],"state":state,"number":number}},now)
+
+    def test_network_c1_readback_and_rehearsal(self):
+        cmd={"batch":m.NETWORK_C1,"target":"staging"}
+        history={"20261202140313":"net_de_auto1_private_intake"}
+        with patch.object(m,"read_json",return_value=True),patch.object(m.eu_c1,"installed_state",return_value="missing"),patch.object(m,"query") as q,patch.object(m,"ledger",return_value=history):
+            self.assertEqual(m.batch_state({},history,cmd)["c1"],"missing")
+            m.c1_rehearsal({},history,{m.eu_c1.FILE:b"select 1;"},cmd)
+            self.assertTrue(any("ROLLBACK;" in x.args[1] and "select 1;" in x.args[1] for x in q.call_args_list))
+            with self.assertRaises(RuntimeError):m.batch_state({},history,{**cmd,"target":"production"})
+            with self.assertRaises(RuntimeError):m.batch_state({}, {},cmd)
+            with self.assertRaises(RuntimeError):m.batch_state({}, {**history,m.eu_c1.VERSION:m.eu_c1.NAME},cmd)
+        installed={**history,m.eu_c1.VERSION:m.eu_c1.NAME}
+        with patch.object(m,"read_json",return_value=True),patch.object(m.eu_c1,"installed_state",return_value="installed"),patch.object(m,"query") as q:
+            self.assertTrue(m.batch_state({},installed,cmd)["disabled_empty"])
+            self.assertTrue(any(m.eu_c1.VERIFY in x.args[1] for x in q.call_args_list))
+
     def test_target_tls_no_fallback(self):
         def url(target):return "postgresql://postgres."+m.TARGETS[target]+":fixture%40pwd@aws-0-eu-central-1.pooler.supabase.com:5432/postgres"
         for target in m.TARGETS:
