@@ -1,0 +1,128 @@
+name: "NET-EU-ENGINE1.F2 — Intelligent Operations"
+on:
+  pull_request:
+    paths:
+      - 'docs/net-eu-engine1-f2-owner-operations-review.sql'
+      - 'services/worker/tests/sql/net_eu_engine1_f2_*'
+      - 'apps/web/lib/net-eu-engine1-operations.ts'
+      - 'apps/web/components/eu-discovery-operations.tsx'
+      - 'apps/web/components/eu-discovery-control-center.tsx'
+      - 'apps/web/app/**/platform/company-discovery/europe/**'
+      - 'apps/web/tests/net-eu-engine1-f2-*'
+      - 'supabase/migrations/*_net_eu_engine1_f2_owner_operations.sql'
+      - '.github/workflows/net-eu-engine1-f2-acceptance.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: eu_f2_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Real isolated native RO and EU migrations
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: local_test_only
+          PGDATABASE: eu_f2_test
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_ro_auto1_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_eu_engine1_d2b_ro_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119010500_net_ro1_auto2_private_evidence_register.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119011000_net_ro1_auto2_guarded_publisher.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119095500_net_ro_overture1_private_discovery.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119172000_net_ro_overture4_precision_industrial_only.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261202131304_net_ro_auto1_cycle.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261202140313_net_de_auto1_private_intake.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261202142311_net_de_auto1_cycle.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204091029_net_eu_engine1_c1_private_queue.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204093939_net_eu_engine1_c2_routing.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204100203_net_eu_engine1_d2a_adapter_evidence.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204121059_net_eu_engine1_d2b_de_handoff.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204124709_net_eu_engine1_d2b_ro_handoff.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204130657_net_eu_engine1_e2_ledger_coordinator.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204132259_net_eu_engine1_e3_periodic_dispatch.sql
+          # Local-only Supabase auth.uid fixture; load actual owner foundation.
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE auth.users(id uuid PRIMARY KEY);
+          CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+          GRANT USAGE ON SCHEMA public,private,auth TO authenticated;
+          SQL
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20260925143133_p0a_1_platform_superadmin_foundation.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204134351_net_eu_engine1_f1_owner_monitor.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/net-eu-engine1-f2-owner-operations-review.sql
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_eu_engine1_d2b_ro_helpers.sql -f services/worker/tests/sql/net_eu_engine1_e2_acceptance.sql -f services/worker/tests/sql/net_eu_engine1_e3_acceptance.sql -f services/worker/tests/sql/net_eu_engine1_f1_acceptance.sql
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_eu_engine1_f2_acceptance.sql
+          EU_F2_DISPOSABLE=1 python3 services/worker/tests/sql/net_eu_engine1_f2_concurrency.py
+          # Roll back fixture-only activation after capturing the visual state.
+          psql -X -qAt -v ON_ERROR_STOP=1 <<'SQL' > "$RUNNER_TEMP/eu-f2-state.json"
+          BEGIN;
+          UPDATE private.net_eu_engine1_periodic_policy SET enabled=true,expires_at=clock_timestamp()+interval '1 hour';
+          SET LOCAL ROLE authenticated;
+          SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000101';
+          SELECT public.net_eu_engine1_owner_operations();
+          ROLLBACK;
+          SQL
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Owner operation parser, F1 regression and TypeScript
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          node --test tests/net-eu-engine1-f1-control-center.test.mjs tests/net-eu-engine1-f2-operations.test.mjs
+          npm run typecheck
+      - name: Actual F2 view Chrome acceptance and confirmation using isolated SQL state
+        working-directory: apps/web
+        env:
+          EU_F2_LOCAL_VISUAL: "1"
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          test -x /usr/bin/google-chrome
+          node tests/net-eu-engine1-f2-visual.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: eu-f2-synthetic-responsive
+          path: ${{ runner.temp }}/eu-f2-visual/*.png
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Generate or verify exact migration locally (no hosted access)
+        run: |
+          set -euo pipefail
+          supabase --version
+          shopt -s nullglob
+          files=(supabase/migrations/*_net_eu_engine1_f2_owner_operations.sql)
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            supabase migration new net_eu_engine1_f2_owner_operations
+            files=(supabase/migrations/*_net_eu_engine1_f2_owner_operations.sql)
+            test "${#files[@]}" -eq 1
+            cp docs/net-eu-engine1-f2-owner-operations-review.sql "${files[0]}"
+          fi
+          cmp docs/net-eu-engine1-f2-owner-operations-review.sql "${files[0]}"
+          printf 'EU_F2_MIGRATION_PATH=%s\n' "${files[0]}"
+          sha256sum "${files[0]}"
