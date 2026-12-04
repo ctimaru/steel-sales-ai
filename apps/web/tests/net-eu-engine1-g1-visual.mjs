@@ -51,6 +51,7 @@ try{
   const layout=await page.getByTestId("eu-specialists").evaluate(el=>{
    const root=el.getBoundingClientRect();
    const overflowing=[...el.querySelectorAll("section,article,header,dl,dt,dd,summary,a,h2,h3,h4")].filter(x=>{
+    if(x.getClientRects().length===0)return false; // Closed native details have no layout box.
     const b=x.getBoundingClientRect();return b.left<root.left-1||b.right>root.right+1||x.scrollWidth>x.clientWidth+2;
    }).map(x=>x.tagName+":"+x.textContent.slice(0,40));
    return {overflowing,rootWidth:el.clientWidth,scrollWidth:el.scrollWidth,viewport:innerWidth};
