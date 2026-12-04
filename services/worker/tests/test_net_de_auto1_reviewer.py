@@ -593,3 +593,150 @@ def test_review_ignore_explicit_vendor_heading_only_after_verified_operator(head
     assert de.inspect_notice(notice)==({"Muster Metall GmbH"},True)
     result=de.analyze([(HOME,page(org(name="Muster Metall GmbH"))),(IMPRINT,notice)],DOMAIN,set())
     assert result["outcome"]=="supported" and result["publication_eligible"] is False
+
+
+# Quality diagnostics: no changes to publication or identity requirements.
+@pytest.mark.parametrize("slug",["%C3%BCber-uns","%C3%9Cber","ueber","metallbau",
+                                  "leistungen/rohrbearbeitung","maschinenbau",
+                                  "blechverarbeitung","kompetenzen","stahlhandel"])
+def test_quality_navigation_hints(slug):
+    assert de.priority_link(HOME+slug)
+
+
+def test_quality_navigation_prefers_activity_over_about_and_keeps_guards():
+    about=HOME+"%C3%BCber-uns"
+    activity=HOME+"rohrbearbeitung"
+    urls=[about,activity,IMPRINT,TERMS,HOME+"karriere/metallbau",
+          HOME+"downloads/produkte.pdf",HOME+"datenschutz"]
+    assert de.prioritized_links(urls)==[IMPRINT,TERMS,activity]
+    # The original escaped URL is used for fetching; the label is not evidence.
+    assert about in de.prioritized_links([IMPRINT,TERMS,about])
+
+
+@pytest.mark.parametrize("pages,reason,outcome",[
+    ([(HOME,"<p>Wir bieten Metallbau an.</p>")],"missing_verified_notice","insufficient_evidence"),
+    ([(HOME,"<p>Willkommen auf unserer Webseite.</p>"),(IMPRINT,NOTICE)],"no_industrial_role","insufficient_evidence"),
+    ([(HOME,"<p>Wir bieten Metallbau und Blechbearbeitung für die Industrie.</p>"),
+      (IMPRINT,NOTICE)],"supported_editorial","supported"),
+    ([(HOME,page(org(name="Muster Metall GmbH")))],"supported_structured","supported"),
+    ([(HOME,page(org(name="Muster Metall GmbH"))),
+      (IMPRINT,NOTICE.replace("Muster Metall GmbH","Andere Metall e.K."))],
+     "notice_unverified_or_conflicting","insufficient_evidence"),
+    ([(HOME,page(org(name="Muster Metall GmbH",country="Austria")))],
+     "structured_identity_or_activity_conflict","insufficient_evidence"),
+])
+def test_quality_decision_reasons_do_not_change_finding(pages,reason,outcome):
+    trace={}
+    result=de.analyze(pages,DOMAIN,set(),diagnostics=trace)
+    assert result==de.analyze(pages,DOMAIN,set())
+    assert result["outcome"]==outcome
+    assert trace=={"reason":reason}
+    assert "reason" not in result
+    if outcome=="supported":
+        assert result["rights_attested"] is False
+        assert result["publication_eligible"] is False
+
+
+def test_quality_fetch_errors_are_bounded_and_redacted():
+    trace={}
+    with patch.object(de,"read_allowed_page",side_effect=de.DiscoveryProblem("private unexpected detail")):
+        result=de.inspect({"domain":DOMAIN},diagnostics=trace)
+    assert result=={"outcome":"source_unreachable"}
+    assert trace=={"pages_attempted":1,"pages_reached":0,"notice_reached":False,
+                   "fetch_errors":{"transport_or_parse":1},"reason":"no_reachable_page"}
+
+
+def test_quality_real_navigation_mock_keeps_four_page_budget_and_firstparty_checks():
+    activity=HOME+"rohrbearbeitung"
+    root='<html><main><p>Willkommen</p><a href="/rohrbearbeitung">Leistungen</a><a href="/impressum">Impressum</a><a href="/agb">AGB</a><a href="https://offsite.example/leistungen">Extern</a><a href="/rohrbiegen?x=1">Tracking</a></main></html>'
+    fixtures={HOME:root,IMPRINT:NOTICE,TERMS:"<h1>Allgemeine Geschäftsbedingungen</h1>",
+              activity:"<main><p>Wir bieten Metallbau und Blechbearbeitung für die Industrie.</p></main>"}
+    trace={}
+    with patch.object(de,"read_allowed_page",side_effect=lambda u,*a:(fixtures[u].encode(),u)) as fetch:
+        result=de.inspect({"domain":DOMAIN},diagnostics=trace)
+    assert fetch.call_count==4
+    assert set(call.args[0] for call in fetch.call_args_list)==set(fixtures)
+    assert result["outcome"]=="supported" and result["publication_eligible"] is False
+    assert trace["pages_attempted"]==trace["pages_reached"]==4
+    assert trace["notice_reached"] is True
+    assert trace["reason"]=="supported_editorial"
+    assert trace["fetch_errors"]=={}
+
+
+# Document-layout examples inspired by actual first-party notices. Synthetic
+# companies and identifiers only: no personal or taxpayer data copied.
+DDG_NOTICE=NOTICE.replace("<h1>Impressum</h1>",
+    "<h1>Impressum</h1><h2>Angaben gemäß § 5 DDG:</h2>").replace(
+    "<br>Deutschland","").replace("Handelsregister: HRB 12345",
+    "Handelsregister: HRB 12345 Musterstadt<br>UST-ID: DE 123 456 789")
+INLINE_NOTICE=DOMESTIC_NOTICE.replace("Musterstraße 10<br>12345 Musterstadt",
+                                       "Musterstraße 10 · 12345 Musterstadt")
+
+
+@pytest.mark.parametrize("notice",[
+    INLINE_NOTICE,
+    INLINE_NOTICE.replace(" · ",", "),
+    INLINE_NOTICE.replace(" · ","; "),
+    INLINE_NOTICE.replace("<h1>Impressum</h1>","<h1>Imprint</h1>"),
+    "<html><head><title>Metallunternehmen | Impressum</title></head><body>"+
+        INLINE_NOTICE.replace("<h1>Impressum</h1>","")+"</body></html>",
+    "<html><head><title>| Impressum</title></head><body>"+
+        INLINE_NOTICE.replace("<h1>Impressum</h1>","")+"</body></html>",
+    DDG_NOTICE.replace("<br>12345 Musterstadt</p>","<br>12345 Musterstadt<br>Deutschland</p>"),
+    DDG_NOTICE.replace("Angaben gemäß","Angaben nach").replace("<br>12345 Musterstadt</p>","<br>DE-12345 Musterstadt</p>"),
+    DDG_NOTICE.replace("<br>12345 Musterstadt</p>","<br>12345 Musterstadt<br>Germany</p>"),
+    NOTICE.replace("Musterstraße 10<br>12345 Musterstadt<br>Deutschland",
+                   "Musterstraße 10, 12345 Musterstadt, Deutschland"),
+])
+def test_quality_notice_explicit_document_layouts(notice):
+    assert de.inspect_notice(notice)==({"Muster Metall GmbH"},True)
+    finding=de.analyze([(HOME,"<main><p>Wir bieten Metallbau und Blechbearbeitung für die Industrie.</p></main>"),
+                        (IMPRINT,notice)],DOMAIN,set())
+    assert finding["outcome"]=="supported"
+    assert finding["rights_attested"] is finding["publication_eligible"] is False
+
+
+@pytest.mark.parametrize("notice",[
+    DDG_NOTICE,
+    DDG_NOTICE.replace("Musterstraße 10<br>12345 Musterstadt","Calle Mayor 10<br>28001 Madrid<br>Spanien"),
+    DDG_NOTICE.replace("Musterstraße 10<br>12345 Musterstadt","Calle Mayor 10<br>28001 Madrid<br>Spain"),
+    DDG_NOTICE.replace("Musterstraße 10<br>12345 Musterstadt","Via Roma 10<br>20100 Milano<br>Italia"),
+    DDG_NOTICE.replace("Musterstraße 10<br>12345 Musterstadt","Calle Mayor 10<br>28001 Madrid<br>Spanien")+"<p>Deutschland</p>",
+    DDG_NOTICE.replace("<br>12345 Musterstadt</p>","<br>DE-12345 Musterstadt</p>").replace("UST-ID: DE 123 456 789","UST-ID: AT 123 456 789"),
+    DDG_NOTICE.replace("<br>12345 Musterstadt</p>","<br>12345 Musterstadt<br>Deutschland</p>").replace("Handelsregister: HRB 12345 Musterstadt","Referenz: HRB 12345 Musterstadt"),
+    DDG_NOTICE.replace("Angaben gemäß § 5 DDG:","Angaben gemäß § 5:"),
+    DDG_NOTICE.replace("Angaben gemäß § 5 DDG:","")+
+        "<p>Angaben gemäß § 5 DDG:</p>",
+    DDG_NOTICE.replace("UST-ID: DE 123 456 789","UST-ID: AT 123 456 789"),
+    DDG_NOTICE.replace("Handelsregister: HRB 12345 Musterstadt","Referenz: HRB 12345 Musterstadt"),
+    DDG_NOTICE.replace("Handelsregister: HRB 12345 Musterstadt","Handelsregister: Eintrag"),
+    DDG_NOTICE+"<p>Österreich</p>",
+    DDG_NOTICE+"<p>Andere Metall GmbH</p>",
+    DDG_NOTICE.replace("Muster Metall GmbH","Andere Metall e.K."),
+    INLINE_NOTICE.replace("Musterstraße 10 · 12345 Musterstadt",
+                          "Musterstraße 10 · 12345 Musterstadt · Österreich"),
+    INLINE_NOTICE.replace("Musterstraße 10 · 12345 Musterstadt",
+                          "Musterstraße 10 · AT-12345 Musterstadt"),
+    INLINE_NOTICE.replace("Musterstraße 10 · 12345 Musterstadt",
+                          "Musterstraße 10 12345 Musterstadt"),
+    "<html><head><title>Unsere Hinweise zum Impressum und Datenschutz</title></head><body>"+
+        INLINE_NOTICE.replace("<h1>Impressum</h1>","")+"</body></html>",
+    "<html><head><title>Impressum</title><title>Über uns</title></head><body>"+
+        INLINE_NOTICE.replace("<h1>Impressum</h1>","")+"</body></html>",
+    "<main><title>Impressum</title>"+INLINE_NOTICE.replace("<h1>Impressum</h1>","")+"</main>",
+    "<html><head><title>Impressum</title></head><body>"+
+        INLINE_NOTICE.replace("<h1>Impressum</h1>","").replace("Muster Metall GmbH","Andere Metall GbR")+"</body></html>",
+])
+def test_quality_notice_never_accepts_incomplete_or_conflicting_layouts(notice):
+    assert de.analyze([(HOME,"<p>Wir bieten Metallbau an.</p>"),(IMPRINT,notice)],
+                      DOMAIN,set())=={"outcome":"insufficient_evidence"}
+    assert de.analyze([(HOME,page(org(name="Muster Metall GmbH"))),(IMPRINT,notice)],
+                      DOMAIN,set())=={"outcome":"insufficient_evidence"}
+
+
+def test_quality_title_does_not_replace_role_or_country_evidence():
+    notice="<html><head><title>Impressum</title></head><body>"+NOTICE.replace(
+        "<h1>Impressum</h1>","").replace("<br>Deutschland","")+"</body></html>"
+    assert de.inspect_notice(notice)==(set(),True)
+    assert de.analyze([(HOME,"<p>Metallbau Blechbearbeitung</p>"),(IMPRINT,INLINE_NOTICE)],
+                      DOMAIN,set())=={"outcome":"insufficient_evidence"}
