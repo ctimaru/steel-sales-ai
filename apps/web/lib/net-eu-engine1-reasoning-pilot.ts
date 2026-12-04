@@ -21,7 +21,7 @@ const TIME=/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
 const hash=(v:string)=>createHash("sha256").update(v,"utf8").digest("hex");
 const rec=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const time=(v:unknown):v is string=>typeof v==="string"&&TIME.test(v)&&Number.isFinite(Date.parse(v));
-const eq=(a:string,b:string)=>a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const eq=(a:string,b:string)=>a.length===b.length&&timingSafeEqual(new TextEncoder().encode(a),new TextEncoder().encode(b));
 function requireOk(ok:unknown,code:string):asserts ok {if(!ok)throw new Error(code);}
 const fields=["contract","team","keyId","keySha256","budgetUsd","period","byok","zdr","noTraining","noRewrite","model","provider","checkedAt","attestedUntil","trialExpiresAt","evidenceSha256","approvalId","requestId"] as const;
 type Attestation={
