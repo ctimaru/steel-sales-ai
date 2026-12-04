@@ -25,11 +25,13 @@ from net_de_staging_runner import (
 )
 from net_geo4_staging_runner import pinned_file
 import net_eu_engine1_c1_stage as eu_c1
+import net_eu_engine1_integrated_stage as eu_release
 
 REPO = "ctimaru/steel-sales-ai"
 OWNER, OWNER_ID = "ctimaru", 22219219
 HERE = Path(__file__).resolve().parent
 REGISTRY = json.loads((HERE / "sss_ops1_batches.json").read_text())
+REGISTRY["batches"][eu_release.BATCH] = {**eu_release.REGISTRY, "targets":["staging"]}
 TARGETS = {"staging": "lwrrrphakpbjhbzljqhn", "production": "ecrafjdummcdfycznitx"}
 WORKFLOW = ".github/workflows/sss-ops1-maintenance.yml"
 ARTIFACT = "sss-ops1-receipt"
@@ -41,6 +43,8 @@ NETWORK_C1 = "network-c1-1690"
 
 
 def versions_for(batch):
+    if batch == eu_release.BATCH:
+        return eu_release.VERSIONS
     require(batch in ("commercial-1676", NETWORK_C1), "No catalog adapter for this batch")
     return (eu_c1.VERSION,) if batch == NETWORK_C1 else VERSIONS
 
@@ -90,7 +94,7 @@ def owner_event(env=None, event=None, now=None):
             and owner(repo["owner"]) and owner(event["sender"]) and owner(c["user"])
             and c["author_association"] == "OWNER" and c["created_at"] == c["updated_at"]
             and type(c["id"]) is int and c["id"] > 0
-            and issue["state"] == ("closed" if cmd["batch"] == NETWORK_C1 else "open")
+            and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"]==NETWORK_C1 else ("open",)))
             and bool(issue.get("pull_request"))
             and issue["number"] == REGISTRY["batches"][cmd["batch"]]["pr"],
             "Unexpected or edited owner command")
@@ -134,6 +138,8 @@ def candidate(cmd):
             and p["base"]["repo"]["full_name"] == REPO
             and p["head"]["sha"] == cmd["sha"] and p["head"]["ref"] == batch["branch"]
             and p["head"]["repo"]["full_name"] == REPO, "Accepted release changed")
+    if cmd["batch"] == eu_release.BATCH:
+        return eu_release.candidate(cmd,main_sha,p,api)
     if cmd["batch"] == NETWORK_C1:
         # Only the already merged, immutable C1 migration is eligible for
         # this staging-only branch of OPS1. Do not relax the commercial path.
@@ -304,6 +310,9 @@ def c1_pending(history):
 
 
 def batch_state(env, history, cmd):
+    if cmd["batch"] == eu_release.BATCH:
+        require(cmd["target"]=="staging","Integrated staging only")
+        return eu_release.state(env,history)
     if cmd["batch"] != NETWORK_C1:
         return state(env, history)
     require(cmd["target"] == "staging", "C1 staging only")
@@ -425,8 +434,11 @@ def execute():
             require(current==cmd["manifest"], "PLAN changed: obtain fresh PLAN")
             require(command_live()==cmd and candidate(cmd)==files and
                     ledger(env)==history and batch_state(env,history,cmd)==before, "State changed before APPLY")
-            c1_rehearsal(env,history,files,cmd)
-            if cmd["batch"]==NETWORK_C1:
+            if cmd["batch"]==eu_release.BATCH:
+                eu_release.rehearse(env,history,files,pending,before)
+            else:
+                c1_rehearsal(env,history,files,cmd)
+            if cmd["batch"] in (NETWORK_C1,eu_release.BATCH):
                 require(command_live()==cmd and candidate(cmd)==files and ledger(env)==history
                         and batch_state(env,history,cmd)==before, "C1 state changed after rehearsal")
             if pending:
@@ -440,7 +452,9 @@ def execute():
             expected.update({n[:14]:n[15:-4] for n in pending})
             final=ledger(env)
             require(final==expected,"Unexpected history after APPLY: stop and reconcile")
-            batch_state(env,final,cmd)
+            after=batch_state(env,final,cmd)
+            if cmd["batch"]==eu_release.BATCH:
+                eu_release.preserve(before,after)
             result="verified"
         else:
             require(command_live()==cmd and candidate(cmd)==files and
