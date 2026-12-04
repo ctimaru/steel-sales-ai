@@ -62,7 +62,8 @@ export function buildSupplierNegotiationView(input:{negotiation:SupplierNegotiat
   const messages=valid&&Array.isArray(n.messages)?n.messages:[];
   const status=valid&&typeof n.status==="string"&&ownProp(statuses,n.status)?statuses[n.status]:"Non disponibile";
   const request=valid&&n.active_request_type&&ownProp(kinds,n.active_request_type)?n.active_request_type:null;
-  const matching=request&&positive(n?.round_no)?messages.filter(m=>m.sender_role==="buyer"&&m.message_type===kinds[request]&&m.round_no===n.round_no):[];
+  const round=valid&&positive(n.round_no)?n.round_no:null;
+  const matching=request&&round!==null?messages.filter(m=>m.sender_role==="buyer"&&m.message_type===kinds[request]&&m.round_no===round):[];
   // A reminder, old target or system revision event cannot become a new
   // actionable request. Ambiguous source is unavailable, not guessed.
   const active=matching.length===1?matching[0]:null;
@@ -91,6 +92,6 @@ export function buildSupplierNegotiationView(input:{negotiation:SupplierNegotiat
   if(request==="counter_target"&&(!active||!targets.length))inconsistent=true;
   const safeTargets=inconsistent?[]:targets.sort((a,b)=>a.position-b.position);
   return {valid,messages,status,request,requestLabel:request?labels[request]:null,active,
-    dueAt:valid?n.request_due_at??null:null,round:valid&&positive(n.round_no)?n.round_no:null,
+    dueAt:valid?n.request_due_at??null:null,round,
     canMessage,canRevise:canRevise&&!inconsistent,currentQuote,targets:safeTargets,inconsistent};
 }

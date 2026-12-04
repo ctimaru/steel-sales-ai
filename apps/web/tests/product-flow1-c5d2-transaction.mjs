@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createHmac, timingSafeEqual, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { chromium } from "playwright";
 import { matchVerifiedDeliveryEvent, deliveryReadback } from "../lib/commercial-negotiation-delivery-evidence.ts";
 import { prepareAssistedNegotiationDelivery } from "../lib/commercial-negotiation-delivery-renderer.ts";
 import { readFileSync,existsSync } from "node:fs";
@@ -371,6 +372,113 @@ try{
   assert.deepEqual(read("select jsonb_build_object('status',status,'providerNull',provider_message_id is null) from public.buyer_rfq_dispatch_messages where id="+literal(startState.ledgerId)+"::uuid;"),finalLedger);
   assert.deepEqual(capture(),providerBefore);
   console.log("C5D2B3 LOCAL RECONCILIATION PASS",JSON.stringify({exactEnvelope:true,syntheticPosts:acceptedRequests,lostResponse:true,intents:1,eventReceipts:2,duplicateEvent:true,lateAck:true,wrongCorrelationDenied:true,signatureFixture:true,outOfOrder:true,automaticRetry:false,realProviderCalls:0,deliveryEnabled:false}));
+  stage="c5e1-supplier-browser";
+  // Use the real recipient capability from the original local invitation.
+  // Never print capability URLs, tokens, supplier addresses or browser errors.
+  const guest=createClient(url,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,options);
+  const scopeHash=realHash;
+  const supplierThread=await guest.rpc("rfqh6_supplier_thread",{p_token_hash:scopeHash});
+  assert.equal(supplierThread.error,null);assert.equal(supplierThread.data.valid,true);
+  const sharedRequest=supplierThread.data.messages.find(x=>x.id===br.messageId);
+  assert.ok(sharedRequest);assert.equal(sharedRequest.counter_targets.length,projection.targets.length);
+  assert.equal(sharedRequest.round_no,supplierThread.data.round_no);
+  assert.equal(supplierThread.data.active_request_type,"counter_target");
+  const originalPortal=await guest.rpc("rfqh4_get_portal",{p_token_hash:scopeHash});
+  assert.equal(originalPortal.error,null);assert.equal(originalPortal.data.quote.id,projection.quoteId);
+  assert.equal(originalPortal.data.quote.revision_no,projection.revisionNo);
+  assert.equal(originalPortal.data.can_respond,true);
+  const otherHash=sql("select token_hash from public.buyer_rfq_dispatches where rfq_id="+literal(bc.id)+"::uuid and supplier_id<>"+supplierLit+" and status='responded' order by id limit 1;");
+  assert.match(otherHash,/^[a-f0-9]{64}$/);
+  const otherCapture=captures.find(x=>createHash("sha256").update(x.invitePath.split("/").pop()).digest("hex")===otherHash);
+  assert.ok(otherCapture);
+  const otherThread=await guest.rpc("rfqh6_supplier_thread",{p_token_hash:otherHash});
+  assert.equal(otherThread.error,null);assert.equal(otherThread.data.valid,true);
+  assert.ok(!otherThread.data.messages.some(x=>x.id===br.messageId));
+  const readQuotes=()=>read("select jsonb_agg(to_jsonb(q) order by q.id) from public.buyer_rfq_quotes q where rfq_id="+literal(bc.id)+"::uuid;");
+  const originalQuotes=readQuotes();
+  const originalLineRows=read("select jsonb_agg(to_jsonb(l) order by l.id) from public.buyer_rfq_quote_lines l where quote_id="+literal(projection.quoteId)+"::uuid;");
+  const n=projection.targets[0],initial=originalPortal.data.quote.lines.find(x=>x.line_id===n.lineId);
+  assert.ok(initial);assert.equal(initial.price_basis,"eur_t");
+  assert.equal(n.basis,"eur_t");
+  const displayed=value=>Number(value).toLocaleString("it-IT",{minimumFractionDigits:6,maximumFractionDigits:6});
+  const browser=await chromium.launch({headless:true});
+  async function portalAt(width,pathname,run){
+    const context=await browser.newContext({viewport:{width,height:900},locale:"it-IT",reducedMotion:"reduce",serviceWorkers:"block"});
+    try{
+      await context.route("**/*",route=>["127.0.0.1","localhost","[::1]"].includes(new URL(route.request().url()).hostname)?route.continue():route.abort());
+      const page=await context.newPage(),errors=[];
+      page.on("pageerror",()=>errors.push("page-error"));
+      const response=await page.goto(web+pathname,{waitUntil:"domcontentloaded",timeout:60000});
+      assert.ok(response&&response.status()===200);
+      const panel=page.getByTestId("supplier-negotiation-workspace");
+      await page.locator('[data-supplier-negotiation-ready="true"]').waitFor({state:"visible",timeout:60000});
+      await page.locator('[data-supplier-response-ready="true"]').waitFor({state:"visible",timeout:60000});
+      await run(page,panel);
+      assert.equal(errors.length,0,"supplier browser must have no page error");
+    }finally{await context.close();}
+  }
+  try{
+    for(const width of [1440,390,320]){
+      await portalAt(width,inviteUrl.pathname,async(page,panel)=>{
+        const card=panel.getByTestId("supplier-active-request");
+        await card.waitFor({state:"visible"});
+        assert.equal(await card.getByTestId("supplier-active-target").count(),projection.targets.length);
+        const target=card.getByTestId("supplier-active-target").first();
+        assert.equal(await target.getByTestId("supplier-target-requested-rate").innerText(),displayed(n.value)+" €/t");
+        assert.equal(await target.getByTestId("supplier-target-own-rate").innerText(),displayed(initial.normalized_eur_t)+" €/t");
+        assert.match(await panel.getByTestId("supplier-negotiation-own-quote").innerText(),new RegExp("Rev\\. "+projection.revisionNo));
+        assert.equal(await card.getByRole("button",{name:"Apri revisione offerta",exact:true}).isEnabled(),true);
+        assert.equal(await panel.getByRole("button",{name:"Invia messaggio",exact:true}).isEnabled(),false);
+        assert.equal(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth+1),true);
+        await panel.scrollIntoViewIfNeeded();
+        await page.screenshot({path:path.join(temp,"agents1-c4e-synthetic-visual","supplier-negotiation-"+width+".png"),animations:"disabled",fullPage:false});
+        await panel.getByText(/^Cronologia trattativa ·/).click();
+        assert.ok(await panel.getByText(sharedRequest.body,{exact:true}).count()>=2);
+        console.log("C5E1 SUPPLIER PORTAL PASS",width,JSON.stringify({activeRound:true,ownPrice:true,explicitTarget:true,revisionAction:true,readOnlyView:true}));
+      });
+    }
+    await portalAt(390,otherCapture.invitePath,async(page,panel)=>{
+      assert.equal(await panel.getByTestId("supplier-active-target").count(),0);
+      assert.equal((await panel.innerText()).includes(sharedRequest.body),false);
+      console.log("C5E1 FOREIGN RECIPIENT ISOLATION PASS");
+    });
+    assert.deepEqual(readQuotes(),originalQuotes,"Opening and viewing cannot mutate quotes");
+    assert.deepEqual(bcounts(),bbase.map(n=>n+1),"Supplier read-only preview does not create negotiation messages");
+    assert.deepEqual(capture(),providerBefore);
+    // One explicit synthetic revision, through existing server actions and
+    // normal quote form. Never implicitly apply the buyer target.
+    await portalAt(1440,inviteUrl.pathname,async(page,panel)=>{
+      await panel.getByRole("button",{name:"Apri revisione offerta",exact:true}).click();
+      await panel.getByRole("link",{name:"Continua la revisione",exact:true}).waitFor({state:"visible",timeout:60000});
+      assert.match(await panel.getByTestId("supplier-negotiation-own-quote").innerText(),new RegExp("Rev\\. "+(projection.revisionNo+1)));
+      await panel.getByRole("link",{name:"Continua la revisione",exact:true}).click();
+      const quoteForm=page.locator("#rfq-supplier-offer");
+      const prices=quoteForm.locator('input[placeholder="es. 760"]');
+      const targetIndex=originalPortal.data.lines.findIndex(x=>x.line_id===n.lineId);
+      assert.ok(targetIndex>=0);assert.equal(await prices.count(),originalPortal.data.lines.length);
+      assert.equal(Number(await prices.nth(targetIndex).inputValue()),Number(initial.unit_price),"Buyer target has not overwritten supplier price");
+      const revisedRate=Number(n.value)+10;
+      await prices.nth(targetIndex).fill(String(revisedRate));
+      await quoteForm.getByRole("button",{name:"Invia offerta",exact:true}).click();
+      await quoteForm.getByRole("heading",{name:"Offerta inviata",exact:true}).waitFor({timeout:60000});
+      const latest=await guest.rpc("rfqh4_get_portal",{p_token_hash:scopeHash});
+      assert.equal(latest.error,null);assert.equal(latest.data.quote.status,"submitted");
+      assert.equal(latest.data.quote.revision_no,projection.revisionNo+1);
+      const revised=latest.data.quote.lines.find(x=>x.line_id===n.lineId);
+      assert.equal(Number(revised.unit_price),revisedRate);
+      const comparison=await client.rpc("rfqh5_quote_comparison",{p_rfq_id:bc.id});
+      assert.equal(comparison.error,null);
+      const buyerView=comparison.data.suppliers.find(x=>x.supplier_id===projection.supplierId);
+      assert.equal(buyerView.revision_no,projection.revisionNo+1);
+      assert.equal(buyerView.quote_id,latest.data.quote.id);
+      assert.equal(sql("select status from public.buyer_rfq_quotes where id="+literal(projection.quoteId)+"::uuid;"),"superseded");
+      assert.deepEqual(read("select jsonb_agg(to_jsonb(l) order by l.id) from public.buyer_rfq_quote_lines l where quote_id="+literal(projection.quoteId)+"::uuid;"),originalLineRows);
+      const closedRound=await guest.rpc("rfqh6_supplier_thread",{p_token_hash:scopeHash});
+      assert.equal(closedRound.error,null);assert.equal(closedRound.data.active_request_type,null);
+      assert.deepEqual(capture(),providerBefore,"Supplier revision must not call delivery provider");
+      console.log("C5E1 SUPPLIER REVISION ROUNDTRIP PASS",JSON.stringify({explicitRevision:true,oldLinesPreserved:true,newRevision:projection.revisionNo+1,buyerComparisonUpdated:true,roundClosed:true,providerCalls:0}));
+    });
+  }finally{await browser.close();}
  }finally{await other.auth.signOut({scope:"local"});await second.auth.signOut({scope:"local"});}
 }catch(e){console.error("C5D2 LOCAL TRANSACTION FAIL",stage,e instanceof Error?e.message:"Error");throw new Error("C5D2 failed at "+stage);}
 finally{holder?.kill();await client.auth.signOut({scope:"local"});}
