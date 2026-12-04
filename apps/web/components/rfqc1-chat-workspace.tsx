@@ -57,6 +57,7 @@ type Props = {
   canStartRequest?: boolean;
   /** Il profilo dell'utente consulta gli acquisti ma non li modifica. */
   readOnlyByProfile?: boolean;
+  assistedDeliveryEnabled?:boolean;
 };
 
 function number(value: number | string | null | undefined, digits = 2) {
@@ -267,7 +268,7 @@ export function Rfqc1ChatWorkspace(props: Props) {
 
         <aside id="rfqc1-comparison" aria-label="Confronto offerte"
           className="min-w-0 border-t border-[#dce6df] bg-white p-3 xl:border-l xl:border-t-0">
-          <CommercialNegotiationScenario model={negotiation} reviewDisabled={Boolean(props.readOnlyByProfile)||!props.canExecute||!supplier||!["launched","collecting"].includes(props.status)||
+          <CommercialNegotiationScenario model={negotiation} deliveryEnabled={props.assistedDeliveryEnabled===true} reviewDisabled={Boolean(props.readOnlyByProfile)||!props.canExecute||!supplier||!["launched","collecting"].includes(props.status)||
             ["draft","queued","declined","delivery_error","awarded","expired"].includes(supplier.state)} />
           <div className="mt-3"><CommercialOfferDecisionSummary view={props.offerDecisionView} /></div>
         </aside>

@@ -47,7 +47,7 @@ export async function executeAssistedDelivery(prepared:PreparedDelivery,store:St
   if(!reservation.newReservation)return result("already_reserved");
   const lease=reservation.leaseId;
   if(!reservation.intentRecorded||typeof lease!=="string"||!uuid.test(lease)||
-    (target.local?(reservation.status!=="reserved_local"||reservation.notificationAllowed!==false):
+    (target.local?!(reservation.status==="reserved_local"&&reservation.notificationAllowed===false||reservation.status==="reserved"&&reservation.notificationAllowed===true):
       (reservation.status!=="reserved"||reservation.notificationAllowed!==true)))return result("uncertain");
   try{
     if(await store.authorizePost(prepared.intent,lease)!==true)return result("uncertain");

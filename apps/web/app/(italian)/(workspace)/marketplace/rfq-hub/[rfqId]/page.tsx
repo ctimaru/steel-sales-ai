@@ -44,6 +44,7 @@ import { appRoutes } from "@/lib/routes";
 import { canWriteOffice } from "@/lib/office-profiles";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace-context";
+import { assistedDeliveryAvailable } from "@/lib/commercial-negotiation-delivery-server";
 import { loadCommercialOfferView } from "@/lib/commercial-offer-view-loader";
 import { industrialServicePreviewEnabled, readBuyerServiceWorkspace } from "@/lib/industrial-service-server";
 
@@ -182,6 +183,9 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
     purchasingWrite &&
     (governance?.current_user?.role === "owner" ||
       campaign.owner_user_id === authData.user?.id);
+
+  const assistedDeliveryEnabled=canExecuteCritical&&["launched","collecting"].includes(campaign.status)
+    && await assistedDeliveryAvailable(supabase,campaign.id);
 
   // COMM-CYCLE1: «Chiudi senza aggiudicare» con motivo, e «Riapri» (Ufficio acquisti o Direzione).
   const { data: cycleEvents } = await supabase.from("comm_deal_events")
@@ -561,6 +565,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
         canExecute={canExecuteCritical}
         canStartRequest={purchasingWrite}
         readOnlyByProfile={!purchasingWrite}
+        assistedDeliveryEnabled={assistedDeliveryEnabled}
       />
       <RfqQuoteComparison decisionView={offerDecisionView} />
       <details id="rfqc1-advanced" open={isPreparation || Boolean(awardSnapshot) || Boolean(poState?.purchase_orders?.length)} className="rounded-2xl border border-[#cddbd6] bg-white">

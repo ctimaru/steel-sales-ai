@@ -370,7 +370,7 @@ begin
   insert into rfqh_assisted_private.review_grants(operation_id,actor_id,organization_id,rfq_id,session_id,review_key,input,request,preview,expires_at,dedupe_key)
   values(op,actor,org,rfq,sid,key_id,p_review,req,preview_data,expiry,
     pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(jsonb_build_array(rfq,supplier,quote,p_review->'revisionNo',
-      (select jsonb_agg(value order by value->>'lineId') from jsonb_array_elements(p_review->'targets')))::text,'UTF8')),'hex'));
+      (select jsonb_agg(jsonb_build_object('lineId',value->>'lineId','basis',value->>'basis','value',(value->>'value')::numeric) order by value->>'lineId') from jsonb_array_elements(p_review->'targets')))::text,'UTF8')),'hex'));
   return preview_data;
 end
 $$;

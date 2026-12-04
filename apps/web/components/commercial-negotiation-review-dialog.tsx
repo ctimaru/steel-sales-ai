@@ -1,20 +1,73 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { prepareBuyerAssistedReview, confirmBuyerAssistedReview } from "@/app/(workspace)/marketplace/rfq-hub/[rfqId]/negotiation-actions";
+import type { AssistedPreparation, AssistedConfirmation } from "@/lib/commercial-negotiation-confirmation-contract";
 import type { MaterialNegotiationReview } from "@/lib/commercial-negotiation-review";
 import type { MaterialScenarioLine } from "@/lib/commercial-negotiation-engine";
 import { formatOfferMoney as money, type DecisionLineLabel } from "@/lib/commercial-offer-view";
 
 type Prepared=Extract<MaterialNegotiationReview,{status:"prepared"}>;
-type Props={review:Prepared;lines:readonly DecisionLineLabel[];scenarioLines:readonly MaterialScenarioLine[];validUntil:string|null;onDismiss:()=>void};
+type Props={review:Prepared;lines:readonly DecisionLineLabel[];scenarioLines:readonly MaterialScenarioLine[];validUntil:string|null;deliveryEnabled?:boolean;onDismiss:()=>void};
 const action="min-h-11 rounded-lg border px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#21634e]";
 const decimal=(v:string)=>v.replace(".",",");
 const day=(v:string|null)=>v?v.split("-").reverse().join("/"):"Non documentata";
 
-/** D3 private preview only. No server grant, send action, composer mutation
- * or network IO. Parent unmounts on any scope/revision/target change. */
-export function CommercialNegotiationReviewDialog({review,lines,scenarioLines,validUntil,onDismiss}:Props){
+/** Private preview by default. Only admitted, server-authorized workspaces
+ * prepare a five-minute grant. Opening the preview never sends. */
+export function CommercialNegotiationReviewDialog({review,lines,scenarioLines,validUntil,deliveryEnabled=false,onDismiss}:Props){
   const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null);
+  const router=useRouter(),lock=useRef(false),attempted=useRef(false);
+  const preparation=useRef<Promise<AssistedPreparation>|null>(null);
+  const [grant,setGrant]=useState<Extract<AssistedPreparation,{status:"ready"}>|null>(null);
+  const [phase,setPhase]=useState<"preparing"|"ready"|"expired"|"pending"|AssistedConfirmation["status"]>("preparing");
+  useEffect(()=>{
+    if(!deliveryEnabled)return;
+    let active=true;
+    if(!preparation.current){
+      try{
+        preparation.current=prepareBuyerAssistedReview({reviewKey:crypto.randomUUID(),
+          rfqId:review.source.rfqId,snapshotId:review.source.snapshotId,supplierId:review.source.supplierId,
+          quoteId:review.source.quoteId,revisionNo:review.source.revisionNo,
+          originalCents:review.buyerOnly.originalCents,proposedCents:review.buyerOnly.proposedCents,targets:review.recipientDraft.counterTargets});
+      }catch{setPhase("blocked");return;}
+    }
+    void preparation.current.then(result=>{
+      if(!active)return;
+      if(result.status==="ready"){setGrant(result);setPhase("ready");}else setPhase("blocked");
+    }).catch(()=>{if(active)setPhase("blocked");});
+    return ()=>{active=false;};
+  },[deliveryEnabled,review]);
+  useEffect(()=>{
+    if(!grant||phase!=="ready")return;
+    const id=window.setTimeout(()=>{if(!lock.current)setPhase("expired");},Math.max(0,Date.parse(grant.expiresAt)-Date.now()));
+    return ()=>window.clearTimeout(id);
+  },[grant,phase]);
+  function dismiss(){
+    if(lock.current)return;
+    onDismiss();
+    if(attempted.current)router.refresh();
+  }
+  async function confirm(){
+    if(!deliveryEnabled||phase!=="ready"||!grant||Date.parse(grant.expiresAt)<=Date.now()||lock.current||attempted.current)return;
+    lock.current=true;attempted.current=true;setPhase("pending");
+    try{setPhase((await confirmBuyerAssistedReview(grant.operationId)).status);}
+    catch{setPhase("uncertain");}
+    finally{lock.current=false;}
+  }
+  const enabled=deliveryEnabled&&phase==="ready"&&grant!==null&&!attempted.current;
+  const statusText:Record<typeof phase,string>={
+    preparing:"Verifica della revisione e del destinatario in corso…",
+    ready:"Anteprima verificata. Conferma esplicitamente per registrare e notificare il fornitore.",
+    expired:"Verifica scaduta. Chiudi e aggiorna la simulazione.",
+    pending:"Registrazione e notifica in corso…",
+    accepted:"Controproposta registrata. Notifica accettata dal provider (consegna non ancora confermata).",
+    registered_uncertain:"Controproposta registrata. Esito della notifica non verificato: non reinviare.",
+    already_confirmed:"Controproposta già registrata. Nessun secondo invio.",
+    uncertain:"Esito non verificato. Aggiorna la trattativa prima di qualsiasi altra operazione.",
+    blocked:"Conferma non disponibile. Aggiorna la trattativa e verifica i dati."
+  };
   useEffect(()=>{
     const node=dialog.current;if(!node)return;
     const previous=document.activeElement instanceof HTMLElement?document.activeElement:null;
@@ -23,7 +76,7 @@ export function CommercialNegotiationReviewDialog({review,lines,scenarioLines,va
   },[]);
   const privateData=review.buyerOnly,delta=privateData.reductionCents;
   const percent=privateData.reductionBasisPoints===null?null:(Math.abs(privateData.reductionBasisPoints)/100).toLocaleString("it-IT",{maximumFractionDigits:2})+"%";
-  return <dialog ref={dialog} onCancel={event=>{event.preventDefault();onDismiss();}}
+  return <dialog ref={dialog} onCancel={event=>{event.preventDefault();dismiss();}}
     onKeyDown={event=>{
       if(event.key!=="Tab")return;
       const buttons=Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
@@ -39,9 +92,9 @@ export function CommercialNegotiationReviewDialog({review,lines,scenarioLines,va
       <header className="flex shrink-0 items-start justify-between gap-2 border-b border-[#dce6df] px-4 py-3">
         <div className="min-w-0">
           <h2 id="c5d3-review-title" ref={heading} tabIndex={-1} className="break-words text-base font-bold text-[#173f35] focus-visible:outline-2 focus-visible:outline-[#21634e]">Conferma controproposta</h2>
-          <p id="c5d3-review-status" className="mt-1 text-xs leading-5 text-[#51685a]">Anteprima privata · Invio assistito non abilitato</p>
+          <p id="c5d3-review-status" className="mt-1 text-xs leading-5 text-[#51685a]">{deliveryEnabled?"Anteprima privata · Conferma esplicita":"Anteprima privata · Invio assistito non abilitato"}</p>
         </div>
-        <button type="button" className={action+" shrink-0 border-[#c6d5cd] bg-white text-[#214f3e]"} aria-label="Chiudi anteprima" onClick={onDismiss}>Chiudi</button>
+        <button type="button" className={action+" shrink-0 border-[#c6d5cd] bg-white text-[#214f3e]"} aria-label="Chiudi anteprima" disabled={phase==="pending"} onClick={dismiss}>Chiudi</button>
       </header>
       <div className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3">
         <section aria-label="Destinatario e revisione" data-testid="negotiation-review-recipient" className="min-w-0">
@@ -77,10 +130,10 @@ export function CommercialNegotiationReviewDialog({review,lines,scenarioLines,va
         </section>
       </div>
       <footer className="shrink-0 border-t border-[#dce6df] bg-white px-4 py-3">
-        <p className="mb-2 text-xs leading-5 text-[#51685a]">Conferma non operativa: manca l'accettazione dell'autorizzazione e della consegna.</p>
+        <p data-testid="assisted-confirmation-status" role="status" className="mb-2 text-xs leading-5 text-[#51685a]">{deliveryEnabled?statusText[phase]:"Conferma non operativa: manca l'accettazione dell'autorizzazione e della consegna."}</p>
         <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
-          <button type="button" className={action+" border-[#c6d5cd] bg-white text-[#214f3e]"} onClick={onDismiss}>Torna alla simulazione</button>
-          <button type="button" disabled className={action+" cursor-not-allowed border-[#c6d5cd] bg-[#e8eeea] text-[#51685a]"}>Conferma e invia</button>
+          <button type="button" className={action+" border-[#c6d5cd] bg-white text-[#214f3e]"} disabled={phase==="pending"} onClick={dismiss}>Torna alla simulazione</button>
+          <button type="button" disabled={!enabled} onClick={confirm} className={action+(enabled?" border-[#173f35] bg-[#173f35] text-white":" cursor-not-allowed border-[#c6d5cd] bg-[#e8eeea] text-[#51685a]")}>Conferma e invia</button>
         </div>
       </footer>
     </div>

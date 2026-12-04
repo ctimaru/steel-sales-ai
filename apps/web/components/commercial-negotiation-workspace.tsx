@@ -127,7 +127,7 @@ export function CommercialNegotiationInsights({model}:{model:Model}) {
     </>}
   </section>;
 }
-export function CommercialNegotiationScenario({model,reviewDisabled=false}:{model:Model;reviewDisabled?:boolean}) {
+export function CommercialNegotiationScenario({model,reviewDisabled=false,deliveryEnabled=false}:{model:Model;reviewDisabled?:boolean;deliveryEnabled?:boolean}) {
   const {offer,state,scenario,serviceScenario,serviceRows,view}=model;
   const serviceMode=state.scope==="service",activeScenario=serviceMode?serviceScenario:scenario;
   const heading=useRef<HTMLHeadingElement>(null);
@@ -182,7 +182,7 @@ export function CommercialNegotiationScenario({model,reviewDisabled=false}:{mode
       })}</div>}
       <p className="mt-2 text-xs leading-5 text-[#405e4b]">IVA, trasporto e altri oneri esclusi. Consegna e accettazione non confermate. L'invio assistito non è abilitato.</p>
       {!reviewDisabled&&openedReview!==null&&openedReview===signature&&review?.status==="prepared"&&scenario?.status==="hypothetical"&&
-        <CommercialNegotiationReviewDialog key={openedReview} review={review} lines={view.materialLines} scenarioLines={scenario.lines} validUntil={offer.validityUntil} onDismiss={()=>setOpenedReview(null)}/>}
+        <CommercialNegotiationReviewDialog key={openedReview} review={review} lines={view.materialLines} scenarioLines={scenario.lines} validUntil={offer.validityUntil} deliveryEnabled={deliveryEnabled} onDismiss={()=>setOpenedReview(null)}/>}
     </>}
   </section>;
 }
