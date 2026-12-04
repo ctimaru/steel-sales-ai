@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'docs/company-identity-b4-evidence-review.sql'
+      - 'docs/company-identity-b4b-shared-budget-review.sql'
+      - 'supabase/migrations/*_company_identity_b4b_shared_budget.sql'
+      - 'services/worker/app/company_identity_b4b_controlled.py'
+      - 'services/worker/tests/test_company_identity_b4b_controlled.py'
       - 'supabase/migrations/*_company_identity_b4_evidence.sql'
       - 'supabase/tests/company_identity_b4_evidence_local.sql'
       - 'services/worker/app/company_identity_b4_adviser.py'
@@ -20,7 +24,7 @@ jobs:
           persist-credentials: false
       - name: Bounded adviser unit tests (no provider or credentials)
         working-directory: services/worker
-        run: python3 -m unittest discover -s tests -p test_company_identity_b4_adviser.py -v
+        run: python3 -m unittest discover -s tests -p 'test_company_identity_b4*.py' -v
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
         with:
           version: 2.118.0
@@ -40,6 +44,17 @@ jobs:
           fi
           cmp docs/company-identity-b4-evidence-review.sql "${files[0]}"
           printf 'IDENTITY_B4_MIGRATION_PATH=%s\n' "${files[0]}"
+          sha256sum "${files[0]}"
+          files=(supabase/migrations/*_company_identity_b4b_shared_budget.sql)
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            supabase migration new company_identity_b4b_shared_budget
+            files=(supabase/migrations/*_company_identity_b4b_shared_budget.sql)
+            test "${#files[@]}" -eq 1
+            cp docs/company-identity-b4b-shared-budget-review.sql "${files[0]}"
+          fi
+          cmp docs/company-identity-b4b-shared-budget-review.sql "${files[0]}"
+          printf 'IDENTITY_B4B_MIGRATION_PATH=%s\n' "${files[0]}"
           sha256sum "${files[0]}"
       - name: Replay local schema with established CI-only baseline
         run: |

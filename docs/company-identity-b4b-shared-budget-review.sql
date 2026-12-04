@@ -102,8 +102,8 @@ AS $fn$
 DECLARE v_status text:=p_assessment->>'status'; v_actions jsonb; v_packet jsonb;
 BEGIN
  IF p_assessment->>'contract' IS DISTINCT FROM 'company-identity-b4-v1'
- OR p_assessment->>'field' NOT IN ('legal_name','vat_id','registration_id')
- OR p_assessment->>'reliability' NOT IN ('not_assessable','low','moderate','strong')
+ OR NOT coalesce(p_assessment->>'field' IN ('legal_name','vat_id','registration_id'),false)
+ OR NOT coalesce(p_assessment->>'reliability' IN ('not_assessable','low','moderate','strong'),false)
  OR p_assessment->'ai_used' IS DISTINCT FROM 'false'::jsonb
  OR p_assessment->'applied' IS DISTINCT FROM 'false'::jsonb
  OR p_assessment->'legal_identity_verified' IS DISTINCT FROM 'false'::jsonb
@@ -188,8 +188,8 @@ CREATE FUNCTION private.company_identity_b4b_valid_advice(p_packet jsonb,p_advic
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=''
 AS $fn$
 BEGIN
- IF jsonb_typeof(p_advice) IS DISTINCT FROM 'object' OR octet_length(p_advice::text)>2048
- OR NOT (p_advice ?& ARRAY['reason_order','next_action'])
+ IF jsonb_typeof(p_advice) IS DISTINCT FROM 'object' OR octet_length(p_advice::text)>2048 THEN RETURN false; END IF;
+ IF NOT (p_advice ?& ARRAY['reason_order','next_action'])
  OR (SELECT count(*) FROM jsonb_object_keys(p_advice))<>2
  OR jsonb_typeof(p_advice->'reason_order') IS DISTINCT FROM 'array'
  OR jsonb_typeof(p_advice->'next_action') IS DISTINCT FROM 'string' THEN RETURN false; END IF;

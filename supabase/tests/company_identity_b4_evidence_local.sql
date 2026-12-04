@@ -278,6 +278,135 @@ SELECT pg_temp.auto3_assert(:'b4_mixed'::jsonb->>'status'='mixed'
  'B4 contradictory first-party/VIES observations retained');
 SELECT private.company_identity_b4_record(:'b4_correction',:'b4_mixed'::jsonb->>'snapshot_hash') AS b4_mixed_saved \gset
 
+
+-- B4.B actual shared budget functions. Everything is a synthetic receipt in
+-- this rollback transaction, not a provider request or proof of actual spend.
+SELECT (:'b4_mixed_saved'::jsonb->>'assessment_id') AS b4b_assessment \gset
+SELECT pg_temp.auto3_assert(
+ NOT has_function_privilege('authenticated','private.company_identity_b4b_reserve(uuid,uuid,text)','EXECUTE')
+ AND NOT has_function_privilege('service_role','private.sss_ai_budget_reserve_core(uuid,text,text,timestamptz,text)','EXECUTE')
+ AND NOT has_function_privilege('anon','private.company_identity_b4b_authorize(uuid,uuid,bigint,text,text,text,timestamptz,timestamptz)','EXECUTE')
+ AND NOT has_table_privilege('authenticated','private.company_identity_b4b_advisories','SELECT'),
+ 'B4B maintenance boundary');
+SELECT pg_temp.auto3_assert(private.company_identity_b4b_reserve(:'b4b_assessment',gen_random_uuid(),repeat('b',64)) IS NULL,
+ 'B4B starts disabled');
+SELECT pg_temp.auto3_assert(NOT private.company_identity_b4b_authorize(gen_random_uuid(),:'owner_id',0,
+ 'lwrrrphakpbjhbzljqhn',repeat('b',64),repeat('c',64),clock_timestamp()+interval '1 day',clock_timestamp()+interval '1 hour'),
+ 'B4B cannot preempt initial EU pilot');
+SELECT pg_temp.auto3_assert(private.net_eu_engine1_ai_authorize(gen_random_uuid(),:'owner_id',0,
+ 'lwrrrphakpbjhbzljqhn',repeat('a',64),repeat('d',64),clock_timestamp()+interval '1 day',clock_timestamp()+interval '1 hour'),
+ 'B4B original EU authorize preserved');
+SELECT private.net_eu_engine1_ai_reserve(gen_random_uuid(),repeat('1',64),repeat('2',64),clock_timestamp()+interval '4 minutes',repeat('a',64)) AS b4b_eu \gset
+SELECT pg_temp.auto3_assert(:'b4b_eu'::jsonb->>'scope'='net-eu-g2',
+ 'B4B original EU reservation contract preserved');
+SELECT pg_temp.auto3_assert(private.company_identity_b4b_reserve(:'b4b_assessment',gen_random_uuid(),repeat('a',64)) IS NULL
+ AND private.company_identity_b4b_claim((:'b4b_eu'::jsonb->>'id')::uuid,repeat('1',64),repeat('a',64)) IS NULL,
+ 'B4B no borrowing EU scope');
+SELECT private.net_eu_engine1_ai_claim((:'b4b_eu'::jsonb->>'id')::uuid,repeat('1',64),repeat('a',64)) AS b4b_eu_token \gset
+SELECT pg_temp.auto3_assert(private.net_eu_engine1_ai_record((:'b4b_eu'::jsonb->>'id')::uuid,repeat('1',64),:'b4b_eu_token',
+ 'response_received','synthetic-eu-generation',800,100,true),'B4B EU synthetic receipt');
+SELECT pg_temp.auto3_assert(NOT private.company_identity_b4b_authorize(gen_random_uuid(),:'owner_id',1,
+ 'lwrrrphakpbjhbzljqhn',repeat('b',64),repeat('c',64),clock_timestamp()+interval '1 day',clock_timestamp()+interval '1 hour'),
+ 'B4B cannot switch with unresolved EU receipt');
+SELECT pg_temp.auto3_assert(private.net_eu_engine1_ai_reconcile((:'b4b_eu'::jsonb->>'id')::uuid,
+ 'synthetic-eu-generation',repeat('a',64),0.00123456789,repeat('e',64)),'B4B original cost reconciliation');
+-- Three further pre-claim cancellations consume the same daily attempt cap.
+DO $shared_daily$
+DECLARE r jsonb; i integer;
+BEGIN
+ FOR i IN 3..5 LOOP
+  r:=private.net_eu_engine1_ai_reserve(gen_random_uuid(),repeat(i::text,64),repeat(i::text,64),
+    clock_timestamp()+interval '4 minutes',repeat('a',64));
+  IF r IS NULL OR NOT private.net_eu_engine1_ai_record((r->>'id')::uuid,r->>'digest',NULL,'not_sent',NULL,NULL,NULL,false)
+  THEN RAISE EXCEPTION 'B4B synthetic EU attempt failed'; END IF;
+ END LOOP;
+END $shared_daily$;
+SELECT pg_temp.auto3_assert(private.net_eu_engine1_ai_pause(1),'B4B EU trial paused');
+SELECT pg_temp.auto3_assert(NOT private.company_identity_b4b_authorize(gen_random_uuid(),:'owner_id',2,
+ 'ecrafjdummcdfycznitx',repeat('b',64),repeat('c',64),clock_timestamp()+interval '1 day',clock_timestamp()+interval '1 hour'),
+ 'B4B production target rejected');
+SELECT pg_temp.auto3_assert(private.company_identity_b4b_authorize(gen_random_uuid(),:'owner_id',2,
+ 'lwrrrphakpbjhbzljqhn',repeat('b',64),repeat('c',64),clock_timestamp()+interval '1 day',clock_timestamp()+interval '1 hour'),
+ 'B4B separate scope approval');
+SELECT pg_temp.auto3_assert(private.net_eu_engine1_ai_reserve(gen_random_uuid(),repeat('6',64),repeat('6',64),
+ clock_timestamp()+interval '4 minutes',repeat('b',64)) IS NULL,'B4B EU cannot borrow B4 trial');
+SELECT pg_temp.auto3_assert(private.company_identity_b4b_reserve((:'b4_old'::jsonb->>'correction_id')::uuid,gen_random_uuid(),repeat('b',64)) IS NULL
+ AND private.company_identity_b4b_reserve((:'b4_fresh_saved'::jsonb->>'assessment_id')::uuid,gen_random_uuid(),repeat('b',64)) IS NULL,
+ 'B4B wrong or stale assessment rejected');
+SELECT private.company_identity_b4b_reserve(:'b4b_assessment',gen_random_uuid(),repeat('b',64)) AS b4b_permit \gset
+SELECT pg_temp.auto3_assert(:'b4b_permit'::jsonb->>'scope'='company-identity-b4'
+ AND (:'b4b_permit'::jsonb->>'reservedMicrousd')::int=25000
+ AND (:'b4b_permit'::jsonb->>'maxInputTokens')::int=1024
+ AND (:'b4b_permit'::jsonb->>'maxOutputTokens')::int=160
+ AND (:'b4b_permit'::jsonb->'packet'->>'status')='mixed'
+ AND (:'b4b_permit'::jsonb->'packet')::text !~ '(AUTO3|https://|correction_id|evidence_id|source_reference|owner_note)',
+ 'B4B one shared reservation, minimized packet');
+SELECT (:'b4b_permit'::jsonb->>'id') AS b4b_id,(:'b4b_permit'::jsonb->>'digest') AS b4b_digest \gset
+SELECT pg_temp.auto3_assert(private.company_identity_b4b_reserve(:'b4b_assessment',gen_random_uuid(),repeat('b',64)) IS NULL
+ AND private.net_eu_engine1_ai_claim(:'b4b_id',:'b4b_digest',repeat('b',64)) IS NULL
+ AND private.company_identity_b4b_claim(:'b4b_id',repeat('9',64),repeat('b',64)) IS NULL
+ AND private.company_identity_b4b_claim(:'b4b_id',:'b4b_digest',repeat('a',64)) IS NULL,
+ 'B4B duplicate/foreign scope/digest/key denied');
+SELECT private.company_identity_b4b_claim(:'b4b_id',:'b4b_digest',repeat('b',64)) AS b4b_token \gset
+SELECT pg_temp.auto3_assert(private.company_identity_b4b_claim(:'b4b_id',:'b4b_digest',repeat('b',64)) IS NULL,
+ 'B4B claim one-use');
+SELECT jsonb_build_object('reason_order',:'b4b_permit'::jsonb->'packet'->'reasons',
+ 'next_action','review_contradiction') AS b4b_advice \gset
+-- A malformed answer retains accounting but cannot create an advisory.
+SAVEPOINT b4b_invalid;
+SELECT pg_temp.auto3_assert(NOT private.company_identity_b4b_record(:'b4b_id',:'b4b_digest',:'b4b_token',
+ 'response_received','synthetic-invalid',300,50,'["invented"]'::jsonb),
+ 'B4B malformed advice rejected without throwing');
+SELECT pg_temp.auto3_assert((SELECT state='response_received' AND NOT accepted FROM private.net_eu_engine1_ai_reservations WHERE id=:'b4b_id')
+ AND NOT EXISTS(SELECT 1 FROM private.company_identity_b4b_advisories WHERE reservation_id=:'b4b_id'),
+ 'B4B invalid paid response accounted but not usable');
+ROLLBACK TO SAVEPOINT b4b_invalid;
+-- Owner withdrawal after dispatch cannot silently accept the result.
+SAVEPOINT b4b_withdraw;
+INSERT INTO private.company_identity_owner_decisions(correction_id,actor_user_id,event_key,event_no,event_kind,decision_note)
+ VALUES(:'b4_correction',:'owner_id',gen_random_uuid(),2,'owner_withdrawn','Synthetic withdrawal during dispatch');
+SELECT pg_temp.auto3_assert(NOT private.company_identity_b4b_record(:'b4b_id',:'b4b_digest',:'b4b_token',
+ 'response_received','synthetic-stale',300,50,:'b4b_advice'::jsonb),
+ 'B4B stale reply rejected');
+SELECT pg_temp.auto3_assert((SELECT state='response_received' AND NOT accepted FROM private.net_eu_engine1_ai_reservations WHERE id=:'b4b_id'),
+ 'B4B stale receipt still held');
+ROLLBACK TO SAVEPOINT b4b_withdraw;
+SELECT pg_temp.auto3_assert(NOT private.net_eu_engine1_ai_record(:'b4b_id',:'b4b_digest',:'b4b_token',
+ 'response_received','synthetic-wrong-scope',300,50,true),'B4B EU settlement cannot accept B4 response');
+SELECT pg_temp.auto3_assert(private.company_identity_b4b_record(:'b4b_id',:'b4b_digest',:'b4b_token',
+ 'response_received','synthetic-b4-generation',300,50,:'b4b_advice'::jsonb),'B4B valid bounded advice persisted');
+SELECT pg_temp.auto3_assert(private.company_identity_b4b_read(:'b4b_assessment') IS NULL,
+ 'B4B no usable advice before provider reconciliation');
+SELECT pg_temp.auto3_assert(private.company_identity_b4b_record(:'b4b_id',:'b4b_digest',:'b4b_token',
+ 'response_received','synthetic-b4-generation',300,50,:'b4b_advice'::jsonb)
+ AND NOT private.company_identity_b4b_record(:'b4b_id',:'b4b_digest',:'b4b_token',
+ 'response_received','synthetic-b4-generation',300,50,:'b4b_advice'::jsonb||'{"next_action":"refresh_independent_source"}'::jsonb),
+ 'B4B exact receipt replay only');
+SAVEPOINT b4b_overrun;
+SELECT pg_temp.auto3_assert(private.net_eu_engine1_ai_reconcile(:'b4b_id','synthetic-b4-generation',repeat('b',64),0.03,repeat('f',64)),
+ 'B4B record actual overrun instead of hiding cost');
+SELECT pg_temp.auto3_assert((SELECT overrun AND NOT enabled FROM private.net_eu_engine1_ai_policy WHERE singleton)
+ AND private.company_identity_b4b_read(:'b4b_assessment') IS NULL,'B4B global overrun latch');
+ROLLBACK TO SAVEPOINT b4b_overrun;
+SELECT pg_temp.auto3_assert(private.net_eu_engine1_ai_reconcile(:'b4b_id','synthetic-b4-generation',repeat('b',64),0.002,repeat('f',64)),
+ 'B4B same provider reconciliation core');
+SELECT private.company_identity_b4b_read(:'b4b_assessment') AS b4b_read \gset
+SELECT pg_temp.auto3_assert(:'b4b_read'::jsonb->>'status'='mixed'
+ AND :'b4b_read'::jsonb->>'ai_used'='true' AND :'b4b_read'::jsonb->>'applied'='false'
+ AND :'b4b_read'::jsonb->>'legal_identity_verified'='false'
+ AND (SELECT count(*) FROM private.net_eu_engine1_ai_reservations)=5
+ AND (SELECT sum(charged_microusd) FROM private.net_eu_engine1_ai_reservations)=3235,
+ 'B4B one shared counter and exact reconciled cost; synthetic only');
+SAVEPOINT b4b_cap;
+SELECT pg_temp.auto3_assert(private.net_eu_engine1_ai_pause(3),'B4B pause');
+SELECT pg_temp.auto3_assert(private.net_eu_engine1_ai_authorize(gen_random_uuid(),:'owner_id',4,
+ 'lwrrrphakpbjhbzljqhn',repeat('a',64),repeat('d',64),clock_timestamp()+interval '1 day',clock_timestamp()+interval '1 hour'),
+ 'B4B EU can obtain a separate new trial');
+SELECT pg_temp.auto3_assert(private.net_eu_engine1_ai_reserve(gen_random_uuid(),repeat('6',64),repeat('6',64),
+ clock_timestamp()+interval '4 minutes',repeat('a',64)) IS NULL,'B4B same daily cap across trials and purposes');
+ROLLBACK TO SAVEPOINT b4b_cap;
+\echo COMPANY_IDENTITY_B4B_SHARED_LEDGER_PASS
+
 -- Unsupported registration-number evidence must not be inferred from company VAT.
 SELECT gen_random_uuid() AS b4_reg \gset
 INSERT INTO private.company_identity_owner_corrections(id,organization_id,network_company_id,claim_id,link_id,
@@ -310,6 +439,8 @@ INSERT INTO private.company_identity_owner_decisions(correction_id,actor_user_id
  VALUES(:'b4_correction',:'owner_id',gen_random_uuid(),2,'owner_withdrawn','Synthetic withdrawal decision');
 SELECT pg_temp.auto3_assert(private.company_identity_b4_prepare(:'b4_correction')->>'status'='unavailable',
  'B4 withdrawn correction cannot get another assessment');
+SELECT pg_temp.auto3_assert(private.company_identity_b4b_read(:'b4b_assessment') IS NULL,
+ 'B4B reconciled advisory no longer usable after withdrawal');
 DO $immutable$
 BEGIN
  BEGIN
