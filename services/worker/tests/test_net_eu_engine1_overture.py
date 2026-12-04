@@ -61,6 +61,14 @@ def test_gers_domain_conflicts_held_not_merged():
     assert result["eligible_unique_pointers"] == 1
     assert result["candidates"][0]["domain"] == "example-4.ro"
     assert result["staged"] == result["published"] == 0
+    assert "conflicting_pointers" not in result
+    from app.net_eu_engine1_overture import COMPLETE_CONTRACT, build_complete_report
+    complete = build_complete_report(rows, plan())
+    assert complete["contract"] == COMPLETE_CONTRACT
+    assert len(complete["conflicting_pointers"]) == 4
+    assert len({(i["domain"], i["gers_id"]) for i in complete["conflicting_pointers"]}) == 4
+    assert all(i["status"] == "research_only" for i in complete["conflicting_pointers"])
+    assert complete["candidates"] == result["candidates"]
 
 
 def test_limits_and_checkpoint():
@@ -139,3 +147,4 @@ def test_full_window_export_preserves_candidates_beyond_audit_limit():
     assert len(complete["candidates"]) == 791
     assert complete["candidates"][:250] == summary["candidates"]
     assert complete["published"] == complete["staged"] == 0
+    assert complete["conflicting_pointers"] == []

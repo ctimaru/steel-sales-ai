@@ -21,6 +21,7 @@ from app.net_de_auto1_discovery import EXCLUSION
 from app.net_it_autofeed import BLOCKED
 
 CONTRACT = "net-eu-overture-audit-v1"
+COMPLETE_CONTRACT = "net-eu-overture-complete-v1"
 # Reviewed typed lanes from IT AUTOFEED and RO AUTOFEED candidate #1665.
 # The matched taxonomy is preserved; never infer a verified company role.
 TAXONOMIES = frozenset({
@@ -150,7 +151,7 @@ def parse_pointer(raw: tuple, plan: DiscoveryWindow) -> dict | None:
     }
 
 
-def _build_report(rows: list[tuple], plan: DiscoveryWindow, limit: int) -> dict:
+def _build_report(rows: list[tuple], plan: DiscoveryWindow, limit: int, *, complete: bool = False) -> dict:
     if len(rows) > plan.maximum_rows:
         raise RuntimeError("Discovery output exceeds tile budget")
     pairs = {}
@@ -168,21 +169,29 @@ def _build_report(rows: list[tuple], plan: DiscoveryWindow, limit: int) -> dict:
         # Query ordering is deterministic; repeated identical pointers are
         # harmless. Ambiguous domain/GERS relations are withheld, not merged.
         pairs.setdefault((domain, gers), item)
-    accepted = [item for (domain, gers), item in pairs.items()
-                if len(domains[domain]) == 1 and len(identities[gers]) == 1]
-    return {
-        "contract": CONTRACT, "country": plan.country, "release": plan.release,
+    accepted = []
+    conflicting = []
+    for (domain, gers), item in pairs.items():
+        target = accepted if len(domains[domain]) == 1 and len(identities[gers]) == 1 else conflicting
+        target.append(item)
+    report = {
+        "contract": COMPLETE_CONTRACT if complete else CONTRACT, "country": plan.country, "release": plan.release,
         "page": plan.page, "checkpoint_key": list(plan.checkpoint_key),
         "accessed_at": datetime.now(timezone.utc).isoformat(),
         "attribution": "Overture Maps Foundation, overturemaps.org",
         "source": "https://docs.overturemaps.org/guides/places/",
         "observed_places": len(rows), "valid_pointers": valid,
-        "held_conflicting_pairs": len(pairs) - len(accepted),
+        "held_conflicting_pairs": len(conflicting),
         "eligible_unique_pointers": len(accepted),
         "returned_candidates": min(len(accepted), limit),
         "staged": 0, "published": 0, "first_party_required": True,
         "cross_catalog_dedup_required": True, "candidates": accepted[:limit],
     }
+    # Audit previews remain aggregate-only for conflict evidence. A complete
+    # manifest carries every sanitized conflicting pair, never as eligible.
+    if complete:
+        report["conflicting_pointers"] = conflicting
+    return report
 
 
 def build_report(rows: list[tuple], plan: DiscoveryWindow, limit: int = MAX_RETURN) -> dict:
@@ -193,7 +202,7 @@ def build_report(rows: list[tuple], plan: DiscoveryWindow, limit: int = MAX_RETU
 
 def build_complete_report(rows: list[tuple], plan: DiscoveryWindow) -> dict:
     """Full bounded manifest for private C1 intake; never silently truncate."""
-    return _build_report(rows, plan, plan.maximum_rows)
+    return _build_report(rows, plan, plan.maximum_rows, complete=True)
 
 
 def audit(country: str, release: str, page: int, limit: int = MAX_RETURN, *,
@@ -239,7 +248,7 @@ def cli() -> None:
     with args.output.open("x", encoding="utf-8") as file:
         json.dump(report, file, ensure_ascii=False, indent=2)
         file.write("\n")
-    print(json.dumps({k: v for k, v in report.items() if k != "candidates"}, sort_keys=True))
+    print(json.dumps({k: v for k, v in report.items() if k not in {"candidates", "conflicting_pointers"}}, sort_keys=True))
 
 
 if __name__ == "__main__":

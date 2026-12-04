@@ -25,6 +25,8 @@ CREATE TABLE private.net_eu_engine1_windows (
   held_source_pairs integer NOT NULL CHECK (held_source_pairs BETWEEN 0 AND valid_count),
   candidate_count integer NOT NULL CHECK (candidate_count BETWEEN 0 AND valid_count),
   manifest jsonb NOT NULL CHECK (jsonb_typeof(manifest)='array' AND jsonb_array_length(manifest)=candidate_count),
+  conflict_manifest jsonb NOT NULL CHECK (jsonb_typeof(conflict_manifest)='array' AND jsonb_array_length(conflict_manifest)=held_source_pairs),
+  CHECK (candidate_count+held_source_pairs<=valid_count),
   committed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY(provider,contract,release,country,page)
 );
@@ -59,7 +61,7 @@ AS $fn$
 DECLARE
   v_country text; v_release text; v_page integer; v_observed integer;
   v_valid integer; v_held integer; v_count integer; v_max integer;
-  v_manifest jsonb; v_old private.net_eu_engine1_windows%ROWTYPE;
+  v_manifest jsonb; v_conflicts jsonb; v_all jsonb; v_old private.net_eu_engine1_windows%ROWTYPE;
   v_policy private.net_eu_engine1_policy%ROWTYPE;
   v_item jsonb; v_domain text; v_gers uuid; v_disposition text;
   v_inserted integer := 0; v_step integer; v_used bigint; v_hold integer;
@@ -76,11 +78,12 @@ BEGIN
   v_country:=p_report->>'country'; v_release:=p_report->>'release';
   IF NOT coalesce(v_country IN ('RO','DE') AND v_release ~ '^20[0-9]{2}-[0-9]{2}-[0-9]{2}[.][0-9]{1,4}$'
     AND split_part(v_release,'.',1)::date BETWEEN DATE '2026-11-18' AND (now() AT TIME ZONE 'UTC')::date
-    AND p_report->>'contract'='net-eu-overture-audit-v1'
+    AND p_report->>'contract'='net-eu-overture-complete-v1'
     AND p_report->'staged'='0'::jsonb AND p_report->'published'='0'::jsonb
     AND p_report->'first_party_required'='true'::jsonb
     AND p_report->'cross_catalog_dedup_required'='true'::jsonb
-    AND jsonb_typeof(p_report->'candidates')='array',false) THEN
+    AND jsonb_typeof(p_report->'candidates')='array'
+    AND jsonb_typeof(p_report->'conflicting_pointers')='array',false) THEN
     RAISE EXCEPTION 'EU intake: invalid source contract';
   END IF;
   -- Require JSON integers, not numeric strings or coerced booleans.
@@ -97,12 +100,14 @@ BEGIN
   IF NOT coalesce(v_page BETWEEN 0 AND CASE v_country WHEN 'RO' THEN 3 ELSE 7 END
     AND p_report->'checkpoint_key'=jsonb_build_array('net-eu-discovery-plan-v1',v_country,v_release,v_page)
     AND v_observed<=v_max AND v_valid<=v_observed AND v_count+v_held<=v_valid
+    AND jsonb_array_length(p_report->'conflicting_pointers')=v_held
     AND v_count=(p_report->>'eligible_unique_pointers')::integer
     AND v_count=(p_report->>'returned_candidates')::integer,false) THEN
     RAISE EXCEPTION 'EU intake: truncated or invalid complete window';
   END IF;
 
-  FOR v_item IN SELECT value FROM jsonb_array_elements(p_report->'candidates') LOOP
+  v_all:=(p_report->'candidates')||(p_report->'conflicting_pointers');
+  FOR v_item IN SELECT value FROM jsonb_array_elements(v_all) LOOP
     IF jsonb_typeof(v_item) IS DISTINCT FROM 'object' THEN
       RAISE EXCEPTION 'EU intake: invalid pointer';
     END IF;
@@ -142,8 +147,27 @@ BEGIN
     OR (SELECT count(DISTINCT value->>'gers_id') FROM jsonb_array_elements(p_report->'candidates'))<>v_count THEN
     RAISE EXCEPTION 'EU intake: ambiguous manifest; hold upstream';
   END IF;
+  -- Each held pair must actually conflict with a different pair in the
+  -- same manifest; eligible and conflict identities cannot overlap.
+  IF (SELECT count(DISTINCT (value->>'domain',value->>'gers_id'))
+      FROM jsonb_array_elements(p_report->'conflicting_pointers'))<>v_held
+    OR EXISTS (
+      SELECT 1 FROM jsonb_array_elements(p_report->'conflicting_pointers') c
+      WHERE NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(p_report->'conflicting_pointers') d
+        WHERE (d->>'domain',d->>'gers_id')<>(c->>'domain',c->>'gers_id')
+          AND (d->>'domain'=c->>'domain' OR d->>'gers_id'=c->>'gers_id')))
+    OR EXISTS (
+      SELECT 1 FROM jsonb_array_elements(p_report->'candidates') c
+      JOIN jsonb_array_elements(p_report->'conflicting_pointers') d
+        ON c->>'domain'=d->>'domain' OR c->>'gers_id'=d->>'gers_id') THEN
+    RAISE EXCEPTION 'EU intake: inconsistent conflict manifest';
+  END IF;
   SELECT coalesce(jsonb_agg(value ORDER BY value->>'domain',value->>'gers_id'),'[]'::jsonb)
     INTO v_manifest FROM jsonb_array_elements(p_report->'candidates');
+  SELECT coalesce(jsonb_agg(value ORDER BY value->>'domain',value->>'gers_id'),'[]'::jsonb)
+    INTO v_conflicts FROM jsonb_array_elements(p_report->'conflicting_pointers');
+  v_all:=v_manifest||v_conflicts;
 
   -- A singleton row lock serializes cap accounting and cross-window intake.
   -- This is not a shared national-worker lock; adapters must revalidate at handoff.
@@ -157,15 +181,16 @@ BEGIN
     WHERE provider='overture' AND contract='net-eu-discovery-plan-v1'
       AND release=v_release AND country=v_country AND page=v_page;
   IF FOUND THEN
-    IF v_old.manifest IS DISTINCT FROM v_manifest OR v_old.observed_count<>v_observed
+    IF v_old.manifest IS DISTINCT FROM v_manifest OR v_old.conflict_manifest IS DISTINCT FROM v_conflicts
+      OR v_old.observed_count<>v_observed
       OR v_old.valid_count<>v_valid OR v_old.held_source_pairs<>v_held THEN
       RAISE EXCEPTION 'EU intake: conflicting checkpoint replay';
     END IF;
     RETURN jsonb_build_object('replayed',true,'new_queue_rows',0,'published',0);
   END IF;
-  SELECT coalesce(sum(candidate_count),0) INTO v_used FROM private.net_eu_engine1_windows
+  SELECT coalesce(sum(candidate_count+held_source_pairs),0) INTO v_used FROM private.net_eu_engine1_windows
     WHERE committed_at >= (date_trunc('day',v_now AT TIME ZONE 'UTC') AT TIME ZONE 'UTC');
-  IF v_used+v_count>v_policy.daily_candidate_cap THEN
+  IF v_used+v_count+v_held>v_policy.daily_candidate_cap THEN
     RAISE EXCEPTION 'EU intake: daily candidate budget exceeded';
   END IF;
 
@@ -206,11 +231,24 @@ BEGIN
         WHERE country=v_country AND domain=v_domain AND gers_id=v_gers AND state<>'held';
     END IF;
   END LOOP;
+  -- Persist contradictory source evidence as held rows only. A matching
+  -- existing eligible row must be downgraded, never left claimable. Held
+  -- rows are not reactivated by a later isolated observation.
+  FOR v_item IN SELECT value FROM jsonb_array_elements(v_conflicts) LOOP
+    v_domain:=v_item->>'domain'; v_gers:=(v_item->>'gers_id')::uuid;
+    INSERT INTO private.net_eu_engine1_queue(country,domain,gers_id,first_release,first_page,state,disposition)
+      VALUES(v_country,v_domain,v_gers,v_release,v_page,'held','source_identity_conflict')
+      ON CONFLICT(country,domain,gers_id) DO NOTHING;
+    GET DIAGNOSTICS v_step=ROW_COUNT;
+    v_inserted:=v_inserted+v_step;
+    UPDATE private.net_eu_engine1_queue SET state='held',disposition='source_identity_conflict'
+      WHERE country=v_country AND domain=v_domain AND gers_id=v_gers AND state='awaiting_adapter';
+  END LOOP;
   -- Preserve all identities, hold both sides of any new ambiguous relation.
   -- Include parent/subdomain conflicts even across reconciliation chunks.
   WITH incoming AS MATERIALIZED (
     SELECT v_country AS country,value->>'domain' AS domain,
-      (value->>'gers_id')::uuid AS gers_id FROM jsonb_array_elements(v_manifest)
+      (value->>'gers_id')::uuid AS gers_id FROM jsonb_array_elements(v_all)
   ), conflicts AS MATERIALIZED (
     SELECT i.country AS ic,i.domain AS id,i.gers_id AS ig,
       q.country AS qc,q.domain AS qd,q.gers_id AS qg
@@ -227,15 +265,15 @@ BEGIN
     FROM affected a WHERE (q.country,q.domain,q.gers_id)=(a.country,a.domain,a.gers_id)
       AND q.state='awaiting_adapter';
   INSERT INTO private.net_eu_engine1_windows(provider,contract,release,country,page,
-    observed_count,valid_count,held_source_pairs,candidate_count,manifest,committed_at)
+    observed_count,valid_count,held_source_pairs,candidate_count,manifest,conflict_manifest,committed_at)
     VALUES('overture','net-eu-discovery-plan-v1',v_release,v_country,v_page,
-      v_observed,v_valid,v_held,v_count,v_manifest,v_now);
+      v_observed,v_valid,v_held,v_count,v_manifest,v_conflicts,v_now);
   SELECT count(*) INTO v_hold FROM private.net_eu_engine1_queue q
-    JOIN jsonb_array_elements(v_manifest) m ON q.country=v_country
+    JOIN jsonb_array_elements(v_all) m ON q.country=v_country
       AND q.domain=m->>'domain' AND q.gers_id=(m->>'gers_id')::uuid
     WHERE q.state='held';
   RETURN jsonb_build_object('replayed',false,'new_queue_rows',v_inserted,
-    'window_candidates',v_count,'held',v_hold,'published',0);
+    'window_candidates',v_count,'source_conflicts',v_held,'held',v_hold,'published',0);
 END;
 $fn$;
 REVOKE ALL ON FUNCTION private.net_eu_engine1_stage_window(jsonb,boolean)
