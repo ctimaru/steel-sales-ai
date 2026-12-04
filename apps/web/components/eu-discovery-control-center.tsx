@@ -48,11 +48,11 @@ function MarketRow({m}:{m:EuMonitor["markets"][number]}){
     <p className="mt-2 text-[11px] leading-4 text-[#607168]">Pronte EU = idoneità strutturale; diritti e identità vengono ricontrollati alla consegna.</p>
   </section>;
 }
-export function EuropeanDiscoveryControlCenterView({snapshot,operations,intelligence}:{snapshot:EuMonitor|null;operations?:ReactNode;intelligence?:ReactNode}){
+export function EuropeanDiscoveryControlCenterView({snapshot,operations,intelligence,specialists}:{snapshot:EuMonitor|null;operations?:ReactNode;intelligence?:ReactNode;specialists?:ReactNode}){
   const total=snapshot?snapshot.markets.reduce((a,m)=>a+m.handoffs_24h,0):null;
   const ready=snapshot?snapshot.markets.reduce((a,m)=>a+m.ready,0):null;
   const max=snapshot?Math.max(1,...snapshot.history.map(d=>d.ro+d.de)):1;
-  return <main data-testid="eu-discovery-control-center" className="mx-auto w-full max-w-[1440px] min-w-0 space-y-4 text-[#263e33]">
+  return <main id="eu-monitor" data-testid="eu-discovery-control-center" className="mx-auto w-full max-w-[1440px] min-w-0 space-y-4 text-[#263e33]">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <Link href="/platform/company-discovery" className="text-xs font-semibold text-[#175640] underline underline-offset-4">← Discovery aziende</Link>
@@ -78,6 +78,7 @@ export function EuropeanDiscoveryControlCenterView({snapshot,operations,intellig
       <Metric title="Consegne EU · 24h" value={total} note="Ricevute nazionali, non pubblicazioni"/>
       <Metric title="Errori orchestratore · 24h" value={snapshot?.errors_24h??null} note="Registro E3; errori cron separati"/>
     </section>
+    {specialists}
     {intelligence}
     {operations}
     {snapshot?<><section className={surface+" p-4"} aria-label="Orchestratore">

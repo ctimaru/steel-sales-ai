@@ -8,6 +8,8 @@ import { EuropeanDiscoveryOperationsView } from "@/components/eu-discovery-opera
 import { applyEuropeanDiscoveryOperation } from "./actions";
 import { parseOperationalIntelligence,type OperationalIntelligence } from "@/lib/net-eu-engine1-intelligence";
 import { EuropeanOperationalIntelligenceView } from "@/components/eu-operational-intelligence";
+import { evaluateSpecialists } from "@/lib/net-eu-engine1-specialists";
+import { EuropeanSpecialistsView } from "@/components/eu-specialists";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -29,7 +31,8 @@ export default async function EuropeanDiscoveryControlCenter({searchParams}:{sea
     if(intel.status==="fulfilled"&&!intel.value.error)intelligence=parseOperationalIntelligence(intel.value.data);
   }catch{snapshot=null;operations=null;intelligence=null;}
   const receipt=typeof query.receipt==="string"&&/^\d{1,15}$/.test(query.receipt)?Number(query.receipt):undefined;
-  return <EuropeanDiscoveryControlCenterView snapshot={snapshot} intelligence={<EuropeanOperationalIntelligenceView data={intelligence}/>} operations={
+  const advisory=evaluateSpecialists({monitor:snapshot,operations,intelligence},new Date());
+  return <EuropeanDiscoveryControlCenterView snapshot={snapshot} specialists={<EuropeanSpecialistsView report={advisory}/>} intelligence={<EuropeanOperationalIntelligenceView data={intelligence}/>} operations={
     <EuropeanDiscoveryOperationsView state={operations} proposal={parseReviewQuery(query)} requested={query.op!==undefined}
       requestId={randomUUID()} result={typeof query.result==="string"?query.result:undefined}
       receiptRevision={receipt} submit={applyEuropeanDiscoveryOperation}/>
