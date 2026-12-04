@@ -25,32 +25,30 @@ BEGIN
  -- raw return messages or other jobs. A missing extension/history is null,
  -- and an unexpected config is not represented as a healthy schedule.
  IF to_regclass('cron.job') IS NOT NULL AND to_regclass('cron.job_run_details') IS NOT NULL THEN
+   WITH candidates AS MATERIALIZED (
+     SELECT j.jobid,j.active,
+       (j.jobname='net-eu-engine1-periodic-v1' AND j.schedule='*/15 * * * *'
+        AND j.database=current_database() AND j.username='postgres' AND j.command=
+        'SET lock_timeout = ''3s''; SET statement_timeout = ''45s''; SELECT private.net_eu_engine1_periodic_tick();') AS exact
+     FROM cron.job j WHERE j.jobname='net-eu-engine1-periodic-v1' OR j.command LIKE '%net_eu_engine1_periodic_tick%'
+   ), summary AS (
+     SELECT count(*) n,coalesce(bool_and(exact),false) exact,coalesce(bool_and(active),false) active,min(jobid) jobid
+     FROM candidates
+   )
    SELECT jsonb_build_object(
-      'state',CASE WHEN count(*)=0 THEN 'not_scheduled'
-       WHEN count(*)<>1 OR NOT bool_and(j.jobname='net-eu-engine1-periodic-v1'
-         AND j.schedule='*/15 * * * *' AND j.database=current_database()
-         AND j.username='postgres' AND j.command=
-         'SET lock_timeout = ''3s''; SET statement_timeout = ''45s''; SELECT private.net_eu_engine1_periodic_tick();')
-       THEN 'configuration_conflict'
-       WHEN bool_and(j.active) THEN 'scheduled' ELSE 'inactive' END,
-      'failures_24h',CASE WHEN count(*)=1 AND bool_and(j.jobname='net-eu-engine1-periodic-v1'
-         AND j.schedule='*/15 * * * *' AND j.database=current_database()
-         AND j.username='postgres' AND j.command=
-         'SET lock_timeout = ''3s''; SET statement_timeout = ''45s''; SELECT private.net_eu_engine1_periodic_tick();')
-       THEN (SELECT count(*) FROM cron.job_run_details d
-             WHERE d.jobid=min(j.jobid) AND d.database=current_database()
-               AND d.username='postgres' AND d.command=
-               'SET lock_timeout = ''3s''; SET statement_timeout = ''45s''; SELECT private.net_eu_engine1_periodic_tick();'
-               AND d.start_time>=cutoff AND d.start_time<=observed AND d.status='failed') ELSE NULL END,
-      'last_run_at',CASE WHEN count(*)=1 AND bool_and(j.jobname='net-eu-engine1-periodic-v1'
-         AND j.schedule='*/15 * * * *' AND j.database=current_database()
-         AND j.username='postgres' AND j.command=
-         'SET lock_timeout = ''3s''; SET statement_timeout = ''45s''; SELECT private.net_eu_engine1_periodic_tick();')
-       THEN (SELECT max(d.start_time) FROM cron.job_run_details d
-             WHERE d.jobid=min(j.jobid) AND d.database=current_database() AND d.username='postgres'
-               AND d.command='SET lock_timeout = ''3s''; SET statement_timeout = ''45s''; SELECT private.net_eu_engine1_periodic_tick();'
-               AND d.start_time<=observed) ELSE NULL END)
-   INTO jobs FROM cron.job j WHERE j.jobname='net-eu-engine1-periodic-v1' OR j.command LIKE '%net_eu_engine1_periodic_tick%';
+     'state',CASE WHEN x.n=0 THEN 'not_scheduled' WHEN x.n<>1 OR NOT x.exact THEN 'configuration_conflict'
+       WHEN x.active THEN 'scheduled' ELSE 'inactive' END,
+     'failures_24h',CASE WHEN x.n=1 AND x.exact THEN
+       (SELECT count(*) FROM cron.job_run_details d WHERE d.jobid=x.jobid AND d.database=current_database()
+        AND d.username='postgres' AND d.command=
+        'SET lock_timeout = ''3s''; SET statement_timeout = ''45s''; SELECT private.net_eu_engine1_periodic_tick();'
+        AND d.start_time>=cutoff AND d.start_time<=observed AND d.status='failed') ELSE NULL END,
+     'last_run_at',CASE WHEN x.n=1 AND x.exact THEN
+       (SELECT max(d.start_time) FROM cron.job_run_details d WHERE d.jobid=x.jobid AND d.database=current_database()
+        AND d.username='postgres' AND d.command=
+        'SET lock_timeout = ''3s''; SET statement_timeout = ''45s''; SELECT private.net_eu_engine1_periodic_tick();'
+        AND d.start_time<=observed) ELSE NULL END)
+   INTO jobs FROM summary x;
  END IF;
  WITH markets AS MATERIALIZED (
    SELECT value AS m FROM jsonb_array_elements(s->'markets')

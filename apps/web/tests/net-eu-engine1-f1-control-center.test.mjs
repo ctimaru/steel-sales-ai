@@ -7,6 +7,7 @@ const source=read("../lib/net-eu-engine1-monitor.ts");
 const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {parseEuMonitor}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 const page=read("../app/(italian)/(platform)/platform/company-discovery/europe/page.tsx");
+const view=read("../components/eu-discovery-control-center.tsx");
 const home=read("../app/(italian)/(platform)/platform/company-discovery/page.tsx");
 const ia=read("../lib/platform-ia-contract.ts");
 function payload(){
@@ -45,8 +46,8 @@ test("F1 route is owner guarded, dynamic and read-only; discovery link owner-onl
   assert.match(page,/await requirePlatformSuperadmin\(\)/);
   assert.ok(page.indexOf("await requirePlatformSuperadmin()")<page.indexOf('client.rpc("net_eu_engine1_owner_monitor")'));
   assert.match(page,/dynamic = "force-dynamic"/);
-  assert.match(page,/Telemetria europea non disponibile/);
-  assert.doesNotMatch(page,/service_role|SUPABASE_SERVICE|\.insert\(|\.update\(|\.delete\(|useEffect|setInterval|periodic_tick|dispatch_commit/);
+  assert.match(view,/Telemetria europea non disponibile/);
+  assert.doesNotMatch(page+view,/service_role|SUPABASE_SERVICE|\.insert\(|\.update\(|\.delete\(|useEffect|setInterval|periodic_tick|dispatch_commit/);
   assert.match(home,/access\?\.is_platform_owner \? \(\s*<Link href="\/platform\/company-discovery\/europe"/);
   assert.match(ia,/path: "\/platform\/company-discovery\/europe", module: "discovery"/);
 });
