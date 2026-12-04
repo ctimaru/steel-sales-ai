@@ -1,0 +1,62 @@
+name: "COMPANY-IDENTITY B1 — Canonical crosswalk acceptance"
+on:
+  pull_request:
+    paths:
+      - 'docs/company-identity-b1-crosswalk-review.sql'
+      - 'supabase/migrations/*_company_identity_b1_crosswalk.sql'
+      - 'supabase/tests/company_identity_b1_crosswalk_local.sql'
+      - '.github/workflows/company-identity-b1-crosswalk.yml'
+permissions:
+  contents: read
+jobs:
+  local-crosswalk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Generate or verify exact migration locally
+        run: |
+          set -euo pipefail
+          supabase --version
+          shopt -s nullglob
+          files=(supabase/migrations/*_company_identity_b1_crosswalk.sql)
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            supabase migration new company_identity_b1_crosswalk
+            files=(supabase/migrations/*_company_identity_b1_crosswalk.sql)
+            test "${#files[@]}" -eq 1
+            cp docs/company-identity-b1-crosswalk-review.sql "${files[0]}"
+          fi
+          cmp docs/company-identity-b1-crosswalk-review.sql "${files[0]}"
+          printf 'IDENTITY_B1_MIGRATION_PATH=%s\n' "${files[0]}"
+          sha256sum "${files[0]}"
+      - name: Replay actual schema with existing CI-only historical baseline
+        run: |
+          set -euo pipefail
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          if ! supabase start > "$RUNNER_TEMP/identity-b1-start.log" 2>&1; then
+            grep -Ei 'error|failed|timeout|docker' "$RUNNER_TEMP/identity-b1-start.log" | tail -n 25 || true
+            exit 1
+          fi
+          if ! supabase db reset --local > "$RUNNER_TEMP/identity-b1-reset.log" 2>&1; then
+            grep -Ei 'error|failed|migration' "$RUNNER_TEMP/identity-b1-reset.log" | tail -n 25 || true
+            exit 1
+          fi
+      - name: Exact publisher receipt, Platform guard, fail-closed regression
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/tests/company_identity_b1_crosswalk_local.sql
+      - name: Clean disposable material
+        if: always()
+        run: |
+          supabase stop --no-backup >/dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/identity-b1-start.log" "$RUNNER_TEMP/identity-b1-reset.log"
