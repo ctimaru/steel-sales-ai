@@ -58,7 +58,9 @@ END;
 $missing$;
 ROLLBACK;
 
-CREATE TABLE private.net_it_seed1_domains(domain text PRIMARY KEY,status text NOT NULL,claimed_at timestamptz);
+-- Existing D2B cross-catalog fixture already supplies the domain column.
+ALTER TABLE private.net_it_seed1_domains ADD PRIMARY KEY(domain),
+ ADD COLUMN status text NOT NULL DEFAULT 'staged', ADD COLUMN claimed_at timestamptz;
 CREATE TABLE private.net_it_seed1_index_sources(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),enabled boolean NOT NULL,last_harvested_at timestamptz);
 CREATE TABLE private.net_it_seed1_policy(singleton boolean PRIMARY KEY,enabled boolean NOT NULL,daily_crawl_cap integer NOT NULL,expires_at timestamptz);
 CREATE TABLE private.net_it_auto2_evidence(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),candidate_id uuid NOT NULL,reviewed_at timestamptz NOT NULL,verdict text NOT NULL);
