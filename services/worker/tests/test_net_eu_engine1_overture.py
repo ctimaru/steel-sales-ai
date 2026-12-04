@@ -126,3 +126,16 @@ def test_real_duckdb_parquet_query(tmp_path):
             "metal_fabricator", "metal_supplier", "laser_cutting_service"}
         assert select_rows(con, str(path), plan("RO", 0)) == ro0
         assert build_report(ro0, plan("RO"))["returned_candidates"] == 162
+
+
+def test_full_window_export_preserves_candidates_beyond_audit_limit():
+    from app.net_eu_engine1_overture import build_complete_report
+    rows = [pointer(i) for i in range(1,792)]
+    summary = build_report(rows, plan())
+    complete = build_complete_report(rows, plan())
+    assert summary["eligible_unique_pointers"] == 791
+    assert summary["returned_candidates"] == 250
+    assert complete["returned_candidates"] == 791
+    assert len(complete["candidates"]) == 791
+    assert complete["candidates"][:250] == summary["candidates"]
+    assert complete["published"] == complete["staged"] == 0
