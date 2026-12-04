@@ -82,7 +82,7 @@ BEGIN
     t:=(r#>>'{leases,0,token}')::uuid;
     IF t=old_token THEN RAISE EXCEPTION 'lease token reused'; END IF;
     r:=private.net_eu_engine1_route_retry(t);
-    IF r->>'status'<>CASE WHEN n=4 THEN 'exhausted' ELSE 'retry' END THEN
+    IF r->>'status'<>(CASE WHEN n=4 THEN 'exhausted' ELSE 'retry' END) THEN
       RAISE EXCEPTION 'retry bound %',r; END IF;
     UPDATE private.net_eu_engine1_route_jobs SET due_at=clock_timestamp()-interval '1 sec' WHERE domain='route-b.ro';
   END LOOP;
