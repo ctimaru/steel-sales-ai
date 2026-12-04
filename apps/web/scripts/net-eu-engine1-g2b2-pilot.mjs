@@ -2,10 +2,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import {createRequire} from "node:module";
+import {fileURLToPath} from "node:url";
 import {spawnSync} from "node:child_process";
 import ts from "typescript";
 const require=createRequire(import.meta.url);
-const root=path.resolve(path.dirname(new URL(import.meta.url).pathname),"..");
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const modules=new Map();
 const allowed=new Set(["net-eu-engine1-reasoning-pilot","net-eu-engine1-specialists","net-eu-engine1-monitor","net-eu-engine1-operations","net-eu-engine1-intelligence","net-eu-engine1-ai-budget","net-eu-engine1-reasoning","net-eu-engine1-reasoning-ledger","net-eu-engine1-reasoning-gateway"]);
 function load(name){
@@ -41,7 +42,7 @@ export function prepareSql(statement,params){
  return (read?"BEGIN READ ONLY;\n":"BEGIN ISOLATION LEVEL READ COMMITTED;\n")+"SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='10s'; SET LOCAL search_path='';\n"+stmt+"COMMIT;\n";
 }
 const PG_ENV=["PATH","HOME","LANG","LC_ALL","PGHOST","PGPORT","PGDATABASE","PGUSER","PGPASSWORD","PGSSLMODE","PGSSLROOTCERT","PGCONNECT_TIMEOUT","PGAPPNAME"];
-function privateQuery(statement,parameters){
+export function privateQuery(statement,parameters){
  const sql=prepareSql(statement,parameters);
  const env=Object.fromEntries(PG_ENV.filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]));
  const p=spawnSync("psql",["-X","-qAt","-w","-v","ON_ERROR_STOP=1"],{input:sql,env,encoding:"utf8",timeout:18000,maxBuffer:262144});

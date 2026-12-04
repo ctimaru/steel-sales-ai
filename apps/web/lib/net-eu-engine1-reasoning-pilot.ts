@@ -68,6 +68,7 @@ export async function readPilotOwner(input:{publishableKey:string;accessToken:st
  // source reads must also be recent, even if a national subledger is null.
  requireOk(Object.values(report.sources).every(s=>s.status==="fresh"),"STALE_OWNER_SOURCES");
  requireOk(Math.max(...Object.values(report.sources).map(s=>Date.parse(s.observedAt!)))-Math.min(...Object.values(report.sources).map(s=>Date.parse(s.observedAt!)))<=60000,"OWNER_SOURCE_SKEW");
+ requireOk(Date.parse(budget.observed_at)<=now.getTime()&&now.getTime()-Date.parse(budget.observed_at)<=60000,"STALE_BUDGET");
  requireOk(budget.state==="unconfigured"&&budget.enabled===false&&budget.daily_attempts===0&&budget.unresolved===0&&budget.month_confirmed_microusd===0&&budget.month_reserved_microusd===0,"LEDGER_NOT_PRISTINE");
  return {ownerId:user.id,report,prepared:p,budget};
 }
