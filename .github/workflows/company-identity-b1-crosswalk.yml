@@ -5,6 +5,7 @@ on:
       - 'docs/company-identity-b1-crosswalk-review.sql'
       - 'supabase/migrations/*_company_identity_b1_crosswalk.sql'
       - 'supabase/tests/company_identity_b1_crosswalk_local.sql'
+      - 'supabase/tools/company_identity_b1_local_jwt.py'
       - '.github/workflows/company-identity-b1-crosswalk.yml'
 permissions:
   contents: read
@@ -48,13 +49,12 @@ jobs:
             grep -Ei 'error|failed|migration' "$RUNNER_TEMP/identity-b1-reset.log" | tail -n 25 || true
             exit 1
           fi
-      - name: Exact publisher receipt, Platform guard, fail-closed regression
+      - name: Exact publisher, Platform guard, fail-closed SQL and signed local JWT
         env:
-          PGPASSWORD: postgres
+          IDENTITY_B1_DISPOSABLE_LOCAL: "1"
         run: |
           set -euo pipefail
-          psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
-            -f supabase/tests/company_identity_b1_crosswalk_local.sql
+          python3 supabase/tools/company_identity_b1_local_jwt.py
       - name: Clean disposable material
         if: always()
         run: |

@@ -244,6 +244,18 @@ SELECT pg_temp.auto3_assert(
  AND (:'wrong_origin'::jsonb->>'status')='unresolved' AND NOT (:'wrong_origin'::jsonb ? 'canonical_company_id'),
  'B1 unknown and wrong-origin UUID fail closed');
 
+-- A lone AUTO3 receipt cannot replace independent ledger corroboration.
+SAVEPOINT b1_missing_ledger;
+DELETE FROM private.net_pipeline1b2_publication_ledger
+ WHERE candidate_id='00000000-0000-0000-0000-000000018002';
+SET LOCAL ROLE authenticated;
+SELECT public.company_identity_b1_resolve('00000000-0000-0000-0000-000000018002') AS missing_ledger \gset
+RESET ROLE;
+SELECT pg_temp.auto3_assert(
+ (:'missing_ledger'::jsonb->>'status')='ledger_conflict' AND NOT (:'missing_ledger'::jsonb ? 'canonical_company_id'),
+ 'B1 missing independent ledger must fail closed');
+ROLLBACK TO SAVEPOINT b1_missing_ledger;
+
 SAVEPOINT b1_archive;
 UPDATE public.network_companies SET publication_status='archived',archived_at=now()
  WHERE id=:'canonical_id'::uuid;
@@ -304,6 +316,27 @@ SELECT pg_temp.auto3_assert(
  (:'negative'::jsonb->>'status')='blocked' AND NOT (:'negative'::jsonb ? 'canonical_company_id'),
  'B1 newer negative evidence blocks the historical receipt');
 ROLLBACK TO SAVEPOINT b1_negative_evidence;
+
+-- Even a nominally supported newer observation must agree with the
+-- historical candidate; it cannot silently transfer a canonical identity.
+SAVEPOINT b1_later_conflicting_name;
+INSERT INTO private.net_it_auto2_evidence(
+ candidate_id,source_run_id,reviewed_at,reviewer_kind,reviewer_version,verdict,
+ reason_codes,observed_domain,matched_company_name,observed_business_name,
+ company_page_url,page_evidence_hash,source_terms_url,source_rights_state,
+ identity_confidence,evidence)
+SELECT candidate_id,source_run_id,reviewed_at+interval '2 seconds',reviewer_kind,
+ reviewer_version,'identity_supported',reason_codes,observed_domain,true,
+ 'Another Synthetic Legal Name S.r.l.',company_page_url,page_evidence_hash,
+ source_terms_url,source_rights_state,identity_confidence,evidence
+FROM private.net_it_auto2_evidence WHERE id=:'original_evidence_id'::uuid;
+SET LOCAL ROLE authenticated;
+SELECT public.company_identity_b1_resolve('00000000-0000-0000-0000-000000018002') AS positive_conflict \gset
+RESET ROLE;
+SELECT pg_temp.auto3_assert(
+ (:'positive_conflict'::jsonb->>'status')='blocked' AND NOT (:'positive_conflict'::jsonb ? 'canonical_company_id'),
+ 'B1 newer positive but contradictory observation blocks resolution');
+ROLLBACK TO SAVEPOINT b1_later_conflicting_name;
 
 -- All adversarial fixture writes are rolled back; the reader creates no
 -- claim, rights grant, publication, or new receipt.

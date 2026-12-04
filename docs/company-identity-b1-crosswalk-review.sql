@@ -90,8 +90,54 @@ begin
      or exists(select 1 from private.net_it_auto2_evidence x
          where x.candidate_id=p_candidate_id
            and (x.reviewed_at,x.id)>(v.reviewed_at,v.evidence_id)
-           and (x.verdict is distinct from 'identity_supported'
-             or x.source_rights_state is distinct from 'unknown')) then
+           and (x.source_run_id is distinct from v.run_id
+             or x.verdict is distinct from 'identity_supported'
+             or x.source_rights_state is distinct from 'unknown'
+             or x.matched_company_name is distinct from true
+             or not coalesce(x.identity_confidence>=0.94,false)
+             or not coalesce(x.page_evidence_hash ~ '^[a-f0-9]{64}
+    return result || jsonb_build_object('status','blocked');
+  end if;
+  -- Never guess a target from a similar name. These comparisons only
+  -- invalidate an existing exact-ID receipt; a mismatch requires re-evidence.
+  if v.verdict is distinct from 'identity_supported'
+     or v.matched_company_name is distinct from true
+     or not coalesce(v.identity_confidence>=0.94,false)
+     or not coalesce(v.page_evidence_hash ~ '^[a-f0-9]{64}$',false)
+     or nullif(btrim(v.canonical_domain),'') is null
+     or v.observed_domain is distinct from lower(btrim(v.canonical_domain))
+     or v.source_domain is distinct from lower(btrim(v.canonical_domain))
+     or nullif(btrim(v.candidate_name),'') is null
+     or lower(btrim(v.observed_business_name)) is distinct from lower(btrim(v.candidate_name))
+     or lower(btrim(v.canonical_name)) is distinct from lower(btrim(v.candidate_name))
+     or (v.candidate_vat is not null and v.canonical_vat is not null
+       and v.candidate_vat is distinct from v.canonical_vat) then
+    return result || jsonb_build_object('status','evidence_conflict');
+  end if;
+  return result || jsonb_build_object('status','resolved',
+    'canonical_company_id',v.company_id,'provenance','auto2_auto3_publication_ledger');
+end;
+$function$;
+
+revoke all on function private.company_identity_b1_resolve_impl(uuid)
+  from public,anon,authenticated,service_role;
+grant execute on function private.company_identity_b1_resolve_impl(uuid) to authenticated;
+
+create function public.company_identity_b1_resolve(p_candidate_id uuid)
+returns jsonb
+language sql stable security invoker
+set search_path = ''
+as $function$
+  select private.company_identity_b1_resolve_impl(p_candidate_id);
+$function$;
+revoke all on function public.company_identity_b1_resolve(uuid)
+  from public,anon,authenticated,service_role;
+grant execute on function public.company_identity_b1_resolve(uuid) to authenticated;
+comment on function public.company_identity_b1_resolve(uuid) is
+  'Platform discovery.read only. Exact AUTO3 candidate-to-active canonical link; no claim, legal identity verification, owner access or publication.';
+,false)
+             or x.observed_domain is distinct from lower(btrim(v.canonical_domain))
+             or lower(btrim(x.observed_business_name)) is distinct from lower(btrim(v.candidate_name)))) then
     return result || jsonb_build_object('status','blocked');
   end if;
   -- Never guess a target from a similar name. These comparisons only
