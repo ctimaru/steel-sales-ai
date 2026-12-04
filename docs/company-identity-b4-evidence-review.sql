@@ -17,7 +17,7 @@ returns trigger language plpgsql security invoker set search_path=''
 as $fn$
 begin
  raise exception 'identity assessments are immutable' using errcode='55000';
-end
+end;
 $fn$;
 revoke all on function private.company_identity_b4_immutable() from public,anon,authenticated,service_role;
 create trigger company_identity_b4_immutable before update or delete
@@ -46,7 +46,7 @@ begin
  end if;
  if a=b then return 'supports'; end if;
  return 'differs';
-end
+end;
 $fn$;
 revoke all on function private.company_identity_b4_compare(text,text,text)
  from public,anon,authenticated,service_role;
@@ -121,11 +121,18 @@ begin
  -- rights, candidate and later observations are checked anew.
  select count(*), count(*) filter(where dc.id is null or dc.promoted_company_id is distinct from n.id
       or dc.review_status is distinct from 'published' or dc.country_code is distinct from 'IT'
+      or (dc.match_company_id is not null and dc.match_company_id<>n.id)
       or dc.publication_actor_type is distinct from 'delegated_agent'
       or p.actor_type is distinct from 'delegated_agent'
       or l.company_id is distinct from n.id or l.source_domain is distinct from lower(btrim(dc.canonical_domain))
       or e.candidate_id is distinct from p.candidate_id or e.source_run_id is distinct from dc.run_id
       or e.verdict is distinct from 'identity_supported' or e.source_rights_state is distinct from 'unknown'
+      or e.matched_company_name is distinct from true
+      or not coalesce(e.identity_confidence>=0.94,false)
+      or not coalesce(e.page_evidence_hash ~ '^[a-f0-9]{64}$',false)
+      or e.observed_domain is distinct from lower(btrim(dc.canonical_domain))
+      or exists(select 1 from private.net_it_auto2_evidence x where x.candidate_id=p.candidate_id
+        and x.reviewed_at>=e.reviewed_at and x.source_rights_state='restricts_reuse')
       or dc.personal_data_detected is distinct from false or coalesce(cardinality(dc.personal_data_fields),-1)<>0
       or dc.governance_status not in ('unreviewed','approved_company_data')
       or dc.governance_status is null or r.id is null
@@ -158,7 +165,7 @@ begin
    -- Latest observation per exact candidate and evidence family. A later
    -- restrictive or contradictory observation cannot be silently ignored.
    with observations as (
-     select e.id,e.candidate_id,e.reviewed_at,e.reviewer_version,e.verdict,
+     select e.id,e.candidate_id,e.reviewed_at,e.reviewer_version,e.reviewer_kind,e.verdict,
        e.source_rights_state,e.matched_company_name,e.identity_confidence,
        e.observed_domain,e.observed_business_name,e.company_page_url,e.page_evidence_hash,
        e.source_run_id,dc.run_id,dc.canonical_domain,
@@ -180,7 +187,7 @@ begin
       order by candidate_id,family,reviewed_at desc,id desc
    ), classified as (
      select *,
-      case when family='unsupported_observation'
+      case when family='unsupported_observation' or reviewer_kind is distinct from 'software_agent'
         or verdict is distinct from 'identity_supported'
         or source_rights_state is distinct from 'unknown'
         or matched_company_name is distinct from true
@@ -241,7 +248,7 @@ begin
    'evidence',v_evidence,'legal_identity_verified',false,'applied',false,
    'ai_used',false);
  return v_packet||jsonb_build_object('snapshot_hash',encode(sha256(convert_to(v_packet::text,'UTF8')),'hex'));
-end
+end;
 $fn$;
 revoke all on function private.company_identity_b4_prepare(uuid)
  from public,anon,authenticated,service_role;
@@ -266,7 +273,7 @@ begin
  return jsonb_build_object('contract','company-identity-b4-receipt-v1','assessment_id',v_id,
   'snapshot_hash',p_expected_hash,'status',v->>'status','replayed',not v_new,
   'ai_used',false,'applied',false);
-end
+end;
 $fn$;
 revoke all on function private.company_identity_b4_record(uuid,text)
  from public,anon,authenticated,service_role;
