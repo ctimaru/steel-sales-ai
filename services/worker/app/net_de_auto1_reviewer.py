@@ -15,7 +15,7 @@ from html.parser import HTMLParser
 import re
 import time
 import unicodedata
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 from .company_discovery import (_extract_structured_data, _walk_structured_nodes,
                                _PublicHTMLParser, _OfficialContentEvidenceParser)
@@ -49,6 +49,47 @@ RESTRICT = re.compile(r"\b(?:scrap\w*|crawl\w*|automatisiert\w*|datenextraktion|
 def fold(value: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", value.casefold())
                    if not unicodedata.combining(c))
+
+
+# Navigation hints only: these labels never establish an industrial role.
+# Decode percent-escaped accents for ranking, not for transport or identity.
+ACTIVITY_PATH = re.compile(
+    r"(?:^|[/_.-])(?:leistungen|fertigung|produkte|services|products|"
+    r"metallbau|stahlbau|blechbearbeitung|blechverarbeitung|rohrbearbeitung|"
+    r"rohrbiegen|rohrlaserschneiden|maschinenbau|zerspanung|laserschneiden|"
+    r"schweissen|stahlhandel|sortiment|kompetenzen|technologien)(?:$|[/_.-])", re.I)
+
+
+def navigation_path(url):
+    return fold(unquote(urlsplit(url).path, errors="replace"))
+
+
+def priority_link(url):
+    path=navigation_path(url)
+    return bool(PRIORITY.search(path) or ACTIVITY_PATH.search(path)
+                or re.search(r"(?:^|/)(?:uber|ueber)(?:/|[.]html?$|$)",path))
+
+
+# Diagnostics are optional, local to an attempted site, and never enter a
+# finding or the immutable persistence contract. Reasons are finite enums.
+DIAGNOSTIC_REASONS = frozenset({
+    "supported_structured","supported_editorial","no_reachable_page",
+    "notice_unverified_or_conflicting","structured_identity_or_activity_conflict",
+    "notice_unverified","missing_verified_notice","multiple_notice_identities",
+    "no_industrial_role","multiple_industrial_roles","structured_identity_mismatch",
+    "structured_role_mismatch","invalid_evidence_url",
+})
+FETCH_REASONS = frozenset({
+    "blocked_or_redirect","crawl_delay_exceeds_budget","http_unavailable",
+    "redirect_chain","unsafe_source","unsafe_dns","dns_failed","not_html",
+    "compressed","html_too_large","redirect_non_firstparty","transport_or_parse",
+})
+
+
+def diagnostic_result(diagnostics, reason, result):
+    if diagnostics is not None:
+        diagnostics["reason"]=reason
+    return result
 
 
 def valid_domain(value: object) -> bool:
@@ -238,7 +279,7 @@ def analyze_structured(pages: list[tuple[str, str]], domain: str, terms_urls: se
 
 # Fallback: an explicit legal notice, and independently source-backed,
 # first-person industrial prose. No footer/menu/keyword-only classification.
-_NOTICE_SKIP = {"nav","header","footer","aside","script","style","noscript","svg","template","form","a","button"}
+_NOTICE_SKIP = {"head","title","nav","header","footer","aside","script","style","noscript","svg","template","form","a","button"}
 _NOTICE_BLOCKS = {"p","div","section","article","address","li","td","tr","h1","h2","h3","h4","h5","h6"}
 _NOTICE_VOID = {"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
 _NOTICE_CHROME = re.compile(r"(?:^|[-_ ])(?:menu|nav|footer|header|cookie|modal|sidebar|popup)(?:$|[-_ ])",re.I)
@@ -257,20 +298,40 @@ _NOTICE_VAT_LABEL = re.compile(r"(?:umsatzsteuer(?:[- ]identifikationsnummer|[- 
 _NOTICE_VAT_DE = re.compile(r"\bde\s*(?:\d\s*){9}(?!\d)",re.I)
 _NOTICE_FOREIGN = re.compile(r"^(?:osterreich|austria|schweiz|switzerland|suisse|liechtenstein|luxemburg|luxembourg|frankreich|france|italien|italy|polen|poland|niederlande|netherlands|belgien|belgium|tschechien|czechia|danemark|denmark|grossbritannien|united kingdom|romania|rumanien|(?:at|a|ch|fl|li|lu|fr|f|it|i|pl|nl|be|b|cz|dk|gb|uk|ro)\s*[-–]\s*\d{4,6}\s+.+)$",re.I)
 
-def notice_country(lines):
+# A DDG heading is not geographic evidence. For its alternate registry
+# layout, require an explicit German country marker attached to the operator
+# postal address, as well as labelled DE VAT and HR number.
+# Official basis: https://www.gesetze-im-internet.de/ddg/__5.html
+_NOTICE_DDG_HEADING = re.compile(
+    r"^(?:angaben\s+gemass|angaben\s+nach)\s+§\s*5\s+ddg\s*:?\s*$",re.I)
+_NOTICE_LABELLED_HR = re.compile(
+    r"^handelsregister\s*:\s*hr[ab]\s*[-:]?\s*\d(?:[\d ]{0,14}\d)?(?:\s+[a-z][a-z .'-]{1,65})?\s*$",re.I)
+
+
+def notice_country(lines, *, postal, ddg_operator_heading=False):
     if any(_NOTICE_FOREIGN.fullmatch(line) for line in lines):
         return False
-    if any(_NOTICE_COUNTRY.fullmatch(line) for line in lines):
+    # Positive country evidence must belong to THIS operator's address, not
+    # a later disclaimer or another location. A DDG heading and bare five
+    # digits do not distinguish Germany from Spain or other countries.
+    explicit_country = (
+        bool(_NOTICE_COUNTRY.fullmatch(lines[postal]))
+        or (postal + 1 < len(lines) and lines[postal + 1] in {"deutschland", "germany"})
+    )
+    if explicit_country and not ddg_operator_heading:
         return True
     # Match the VAT value only within its explicit label or nearby lines.
     # This avoids using an unrelated DE number anywhere in the legal text.
     labelled_vat = any(_NOTICE_VAT_LABEL.search(line) and
                        _NOTICE_VAT_DE.search(" ".join(lines[i:i+3]))
                        for i,line in enumerate(lines))
-    return (any(_NOTICE_POSTAL.fullmatch(line) for line in lines)
-            and any(_NOTICE_COURT.search(line) for line in lines)
-            and any(_NOTICE_HR_NUMBER.search(line) for line in lines)
-            and labelled_vat)
+    standard_register = (any(_NOTICE_COURT.search(line) for line in lines)
+                         and any(_NOTICE_HR_NUMBER.search(line) for line in lines))
+    if ddg_operator_heading:
+        return (explicit_country
+                and any(_NOTICE_LABELLED_HR.fullmatch(line) for line in lines)
+                and labelled_vat)
+    return standard_register and labelled_vat
 
 _THIRD_PARTY = re.compile(r"\b(?:unser(?:e|en|er|em)?\s+kunden|unsere\s+partner|fur\s+hersteller|zulieferer\s+von|im\s+auftrag\s+von|arbeiten\s+mit)\b",re.I)
 _THIRD_PARTY_EXTRA = re.compile(r"\b(?:herstellern\s+von|produkte\s+(?:der|von)\s+(?:firma|hersteller)|referenzen|kundenreferenz|stellenangebot|bewerbung|ausbildung|stellenanzeige|wir\s+suchen|(?:kunden|partner|lieferanten|zulieferer|dienstleister)\s*,\s*(?:die|welche|der|denen)|(?:kunden|partner|lieferanten)\s+(?:konnen|schneiden|biegen|bearbeiten|verarbeiten))\b",re.I)
@@ -400,6 +461,10 @@ class _NoticeLines(HTMLParser):
         self.stack = []
         self.parts = []
         self.lines = []
+        self.title_parts = []
+        self.title_count = 0
+        self.title_active = False
+        self.title_invalid = False
 
     def flush(self):
         value = " ".join(" ".join(self.parts).split())
@@ -410,6 +475,13 @@ class _NoticeLines(HTMLParser):
     def handle_starttag(self, tag, attrs):
         tag = tag.lower()
         props = dict(attrs)
+        # A document title in the real head is metadata, not visible
+        # operator text. Never accept a title embedded in body/quotes.
+        if tag=="title" and self.stack and self.stack[-1][0]=="head":
+            self.title_count+=1
+            self.title_active=True
+        elif self.title_active:
+            self.title_invalid=True
         parent_blocked = bool(self.stack and self.stack[-1][1])
         chrome = " ".join((props.get("class") or "",props.get("id") or ""))
         blocked = (parent_blocked or quoted_context(tag,attrs) or tag in _NOTICE_SKIP or bool(_NOTICE_CHROME.search(chrome))
@@ -426,6 +498,8 @@ class _NoticeLines(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self,tag):
+        if tag in ("title","head"):
+            self.title_active=False
         if tag in _NOTICE_BLOCKS:
             self.flush()
         for i in range(len(self.stack)-1,-1,-1):
@@ -434,8 +508,23 @@ class _NoticeLines(HTMLParser):
                 break
 
     def handle_data(self,data):
+        if self.title_active:
+            if sum(map(len,self.title_parts))+len(data)<=300:
+                self.title_parts.append(data)
+            else:
+                self.title_invalid=True
         if self.stack and not self.stack[-1][1] and sum(map(len,self.parts))<500:
             self.parts.append(data)
+
+    def has_legal_title(self):
+        if self.title_count!=1 or self.title_active or self.title_invalid:
+            return False
+        title=fold(" ".join("".join(self.title_parts).split()))
+        # Match a complete title segment only (e.g. "Company | Impressum").
+        # A sentence about legal notices is not an Impressum title.
+        segments=re.split(r"\s*[|·]\s*|\s+[–—-]\s+",title)
+        return bool(segments and (segments[0] in NOTICE_HEADINGS
+                                   or segments[-1] in NOTICE_HEADINGS))
 
 
 # Names outside the notice operator's address are never identity evidence.
@@ -455,10 +544,35 @@ _NOTICE_STREET = re.compile(
     r"^[a-z][a-z0-9 ./'-]{1,90}\s+\d{1,5}[a-z]?(?:\s*[-/]\s*\d{1,5}[a-z]?)?$",re.I)
 
 
+NOTICE_HEADINGS = frozenset({"impressum","imprint","anbieterkennzeichnung"})
+
+
+def notice_address_lines(lines):
+    """Recover an explicitly delimited street + postal locality on one line.
+
+    Keep original text unless ALL components match a complete address shape.
+    A foreign-country suffix remains visible as a separate negative signal.
+    Never split legal names, registry prose or arbitrary space-separated text.
+    """
+    result=[]
+    for line in lines:
+        parts=[x.strip() for x in re.split(r"\s*[,·;]\s*",line)]
+        if (len(parts) in (2,3) and _NOTICE_STREET.fullmatch(fold(parts[0]))
+                and not _NOTICE_NON_NAME.search(fold(parts[0]))
+                and _NOTICE_POSTAL.fullmatch(fold(parts[1]))
+                and (len(parts)==2 or _NOTICE_COUNTRY.fullmatch(fold(parts[2]))
+                     or _NOTICE_FOREIGN.fullmatch(fold(parts[2])))):
+            result.extend(parts)
+        else:
+            result.append(line)
+    return result
+
+
 def _notice_operator(lines):
     """Validate a complete operator block without discarding any entity."""
+    lines=notice_address_lines(lines)
     normalized=[fold(x) for x in lines]
-    if not any(_NOTICE_REGISTER.search(x) for x in normalized) or not notice_country(normalized):
+    if not any(_NOTICE_REGISTER.search(x) for x in normalized):
         return set()
     postal=next((i for i,x in enumerate(normalized) if _NOTICE_POSTAL.fullmatch(x)),None)
     if postal is None:
@@ -478,6 +592,11 @@ def _notice_operator(lines):
     for i,name in next(iter(candidates.values())):
         if (not LEGAL.search(fold(name)) or BAD_NAME.search(name)
                 or _NOTICE_NON_NAME.search(fold(name)) or not 1<=postal-i<=4):
+            continue
+        # The alternative legal heading must directly introduce THIS operator,
+        # not occur later in a disclaimer or third-party section.
+        ddg_heading=bool(i>0 and _NOTICE_DDG_HEADING.fullmatch(normalized[i-1]))
+        if not notice_country(normalized,postal=postal,ddg_operator_heading=ddg_heading):
             continue
         between=normalized[i+1:postal]
         if (between and _NOTICE_STREET.fullmatch(between[-1])
@@ -499,13 +618,13 @@ def inspect_notice(html):
     parser.flush()
     folded=[fold(x) for x in parser.lines]
     headings=[i for i,x in enumerate(folded)
-              if re.fullmatch(r"(?:impressum|anbieterkennzeichnung)(?:\s*[:.]?)",x)]
+              if x.rstrip(":. ").strip() in NOTICE_HEADINGS]
     start=headings[0]+1 if headings else 0
     lines=parser.lines[start:]
     normalized=folded[start:]
     generic=re.compile(r"(?:impressum|imprint|anbieterkennzeichnung|kontakt|kontaktinformationen|contact|contact information|anschrift|adresse|angaben)(?:\s*[:.]?)",re.I)
     substantive=any(not generic.fullmatch(x) for x in normalized)
-    if not headings or not substantive:
+    if not substantive or (not headings and not parser.has_legal_title()):
         return set(),substantive
     # A full heading before a verified operator is not a trusted boundary:
     # do not accidentally select a later vendor as the operator.
@@ -518,7 +637,7 @@ def notice_names(html):
     """Verified German operator names, kept for existing callers."""
     return inspect_notice(html)[0]
 
-def analyze(pages,domain,terms_urls):
+def analyze(pages,domain,terms_urls,*,diagnostics=None):
     structured = analyze_structured(pages,domain,terms_urls)
     if structured["outcome"]=="supported":
         # A visible conflicting corporate identity must never be overridden.
@@ -526,8 +645,9 @@ def analyze(pages,domain,terms_urls):
             if _official_url(url,domain) and IMPRESSUM.search(urlsplit(url).path):
                 names,substantive=inspect_notice(html)
                 if substantive and {fold(n) for n in names}!={fold(structured["legal_name"])}:
-                    return {"outcome":"insufficient_evidence"}
-        return structured
+                    return diagnostic_result(diagnostics,"notice_unverified_or_conflicting",
+                                             {"outcome":"insufficient_evidence"})
+        return diagnostic_result(diagnostics,"supported_structured",structured)
     identities = {}
     notice_url = None
     facts = {}
@@ -541,7 +661,8 @@ def analyze(pages,domain,terms_urls):
             continue
         for name,role,conflict in official_organization(html,domain):
             if conflict:
-                return {"outcome":"insufficient_evidence"}
+                return diagnostic_result(diagnostics,"structured_identity_or_activity_conflict",
+                                         {"outcome":"insufficient_evidence"})
             structured_names.add(fold(name))
             if role:
                 structured_roles.add(role)
@@ -555,7 +676,8 @@ def analyze(pages,domain,terms_urls):
         if IMPRESSUM.search(path):
             names,substantive=inspect_notice(html)
             if substantive and not names:
-                return {"outcome":"insufficient_evidence"}
+                return diagnostic_result(diagnostics,"notice_unverified",
+                                         {"outcome":"insufficient_evidence"})
             for name in names:
                 identities.setdefault(fold(name),name)
                 notice_url=url
@@ -569,32 +691,46 @@ def analyze(pages,domain,terms_urls):
         for url,paragraph in activity_blocks:
             for role in editorial_roles(paragraph,name):
                 facts.setdefault(role,url)
-    if (len(identities)!=1 or not notice_url or len(facts)!=1
-            or (structured_names and structured_names!=set(identities))
-            or (structured_roles and structured_roles!=set(facts))):
-        return {"outcome":"insufficient_evidence"}
+    reason=None
+    if not identities or not notice_url:
+        reason="missing_verified_notice"
+    elif len(identities)!=1:
+        reason="multiple_notice_identities"
+    elif not facts:
+        reason="no_industrial_role"
+    elif len(facts)!=1:
+        reason="multiple_industrial_roles"
+    elif structured_names and structured_names!=set(identities):
+        reason="structured_identity_mismatch"
+    elif structured_roles and structured_roles!=set(facts):
+        reason="structured_role_mismatch"
+    if reason:
+        return diagnostic_result(diagnostics,reason,{"outcome":"insufficient_evidence"})
     name=next(iter(identities.values()))
     role,source=next(iter(facts.items()))
-    return canonical_evidence(
+    result=canonical_evidence(
         {"outcome":"supported","legal_name":name,"role":role,"country_code":"DE",
          "source_url":source,"impressum_source_url":notice_url,
          "terms_checked":terms_source is not None,"terms_source_url":terms_source,
          "restriction_detected":restricted,"rights_attested":False,"publication_eligible":False},domain)
+    return diagnostic_result(diagnostics,
+                             "supported_editorial" if result["outcome"]=="supported" else "invalid_evidence_url",
+                             result)
 
 
 def prioritized_links(candidates):
     """Preserve room for one legal notice, terms page and activity page."""
     def rank(url):
-        path=fold(urlsplit(url).path)
-        if re.search(r"(?:leistungen|fertigung|produkte|services|products)",path):
+        path=navigation_path(url)
+        if ACTIVITY_PATH.search(path):
             priority=0
-        elif re.search(r"(?:unternehmen|uber-uns|ueber-uns|about)",path):
+        elif re.search(r"(?:unternehmen|uber-uns|ueber-uns|about|(?:^|/)(?:uber|ueber)(?:/|[.]html?$|$))",path):
             priority=1
         else:
             priority=2
         return priority,len(path),url
     unique=sorted({u for u in candidates
-                   if not re.search(r"(?:karriere|jobs?|stellenangebote|downloads?|[.]pdf$|datenschutz|privacy)",urlsplit(u).path,re.I)},
+                   if not re.search(r"(?:karriere|jobs?|stellenangebote|downloads?|[.]pdf$|datenschutz|privacy)",navigation_path(u),re.I)},
                   key=rank)
     groups=[
         [u for u in unique if IMPRESSUM.search(urlsplit(u).path)],
@@ -632,7 +768,7 @@ def read_allowed_page(url: str, domain: str, robots: dict) -> tuple[bytes, str]:
     raise DiscoveryProblem("redirect_chain")
 
 
-def inspect(item: dict) -> dict:
+def inspect(item: dict, *, diagnostics=None) -> dict:
     domain = item["domain"]
     root = "https://" + domain + "/"
     robots = {}
@@ -641,6 +777,7 @@ def inspect(item: dict) -> dict:
     queue = [root]
     seen = set()
     blocked = False
+    fetch_errors = Counter()
     while queue and len(seen) < MAX_PAGES:
         url = queue.pop(0)
         if url in seen or not _official_url(url, domain):
@@ -659,13 +796,19 @@ def inspect(item: dict) -> dict:
                 links = [urljoin(final, href) for href in links[:1000]]
                 candidates = [u for u in links if _official_url(u, domain)
                               and not urlsplit(u).query
-                              and (TERMS.search(urlsplit(u).path) or PRIORITY.search(urlsplit(u).path))]
+                              and (TERMS.search(urlsplit(u).path) or priority_link(u))]
                 queue.extend(prioritized_links(candidates))
-        except (DiscoveryProblem, ValueError, OSError):
+        except (DiscoveryProblem, ValueError, OSError) as exc:
             blocked = True
+            reason=str(exc) if isinstance(exc,DiscoveryProblem) else "transport_or_parse"
+            fetch_errors[reason if reason in FETCH_REASONS else "transport_or_parse"]+=1
+    if diagnostics is not None:
+        diagnostics.update(pages_attempted=len(seen),pages_reached=len(pages),
+                           notice_reached=any(IMPRESSUM.search(urlsplit(u).path) for u,_ in pages),
+                           fetch_errors=dict(fetch_errors))
     if not pages:
-        return {"outcome": "source_unreachable"}
-    result = analyze(pages, domain, terms_urls)
+        return diagnostic_result(diagnostics,"no_reachable_page",{"outcome": "source_unreachable"})
+    result = analyze(pages, domain, terms_urls,diagnostics=diagnostics)
     if blocked and result["outcome"] == "supported":
         # A missing/restricted requested page cannot establish a rights check.
         result["terms_checked"] = False

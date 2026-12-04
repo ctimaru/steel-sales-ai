@@ -18,6 +18,8 @@ RELEASE = "2026-11-18.0"
 STAC_CATALOG = "https://stac.overturemaps.org/catalog.json"
 MAX_CATALOG_BYTES = 2 * 1024 * 1024
 MAX_SCAN_PAGES = 4
+MAX_REFILL_PAGES = 32
+REFILL_CONTRACT = "net-ro-auto1-refill-v1"
 RELEASE_PATTERN = re.compile(r"(20[0-9]{2}-[0-9]{2}-[0-9]{2})[.]([0-9]{1,4})")
 
 
@@ -64,8 +66,8 @@ def scan_page(release: str, today: date | None = None) -> int:
     return (today - date.fromisoformat(release.split(".")[0])).days % MAX_SCAN_PAGES
 
 
-def page_bounds(page: int) -> tuple[int, int]:
-    if type(page) is not int or not 0 <= page < MAX_SCAN_PAGES:
+def page_bounds(page: int, *, refill: bool = False) -> tuple[int, int]:
+    if type(page) is not int or not 0 <= page < (MAX_REFILL_PAGES if refill else MAX_SCAN_PAGES):
         raise ValueError("Invalid Overture scan page")
     return page * MAX_PER_TILE, (page + 1) * MAX_PER_TILE
 
@@ -78,6 +80,21 @@ CATEGORIES = frozenset({
     "steel_mill", "steel_supplier", "machine_shop", "welding_service",
     "metal_processing", "metalworking",
 })
+# Additional reviewed Italian AUTOFEED taxonomy lanes; only private pointers.
+# Preserve the original category separately from the legacy stage bucket.
+REFILL_TAXONOMY = {
+    **{key: key for key in CATEGORIES},
+    "iron_fabricator": "metal_fabricator",
+    "steel_fabricator": "metal_fabricator",
+    "welder": "welding_service",
+    "laser_cutting_service": "metal_processing",
+    "sheet_metal_contractor": "sheet_metal_fabricator",
+    "turnery": "machine_shop",
+    "industrial_equipment_manufacturer": "metalworking",
+    "machinery_and_tool_manufacturer": "metalworking",
+}
+CDLA_DATASETS = frozenset({"meta", "microsoft", "uberall", "brightquery",
+                           "krick", "pinmeto", "opentravel", "birdeye", "dac"})
 # Secondary *discovery hint* for misclassified Overture Places; never a role claim.
 # The service-only stage RPC enforces the same expression independently.
 NAME_HINT_CATEGORY = "keyword_industrial_hint"
@@ -190,7 +207,7 @@ def tile_for(lon: float, lat: float) -> str:
     return ("north" if lat >= LAT_SPLIT else "south") + "-" + str(column)
 
 
-def query_places(release: str = RELEASE, page: int = 0) -> list[tuple]:
+def query_places(release: str = RELEASE, page: int = 0, *, refill: bool = False) -> list[tuple]:
     """One parquet scan, eight balanced Romanian geographic search tiles.
 
     Include taxonomy.primary, hierarchy and alternates so that companies
@@ -198,7 +215,8 @@ def query_places(release: str = RELEASE, page: int = 0) -> list[tuple]:
     The place record remains a research hint, never legal identity proof.
     """
     path = s3_path(release)
-    lower, upper = page_bounds(page)
+    lower, upper = page_bounds(page, refill=refill)
+    categories = sorted(REFILL_TAXONOMY if refill else CATEGORIES)
     import duckdb  # lazy import keeps pure tests network-independent
     con = duckdb.connect(config={"threads": 2})
     try:
@@ -210,101 +228,46 @@ def query_places(release: str = RELEASE, page: int = 0) -> list[tuple]:
         # Do not select addresses, personal contacts, emails, phones or logos.
         return con.execute(
             """
-            WITH scope AS (
-              SELECT id::VARCHAR AS gers,
-                     names.primary AS label,
+            WITH allowed AS (SELECT ?::VARCHAR[] AS categories, ?::BOOLEAN AS allow_hint),
+            scope AS (
+              SELECT id::VARCHAR AS gers,names.primary AS label,
                      websites[1] AS website,
                      CASE
-                       WHEN taxonomy.primary IN (
-                         'metal_fabricator','sheet_metal_fabricator',
-                         'metal_supplier','steel_mill','steel_supplier',
-                         'machine_shop','welding_service',
-                         'metal_processing','metalworking'
-                       ) THEN taxonomy.primary
-                       WHEN coalesce(list_has_any(taxonomy.hierarchy, [
-                         'metal_fabricator','sheet_metal_fabricator',
-                         'metal_supplier','steel_mill','steel_supplier',
-                         'machine_shop','welding_service',
-                         'metal_processing','metalworking'
-                       ]),false) THEN list_extract(list_intersect(
-                         taxonomy.hierarchy, [
-                         'metal_fabricator','sheet_metal_fabricator',
-                         'metal_supplier','steel_mill','steel_supplier',
-                         'machine_shop','welding_service',
-                         'metal_processing','metalworking'
-                       ]),1)
-                       WHEN coalesce(list_has_any(taxonomy.alternates, [
-                         'metal_fabricator','sheet_metal_fabricator',
-                         'metal_supplier','steel_mill','steel_supplier',
-                         'machine_shop','welding_service',
-                         'metal_processing','metalworking'
-                       ]),false)
-                       THEN list_extract(list_intersect(
-                         taxonomy.alternates, [
-                         'metal_fabricator','sheet_metal_fabricator',
-                         'metal_supplier','steel_mill','steel_supplier',
-                         'machine_shop','welding_service',
-                         'metal_processing','metalworking'
-                       ]),1)
-                       WHEN regexp_matches(lower(names.primary),
+                       WHEN list_contains(a.categories,taxonomy.primary) THEN taxonomy.primary
+                       WHEN coalesce(list_has_any(taxonomy.hierarchy,a.categories),false)
+                         THEN list_extract(list_intersect(taxonomy.hierarchy,a.categories),1)
+                       WHEN coalesce(list_has_any(taxonomy.alternates,a.categories),false)
+                         THEN list_extract(list_intersect(taxonomy.alternates,a.categories),1)
+                       WHEN a.allow_hint AND regexp_matches(lower(names.primary),
                          '(metal|metall|steel|sider|profil|carpenter|sudur|forjat|prelucr|(^|[^a-z])(inox|tub|teav|țeav|fier|oțel))')
-                       THEN 'keyword_industrial_hint'
+                         THEN 'keyword_industrial_hint'
                      END AS category,
-                     sources[1].dataset AS source_dataset,
-                     sources[1].license AS source_license,
+                     sources[1].dataset AS source_dataset,sources[1].license AS source_license,
                      bbox.xmin AS lon,bbox.ymin AS lat,confidence,
-                     CASE
-                       WHEN bbox.xmin < 22.5 THEN 0
-                       WHEN bbox.xmin < 25.0 THEN 1
-                       WHEN bbox.xmin < 27.5 THEN 2
-                       ELSE 3
-                     END AS lon_tile,
+                     CASE WHEN bbox.xmin < 22.5 THEN 0 WHEN bbox.xmin < 25.0 THEN 1
+                          WHEN bbox.xmin < 27.5 THEN 2 ELSE 3 END AS lon_tile,
                      CASE WHEN bbox.ymin < 45.8 THEN 0 ELSE 1 END AS lat_tile
-              FROM read_parquet(?, hive_partitioning=true)
-              WHERE bbox.xmin BETWEEN 20.0 AND 30.3
-                AND bbox.ymin BETWEEN 43.5 AND 48.4
+              FROM read_parquet(?, hive_partitioning=true) CROSS JOIN allowed a
+              WHERE bbox.xmin BETWEEN 20.0 AND 30.3 AND bbox.ymin BETWEEN 43.5 AND 48.4
                 AND addresses[1].country='RO'
-                AND (
-                   taxonomy.primary IN (
-                     'metal_fabricator','sheet_metal_fabricator',
-                     'metal_supplier','steel_mill','steel_supplier',
-                     'machine_shop','welding_service',
-                     'metal_processing','metalworking'
-                   )
-                   OR coalesce(list_has_any(taxonomy.hierarchy, [
-                     'metal_fabricator','sheet_metal_fabricator',
-                     'metal_supplier','steel_mill','steel_supplier',
-                     'machine_shop','welding_service',
-                     'metal_processing','metalworking'
-                   ]),false)
-                   OR coalesce(list_has_any(taxonomy.alternates, [
-                     'metal_fabricator','sheet_metal_fabricator',
-                     'metal_supplier','steel_mill','steel_supplier',
-                     'machine_shop','welding_service',
-                     'metal_processing','metalworking'
-                   ]),false)
-                   OR regexp_matches(lower(names.primary),
-                     '(metal|metall|steel|sider|profil|carpenter|sudur|forjat|prelucr|(^|[^a-z])(inox|tub|teav|țeav|fier|oțel))')
-                )
+                AND (list_contains(a.categories,taxonomy.primary)
+                   OR coalesce(list_has_any(taxonomy.hierarchy,a.categories),false)
+                   OR coalesce(list_has_any(taxonomy.alternates,a.categories),false)
+                   OR (a.allow_hint AND regexp_matches(lower(names.primary),
+                     '(metal|metall|steel|sider|profil|carpenter|sudur|forjat|prelucr|(^|[^a-z])(inox|tub|teav|țeav|fier|oțel))')))
                 AND NOT regexp_matches(lower(names.primary),
                   '(hotel|motel|resort|hostel|restaurant|pensiun|cafenea|cafe|bubble.?tea|salon|cosmetic|beauty|epil|gym|fitness|muze|museum|biseric|church|scoal|școal|school|laser.?tag|barber|spa)')
-                AND websites[1] IS NOT NULL
-                AND names.primary IS NOT NULL
-                AND confidence >= 0.75
-                AND coalesce(operating_status, 'open') <> 'permanently_closed'
+                AND websites[1] IS NOT NULL AND names.primary IS NOT NULL AND confidence>=0.75
+                AND coalesce(operating_status,'open')<>'permanently_closed'
             ), ranked AS (
-              SELECT *,row_number() OVER (
-                PARTITION BY lat_tile,lon_tile ORDER BY
-                  CASE WHEN category='keyword_industrial_hint' THEN 1 ELSE 0 END,
-                  confidence DESC,gers
-              ) AS tile_rank FROM scope
-              WHERE category IS NOT NULL
+              SELECT *,row_number() OVER (PARTITION BY lat_tile,lon_tile ORDER BY
+                CASE WHEN category='keyword_industrial_hint' THEN 1 ELSE 0 END,
+                confidence DESC,gers) AS tile_rank FROM scope WHERE category IS NOT NULL
             )
-            SELECT gers,label,website,category,source_dataset,
-                   source_license,lon,lat,confidence
-            FROM ranked WHERE tile_rank > ? AND tile_rank <= ?
+            SELECT gers,label,website,category,source_dataset,source_license,lon,lat,confidence
+            FROM ranked WHERE tile_rank>? AND tile_rank<=?
             ORDER BY lat_tile,lon_tile,tile_rank
-            """, [path, lower, upper]
+            """, [categories, not refill, path, lower, upper]
         ).fetchall()
     finally:
         con.close()
@@ -412,12 +375,78 @@ def main(release: str | None = None, page: int | None = None) -> dict:
     return output
 
 
+
+def refill_items(observed: list[tuple]) -> list[dict]:
+    """Typed, documented CDLA sources only; no name-only industrial guesses."""
+    by_domain = {}
+    gers_domains = {}
+    for raw in observed:
+        category, dataset = raw[3], raw[4]
+        if (category not in REFILL_TAXONOMY or not isinstance(dataset, str)
+                or dataset.lower() not in CDLA_DATASETS or not isinstance(raw[1], str)
+                or NONINDUSTRIAL.search(raw[1])):
+            continue
+        row = parse_place((*raw[:3], REFILL_TAXONOMY[category], *raw[4:]))
+        if row is None:
+            continue
+        row["source_taxonomy"] = category
+        gers_domains.setdefault(row["gers_id"], set()).add(row["domain"])
+        current = by_domain.get(row["domain"])
+        if current is None or (-row["confidence"], row["gers_id"]) < (-current["confidence"], current["gers_id"]):
+            by_domain[row["domain"]] = row
+    return [by_domain[d] for d in sorted(by_domain)
+            if len(gers_domains[by_domain[d]["gers_id"]]) == 1]
+
+
+def refill_rpc(client, base: str, operation: str, release: str, **kwargs) -> dict:
+    response = client.post(base + "/rest/v1/rpc/net_ro_auto1_refill",
+                           json={"p_operation": operation, "p_release": release, **kwargs})
+    response.raise_for_status()
+    data = response.json()
+    if not isinstance(data, dict) or data.get("contract") != REFILL_CONTRACT or data.get("published") != 0:
+        raise RuntimeError("Unexpected Romanian refill contract")
+    return data
+
+
+def run_refill() -> dict:
+    import httpx
+
+    base = os.environ.get("CRAWL_IT65B_SUPABASE_URL", "").rstrip("/")
+    secret = os.environ.get("CRAWL_IT65B_SUPABASE_SECRET_KEY", "")
+    if base != "https://ecrafjdummcdfycznitx.supabase.co" or not secret.startswith("sb_secret_"):
+        raise ValueError("Production server credentials not configured")
+    release = resolve_latest_release()
+    with httpx.Client(headers={"apikey": secret}, timeout=90, follow_redirects=False, trust_env=False) as client:
+        plan = refill_rpc(client, base, "plan", release)
+        if plan.get("status") in {"disabled", "queue_sufficient", "release_exhausted", "scan_limit", "daily_intake_cap"}:
+            return {"release": release, **plan}
+        if plan.get("status") != "ready":
+            raise RuntimeError("Unexpected Romanian refill plan")
+        page = plan.get("page")
+        page_bounds(page, refill=True)
+        observed = query_places(release, page, refill=True)
+        if len(observed) > MAX_RESULTS:
+            raise RuntimeError("Unexpected Romanian refill window size")
+        result = refill_rpc(client, base, "stage", release,
+                            p_page=page, p_observed=len(observed), p_items=refill_items(observed))
+        if result.get("status") not in {"staged", "capacity_hold", "stale_page", "queue_sufficient",
+                                        "disabled", "daily_intake_cap", "release_exhausted", "scan_limit"}:
+            raise RuntimeError("Unexpected Romanian refill stage")
+        return {"release": release, **result}
+
+
 def cli() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--resolve-plan", action="store_true")
+    parser.add_argument("--autofeed", action="store_true")
     parser.add_argument("--release")
     parser.add_argument("--page", type=int)
     args = parser.parse_args()
+    if args.autofeed:
+        if args.resolve_plan or args.release is not None or args.page is not None:
+            parser.error('--autofeed uses its own durable release/page plan')
+        print(json.dumps(run_refill(), sort_keys=True))
+        return
     if args.resolve_plan:
         if args.release is not None or args.page is not None:
             parser.error("--resolve-plan cannot be combined with a pinned scan")
