@@ -140,7 +140,11 @@ SET ROLE service_role;
 DO $legacy$
 DECLARE r jsonb; payload jsonb;
 BEGIN
- payload:=pg_temp.eu_native(pg_temp.eu_pointer('ro-transfer-legacy.ro',806,'RO',3,'2026-12-01.0'));
+ payload:=jsonb_build_object('gers_id','00000000-0000-4000-8000-000000000806',
+  'domain','ro-transfer-legacy.ro','website','https://ro-transfer-legacy.ro/',
+  'label','Synthetic legacy company','category','metal_fabricator',
+  'source_dataset','meta','license','CDLA-Permissive-2.0','country','RO',
+  'longitude',26.1,'latitude',46.1,'confidence',0.95);
  BEGIN
   PERFORM public.net_ro_overture1_stage('2026-12-01.0',jsonb_build_array(payload));
   RAISE EXCEPTION 'missing JWT accepted';
