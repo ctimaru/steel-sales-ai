@@ -45,7 +45,7 @@ try{
   };
   await render(agenda);
   await page.getByRole("heading",{name:"Agenda strategica"}).waitFor();
-  await page.getByText("AI non attiva · budget da autorizzare",{exact:true}).waitFor();
+  await page.getByText("AI non attiva nella console · percorso protetto",{exact:true}).waitFor();
   assert.equal(await page.locator("ol li").count(),agenda.items.length);
   assert.equal(await page.locator("form,button").count(),0);
   const layout=await page.getByTestId("eu-strategic-agenda").evaluate(el=>{

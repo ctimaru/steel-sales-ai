@@ -1,6 +1,6 @@
 import type { StrategicAgenda } from "@/lib/net-eu-engine1-reasoning";
 
-const labels={budget_not_configured:"AI non attiva · budget da autorizzare",no_findings:"Nessuna segnalazione da valutare",invalid_input:"Evidenze non disponibili o non valide",stale:"Evidenze da aggiornare",no_choice:"Nessuna scelta utile per il modello",reservation_unavailable:"Prenotazione di spesa non disponibile",provider_unavailable:"Provider non disponibile",invalid_output:"Risposta AI non verificata",settlement_unverified:"Contabilizzazione non verificata",validated:"Sequenza AI validata"} as const;
+const labels={budget_not_configured:"AI non attiva nella console · percorso protetto",no_findings:"Nessuna segnalazione da valutare",invalid_input:"Evidenze non disponibili o non valide",stale:"Evidenze da aggiornare",no_choice:"Nessuna scelta utile per il modello",reservation_unavailable:"Prenotazione di spesa non disponibile",provider_unavailable:"Provider non disponibile",invalid_output:"Risposta AI non verificata",settlement_unverified:"Contabilizzazione non verificata",validated:"Sequenza AI validata"} as const;
 const time=(x:string|null)=>x?new Intl.DateTimeFormat("it-IT",{dateStyle:"short",timeStyle:"short",timeZone:"Europe/Rome"}).format(new Date(x)):"—";
 export function EuropeanStrategicAgendaView({agenda}:{agenda:StrategicAgenda}){
  const names=new Map(agenda.items.map(f=>[f.id,f.title]));

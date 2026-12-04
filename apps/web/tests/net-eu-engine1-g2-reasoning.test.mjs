@@ -167,6 +167,6 @@ test("G2 owner page uses local agenda only; no live provider caller, raw model c
  assert.ok(page.indexOf("await requirePlatformSuperadmin()")<page.indexOf("const agenda=buildAgenda"));
  assert.match(page,/buildAgenda\(prepareReasoning\(advisory,evaluatedAt\),evaluatedAt\)/);
  assert.doesNotMatch(page,/reasoning-gateway|runReasoning|createGatewayGenerator|AI_GATEWAY_API_KEY/);
- assert.match(view,/AI non attiva · budget da autorizzare/);assert.match(view,/Nessun risultato del modello/);
+ assert.match(view,/AI non attiva nella console · percorso protetto/);assert.match(view,/Nessun risultato del modello/);
  assert.doesNotMatch(view,/form action=|onClick=|dangerouslySetInnerHTML|fetch\(|\.rpc\(/);
 });
