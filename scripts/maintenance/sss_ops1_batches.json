@@ -98,6 +98,242 @@
           "71c7559206dc584cbc16b5eda759ae736078d3d4"
         ]
       ]
+    },
+    "network-eu-1712": {
+      "pr": 1712,
+      "branch": "net-eu-engine1-g2b2-pilot-runner",
+      "accepted_sha": "aa05d527315489b72d00b549b7381f357bedd32a",
+      "targets": [
+        "staging"
+      ],
+      "migrations": [
+        {
+          "name": "20260925143133_p0a_1_platform_superadmin_foundation.sql",
+          "blob": "b87af08d6de4cb474720f796941d536fdd12a55b"
+        },
+        {
+          "name": "20261105151955_net_ro14c_claimable_web_pilot.sql",
+          "blob": "db7823fd8f248e440c9462a0f8622d77dd9442c6"
+        },
+        {
+          "name": "20261119010500_net_ro1_auto2_private_evidence_register.sql",
+          "blob": "d34f9c46920336665b45d2e4e3993a8aece4fb80"
+        },
+        {
+          "name": "20261119011000_net_ro1_auto2_guarded_publisher.sql",
+          "blob": "3e114be866ca774accb47ef879107b1d4277b2d5"
+        },
+        {
+          "name": "20261119095500_net_ro_overture1_private_discovery.sql",
+          "blob": "8007258026dd51c4e7df12fe633db4c94457fad3"
+        },
+        {
+          "name": "20261119172000_net_ro_overture4_precision_industrial_only.sql",
+          "blob": "5283f97ec8f1bf68e7c494e571305b9a13866aec"
+        },
+        {
+          "name": "20261202131304_net_ro_auto1_cycle.sql",
+          "blob": "249a7be89e981cda525c57c2dbfc5b4fa92fa9c9"
+        },
+        {
+          "name": "20261202140313_net_de_auto1_private_intake.sql",
+          "blob": "05684a6315e42ee597dc549817d8f2a8b7a38ea7"
+        },
+        {
+          "name": "20261202142311_net_de_auto1_cycle.sql",
+          "blob": "90eee0095d6e95e46bc3c1407cf9a3f887510bec"
+        },
+        {
+          "name": "20261204091029_net_eu_engine1_c1_private_queue.sql",
+          "blob": "1f3b3e4a55342bcc2549fd6d770ae255895f19ca"
+        },
+        {
+          "name": "20261204093939_net_eu_engine1_c2_routing.sql",
+          "blob": "0977821d79e410f61c3fde3fbf988656816eba9a"
+        },
+        {
+          "name": "20261204100203_net_eu_engine1_d2a_adapter_evidence.sql",
+          "blob": "43a456ae63753d3599edb3ba459e58b35ad1a1fc"
+        },
+        {
+          "name": "20261204121059_net_eu_engine1_d2b_de_handoff.sql",
+          "blob": "b0472ac56f6f79ad445c034b009a03ad2afdb36f"
+        },
+        {
+          "name": "20261204124709_net_eu_engine1_d2b_ro_handoff.sql",
+          "blob": "96e22431fb04189b77180e2c16fb8bb3aab5a9dc"
+        },
+        {
+          "name": "20261204130657_net_eu_engine1_e2_ledger_coordinator.sql",
+          "blob": "faa41f3e1bcc86380869f08f4d3910155fe60536"
+        },
+        {
+          "name": "20261204132259_net_eu_engine1_e3_periodic_dispatch.sql",
+          "blob": "0337979973a6fc4d763158b69a7b6cf834e946b4"
+        },
+        {
+          "name": "20261204134351_net_eu_engine1_f1_owner_monitor.sql",
+          "blob": "2f537ed664291ea6a05a4da66e012adb9fbf3b3b"
+        },
+        {
+          "name": "20261204135810_net_eu_engine1_f2_owner_operations.sql",
+          "blob": "8fca2d30769ea536749521c7a7472fa5c8eafb11"
+        },
+        {
+          "name": "20261204141959_net_eu_engine1_f3_owner_intelligence.sql",
+          "blob": "c33d16c61005c087d6c3ab9866d9a451c9ecd0c8"
+        },
+        {
+          "name": "20261204152647_net_eu_engine1_g2b_ai_budget.sql",
+          "blob": "d6174688f740e71ceafbc4a36071c78918a7d17d"
+        }
+      ],
+      "gates": [
+        [
+          441070140,
+          "NET-EU-ENGINE1.G2B2 — Protected one-shot pilot",
+          ".github/workflows/net-eu-engine1-g2b2-acceptance.yml",
+          "33ae42a344f481b8d77c187d2f9824119cc05478"
+        ],
+        [
+          441036507,
+          "NET-EU-ENGINE1.G2 — Reasoning contract",
+          ".github/workflows/net-eu-engine1-g2-acceptance.yml",
+          "d8fc71aa2abd9de550e35cecc1a363fb69eb941e"
+        ],
+        [
+          438545245,
+          "SSS Maintenance Runner - DE staging",
+          ".github/workflows/sss-maintenance-staging.yml",
+          "9a99c768c8b4330ee6417a7b7a13783c3464a113"
+        ],
+        [
+          441055124,
+          "NET-EU-ENGINE1.G2B — AI budget ledger",
+          ".github/workflows/net-eu-engine1-g2b-acceptance.yml",
+          "80498ba2995ca2eda51b0001db9fda31d35aecd4"
+        ],
+        [
+          440910513,
+          "SSS-OPS1 - Protected maintenance and release evidence",
+          ".github/workflows/sss-ops1-maintenance.yml",
+          "6e6716792dda1bbf9aabcadaccde1ceb61337551"
+        ],
+        [
+          440731531,
+          "NET-EU-ENGINE1.D2A — Durable national adapter evidence",
+          ".github/workflows/net-eu-engine1-d2a-acceptance.yml",
+          "d0b28f9814dde2d6e6c65e3a3afdb38b0d2af9f6"
+        ],
+        [
+          440709954,
+          "NET-EU-ENGINE1.C2 — Routing reservation acceptance",
+          ".github/workflows/net-eu-engine1-c2-acceptance.yml",
+          "e3db465f2ffb8f40a8ace390f9ded0bd6588b6d3"
+        ],
+        [
+          440905669,
+          "NET-EU-ENGINE1.E2 — Ledger and transactional coordinator",
+          ".github/workflows/net-eu-engine1-e2-acceptance.yml",
+          "e8762d7523c2d99356de3a6af095f0a01c40fe20"
+        ],
+        [
+          440942582,
+          "NET-EU-ENGINE1.F1 — Owner Control Center",
+          ".github/workflows/net-eu-engine1-f1-acceptance.yml",
+          "b073ca060a85a7f65aba402b32787436122a9a4e"
+        ],
+        [
+          438428218,
+          "NET-DE-AUTO1.C2 cycle acceptance",
+          ".github/workflows/net-de-auto1-c2-review.yml",
+          "c6bdbdcacbae10f7244f955a2052c20cb2a1b97b"
+        ],
+        [
+          440890195,
+          "NET-EU-ENGINE1.E1 — Shadow capacity planner",
+          ".github/workflows/net-eu-engine1-e1-acceptance.yml",
+          "3fb26834767b62b2c634db82e781a4cffb8f5526"
+        ],
+        [
+          440996458,
+          "NET-EU-ENGINE1.G1 — Specialist advisory",
+          ".github/workflows/net-eu-engine1-g1-acceptance.yml",
+          "bc1e7265eba2c6ec92a9be27a65304366f624bb2"
+        ],
+        [
+          440922572,
+          "NET-EU-ENGINE1.E3 — Periodic dispatch",
+          ".github/workflows/net-eu-engine1-e3-acceptance.yml",
+          "199e861843c049851bb50d9033125eaff799e2ad"
+        ],
+        [
+          388781003,
+          "UI-SYSTEM2 Action Contrast Guard",
+          ".github/workflows/ui-system2-action-contrast.yml",
+          "c632c7afe433a9c5c1f27707d97a5a75ca19a0a5"
+        ],
+        [
+          440959474,
+          "NET-EU-ENGINE1.F2 — Intelligent Operations",
+          ".github/workflows/net-eu-engine1-f2-acceptance.yml",
+          "aed11503c5526549ea946182d7d8a970ae1ae10c"
+        ],
+        [
+          440851514,
+          "NET-EU-ENGINE1.D2B-DE — Atomic native handoff",
+          ".github/workflows/net-eu-engine1-d2b-de-acceptance.yml",
+          "c0b5e1fe6400c666c9017572ae4d2e4222d33a6d"
+        ],
+        [
+          440886064,
+          "NET-EU-ENGINE1.D2B-RO — Atomic Romanian native handoff",
+          ".github/workflows/net-eu-engine1-d2b-ro-acceptance.yml",
+          "c9d66ee83eb154060855d5b0b3471869c609d422"
+        ],
+        [
+          440646026,
+          "NET-EU-ENGINE1.B — Offline discovery acceptance",
+          ".github/workflows/net-eu-engine1-b-acceptance.yml",
+          "73b68a6cd0243760e72baa12a976c9fc40f6466c"
+        ],
+        [
+          440713611,
+          "NET-EU-ENGINE1.C1 — Operator staging guard acceptance",
+          ".github/workflows/net-eu-engine1-c1-stage-guard.yml",
+          "79c5c6b16b658c3e5e55ae688d20db22f4a7b383"
+        ],
+        [
+          440979944,
+          "NET-EU-ENGINE1.F3 — Operational Intelligence",
+          ".github/workflows/net-eu-engine1-f3-acceptance.yml",
+          "da4e31e79b3e2e6c0ee28bc26889381535ee7fd2"
+        ],
+        [
+          438410392,
+          "NET-DE-AUTO1.C first-party verifier acceptance",
+          ".github/workflows/net-de-auto1-c-review.yml",
+          "08e9bbd52641800e70f4531ac72fa38681b4ac18"
+        ],
+        [
+          438341315,
+          "NET-RO-AUTO1 database review",
+          ".github/workflows/net-ro-auto1-cycle-review.yml",
+          "60e6030fb4e34ac0a729c778110fa5c5fb54bbfb"
+        ],
+        [
+          431857632,
+          "COMPANY-UX2 Chrome Responsive Acceptance",
+          ".github/workflows/company-ux2-responsive.yml",
+          "54a81ae0f298155fe676efc4775860783f69c6e7"
+        ],
+        [
+          358887567,
+          "P0 Required Gate",
+          ".github/workflows/p0-required-gate.yml",
+          "7ed61385dce2e63be3ce8ba47a4687d837191cc3"
+        ]
+      ]
     }
   }
 }

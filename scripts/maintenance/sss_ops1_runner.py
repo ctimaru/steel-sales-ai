@@ -25,6 +25,7 @@ from net_de_staging_runner import (
 )
 from net_geo4_staging_runner import pinned_file
 import net_eu_engine1_c1_stage as eu_c1
+import net_eu_engine1_integrated_stage as eu_release
 
 REPO = "ctimaru/steel-sales-ai"
 OWNER, OWNER_ID = "ctimaru", 22219219
@@ -41,6 +42,8 @@ NETWORK_C1 = "network-c1-1690"
 
 
 def versions_for(batch):
+    if batch == eu_release.BATCH:
+        return eu_release.VERSIONS
     require(batch in ("commercial-1676", NETWORK_C1), "No catalog adapter for this batch")
     return (eu_c1.VERSION,) if batch == NETWORK_C1 else VERSIONS
 
@@ -90,7 +93,8 @@ def owner_event(env=None, event=None, now=None):
             and owner(repo["owner"]) and owner(event["sender"]) and owner(c["user"])
             and c["author_association"] == "OWNER" and c["created_at"] == c["updated_at"]
             and type(c["id"]) is int and c["id"] > 0
-            and issue["state"] == ("closed" if cmd["batch"] == NETWORK_C1 else "open")
+            and (issue["state"] in ("open","closed") if cmd["batch"] == eu_release.BATCH
+                 else issue["state"] == ("closed" if cmd["batch"] == NETWORK_C1 else "open"))
             and bool(issue.get("pull_request"))
             and issue["number"] == REGISTRY["batches"][cmd["batch"]]["pr"],
             "Unexpected or edited owner command")
@@ -141,6 +145,13 @@ def candidate(cmd):
                 and p["merge_commit_sha"] == batch["merged_sha"], "C1 merged evidence changed")
         compare = api(f"repos/{REPO}/compare/{batch['merged_sha']}...{main_sha}")
         require(compare.get("status") in ("identical","ahead"), "C1 merge not on protected main")
+    elif cmd["batch"] == eu_release.BATCH:
+        require(p["state"] == "open" and not p["merged"] or p["state"] == "closed" and p["merged"] is True,
+                "Integrated release withdrawn or changed")
+        # The exact tested product commit must be in protected main. Do not
+        # accept an unrelated squash, a closed-unmerged PR, or a stale branch.
+        compare = api(f"repos/{REPO}/compare/{cmd['sha']}...{main_sha}")
+        require(compare.get("status") in ("identical","ahead"), "Integrated candidate not on protected main")
     else:
         require(p["state"] == "open" and not p["merged"], "Accepted release changed")
     result = api(f"repos/{REPO}/actions/runs?head_sha={cmd['sha']}&per_page=100")
@@ -158,6 +169,9 @@ def candidate(cmd):
                     "C1 immutable migration digest mismatch")
             require(pinned_file("supabase/migrations/" + name, main_sha, m["blob"]) == files[name],
                     "C1 migration not identical on main")
+        if cmd["batch"] == eu_release.BATCH:
+            require(pinned_file("supabase/migrations/" + name, main_sha, m["blob"]) == files[name],
+                    "Integrated migration differs on main")
     require(tuple(n[:14] for n in files) == versions_for(cmd["batch"]), "Unexpected batch scope")
     return files
 
@@ -304,6 +318,9 @@ def c1_pending(history):
 
 
 def batch_state(env, history, cmd):
+    if cmd["batch"] == eu_release.BATCH:
+        require(cmd["target"] == "staging", "Integrated release staging only")
+        return eu_release.state(env, history)
     if cmd["batch"] != NETWORK_C1:
         return state(env, history)
     require(cmd["target"] == "staging", "C1 staging only")
@@ -426,7 +443,9 @@ def execute():
             require(command_live()==cmd and candidate(cmd)==files and
                     ledger(env)==history and batch_state(env,history,cmd)==before, "State changed before APPLY")
             c1_rehearsal(env,history,files,cmd)
-            if cmd["batch"]==NETWORK_C1:
+            if cmd["batch"]==eu_release.BATCH and pending:
+                eu_release.rehearse(env,history,files,pending,before)
+            if cmd["batch"] in (NETWORK_C1,eu_release.BATCH):
                 require(command_live()==cmd and candidate(cmd)==files and ledger(env)==history
                         and batch_state(env,history,cmd)==before, "C1 state changed after rehearsal")
             if pending:
@@ -440,7 +459,10 @@ def execute():
             expected.update({n[:14]:n[15:-4] for n in pending})
             final=ledger(env)
             require(final==expected,"Unexpected history after APPLY: stop and reconcile")
-            batch_state(env,final,cmd)
+            after=batch_state(env,final,cmd)
+            if cmd["batch"]==eu_release.BATCH:
+                require(after["state"]=="installed" and after["native"]==before["native"],
+                        "Integrated release postcheck or preservation failed: stop and reconcile")
             result="verified"
         else:
             require(command_live()==cmd and candidate(cmd)==files and
