@@ -150,9 +150,7 @@ def parse_pointer(raw: tuple, plan: DiscoveryWindow) -> dict | None:
     }
 
 
-def build_report(rows: list[tuple], plan: DiscoveryWindow, limit: int = MAX_RETURN) -> dict:
-    if type(limit) is not int or not 1 <= limit <= MAX_RETURN:
-        raise ValueError("Invalid report limit")
+def _build_report(rows: list[tuple], plan: DiscoveryWindow, limit: int) -> dict:
     if len(rows) > plan.maximum_rows:
         raise RuntimeError("Discovery output exceeds tile budget")
     pairs = {}
@@ -187,9 +185,23 @@ def build_report(rows: list[tuple], plan: DiscoveryWindow, limit: int = MAX_RETU
     }
 
 
-def audit(country: str, release: str, page: int, limit: int = MAX_RETURN) -> dict:
+def build_report(rows: list[tuple], plan: DiscoveryWindow, limit: int = MAX_RETURN) -> dict:
     if type(limit) is not int or not 1 <= limit <= MAX_RETURN:
         raise ValueError("Invalid report limit")
+    return _build_report(rows, plan, limit)
+
+
+def build_complete_report(rows: list[tuple], plan: DiscoveryWindow) -> dict:
+    """Full bounded manifest for private C1 intake; never silently truncate."""
+    return _build_report(rows, plan, plan.maximum_rows)
+
+
+def audit(country: str, release: str, page: int, limit: int = MAX_RETURN, *,
+          complete_window: bool = False) -> dict:
+    if (type(complete_window) is not bool or type(limit) is not int
+            or not 1 <= limit <= MAX_RETURN
+            or (complete_window and limit != MAX_RETURN)):
+        raise ValueError("Invalid report limit or complete-window option")
     plan = plan_window(country, release, page, today=datetime.now(timezone.utc).date())
     path = s3_path(release)
     import duckdb
@@ -199,7 +211,8 @@ def audit(country: str, release: str, page: int, limit: int = MAX_RETURN) -> dic
         con.execute("SET s3_region='us-west-2';")
         con.execute("SET memory_limit='3GB';")
         con.execute("SET enable_progress_bar=false;")
-        return build_report(select_rows(con, path, plan), plan, limit)
+        rows = select_rows(con, path, plan)
+        return build_complete_report(rows, plan) if complete_window else build_report(rows, plan, limit)
     finally:
         con.close()
 
@@ -209,16 +222,19 @@ def cli() -> None:
     parser.add_argument("--country", required=True, choices=sorted(BANDS))
     parser.add_argument("--release")
     parser.add_argument("--page", required=True, type=int)
-    parser.add_argument("--limit", type=int, default=MAX_RETURN)
+    output_mode = parser.add_mutually_exclusive_group()
+    output_mode.add_argument("--limit", type=int)
+    output_mode.add_argument("--complete-window", action="store_true")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--execute-readonly", action="store_true")
     args = parser.parse_args()
     if not args.execute_readonly:
         parser.error("Explicit read-only audit opt-in required")
-    if not 0 <= args.page < (4 if args.country == "RO" else 8) or not 1 <= args.limit <= MAX_RETURN:
+    limit = MAX_RETURN if args.limit is None else args.limit
+    if not 0 <= args.page < (4 if args.country == "RO" else 8) or not 1 <= limit <= MAX_RETURN:
         parser.error("Invalid page or limit")
     release = args.release if args.release is not None else resolve_latest_release()
-    report = audit(args.country, release, args.page, args.limit)
+    report = audit(args.country, release, args.page, limit, complete_window=args.complete_window)
     # Exclusive creation; don't overwrite a prior audit.
     with args.output.open("x", encoding="utf-8") as file:
         json.dump(report, file, ensure_ascii=False, indent=2)
