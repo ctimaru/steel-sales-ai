@@ -95,16 +95,12 @@ def test_periodic_lock_nonblocking_in_second_session():
         "-h","127.0.0.1","-p","5432","-U","postgres","-d","eu_e3_test"],
         stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
     try:
-        p.stdin.write("BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('net-eu-engine1-periodic',0)); SELECT 'locked';\n")
+        p.stdin.write("BEGIN; DO $$ BEGIN PERFORM pg_advisory_xact_lock(hashtextextended('net-eu-engine1-periodic',0)); END $$; SELECT 'locked';\n")
         p.stdin.flush()
         import select
-        # The first result is a void row. Bound each read and the subprocess.
-        for _ in range(3):
-            assert select.select([p.stdout],[],[],5)[0],"scheduler lock not acquired"
-            if p.stdout.readline().strip()=="locked":
-                break
-        else:
-            pytest.fail("scheduler lock not acquired")
+        # DO emits no result row with -q; exactly one marker is flushed.
+        assert select.select([p.stdout],[],[],5)[0],"scheduler lock not acquired"
+        assert p.stdout.readline().strip()=="locked"
         r=psql("SELECT private.net_eu_engine1_periodic_tick();")
         assert r.returncode==0,r.stderr
         assert json.loads(r.stdout)=={"status":"busy","published":0}
