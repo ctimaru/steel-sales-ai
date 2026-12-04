@@ -3,7 +3,7 @@
  * atomic durable reservation and settlement before enabling inference.
  * A reservation is an internal contract, not proof of a real budget by itself.
  */
-import { REASONING_VERSION,MODEL_CANDIDATE,REASONING_LIMITS,prepareReasoning,packetFresh,hasModelChoice,modelSchema,validateModelPlan,buildAgenda,type Prepared,type StrategicAgenda } from "./net-eu-engine1-reasoning";
+import { REASONING_VERSION,MODEL_CANDIDATE,REASONING_LIMITS,prepareReasoning,semanticDigest,packetFresh,hasModelChoice,modelSchema,validateModelPlan,buildAgenda,type Prepared,type StrategicAgenda } from "./net-eu-engine1-reasoning";
 import type { AdvisoryReport } from "./net-eu-engine1-specialists";
 
 const ENDPOINT="https://ai-gateway.vercel.sh/v1/chat/completions";
@@ -16,7 +16,7 @@ export type Usage={inputTokens:number;outputTokens:number;totalTokens:number};
 export type GatewayReceipt={generationId:string|null;usage:Usage|null;output:unknown;usable:boolean};
 export type Settlement={reservationId:string;digest:string;outcome:"not_sent"|"uncertain"|"response_received";generationId:string|null;usage:Usage|null;accepted:boolean};
 export type ReasoningDependencies={
- reserve:(request:{scope:typeof SCOPE;digest:string;model:typeof MODEL_CANDIDATE;provider:typeof PROVIDER;validUntil:string;maxInputTokens:number;maxOutputTokens:number;minimumReserveMicrousd:number})=>Promise<Permit|null>;
+ reserve:(request:{scope:typeof SCOPE;digest:string;semanticDigest:string;model:typeof MODEL_CANDIDATE;provider:typeof PROVIDER;validUntil:string;maxInputTokens:number;maxOutputTokens:number;minimumReserveMicrousd:number})=>Promise<Permit|null>;
  generate:(prepared:Prepared,permit:Permit,now:Date)=>Promise<GatewayReceipt>;
  settle:(receipt:Settlement)=>Promise<boolean>;
 };
@@ -100,7 +100,7 @@ export async function runReasoning(report:AdvisoryReport,deps:ReasoningDependenc
  if(!deps)return buildAgenda(p,clock(),"budget_not_configured");
  if(!hasModelChoice(p.packet))return buildAgenda(p,clock(),"no_choice");
  let permit:Permit|null;
- try{permit=await deps.reserve({scope:SCOPE,digest:p.digest,model:MODEL_CANDIDATE,provider:PROVIDER,validUntil:p.packet.validUntil,
+ try{permit=await deps.reserve({scope:SCOPE,digest:p.digest,semanticDigest:semanticDigest(p),model:MODEL_CANDIDATE,provider:PROVIDER,validUntil:p.packet.validUntil,
   maxInputTokens:REASONING_LIMITS.maxInputTokens,maxOutputTokens:REASONING_LIMITS.maxOutputTokens,minimumReserveMicrousd:PILOT_RESERVATION_MICROUSD});}
  catch{return buildAgenda(p,clock(),"reservation_unavailable");}
  if(!permit)return buildAgenda(p,clock(),"reservation_unavailable");

@@ -86,6 +86,18 @@ const relationText:Record<RelationKind,string>={
 };
 const digest=(p:ReasoningPacket)=>createHash("sha256").update(JSON.stringify(p)).digest("hex");
 
+/** Deduplicate unchanged decision content, not the timestamp-bound packet.
+ * This is not authorization. The private ledger scopes it to the UTC day.
+ */
+export function semanticDigest(p:Prepared):string{
+ return createHash("sha256").update(JSON.stringify({
+  contract:p.packet.contract,model:MODEL_CANDIDATE,omitted:p.packet.omitted,
+  entries:p.packet.entries.map(e=>({id:e.id,agent:e.agent,country:e.country,priority:e.priority,
+   evidence:e.evidence.map(v=>({source:v.source,metric:v.metric,value:v.value}))})),
+  relations:p.packet.relations
+ })).digest("hex");
+}
+
 // Input is a trusted internal G1 report, not a browser/provider payload. The
 // outgoing projection is nevertheless exact, bounded and rejects unknown
 // IDs/metrics, mismatched source snapshots or strings beyond safe enums/dates.
