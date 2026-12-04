@@ -156,6 +156,16 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          # The earlier C5.D2 fixture deliberately installs a disposable
+          # webhook wrapper with the same signature as the real D4 migration.
+          # Rehearse the upgrade from the pre-D4 state; the full P0 reset
+          # independently applies the committed migration normally.
+          # Only move the exact tracked migration in this ephemeral runner.
+          d4_file="supabase/migrations/20261204100919_rfqh6_assisted_delivery.sql"
+          test -f "$d4_file"
+          test "$(sha256sum "$d4_file" | cut -d' ' -f1)" = a5fb44167f8f1b04256a17b4de00ca079700db43f93451ee2434d5034e061242
+          mkdir -p "$RUNNER_TEMP/c5d4-upgrade-input"
+          mv "$d4_file" "$RUNNER_TEMP/c5d4-upgrade-input/"
           cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
           cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
           # Never publish raw Supabase logs: they may contain generated local credentials.
@@ -580,7 +590,7 @@ jobs:
           psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f ../../supabase/ci/c5d2_material_confirmation_candidate.sql
           node tests/product-flow1-c5d2-transaction.mjs
-      - name: D4 — Generate migration with CLI and verify explicit buyer confirmation locally
+      - name: D4 — Apply exact committed migration with CLI and verify explicit buyer confirmation locally
         shell: bash
         timeout-minutes: 8
         env:
@@ -594,27 +604,27 @@ jobs:
           test "$RESEND_API_KEY" = flow1-local-synthetic
           test -z "${VERCEL_ENV:-}"
           test "${VERCEL:-}" != 1
-          supabase migration new --help >/dev/null
           supabase migration up --help >/dev/null
-          supabase migration new rfqh6_assisted_delivery > "$RUNNER_TEMP/c5d4-cli-generate.log"
-          shopt -s nullglob
-          generated=(supabase/migrations/*_rfqh6_assisted_delivery.sql)
-          test "${#generated[@]}" -eq 1
-          cp supabase/ci/c5d4_release_contract_candidate.sql "${generated[0]}"
-          supabase migration up --local > "$RUNNER_TEMP/c5d4-cli-apply.log" 2>&1 || {
+          d4_file="supabase/migrations/20261204100919_rfqh6_assisted_delivery.sql"
+          test ! -e "$d4_file"
+          mv "$RUNNER_TEMP/c5d4-upgrade-input/20261204100919_rfqh6_assisted_delivery.sql" "$d4_file"
+          test "$(sha256sum "$d4_file" | cut -d' ' -f1)" = a5fb44167f8f1b04256a17b4de00ca079700db43f93451ee2434d5034e061242
+          test "$(psql -XAt -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select count(*) from supabase_migrations.schema_migrations where version='20261204100919'")" = 0
+          # Include-all permits replaying this one intentionally withheld
+          # version even after future, later migrations in the local reset.
+          # This is local ONLY, never a global push to either hosted DB.
+          supabase migration up --local --include-all > "$RUNNER_TEMP/c5d4-cli-apply.log" 2>&1 || {
             echo "D4 local migration failed (see sanitized SQL error below)"
             grep -E 'ERROR:|SQLSTATE|At statement' "$RUNNER_TEMP/c5d4-cli-apply.log" | tail -10 || true
             exit 1
           }
-          version="$(basename "${generated[0]}")"
-          version="${version%%_*}"
-          [[ "$version" =~ ^[0-9]{14}$ ]]
+          version="20261204100919"
           test "$(psql -XAt -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select count(*) from supabase_migrations.schema_migrations where version='$version'")" = 1
           supabase migration list --local > "$RUNNER_TEMP/c5d4-cli-list.log"
           (cd apps/web && node tests/product-flow1-c5d4-release.mjs)
           mkdir -p "$RUNNER_TEMP/c5d4-reviewed-migration-candidate"
-          cp "${generated[0]}" "$RUNNER_TEMP/c5d4-reviewed-migration-candidate/"
-      - name: D4 — Retain CLI-generated migration after successful local acceptance
+          cp "$d4_file" "$RUNNER_TEMP/c5d4-reviewed-migration-candidate/"
+      - name: D4 — Retain exact committed migration after successful local acceptance
         uses: actions/upload-artifact@v4
         with:
           name: c5d4-cli-generated-migration
