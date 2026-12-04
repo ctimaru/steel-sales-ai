@@ -236,7 +236,32 @@ class LocalCLI(unittest.TestCase):
             final=m.ledger(env)
             m.selective_workspace(local,env,final,files,[],second)
             self.assertEqual(m.ledger(env),final)
-            print("SSS_OPS1 LOCAL CLI PASS: real ledger, exact pending file, dry-run unchanged, apply once")
+            # Reproduce staging's independent later migration without editing
+            # history: create two CLI-generated versions, apply the later
+            # first, then PLAN/APPLY the exact older missing file.
+            time.sleep(1.1)
+            m.run(["supabase","migration","new","ops1_older_missing"],cli,cwd=src,label="Local older version")
+            older=next(md.glob("*_ops1_older_missing.sql"))
+            older.write_text("alter table public.ops1_fixture add column older_verified boolean not null default false;")
+            older_name=older.name
+            older_bytes=older.read_bytes()
+            older.unlink()
+            time.sleep(1.1)
+            m.run(["supabase","migration","new","ops1_independent_later"],cli,cwd=src,label="Local later version")
+            later=next(md.glob("*_ops1_independent_later.sql"))
+            later.write_text("alter table public.ops1_fixture add column later_verified boolean not null default false;")
+            self.assertLess(older_name[:14],later.name[:14])
+            m.run(["supabase","db","push","--db-url",local,"--yes"],cli,cwd=src,label="Local later apply")
+            newer_history=m.ledger(env)
+            self.assertEqual(newer_history,{**final,later.name[:14]:"ops1_independent_later"})
+            third=root/"third";third.mkdir()
+            out_of_order=m.selective_workspace(local,env,newer_history,{older_name:older_bytes},[older_name],third)
+            self.assertEqual(m.ledger(env),newer_history)
+            self.assertEqual(m.query(env,"select count(*) from information_schema.columns where table_name='ops1_fixture' and column_name='older_verified';"),"0")
+            m.run(["supabase","db","push","--db-url",local,"--include-all","--yes"],out_of_order,cwd=third,label="Local exact older apply")
+            self.assertEqual(m.ledger(env),{**newer_history,older_name[:14]:"ops1_older_missing"})
+            self.assertEqual(m.query(env,"select count(*) from information_schema.columns where table_name='ops1_fixture' and column_name in ('older_verified','later_verified');"),"2")
+            print("SSS_OPS1 LOCAL CLI PASS: real ledger, exact pending file, dry-run unchanged, apply once, independent later history preserved")
 
 if __name__=="__main__":unittest.main()
 
