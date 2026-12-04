@@ -31,7 +31,7 @@ const bounded=(v:unknown,max:number):v is string=>typeof v==="string"&&v.length>
 const positiveInt=(v:unknown):v is number=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0;
 const record=(v:unknown):v is Record<string,unknown>=>typeof v==="object"&&v!==null&&!Array.isArray(v);
 const hash=(v:string)=>createHash("sha256").update(v,"utf8").digest("hex");
-const sameHex=(a:string,b:string)=>HEX.test(a)&&HEX.test(b)&&timingSafeEqual(Buffer.from(a,"hex"),Buffer.from(b,"hex"));
+const sameHex=(a:string,b:string)=>HEX.test(a)&&HEX.test(b)&&timingSafeEqual(Uint8Array.from(Buffer.from(a,"hex")),Uint8Array.from(Buffer.from(b,"hex")));
 function requireIdentity(i:Identity) {
   if(![i.operationId,i.messageId,i.ledgerId,i.dispatchId,i.supplierId,i.rfqId,i.quoteId].every(v=>typeof v==="string"&&UUID.test(v))||
     !positiveInt(i.revisionNo)||!positiveInt(i.attempt)||!mailbox(i.recipient)||i.idempotencyKey!=="rfqh6-"+i.messageId)

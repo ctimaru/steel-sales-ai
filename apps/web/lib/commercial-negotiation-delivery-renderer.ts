@@ -55,7 +55,7 @@ export function prepareAssistedNegotiationDelivery(projection:unknown,config:{fr
   // Reconstruct via the existing RFQH3 helper, verify BEFORE rendering.
   const actual=createHash("sha256").update(security.tokenHash,"utf8").digest("hex");
   if(typeof projection.capabilityFingerprint!=="string"||!hex.test(projection.capabilityFingerprint)||
-    !timingSafeEqual(Buffer.from(actual,"hex"),Buffer.from(projection.capabilityFingerprint,"hex")))
+    !timingSafeEqual(Uint8Array.from(Buffer.from(actual,"hex")),Uint8Array.from(Buffer.from(projection.capabilityFingerprint,"hex"))))
     throw Error("ASSISTED_RENDER_CAPABILITY");
   const email=buildRfqh6NegotiationEmail({
     buyerOrganizationName:requiredText(projection.buyerOrganizationName,200),
