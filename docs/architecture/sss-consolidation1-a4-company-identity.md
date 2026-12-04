@@ -1,0 +1,18 @@
+# SSS-CONSOLIDATION1.A.4 — One company identity journey
+
+## Scope and evidence (2026-12-04)
+Current main ad43c9011. COMPANY-CLAIM1.A #1631, B #1636 (includes #1637), C #1639 are merged. Existing HP5, P3.6 claim queues, PA1.4 opaque reference and PA1.5 data governance are the authority; the candidate adds no SQL, role grants, entitlement, auto-approval or publication. Production metadata read-only: 4 approved claim records (not an active-management count), PA1.5 correction table RLS enabled, no direct anon/authenticated DML/read grants. Original #1151 cohort still 50/50 distinct domains under batch NET-GROWTH3G-ONLINE-20261105-C; do not reimport or claim historical directory totals as current.
+
+| Source PR | Consolidation in this candidate | Residual |
+| --- | --- | --- |
+| #799 | Existing discovery.read guard and claims.read-gated navigation; only render distinct exact UUID pair when actually returned. | Production netit_identity2c_review_queue v1 joins by IDs but does not return them; no link today. Review additive crosswalk SQL with global ledger #780; retain source PR. |
+| #801 | Single existing PA1.5 correction intake, editable company/country prefill, explicit user submit and validated receipt; no new ledger. | Public report is not authenticated, tenant-linked or verified representation. Structured append-only correction fields, source constraint, dedupe and per-user/org throttles not yet replaced. |
+| #803 | Reuse current own-company claim state and existing manage route after approved claim; never infer ownership. | Cross-org visibility, owner decisions and withdrawals, reversible append-only events and domain crosswalk still need dedicated secured implementation. |
+| #1151 | Compact claim row in both Free/Pro header, no collapsed claim; historical data preserved. | Verify CI and browser; close only after protected integration. |
+| #1154 | Authenticated provisional admin can explicitly search existing public canonical lookup and follow opaque claim_ref; avoids register redirect-to-dashboard when no claim_ref. If no canonical result, report via PA1.5; no direct discovered claim. | Legacy reconciliation/create-canonical RPC not installed. Do not copy it or create a parallel publisher. Need governed link to current AUTO2/AUTO3 and explicit identity proof, duplicate checks, separate HP5 ownership. |
+
+## Guardrails
+A report receipt means received, not accepted or applied. Public lookup is user-initiated, not auto-fetch or implicit matching. Existing profile states are display-only; HP5 and protected management routes revalidate on server. Non-admin sees administrator guidance and data-report action, not an unusable signup loop. Malformed/unavailable/foreign own-claim responses expose no manage or claim action. Correction URL contains only already displayed legal company name and country as untrusted editable hints, never internal UUID, contact email, source query token or claim reference.
+
+## Further acceptance
+No active migration or historical PR closed. Reconcile #799/#801/#803/#1154 under #798 and #780 after comparing current SQL and owner permissions. For owner suggestions, prefer extending canonical governance/claim model, not public reporter attribution as owner proof; prove tenant isolation, confirmed actor/session, exact active company/claim/link, bounded first-party evidence and immutable events. Reconcile provisional identities through the existing guarded publisher, not claimant-driven silent publication. No migration until CLI-generated, reviewed and isolated rebuild/upgrade plus real JWT cross-tenant test. Check P0 and responsive browser at 1440/390/320, preserve current concurrent stock/role/commercial work; no production deployment authorized by this PR.

@@ -25,7 +25,7 @@ export function NetworkCompanyIdentityJourney({
   const explanation = state === "manage"
     ? "Aggiorna i dati dichiarati dalla tua azienda. Claim e verifica restano distinti."
     : state === "review" ? "La gestione sarà disponibile soltanto dopo l’approvazione."
-    : state === "source" ? "Cerca un profilo pubblicato oppure segnala i dati da verificare. Nessuna assegnazione automatica."
+    : state === "source" ? (isWorkspaceAdmin ? "Cerca un profilo pubblicato oppure segnala i dati da verificare. Nessuna assegnazione automatica." : "Chiedi a un amministratore di verificare l’identità oppure segnala i dati. Nessuna assegnazione automatica.")
     : state === "request" ? "Richiedi gratuitamente la gestione. Verifichiamo il tuo legame con l’azienda."
     : state === "admin_required" ? "Per richiedere la gestione rivolgiti a un amministratore del tuo workspace."
     : state === "unavailable" ? "Lo stato della gestione non è disponibile. Nessun accesso viene attribuito."

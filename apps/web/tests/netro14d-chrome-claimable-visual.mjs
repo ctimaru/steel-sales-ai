@@ -758,14 +758,15 @@ try {
         const claim=page.getByTestId("network-unclaimed-company-claim");
         await claim.waitFor({state:"visible",timeout:45000});
         assert.match(await claim.innerText(),/Rappresenti questa azienda/);
-        assert.equal(await claim.getAttribute("open"),null,"Claim details must start collapsed");
+        assert.equal(await page.getByTestId("network-owner-claim-journey").getAttribute("data-identity-journey"),"request");
         await noOverflow(page,co.role+"/admin/"+width);
         await screenshot(page,"romania-"+co.role+"-admin",width);
-        await claim.locator("summary").click();
-        assert.equal(await claim.getAttribute("open"),"","Claim must be expandable");
+        // The claim is immediately available in the profile header, no extra click.
         const link=claim.getByRole("link",{name:"Rivendica questa azienda"});
         assert.equal(await link.count(),1);
+        await link.waitFor({state:"visible"});
         assert.equal(new URL(await link.getAttribute("href"),base).pathname,profilePath+"/claim");
+        assert.equal(await page.getByTestId("network-profile-ux1a").locator("header").getByTestId("network-owner-claim-journey").count(),1);
         if(co.role==="producer") await screenshot(page,"romania-claim-disclosure-admin",width);
         assertions+=11;
 
@@ -783,8 +784,8 @@ try {
       assert.deepEqual(errors,[],"Hydration/runtime errors on admin "+width);
     } finally { await context.close(); }
 
-    // Same entitled synthetic organization but viewer role: the claim CTA must
-    // enter registration, never expose the owner submission form.
+    // Same entitled synthetic organization but viewer role: explain the admin
+    // requirement rather than sending an already-registered viewer to signup.
     const v=await session(viewer,width);
     try {
       const company=companies[0];
@@ -794,16 +795,17 @@ try {
       await overview.waitFor({state:"visible"});
       const claim=v.page.getByTestId("network-unclaimed-company-claim");
       await claim.waitFor({state:"visible"});
-      assert.equal(await claim.getAttribute("open"),null,"Viewer claim starts collapsed");
+      assert.equal(await v.page.getByTestId("network-owner-claim-journey").getAttribute("data-identity-journey"),"admin_required");
+      assert.match(await claim.innerText(),/amministratore del tuo workspace/);
       await screenshot(v.page,"romania-producer-viewer",width);
-      await claim.locator("summary").click();
-      const link=claim.getByRole("link",{name:"Rivendica questa azienda"});
-      assert.equal(await link.count(),1);
+      assert.equal(await claim.getByRole("link",{name:"Rivendica questa azienda"}).count(),0);
+      const link=claim.getByRole("link",{name:"Segnala dati"});
+      await link.waitFor({state:"visible"});
       const next=new URL(await link.getAttribute("href"),base);
-      assert.equal(next.pathname,"/register");
+      assert.equal(next.pathname,"/company-data");
       assert.equal(next.searchParams.get("company"),company.legal_name);
-      assert.equal(next.searchParams.get("return_to"),profilePath+"/claim");
-      assert.equal(next.hash,"#company-check");
+      assert.equal(next.searchParams.get("claim_ref"),null);
+      assert.equal(next.hash,"#segnalazione");
       await noOverflow(v.page,"producer/viewer/"+width);
       await screenshot(v.page,"romania-producer-viewer-claim-expanded",width);
       // A viewer may not open the privileged claim form.
