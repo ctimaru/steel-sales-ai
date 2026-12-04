@@ -1,0 +1,75 @@
+name: "NET-EU-ENGINE1.C2 — Routing reservation acceptance"
+on:
+  pull_request:
+    paths:
+      - 'docs/net-eu-engine1-c2-routing-review.sql'
+      - 'services/worker/tests/sql/net_eu_engine1_c2_routing_acceptance.sql'
+      - 'supabase/migrations/*_net_eu_engine1_c2_routing.sql'
+      - '.github/workflows/net-eu-engine1-c2-acceptance.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: eu_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Real isolated C1/C2 SQL and concurrent global cap
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: local_test_only
+          PGDATABASE: eu_test
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_de_auto1_b_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261202140313_net_de_auto1_private_intake.sql
+          psql -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE private.net_it_overture_provenance ADD COLUMN overture_gers_id text; ALTER TABLE private.net_ro_overture_leads ADD COLUMN gers_id uuid;'
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204091029_net_eu_engine1_c1_private_queue.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/net-eu-engine1-c2-routing-review.sql
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_eu_engine1_c1_acceptance.sql -f services/worker/tests/sql/net_eu_engine1_c2_routing_acceptance.sql
+          psql -X -v ON_ERROR_STOP=1 -c "SELECT jsonb_array_length(private.net_eu_engine1_route_claim('RO',1)->'leases')" > /tmp/route-ro.log 2>&1 &
+          ro=$!
+          psql -X -v ON_ERROR_STOP=1 -c "SELECT jsonb_array_length(private.net_eu_engine1_route_claim('DE',1)->'leases')" > /tmp/route-de.log 2>&1 &
+          de=$!
+          wait "$ro"; wait "$de"
+          cat /tmp/route-ro.log /tmp/route-de.log
+          test "$(psql -XAt -c 'SELECT count(*) FROM private.net_eu_engine1_route_attempts')" = 7
+          test "$(psql -XAt -c "SELECT count(*) FROM private.net_eu_engine1_route_jobs WHERE state='leased'")" = 1
+          echo EU_C2_CONCURRENT_PASS
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Generate or verify exact migration locally (no hosted access)
+        run: |
+          set -euo pipefail
+          supabase --version
+          shopt -s nullglob
+          files=(supabase/migrations/*_net_eu_engine1_c2_routing.sql)
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            supabase migration new net_eu_engine1_c2_routing
+            files=(supabase/migrations/*_net_eu_engine1_c2_routing.sql)
+            test "${#files[@]}" -eq 1
+            cp docs/net-eu-engine1-c2-routing-review.sql "${files[0]}"
+          fi
+          cmp docs/net-eu-engine1-c2-routing-review.sql "${files[0]}"
+          printf 'EU_C2_MIGRATION_PATH=%s\n' "${files[0]}"
+          sha256sum "${files[0]}"
