@@ -68,6 +68,23 @@ def test_restricted_terms_and_absent_terms_are_not_rights():
     assert fake_terms["terms_checked"] is False
 
 
+@pytest.mark.parametrize("restriction", [
+    "You must not copy any information from this website into another public directory without prior written permission.",
+    "You may not republish our website information on third-party directories.",
+    "Copies of our information require written consent before redistribution.",
+    "Nu este permisa copierea informatiilor de pe acest site in alte directoare publice.",
+    "Preluarea datelor publicate pe acest site necesita acordul prealabil scris.",
+    "Republicarea informatiilor este permisa numai cu autorizatia in scris.",
+])
+def test_explicit_copy_and_republication_restrictions_are_never_rights_clear(restriction):
+    result = ro.analyze([(HOME, page(organization())),
+        (TERMS, "<p>Terms and conditions. " + restriction + "</p>" + TERMS_HTML)], DOMAIN, {TERMS})
+    assert result["outcome"] == "supported"
+    assert result["terms_checked"] is True
+    assert result["restriction_detected"] is True
+    assert "rights_checked" not in result and "published" not in result
+
+
 def test_never_fetch_robots_denied_redirect():
     redirect = HOME + "private"
     with patch.object(ro, "_robots_allows", side_effect=[True, False]) as rules, \

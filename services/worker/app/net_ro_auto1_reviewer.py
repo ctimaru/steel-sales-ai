@@ -42,7 +42,7 @@ ROLE_PATTERNS = {
 TERMS = re.compile(r"termeni|conditii|terms|conditions|legal", re.I)
 TERMS_CONTENT = re.compile(r"\b(?:termeni\s+(?:si\s+)?conditii|conditii\s+de\s+utilizare|terms\s+(?:and\s+conditions|of\s+(?:use|service))|conditii\s+generale)\b", re.I)
 PRIORITY = re.compile(r"despre|about|contact|servicii|services|produse|products|compani", re.I)
-RESTRICT = re.compile(r"\b(?:scrap\w*|crawl\w*|automat\w*|extrag\w*|extract\w*|reutiliz\w*|reuse|reproduc\w*|copier\w*|copying|database|baza\s+de\s+date|drepturi\s+rezervate|all\s+rights\s+reserved)\b", re.I)
+RESTRICT = re.compile(r"\b(?:scrap\w*|crawl\w*|automat\w*|extrag\w*|extract\w*|reutiliz\w*|reuse|reproduc\w*|copi\w*|copy|copies|copied|copying|republish\w*|redistribut\w*|republic\w*|preluar\w*|redistribu\w*|(?:prior\s+)?written\s+(?:permission|consent|authorization)|(?:acordul|consimtamantul|permisiunea|autorizatia)\s+(?:prealabil\w*\s+)?(?:scris\w*|in\s+scris)|database|baza\s+de\s+date|drepturi\s+rezervate|all\s+rights\s+reserved)\b", re.I)
 BAD_NAME = re.compile(r"^(?:copyright|contact|termeni|politica|privacy|welcome|acasa|despre|www\b)|https?://|[@<>\r\n]", re.I)
 
 
