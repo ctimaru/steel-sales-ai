@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { CompanyDataRequestForm } from "./request-form";
+import { parseCompanyDataPrefill } from "@/lib/company-identity-journey";
 
 export const metadata: Metadata = {
   title: "Dati aziendali, fonti e correzioni | Smart Steel Sales",
@@ -9,7 +10,10 @@ export const metadata: Metadata = {
     "Come Smart Steel Sales governa i dati aziendali pubblici e come richiedere correzione, rimozione o informazioni sulla fonte.",
 };
 
-export default function CompanyDataPage() {
+export default async function CompanyDataPage({ searchParams }: {
+  searchParams: Promise<{ company?: string | string[]; country?: string | string[] }>;
+}) {
+  const hint = parseCompanyDataPrefill(await searchParams);
   return (
     <main className="min-h-screen bg-[#f6f8f7] text-[#1d2824]">
       <div className="mx-auto max-w-5xl px-5 py-10 sm:px-8 sm:py-14">
@@ -57,7 +61,7 @@ export default function CompanyDataPage() {
           ))}
         </section>
 
-        <section className="mt-8">
+        <section id="segnalazione" className="mt-8 scroll-mt-4">
           <div className="mb-4">
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#1a5144]">
               Rettifica · rimozione · privacy · fonte
@@ -71,7 +75,8 @@ export default function CompanyDataPage() {
               per poter ricontattare chi invia la segnalazione; non viene pubblicata nel Network.
             </p>
           </div>
-          <CompanyDataRequestForm />
+          {hint.companyName ? <p className="mb-3 text-xs leading-5 text-[#52615b]">I dati precompilati sono un riferimento modificabile, non una prova di rappresentanza. Controllali prima di inviare.</p> : null}
+          <CompanyDataRequestForm initialCompanyName={hint.companyName} initialCountryCode={hint.countryCode} />
         </section>
       </div>
     </main>
