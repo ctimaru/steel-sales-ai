@@ -91,3 +91,7 @@ E.1 mandatory browser acceptance extends the disposable FLOW1 harness after B.3:
 
 ### 090f698 build compatibility correction
 PERF2.1 job 144918517746 and P0 frontend job 144918584478 both failed compile on the existing manual sender's type predicate: widening Rfqh6SharedTarget from number to number|string invalidates its filter. Retain the original numeric Rfqh6SharedTarget unchanged; add distinct Rfqh6ExactSharedTarget for the assisted renderer, accept their union only at the existing template boundary. No change to legacy sender or its formatting, no gate bypass. New exact-head CI required.
+
+
+### Exact f86b199 gate evidence and E.1 browser runner correction
+P0, PERF2.1, DEMOTEST and UI contrast PASS. FLOW1 job 144920398820 passed D2.A, B.1/B.2/B.3 and D4.A real-template/capability checks, one loopback POST and two reconciled receipts, zero actual provider calls. Guest capability scope and own-quote assertions passed before the E1 browser launch. Failure is missing Chromium headless_shell because the workflow provisions Google Chrome only. Use channel:"chrome", identical to existing buyer/portal harness; do not install extra browsers or weaken any acceptance. Redact invitation paths from failure logs. Supplier visual and revision roundtrip still unverified until the new exact head completes.

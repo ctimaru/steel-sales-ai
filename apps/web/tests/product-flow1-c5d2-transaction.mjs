@@ -373,6 +373,8 @@ try{
   assert.deepEqual(capture(),providerBefore);
   console.log("C5D2B3 LOCAL RECONCILIATION PASS",JSON.stringify({exactEnvelope:true,syntheticPosts:acceptedRequests,lostResponse:true,intents:1,eventReceipts:2,duplicateEvent:true,lateAck:true,wrongCorrelationDenied:true,signatureFixture:true,outOfOrder:true,automaticRetry:false,realProviderCalls:0,deliveryEnabled:false}));
   stage="c5e1-supplier-browser";
+  // The runner installs Google Chrome, not Playwright Chromium headless_shell.
+  // Reuse the same browser channel as the buyer acceptance.
   // Use the real recipient capability from the original local invitation.
   // Never print capability URLs, tokens, supplier addresses or browser errors.
   const guest=createClient(url,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,options);
@@ -401,7 +403,7 @@ try{
   assert.ok(initial);assert.equal(initial.price_basis,"eur_t");
   assert.equal(n.basis,"eur_t");
   const displayed=value=>Number(value).toLocaleString("it-IT",{minimumFractionDigits:6,maximumFractionDigits:6});
-  const browser=await chromium.launch({headless:true});
+  const browser=await chromium.launch({headless:true,channel:"chrome"});
   async function portalAt(width,pathname,run){
     const context=await browser.newContext({viewport:{width,height:900},locale:"it-IT",reducedMotion:"reduce",serviceWorkers:"block"});
     try{
@@ -480,5 +482,9 @@ try{
     });
   }finally{await browser.close();}
  }finally{await other.auth.signOut({scope:"local"});await second.auth.signOut({scope:"local"});}
-}catch(e){console.error("C5D2 LOCAL TRANSACTION FAIL",stage,e instanceof Error?e.message:"Error");throw new Error("C5D2 failed at "+stage);}
+}catch(e){
+  const detail=e instanceof Error?e.message:"Error";
+  const safeDetail=detail.replace(/(\/rfq\/respond\/)[A-Za-z0-9_-]+/g,"$1[redacted]");
+  console.error("C5D2 LOCAL TRANSACTION FAIL",stage,safeDetail);throw new Error("C5D2 failed at "+stage);
+}
 finally{holder?.kill();await client.auth.signOut({scope:"local"});}
