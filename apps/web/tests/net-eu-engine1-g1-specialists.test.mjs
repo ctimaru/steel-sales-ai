@@ -85,7 +85,7 @@ test("raw fields, F2 token and untrusted strings cannot leak into advisory outpu
 test("owner guard precedes read; one local evaluation, static navigation only",()=>{
  const page=read("../app/(italian)/(platform)/platform/company-discovery/europe/page.tsx"),view=read("../components/eu-specialists.tsx");
  assert.ok(page.indexOf("await requirePlatformSuperadmin()")<page.indexOf("const advisory=evaluateSpecialists"));
- assert.match(page,/evaluateSpecialists\(\{monitor:snapshot,operations,intelligence\},new Date\(\)\)/);
+ assert.match(page,/evaluateSpecialists\(\{monitor:snapshot,operations,intelligence\},evaluatedAt\)/);
  assert.match(view,/Nessuna chiamata a modelli AI o azione automatica/);
  assert.doesNotMatch(view,/form action=|onClick=|useEffect|setInterval|fetch\(|\.rpc\(|dangerouslySetInnerHTML/);
 });

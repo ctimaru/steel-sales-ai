@@ -10,6 +10,8 @@ import { parseOperationalIntelligence,type OperationalIntelligence } from "@/lib
 import { EuropeanOperationalIntelligenceView } from "@/components/eu-operational-intelligence";
 import { evaluateSpecialists } from "@/lib/net-eu-engine1-specialists";
 import { EuropeanSpecialistsView } from "@/components/eu-specialists";
+import { prepareReasoning,buildAgenda } from "@/lib/net-eu-engine1-reasoning";
+import { EuropeanStrategicAgendaView } from "@/components/eu-strategic-agenda";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -31,8 +33,11 @@ export default async function EuropeanDiscoveryControlCenter({searchParams}:{sea
     if(intel.status==="fulfilled"&&!intel.value.error)intelligence=parseOperationalIntelligence(intel.value.data);
   }catch{snapshot=null;operations=null;intelligence=null;}
   const receipt=typeof query.receipt==="string"&&/^\d{1,15}$/.test(query.receipt)?Number(query.receipt):undefined;
-  const advisory=evaluateSpecialists({monitor:snapshot,operations,intelligence},new Date());
-  return <EuropeanDiscoveryControlCenterView snapshot={snapshot} specialists={<EuropeanSpecialistsView report={advisory}/>} intelligence={<EuropeanOperationalIntelligenceView data={intelligence}/>} operations={
+  const evaluatedAt=new Date();
+  const advisory=evaluateSpecialists({monitor:snapshot,operations,intelligence},evaluatedAt);
+  // G2.A stays local. No gateway import, credentials or automatic paid request.
+  const agenda=buildAgenda(prepareReasoning(advisory,evaluatedAt),evaluatedAt);
+  return <EuropeanDiscoveryControlCenterView snapshot={snapshot} reasoning={<EuropeanStrategicAgendaView agenda={agenda}/>} specialists={<EuropeanSpecialistsView report={advisory}/>} intelligence={<EuropeanOperationalIntelligenceView data={intelligence}/>} operations={
     <EuropeanDiscoveryOperationsView state={operations} proposal={parseReviewQuery(query)} requested={query.op!==undefined}
       requestId={randomUUID()} result={typeof query.result==="string"?query.result:undefined}
       receiptRevision={receipt} submit={applyEuropeanDiscoveryOperation}/>
