@@ -1,0 +1,34 @@
+name: "NET-EU-ENGINE1.B — Offline discovery acceptance"
+on:
+  pull_request:
+    paths:
+      - "services/worker/app/net_eu_engine1_*.py"
+      - "services/worker/tests/test_net_eu_engine1_*.py"
+      - ".github/workflows/net-eu-engine1-b-acceptance.yml"
+      - "services/worker/app/net_ro_overture1_feed.py"
+      - "services/worker/app/net_de_auto1_discovery.py"
+      - "services/worker/app/net_it_autofeed.py"
+permissions:
+  contents: read
+concurrency:
+  group: net-eu-engine1-b-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check duckdb==1.4.4 pytest==8.4.2
+      - name: Synthetic parquet and planner acceptance (no network data or credentials)
+        working-directory: services/worker
+        env:
+          PYTHONPATH: .
+        run: |
+          python -c "import duckdb; assert duckdb.__version__ == '1.4.4'"
+          python -m pytest -q -rs tests/test_net_eu_engine1_plan.py tests/test_net_eu_engine1_overture.py
