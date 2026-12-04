@@ -158,10 +158,16 @@ BEGIN
  FOREACH obj IN ARRAY ARRAY["""+quoted(VIEWS)+"""] LOOP
    IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid=to_regclass('private.'||obj) AND relkind='v' AND pg_get_userbyid(relowner)='postgres')
     THEN RAISE EXCEPTION 'EU private view missing'; END IF;
-   FOREACH role_name IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
-     IF has_table_privilege(role_name,'private.'||obj,'SELECT,INSERT,UPDATE,DELETE')
-       THEN RAISE EXCEPTION 'EU private view ACL'; END IF;
+   FOREACH role_name IN ARRAY ARRAY['anon','authenticated'] LOOP
+     IF has_table_privilege(role_name,'private.'||obj,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+       THEN RAISE EXCEPTION 'EU private view browser ACL'; END IF;
    END LOOP;
+   -- D2.B.2 explicitly grants the bounded RO guard projection, and
+   -- nothing else, to the native service-role worker.
+   IF has_table_privilege('service_role','private.'||obj,'SELECT') IS DISTINCT FROM (obj='net_eu_engine1_ro_guard_v')
+      OR has_table_privilege('service_role','private.'||obj,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+      OR NOT EXISTS(SELECT 1 FROM pg_class WHERE oid=to_regclass('private.'||obj) AND reloptions @> ARRAY['security_barrier=true'])
+     THEN RAISE EXCEPTION 'EU private view service boundary'; END IF;
  END LOOP;
  FOR r IN SELECT p.oid,p.proname,p.prosecdef,p.proowner,n.nspname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname IN ('private','public') AND p.proname LIKE 'net_eu_engine1_%' LOOP
