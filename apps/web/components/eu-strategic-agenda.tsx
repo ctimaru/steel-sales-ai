@@ -33,6 +33,6 @@ export function EuropeanStrategicAgendaView({agenda}:{agenda:StrategicAgenda}){
    </div>
    <p className="mt-2 text-[11px] leading-5 text-[#52655b]">Evidenze: {time(agenda.observedAt)} · valide fino alle {time(agenda.validUntil)}. {agenda.omitted>0?agenda.omitted+" segnalazioni non incluse da G1; valutazione non esaustiva. ":""}<a href="#specialists" className="font-semibold text-[#175640] underline underline-offset-4">Consulta evidenze e limiti G1</a>.</p>
   </>}
-  <p className="mt-2 text-[11px] leading-5 text-[#52655b]">{agenda.mode==="rules"?"Modalità senza inferenza. Il modello non è stato chiamato per questa agenda.":"Ordine e collegamenti selezionati dal modello; motivazioni e dati provengono dalle evidenze originali."} Nessun comando operativo, nuova autorizzazione o modifica delle quote.</p>
+  <p className="mt-2 text-[11px] leading-5 text-[#52655b]">{agenda.mode==="rules"?"Modalità deterministica. Nessun risultato del modello è utilizzato in questa agenda.":"Ordine e collegamenti selezionati dal modello; motivazioni e dati provengono dalle evidenze originali."} Nessun comando operativo, nuova autorizzazione o modifica delle quote.</p>
  </section>;
 }
