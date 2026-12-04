@@ -4,11 +4,12 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, createHmac, timingSafeEqual, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { chromium } from "playwright";
 import { matchVerifiedDeliveryEvent, deliveryReadback } from "../lib/commercial-negotiation-delivery-evidence.ts";
 import { prepareAssistedNegotiationDelivery } from "../lib/commercial-negotiation-delivery-renderer.ts";
+import { executeAssistedDelivery } from "../lib/commercial-negotiation-delivery-transport.ts";
 import { readFileSync,existsSync } from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
@@ -282,20 +283,17 @@ try{
   assert.equal(rolledIntent.intentRecorded,true);noReservation();
   assert.equal(sql("select count(*) from c5d2_ci.transport_intents;"),"0");
   holder=await hold(intentSQL);
-  try{expect("delivery-concurrent-reservation","begin; "+rq+" commit;","55P03");}finally{await holder.release(true);holder=undefined;}
-  const intentReplay=read(intentSQL);assert.equal(intentReplay.intentRecorded,false);assert.equal(intentReplay.newReservation,false);
-  const persisted=read("select jsonb_build_object('leaseId',lease_id,'intent',intent) from c5d2_ci.transport_intents where operation_id="+opLit+";");
-  assert.deepEqual(persisted.intent,prepared.intent);
-  assert.ok(uuid(persisted.leaseId));
-  expect("delivery-intent-changed","begin; select c5d2_ci.reserve_with_intent("+opLit+","+json({...prepared.intent,payloadHash:"0".repeat(64)})+"); commit;","22023","C5D2B3_INTENT_MISMATCH");
-  const existing=read(rq);assert.deepEqual(existing,{status:"reserved_local",newReservation:false,notificationAllowed:false});
-  assert.equal(reservedState().leaseNull,false);
+  try{expect("delivery-concurrent-reservation","begin; "+rq+" commit;","55P03");}finally{await holder.release(false);holder=undefined;}
+  noReservation();
+  assert.equal(sql("select count(*) from c5d2_ci.transport_intents;"),"0");
   stage="d2b3-provider-recovery";
   // A separate loopback-only fake provider accepts the exact bytes once and
   // deliberately drops the response. It never uses the real Resend endpoint
   // or changes the existing FLOW1 invite provider capture/whitelist.
   const simulatedProviderId=randomUUID();let acceptedRequests=0;
-  const callbackKey="synthetic-callback-"+randomUUID();
+  const callbackSecret=process.env.RESEND_WEBHOOK_SECRET,dbSecret=process.env.RFQ_WEBHOOK_DB_SECRET;
+  assert.ok(callbackSecret?.startsWith("whsec_")&&dbSecret?.length===64);
+  const callbackKey=Buffer.from(callbackSecret.slice(6),"base64");
   const mock=createServer(async (req,res)=>{
    try{
     if(req.socket.remoteAddress!=="127.0.0.1"||req.method!=="POST"||req.url!=="/emails"||
@@ -303,7 +301,7 @@ try{
     const chunks=[];let size=0;
     for await(const part of req){size+=part.length;if(size>131072){res.writeHead(413).end();return;}chunks.push(part);}
     const bytes=Buffer.concat(chunks).toString("utf8");
-    if(bytes!==prepared.requestBody||createHash("sha256").update(bytes).digest("hex")!==persisted.intent.payloadHash){res.writeHead(422).end();return;}
+    if(bytes!==prepared.requestBody||createHash("sha256").update(bytes).digest("hex")!==prepared.intent.payloadHash){res.writeHead(422).end();return;}
     acceptedRequests++;
     // Simulate provider acceptance followed by a lost network response.
     req.socket.destroy();
@@ -312,11 +310,27 @@ try{
   await new Promise((resolve,reject)=>{mock.once("error",reject);mock.listen(0,"127.0.0.1",resolve);});
   try{
    const addr=mock.address();assert.ok(addr&&typeof addr==="object"&&addr.address==="127.0.0.1");
-   assert.equal(sql("select (status=\'reserved_local\' and lease_until>clock_timestamp()) from c5d2_ci.delivery_reservations where operation_id="+opLit+";"),"t","POST only under fresh local lease");
-   await assert.rejects(fetch("http://127.0.0.1:"+addr.port+"/emails",{method:"POST",redirect:"error",signal:AbortSignal.timeout(3000),
-     headers:{"content-type":"application/json","idempotency-key":prepared.idempotencyKey},body:prepared.requestBody}));
+   const endpoint="http://127.0.0.1:"+addr.port+"/emails";
+   const store={
+     reserve:async intent=>read("select c5d2_ci.reserve_with_intent("+opLit+","+json(intent)+");"),
+     authorizePost:async(intent,lease)=>sql("select exists(select 1 from c5d2_ci.transport_intents i join c5d2_ci.delivery_reservations r using(operation_id) where i.operation_id="+opLit+" and i.lease_id="+literal(lease)+"::uuid and i.payload_hash="+literal(intent.payloadHash)+" and r.status='reserved_local' and r.lease_until>clock_timestamp());")==="t",
+     acknowledge:async()=>{throw Error("The fixture dropped the response");}
+   };
+   const tampered=await executeAssistedDelivery({...prepared,requestBody:prepared.requestBody+" "},store,endpoint);
+   assert.equal(tampered.status,"blocked");assert.equal(acceptedRequests,0);noReservation();
+   const attempted=await executeAssistedDelivery(prepared,store,endpoint);
+   assert.deepEqual(attempted,{status:"uncertain",automaticRetryAllowed:false});
    assert.equal(acceptedRequests,1);
+   const replayed=await executeAssistedDelivery(prepared,store,endpoint);
+   assert.equal(replayed.status,"already_reserved");assert.equal(acceptedRequests,1);
   }finally{mock.closeAllConnections();await new Promise(resolve=>mock.close(resolve));}
+  const intentReplay=read(intentSQL);assert.equal(intentReplay.intentRecorded,false);assert.equal(intentReplay.newReservation,false);
+  const persisted=read("select jsonb_build_object('leaseId',lease_id,'intent',intent) from c5d2_ci.transport_intents where operation_id="+opLit+";");
+  assert.deepEqual(persisted.intent,prepared.intent);
+  assert.ok(uuid(persisted.leaseId));
+  expect("delivery-intent-changed","begin; select c5d2_ci.reserve_with_intent("+opLit+","+json({...prepared.intent,payloadHash:"0".repeat(64)})+"); commit;","22023","C5D2B3_INTENT_MISMATCH");
+  const existing=read(rq);assert.deepEqual(existing,{status:"reserved_local",newReservation:false,notificationAllowed:false});
+  assert.equal(reservedState().leaseNull,false);
   sql("update c5d2_ci.delivery_reservations set lease_until=clock_timestamp()-interval '1 second' where operation_id="+opLit+";");
   const uncertain=read(rq);assert.deepEqual(uncertain,{status:"uncertain",newReservation:false,notificationAllowed:false});
   assert.deepEqual(read(rq),uncertain,"No blind retry after an ambiguous reservation");
@@ -326,39 +340,53 @@ try{
   console.log("C5D2B2 LOCAL DELIVERY RESERVATION PASS",JSON.stringify({recipientBound:true,attemptBound:true,suppressionDenied:true,awardDenied:true,roleDenied:true,legacyFenced:true,concurrentReservation:true,rollback:true,expiredUncertain:true,providerCalls:0,deliveryEnabled:false}));
   assert.equal(deliveryReadback(null,[]).status,"uncertain");
   assert.deepEqual(read(rq),uncertain,"No repeat provider POST after lost response");
-  // Synthetic signed callback. The real Resend/Svix webhook route is NOT
-  // exercised here. Match and persist only after the fixture signature check.
+  // Send synthetic Svix-compatible raw signed HTTP requests through the
+  // actual application webhook, not a bespoke test-only signature verifier.
+  // Local config only; never use real webhook or provider credentials.
+  sql("update private.rfqh3_config set webhook_db_secret_sha256="+literal(createHash("sha256").update(dbSecret).digest("hex"))+" where singleton;");
+  const legacyEventCount=sql("select count(*) from public.buyer_rfq_webhook_events;");
   const makeEvent=(type,patch={})=>({type,created_at:new Date().toISOString(),data:{email_id:simulatedProviderId,
     to:[projection.recipient],from:fixtureMail.from,subject:fixtureMail.subject,
     tags:{sss_negotiation_v1:prepared.intent.correlation},...patch}});
   const signedEvent=(eventId,event)=>{
    const raw=JSON.stringify(event),time=String(Math.floor(Date.now()/1000));
-   const signature=createHmac("sha256",callbackKey).update(eventId+"."+time+"."+raw).digest();
+   const signature=createHmac("sha256",callbackKey).update(eventId+"."+time+"."+raw).digest("base64");
    return {eventId,raw,time,signature};
   };
   const eventSQL=(eventId,event)=>"select c5d2_ci.record_local_observation("+opLit+","+literal(eventId)+","+json(event)+");";
-  const verifyAndRecord=packet=>{
-   const expected=createHmac("sha256",callbackKey).update(packet.eventId+"."+packet.time+"."+packet.raw).digest();
-   if(packet.signature.length!==expected.length||!timingSafeEqual(packet.signature,expected))throw Error("LOCAL_CALLBACK_SIGNATURE");
-   const event=JSON.parse(packet.raw);
-   const match=matchVerifiedDeliveryEvent(prepared.intent,packet.eventId,event);assert.equal(match.kind,"matched");
-   return read(eventSQL(packet.eventId,event));
+  const callback=async packet=>{
+    const response=await fetch(web+"/api/webhooks/resend",{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),
+      headers:{"content-type":"application/json","svix-id":packet.eventId,"svix-timestamp":packet.time,"svix-signature":"v1,"+packet.signature},
+      body:packet.raw});
+    return response.status;
   };
   const eventCount=()=>sql("select count(*) from c5d2_ci.transport_event_receipts where operation_id="+opLit+";");
   const sent=makeEvent("email.sent"),delivered=makeEvent("email.delivered");
   const sentPacket=signedEvent("local-sent-"+randomUUID(),sent),deliveredPacket=signedEvent("local-delivered-"+randomUUID(),delivered);
-  assert.throws(()=>verifyAndRecord({...sentPacket,raw:sentPacket.raw+" "}),/LOCAL_CALLBACK_SIGNATURE/);
+  assert.equal(await callback({...sentPacket,raw:sentPacket.raw+" "}),400,"Modified raw signed bytes denied");
+  const staleTime=String(Math.floor(Date.now()/1000)-600);
+  const staleSig=createHmac("sha256",callbackKey).update(sentPacket.eventId+"."+staleTime+"."+sentPacket.raw).digest("base64");
+  assert.equal(await callback({...sentPacket,time:staleTime,signature:staleSig}),400);
+  const badSecretGuest=createClient(url,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,options);
+  const unauthenticatedReceipt=await badSecretGuest.rpc("rfqh6_assisted_ingest_resend_event",{p_db_secret:"wrong-secret",p_event_id:sentPacket.eventId,p_event:sent});
+  assert.equal(unauthenticatedReceipt.error?.code,"42501");
   const wrongRecipientEvent=makeEvent("email.sent",{to:["other@example.test"]});
   assert.equal(matchVerifiedDeliveryEvent(prepared.intent,"wrong-recipient",wrongRecipientEvent).kind,"rejected");
   expect("provider-event-wrong-recipient","begin; "+eventSQL("wrong-recipient",wrongRecipientEvent)+" commit;","22023","C5D2B3_EVENT_SCOPE");
   const wrongTag=makeEvent("email.sent",{tags:{sss_negotiation_v1:"0".repeat(64)}});
   expect("provider-event-wrong-correlation","begin; "+eventSQL("wrong-tag",wrongTag)+" commit;","22023","C5D2B3_EVENT_SCOPE");
+  assert.equal(await callback(signedEvent("local-wrong-recipient-"+randomUUID(),wrongRecipientEvent)),400);
+  assert.equal(await callback(signedEvent("local-unknown-tag-"+randomUUID(),wrongTag)),503);
+  assert.equal(await callback(signedEvent("local-malformed-tag-"+randomUUID(),makeEvent("email.sent",{tags:{sss_negotiation_v1:"bad"}}))),400);
   assert.equal(eventCount(),"0");
-  // Receive delivered before the older sent event: stable readback.
-  assert.equal(verifyAndRecord(deliveredPacket).duplicate,false);
-  assert.equal(verifyAndRecord(sentPacket).duplicate,false);
-  assert.equal(verifyAndRecord(sentPacket).duplicate,true);
+  // Receive delivered before the older sent event: stable durable readback.
+  assert.equal(await callback(deliveredPacket),200);
+  assert.equal(await callback(sentPacket),200);
+  assert.equal(await callback(sentPacket),200);
+  assert.equal(eventCount(),"2");
+  assert.equal(sql("select count(*) from public.buyer_rfq_webhook_events;"),legacyEventCount,"Tagged receipts never touch legacy ingestion");
   expect("provider-event-replay-changed","begin; "+eventSQL(sentPacket.eventId,{...sent,type:"email.failed"})+" commit;","22023","C5D2B3_EVENT_REPLAY_MISMATCH");
+  assert.equal(await callback(signedEvent(sentPacket.eventId,{...sent,type:"email.failed"})),400);
   const events=read("select jsonb_agg(jsonb_build_object('eventId',event_id,'providerId',provider_id,'event',event_kind,'occurredAt',occurred_at_ms) order by event_id) from c5d2_ci.transport_event_receipts where operation_id="+opLit+";");
   const readback=deliveryReadback(null,events);assert.equal(readback.status,"delivered");assert.equal(readback.providerId,simulatedProviderId);assert.equal(readback.automaticRetryAllowed,false);
   const ack=(hash,provider)=>"select c5d2_ci.record_local_ack("+opLit+","+literal(persisted.leaseId)+"::uuid,"+literal(hash)+","+literal(provider)+"::uuid);";
@@ -371,7 +399,7 @@ try{
   assert.deepEqual(read(rq),uncertain);
   assert.deepEqual(read("select jsonb_build_object('status',status,'providerNull',provider_message_id is null) from public.buyer_rfq_dispatch_messages where id="+literal(startState.ledgerId)+"::uuid;"),finalLedger);
   assert.deepEqual(capture(),providerBefore);
-  console.log("C5D2B3 LOCAL RECONCILIATION PASS",JSON.stringify({exactEnvelope:true,syntheticPosts:acceptedRequests,lostResponse:true,intents:1,eventReceipts:2,duplicateEvent:true,lateAck:true,wrongCorrelationDenied:true,signatureFixture:true,outOfOrder:true,automaticRetry:false,realProviderCalls:0,deliveryEnabled:false}));
+  console.log("C5D2B3 LOCAL RECONCILIATION PASS",JSON.stringify({exactEnvelope:true,syntheticPosts:acceptedRequests,lostResponse:true,intents:1,eventReceipts:2,duplicateEvent:true,lateAck:true,wrongCorrelationDenied:true,signatureFixture:true,actualWebhookRoute:true,transportAdapter:true,outOfOrder:true,automaticRetry:false,realProviderCalls:0,deliveryEnabled:false}));
   stage="c5e1-supplier-browser";
   // The runner installs Google Chrome, not Playwright Chromium headless_shell.
   // Reuse the same browser channel as the buyer acceptance.

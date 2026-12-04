@@ -138,4 +138,33 @@ begin
 end
 $fn$;
 revoke all on function c5d2_ci.record_local_ack(uuid,uuid,text,uuid) from public,anon,authenticated,service_role;
+
+-- D4 local adapter for the ACTUAL signed application webhook route. A future
+-- reviewed migration must install the same public contract over the hosted
+-- private store, not install this disposable schema. Existing webhook secret
+-- check, no browser token or unverified caller can record a receipt.
+create function c5d2_ci.ingest_assisted_event(p_db_secret text,p_event_id text,p_event jsonb)
+returns jsonb language plpgsql security definer set search_path='' set lock_timeout='1500ms' as $fn$
+declare expected text; op uuid; tag text;
+begin
+  select c.webhook_db_secret_sha256 into expected from private.rfqh3_config c where c.singleton=true;
+  if expected is null or pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(coalesce(p_db_secret,''),'UTF8')),'hex')<>expected
+  then raise exception 'ASSISTED_WEBHOOK_AUTH' using errcode='42501'; end if;
+  tag:=p_event#>>'{data,tags,sss_negotiation_v1}';
+  if tag is null or tag !~ '^[a-f0-9]{64}$' then raise exception 'ASSISTED_WEBHOOK_TAG' using errcode='22023'; end if;
+  select i.operation_id into op from c5d2_ci.transport_intents i where i.correlation=tag;
+  if not found then raise exception 'ASSISTED_WEBHOOK_UNKNOWN' using errcode='P0002'; end if;
+  return c5d2_ci.record_local_observation(op,p_event_id,p_event);
+end
+$fn$;
+revoke all on function c5d2_ci.ingest_assisted_event(text,text,jsonb) from public,anon,authenticated,service_role;
+grant usage on schema c5d2_ci to anon;
+grant execute on function c5d2_ci.ingest_assisted_event(text,text,jsonb) to anon;
+create function public.rfqh6_assisted_ingest_resend_event(p_db_secret text,p_event_id text,p_event jsonb)
+returns jsonb language sql security invoker set search_path='' as $fn$
+  select c5d2_ci.ingest_assisted_event(p_db_secret,p_event_id,p_event)
+$fn$;
+revoke all on function public.rfqh6_assisted_ingest_resend_event(text,text,jsonb) from public,anon,authenticated,service_role;
+grant execute on function public.rfqh6_assisted_ingest_resend_event(text,text,jsonb) to anon;
+notify pgrst,'reload schema';
 commit;

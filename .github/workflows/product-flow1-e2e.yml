@@ -199,6 +199,12 @@ jobs:
           echo "::add-mask::$flow1_invite_secret"
           echo "WORKER_INTERNAL_TOKEN=$flow1_worker_token" >> "$GITHUB_ENV"
           echo "RFQ_INVITE_SECRET=$flow1_invite_secret" >> "$GITHUB_ENV"
+          flow1_webhook_secret="whsec_$(openssl rand -base64 32)"
+          flow1_webhook_db_secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$flow1_webhook_secret"
+          echo "::add-mask::$flow1_webhook_db_secret"
+          echo "RESEND_WEBHOOK_SECRET=$flow1_webhook_secret" >> "$GITHUB_ENV"
+          echo "RFQ_WEBHOOK_DB_SECRET=$flow1_webhook_db_secret" >> "$GITHUB_ENV"
       - name: Create five real local GoTrue users
         working-directory: apps/web
         shell: bash
