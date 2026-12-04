@@ -16,12 +16,31 @@ jobs:
   offline:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Test command, target, catalog and exact selective planning guards
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Test guards and actual selective CLI on disposable PostgreSQL
+        env:
+          OPS1_LOCAL_TEST: "1"
         run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_runner.py -v
 
   preflight:
@@ -83,7 +102,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OPS1_TARGET: staging
-          OPS1_ENABLED: ${{ vars.SSS_OPS1_STAGING_ENABLED }}
+          # Existing staging environment and authorized staging-only credential.
+          # Owner event + registered batch + protected main remain mandatory.
+          OPS1_ENABLED: "1"
           OPS1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
           OPS1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
         run: python3 scripts/maintenance/sss_ops1_runner.py

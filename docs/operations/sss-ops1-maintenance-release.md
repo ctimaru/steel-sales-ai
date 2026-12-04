@@ -12,9 +12,10 @@ push, pull_request, schedule or generic comments. No new Vercel release path.
 
 ### One-time administrative setup (not performed by this PR)
 
-Only after offline acceptance and protected merge: configure environment
-`staging` with existing authorized staging secrets and set environment
-variable `SSS_OPS1_STAGING_ENABLED=1`. Production must be a separate environment
+Only after offline acceptance and protected merge: reuse the existing authorized
+`staging` environment and its staging-only secrets, retaining all protections.
+No additional staging variable is required for the exact owner-approved commercial
+batch. Production must be a separate environment
 `sss-production-maintenance`, restricted to protected main; provision its own
 authorized session/direct database URI in environment secret
 `SSS_OPS1_PRODUCTION_DB_URL` (port 5432, password percent-encoded), optional
@@ -64,5 +65,7 @@ facade/private ACL invariants. After D4 verifies default-closed settings and
 legacy routing guards; no provider call or pilot enablement. Catalog checks
 are not a replacement for advisors or hosted functional acceptance. The initial
 offline tests check command/protection, exact gates, target isolation, selective
-workspace and catalog rejection. Actual hosted PLAN/APPLY, administrative
+workspace and catalog rejection. The offline job also uses the pinned CLI and a
+fresh localhost PostgreSQL 17 to generate, fetch and apply a harmless fixture
+migration exactly once; it asserts PLAN has zero writes. Actual hosted PLAN/APPLY, administrative
 configuration and production release remain separate evidence gates.

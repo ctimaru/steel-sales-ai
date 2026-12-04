@@ -99,4 +99,48 @@ class Contract(unittest.TestCase):
         with patch.object(m,"read_json",return_value={**base,"queued":1}):
             with self.assertRaises(RuntimeError):m.state({},{})
 
+@unittest.skipUnless(os.environ.get("OPS1_LOCAL_TEST")=="1","Disposable CLI test only")
+class LocalCLI(unittest.TestCase):
+    def test_selective_real_ledger(self):
+        # Hardcoded disposable localhost target, no hosted connection or secret.
+        local="postgresql://postgres:local_test_only@127.0.0.1:5432/postgres?sslmode=disable"
+        cli={k:os.environ[k] for k in m.BASE_ENV if k in os.environ}
+        cli["SUPABASE_TELEMETRY_DISABLED"]="1"
+        env={**cli,"PGHOST":"127.0.0.1","PGPORT":"5432","PGUSER":"postgres",
+             "PGPASSWORD":"local_test_only","PGDATABASE":"postgres","PGSSLMODE":"disable"}
+        ver,_=m.run(["supabase","--version"],cli,label="Local CLI version")
+        self.assertEqual(ver.strip(),m.CLI_VERSION)
+        self.assertEqual(m.query(env,"select (to_regnamespace('supabase_migrations') is null)::text;"),"true")
+        with tempfile.TemporaryDirectory(prefix="ops1-local-fixture-") as d:
+            root=Path(d);src=root/"source";src.mkdir();work=root/"workspace";work.mkdir()
+            m.run(["supabase","init"],cli,cwd=src,label="Local init")
+            m.run(["supabase","migration","new","ops1_base"],cli,cwd=src,label="Local baseline migration")
+            md=src/"supabase"/"migrations"
+            base=next(md.glob("*_ops1_base.sql"))
+            base.write_text("create table public.ops1_fixture(id integer primary key);")
+            m.run(["supabase","db","push","--db-url",local,"--yes"],cli,cwd=src,label="Local baseline push")
+            old=m.ledger(env)
+            self.assertEqual(old,{base.name[:14]:"ops1_base"})
+            # Generate a distinct version through the pinned CLI.
+            import time
+            time.sleep(1.1)
+            m.run(["supabase","migration","new","ops1_pending"],cli,cwd=src,label="Local candidate migration")
+            pending=next(md.glob("*_ops1_pending.sql"))
+            pending.write_text("alter table public.ops1_fixture add column verified boolean not null default false;")
+            self.assertNotEqual(base.name[:14],pending.name[:14])
+            files={pending.name:pending.read_bytes()}
+            planned=m.selective_workspace(local,env,old,files,[pending.name],work)
+            self.assertEqual(m.ledger(env),old)
+            self.assertEqual(m.query(env,"select count(*) from information_schema.columns where table_name='ops1_fixture' and column_name='verified';"),"0")
+            m.run(["supabase","db","push","--db-url",local,"--include-all","--yes"],planned,cwd=work,label="Local exact apply")
+            self.assertEqual(m.ledger(env),{**old,pending.name[:14]:"ops1_pending"})
+            self.assertEqual(m.query(env,"select count(*) from information_schema.columns where table_name='ops1_fixture' and column_name='verified';"),"1")
+            # No history repair or replay: a second plan has nothing pending.
+            second=root/"second";second.mkdir()
+            final=m.ledger(env)
+            m.selective_workspace(local,env,final,files,[],second)
+            self.assertEqual(m.ledger(env),final)
+            print("SSS_OPS1 LOCAL CLI PASS: real ledger, exact pending file, dry-run unchanged, apply once")
+
 if __name__=="__main__":unittest.main()
+
