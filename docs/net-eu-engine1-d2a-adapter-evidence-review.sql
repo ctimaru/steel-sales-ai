@@ -215,9 +215,9 @@ BEGIN
  -- C1 can hold identities that were absent from the current eligible set.
  -- Reflect such holds in their durable evidence without deleting it.
  UPDATE private.net_eu_engine1_adapter_evidence e SET state='held',reason='queue_held'
-   FROM private.net_eu_engine1_queue q
-   WHERE (e.country,e.domain,e.gers_id)=(q.country,q.domain,q.gers_id)
-     AND e.state='prepared' AND q.state='held';
+   FROM private.net_eu_engine1_queue qr
+   WHERE (e.country,e.domain,e.gers_id)=(qr.country,qr.domain,qr.gers_id)
+     AND e.state='prepared' AND qr.state='held';
  RETURN jsonb_build_object('replayed',false,'new_evidence',v_n,'c1',v_result,'national_writes',0,'published',0);
 END;
 $$;
