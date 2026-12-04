@@ -21,7 +21,7 @@ from urllib.parse import quote, unquote, urlencode, urlsplit
 from net_de_maintenance_candidate import api
 from net_de_staging_runner import (
     BASE_ENV, CLI_VERSION, ROOT, configured_ca, ledger, plan_names, query,
-    read_json, require, run, trusted_tooling,
+    read_json, require, run, trusted_tooling, connection as staging_connection,
 )
 from net_geo4_staging_runner import pinned_file
 
@@ -137,8 +137,22 @@ def candidate(cmd):
     return files
 
 def connection(target, raw, ca):
-    # Do not let a staging secret become a production fallback.
-    require(target in TARGETS and raw and raw == raw.strip() and
+    # Reuse the established staging guard: it normalizes raw reserved
+    # characters before URL parsing, then verifies exact endpoint and port.
+    # This route can never accept production credentials.
+    if target == "staging":
+        try:
+            url, env = staging_connection(raw, ca)
+            password = env.get("PGPASSWORD", "")
+            require(password and not any(ord(c)<32 or ord(c)==127 for c in password),
+                    "Invalid staging password")
+            env.update(PGOPTIONS="-c lock_timeout=1500ms -c statement_timeout=60000",
+                       PGAPPNAME="sss_ops1_maintenance", LC_ALL="C")
+            return url, env
+        except (ValueError, TypeError):
+            raise RuntimeError("Invalid authorized staging connection") from None
+    # Never normalize or repurpose staging credentials for production.
+    require(target == "production" and raw and raw == raw.strip() and
             not any(c.isspace() for c in raw), "Missing authorized target connection")
     try:
         p = urlsplit(raw)
