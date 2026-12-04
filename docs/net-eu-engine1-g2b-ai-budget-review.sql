@@ -27,6 +27,12 @@ CREATE TABLE private.net_eu_engine1_ai_policy (
  CHECK(NOT enabled OR (active_trial IS NOT NULL AND NOT overrun))
 );
 INSERT INTO private.net_eu_engine1_ai_policy DEFAULT VALUES;
+CREATE TABLE private.net_eu_engine1_ai_policy_events (
+ revision bigint PRIMARY KEY CHECK(revision>0),
+ trial_id uuid NOT NULL REFERENCES private.net_eu_engine1_ai_trials(id),
+ event text NOT NULL CHECK(event IN ('authorize','pause','overrun')),
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 CREATE TABLE private.net_eu_engine1_ai_reservations (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  request_id uuid NOT NULL UNIQUE,
@@ -64,7 +70,7 @@ CREATE TABLE private.net_eu_engine1_ai_reservations (
  CHECK((actual_cost_usd IS NULL)=(reconciliation_sha IS NULL)),
  CHECK((actual_cost_usd IS NULL)=(reconciled_at IS NULL)),
  CHECK(state<>'reconciled' OR generation_id IS NOT NULL),
- CHECK(NOT accepted OR (state IN ('response_received','reconciled') AND generation_id IS NOT NULL AND input_tokens BETWEEN 1 AND 20000 AND output_tokens BETWEEN 1 AND 768))
+ CHECK(NOT accepted OR (state IN ('response_received','reconciled') AND generation_id IS NOT NULL AND input_tokens IS NOT NULL AND output_tokens IS NOT NULL AND input_tokens BETWEEN 1 AND 20000 AND output_tokens BETWEEN 1 AND 768))
 );
 -- A second defense in depth against overlapping or unresolved spend, across
 -- day/month/trial boundaries. A crash after claim can never free the slot.
@@ -76,7 +82,8 @@ CREATE INDEX net_eu_engine1_ai_trial ON private.net_eu_engine1_ai_reservations(t
 ALTER TABLE private.net_eu_engine1_ai_trials ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.net_eu_engine1_ai_policy ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.net_eu_engine1_ai_reservations ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON private.net_eu_engine1_ai_trials,private.net_eu_engine1_ai_policy,private.net_eu_engine1_ai_reservations FROM PUBLIC,anon,authenticated,service_role;
+ALTER TABLE private.net_eu_engine1_ai_policy_events ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON private.net_eu_engine1_ai_trials,private.net_eu_engine1_ai_policy,private.net_eu_engine1_ai_reservations,private.net_eu_engine1_ai_policy_events FROM PUBLIC,anon,authenticated,service_role;
 
 -- Every write takes the singleton lock first and uses READ COMMITTED. No
 -- function grants to app/service roles. Maintenance attestation is a trust
@@ -116,6 +123,7 @@ BEGIN
  INSERT INTO private.net_eu_engine1_ai_trials(id,owner_id,project_ref,credential_binding,attestation_sha,approved_at,expires_at,attested_until)
  VALUES(p_approval,p_owner,p_project,p_binding,p_attestation,t,p_expires,p_attested_until);
  UPDATE private.net_eu_engine1_ai_policy SET enabled=true,active_trial=p_approval,revision=revision+1 WHERE singleton;
+ INSERT INTO private.net_eu_engine1_ai_policy_events(revision,trial_id,event) VALUES(p.revision+1,p_approval,'authorize');
  RETURN true;
 END; $$;
 
@@ -126,7 +134,10 @@ DECLARE p private.net_eu_engine1_ai_policy%ROWTYPE;
 BEGIN
  p:=private.net_eu_engine1_ai_lock();
  IF p.revision IS DISTINCT FROM p_revision THEN RETURN false; END IF;
- IF p.enabled THEN UPDATE private.net_eu_engine1_ai_policy SET enabled=false,revision=revision+1 WHERE singleton; END IF;
+ IF p.enabled THEN
+  UPDATE private.net_eu_engine1_ai_policy SET enabled=false,revision=revision+1 WHERE singleton;
+  INSERT INTO private.net_eu_engine1_ai_policy_events(revision,trial_id,event) VALUES(p.revision+1,p.active_trial,'pause');
+ END IF;
  RETURN true;
 END; $$;
 
@@ -146,7 +157,7 @@ BEGIN
  PERFORM 1 FROM public.platform_user_roles WHERE user_id=a.owner_id AND role='platform_superadmin' AND status='active' FOR SHARE;
  IF NOT FOUND THEN RETURN NULL; END IF;
  d:=(t AT TIME ZONE 'UTC')::date; m:=date_trunc('month',t AT TIME ZONE 'UTC')::date;
- until_at:=least(t+interval '60 seconds',p_valid_until,a.expires_at,a.attested_until,(d+1)::timestamp AT TIME ZONE 'UTC');
+ until_at:=least(t+interval '55 seconds',p_valid_until,a.expires_at,a.attested_until,(d+1)::timestamp AT TIME ZONE 'UTC');
  -- Leave time for the bounded request; no midnight dispatch.
  IF until_at<t+interval '20 seconds'
   OR EXISTS(SELECT 1 FROM private.net_eu_engine1_ai_reservations WHERE request_id=p_request OR (utc_day=d AND semantic_digest=p_semantic))
@@ -261,6 +272,7 @@ BEGIN
  -- admission off instead of hiding it or silently raising the budget.
  IF ceil(p_cost_usd*1000000)>r.reserved_microusd THEN
   UPDATE private.net_eu_engine1_ai_policy SET enabled=false,overrun=true,revision=revision+1 WHERE singleton;
+  INSERT INTO private.net_eu_engine1_ai_policy_events(revision,trial_id,event) VALUES(p.revision+1,r.trial_id,'overrun');
  END IF;
  RETURN true;
 END; $$;
@@ -279,7 +291,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' SET ti
 AS $$
 DECLARE t timestamptz:=statement_timestamp(); d date:=(t AT TIME ZONE 'UTC')::date; m date:=date_trunc('month',t AT TIME ZONE 'UTC')::date;
  p private.net_eu_engine1_ai_policy%ROWTYPE; a private.net_eu_engine1_ai_trials%ROWTYPE;
- day_count bigint; month_confirmed numeric; month_reserved numeric; trial_booked numeric; held_count bigint; pending numeric; active_owner boolean:=false; status text;
+ day_count bigint; month_confirmed numeric; month_reserved numeric; trial_booked numeric; held_count bigint; pending numeric; active_owner boolean:=false; v_state text;
 BEGIN
  IF (SELECT auth.uid()) IS NULL OR NOT coalesce(private.is_platform_superadmin(),false) THEN
   RAISE EXCEPTION 'AI budget: owner required' USING ERRCODE='42501'; END IF;
@@ -293,12 +305,12 @@ BEGIN
  SELECT coalesce(sum(CASE state WHEN 'not_sent' THEN 0 WHEN 'reconciled' THEN charged_microusd ELSE reserved_microusd END),0)
  INTO trial_booked FROM private.net_eu_engine1_ai_reservations WHERE trial_id=p.active_trial;
  SELECT count(*),coalesce(sum(reserved_microusd),0) INTO held_count,pending FROM private.net_eu_engine1_ai_reservations WHERE state IN ('reserved','sending','uncertain','response_received');
- status:=CASE WHEN p.overrun THEN 'overrun' WHEN held_count>0 THEN 'held'
+ v_state:=CASE WHEN p.overrun THEN 'overrun' WHEN held_count>0 THEN 'held'
   WHEN p.active_trial IS NULL THEN 'unconfigured' WHEN NOT p.enabled THEN 'paused'
   WHEN NOT active_owner THEN 'revoked' WHEN a.expires_at<=t OR a.attested_until<=t THEN 'expired'
   WHEN day_count>=5 OR month_confirmed+month_reserved+25000>5000000 OR trial_booked+25000>5000000 THEN 'exhausted'
   ELSE 'authorized' END;
- RETURN jsonb_build_object('contract','net-eu-owner-ai-budget-v1','observed_at',t,'state',status,'enabled',p.enabled,
+ RETURN jsonb_build_object('contract','net-eu-owner-ai-budget-v1','observed_at',t,'state',v_state,'enabled',p.enabled,
   'daily_attempts',day_count,'daily_cap',CASE WHEN p.active_trial IS NULL THEN 0 ELSE 5 END,
   'monthly_cap_microusd',CASE WHEN p.active_trial IS NULL THEN 0 ELSE 5000000 END,
   'trial_cap_microusd',CASE WHEN p.active_trial IS NULL THEN 0 ELSE 5000000 END,
