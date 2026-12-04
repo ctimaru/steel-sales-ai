@@ -7,7 +7,7 @@ const time=(v:string|null)=>v?new Intl.DateTimeFormat("it-IT",{dateStyle:"short"
 const surface="rounded-xl border border-[#dce5df] bg-white";
 const label="text-[11px] font-semibold text-[#52655b]";
 const name={DE:"Germania",RO:"Romania"};
-const stateLabel:Record<string,string>={disabled:"Disabilitato",expired:"Autorizzazione scaduta",shadow:"Simulazione",live:"Operativo autorizzato",
+const stateLabel:Record<string,string>={disabled:"Disabilitato",expired:"Autorizzazione scaduta",shadow:"Simulazione",live:"Modalità live",
   circuit_open:"Pausa di sicurezza",not_scheduled:"Non pianificato",configuration_conflict:"Configurazione in conflitto",
   scheduled:"Pianificato",inactive:"Inattivo",settled:"Consegnato",no_capacity:"Nessuna capacità",error:"Errore"};
 function Metric({title,value,note}:{title:string;value:number|null;note:string}){
@@ -80,7 +80,7 @@ export function EuropeanDiscoveryControlCenterView({snapshot}:{snapshot:EuMonito
     {snapshot?<><section className={surface+" p-4"} aria-label="Orchestratore">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Orchestratore europeo</h2>
-        <span className="text-xs font-semibold text-[#175640]">{stateLabel[snapshot.periodic.state]}</span>
+        <span className={"text-xs font-semibold "+(snapshot.periodic.state==="live"&&snapshot.periodic.global_enabled?"text-[#175640]":snapshot.periodic.state==="expired"||snapshot.periodic.state==="circuit_open"?"text-[#85501e]":"text-[#52655b]")}>{stateLabel[snapshot.periodic.state]}</span>
       </div>
       <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-[#e6ece8] pt-3 sm:grid-cols-3 xl:grid-cols-6 text-xs">
         {[
@@ -89,10 +89,10 @@ export function EuropeanDiscoveryControlCenterView({snapshot}:{snapshot:EuMonito
           ["Cap / ciclo",number(snapshot.periodic.cycle_cap)],
           ["Routing residuo UTC",number(snapshot.periodic.global_route_remaining)],
           ["Piano teorico",number(snapshot.periodic.plan_total)],
-          ["Prossima priorità",name[snapshot.periodic.next_country]]
+          ["Turno a parità",name[snapshot.periodic.next_country]]
         ].map(([k,v])=><div key={k}><dt className={label}>{k}</dt><dd className="mt-1 font-semibold">{v}</dd></div>)}
       </dl>
-      <p className="mt-3 text-xs leading-5 text-[#52655b]">Ultimo ciclo: {time(snapshot.periodic.last_completed_at)} · Scadenza: {time(snapshot.periodic.expires_at)} · Errori consecutivi: {snapshot.periodic.consecutive_errors}/{snapshot.periodic.max_consecutive_errors}.</p>
+      <p className="mt-3 text-xs leading-5 text-[#52655b]">Routing globale: {snapshot.periodic.global_enabled?"autorizzato":"non autorizzato"} · Ultimo ciclo: {time(snapshot.periodic.last_completed_at)} · Scadenza: {time(snapshot.periodic.expires_at)} · Errori consecutivi: {snapshot.periodic.consecutive_errors}/{snapshot.periodic.max_consecutive_errors}.</p>
       <p className="text-xs leading-5 text-[#52655b]">Cron ultimo avvio: {time(snapshot.cron?.last_run_at??null)} · Errori cron 24h: {number(snapshot.cron?.failures_24h??null)}. Un job pianificato non prova che il crawler esterno sia attivo.</p>
       <p className="mt-2 text-[11px] text-[#52655b]">Il piano usa le policy attuali; non è una promessa di esecuzione. Attivazione, quote e priorità restano nel percorso protetto di manutenzione.</p>
     </section>
@@ -100,10 +100,10 @@ export function EuropeanDiscoveryControlCenterView({snapshot}:{snapshot:EuMonito
       <h2 className="text-sm font-semibold">Mercati collegati all&apos;orchestratore</h2>
       <div className="grid gap-3 xl:grid-cols-2">{snapshot.markets.map(m=><MarketRow key={m.country} m={m}/>)}</div>
       <div className={surface+" flex flex-wrap items-center justify-between gap-3 p-3"}>
-        <div><p className="text-sm font-semibold">Italia · {number(snapshot.network.it_published)} pubblicate</p><p className="text-xs text-[#52655b]">Pipeline indipendente, non allocata da E2/E3.</p></div>
+        <div><p className="text-sm font-semibold">Italia · {number(snapshot.network.it_published)} {snapshot.network.it_published===1?"azienda pubblicata":"aziende pubblicate"}</p><p className="text-xs text-[#52655b]">Pipeline indipendente, non allocata da E2/E3.</p></div>
         <Link href="/platform/company-discovery/scale15k" className="text-xs font-semibold text-[#175640] underline underline-offset-4">Apri monitor Italia</Link>
       </div>
-      <p className="text-xs text-[#52655b]">Altri mercati: {number(snapshot.network.other_published)} profili pubblicati. Nessun adattatore attivato da questa pagina.</p>
+      <p className="text-xs text-[#52655b]">Altri mercati: {number(snapshot.network.other_published)} {snapshot.network.other_published===1?"profilo pubblicato":"profili pubblicati"}. Nessun adattatore attivato da questa pagina.</p>
     </section>
     <section className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
       <div className={surface+" min-w-0 p-4"}>
@@ -120,7 +120,7 @@ export function EuropeanDiscoveryControlCenterView({snapshot}:{snapshot:EuMonito
         {snapshot.runs.length===0?<p className="mt-4 text-sm text-[#52655b]">Nessun ciclo ancora registrato.</p>:
           <div className="mt-3 divide-y divide-[#e6ece8]">{snapshot.runs.map((r,i)=><div key={r.started_at+"-"+i} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2 text-xs">
             <div className="min-w-0"><p className="font-semibold">{time(r.started_at)} · {stateLabel[r.status]}</p><p className="mt-0.5 text-[#52655b]">Piano RO {r.allocated_ro} · DE {r.allocated_de} · {Math.round((Date.parse(r.completed_at)-Date.parse(r.started_at))/1000)} s</p></div>
-            <span className="font-semibold tabular-nums">{number(r.delivered)} consegne</span>
+            <span className="font-semibold tabular-nums">{number(r.delivered)} {r.delivered===1?"consegna":"consegne"}</span>
           </div>)}</div>}
       </div>
     </section></>:null}
