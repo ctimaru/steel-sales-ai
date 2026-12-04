@@ -57,6 +57,47 @@
           "54a81ae0f298155fe676efc4775860783f69c6e7"
         ]
       ]
+    },
+    "network-c1-1690": {
+      "pr": 1690,
+      "branch": "net-eu-engine1-c-private-queue",
+      "accepted_sha": "37a4caf7282f2e9a62b256a3d31ae1e93315c11b",
+      "merged_sha": "e96fc604b00fbb4ef4fd504bf7c3ffeef383859b",
+      "targets": [
+        "staging"
+      ],
+      "migrations": [
+        {
+          "name": "20261204091029_net_eu_engine1_c1_private_queue.sql",
+          "blob": "1f3b3e4a55342bcc2549fd6d770ae255895f19ca"
+        }
+      ],
+      "gates": [
+        [
+          358887567,
+          "P0 Required Gate",
+          ".github/workflows/p0-required-gate.yml",
+          "7ed61385dce2e63be3ce8ba47a4687d837191cc3"
+        ],
+        [
+          431857632,
+          "COMPANY-UX2 Chrome Responsive Acceptance",
+          ".github/workflows/company-ux2-responsive.yml",
+          "54a81ae0f298155fe676efc4775860783f69c6e7"
+        ],
+        [
+          440646026,
+          "NET-EU-ENGINE1.B — Offline discovery acceptance",
+          ".github/workflows/net-eu-engine1-b-acceptance.yml",
+          "2e2c9d6d0daab5127d02e97233907ccb0546dda0"
+        ],
+        [
+          440682368,
+          "NET-EU-ENGINE1.C1 — Private queue database acceptance",
+          ".github/workflows/net-eu-engine1-c1-acceptance.yml",
+          "71c7559206dc584cbc16b5eda759ae736078d3d4"
+        ]
+      ]
     }
   }
 }

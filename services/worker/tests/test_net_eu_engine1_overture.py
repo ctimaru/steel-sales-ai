@@ -134,6 +134,22 @@ def test_real_duckdb_parquet_query(tmp_path):
             "metal_fabricator", "metal_supplier", "laser_cutting_service"}
         assert select_rows(con, str(path), plan("RO", 0)) == ro0
         assert build_report(ro0, plan("RO"))["returned_candidates"] == 162
+        evidence = select_rows(con, str(path), plan("RO", 0), include_source_label=True)
+        assert [r[:10] for r in evidence] == ro0
+        assert all(r[10] == "Synthetic industrial business" for r in evidence)
+        from app.net_eu_engine1_national_adapters import prepare_window
+        assert len(prepare_window(evidence, plan("RO"))["prepared"]) == 162
+        # A conflicting label for the identical ten-field record cannot alter
+        # rank windows or be arbitrarily chosen for the national adapter.
+        con.execute("UPDATE places SET names={'primary':'Other industrial business'} WHERE rowid=(SELECT max(rowid) FROM places)")
+        conflict_path = tmp_path / "ambiguous.parquet"
+        con.execute("COPY places TO ? (FORMAT PARQUET)", [str(conflict_path)])
+        conflicting = select_rows(con, str(conflict_path), plan("RO",0), include_source_label=True)
+        assert [r[:10] for r in conflicting] == ro0
+        result = prepare_window(conflicting, plan("RO"))
+        assert len(result["prepared"]) == 161
+        assert len(result["held_for_adapter"]) == 1
+        assert result["held_for_adapter"][0]["gers_id"] == str(UUID(int=1))
 
 
 def test_full_window_export_preserves_candidates_beyond_audit_limit():

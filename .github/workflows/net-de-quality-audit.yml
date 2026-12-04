@@ -1,0 +1,50 @@
+name: NET-DE-AUTO1 quality diagnostic audit
+on:
+  pull_request:
+    types: [opened]
+    paths:
+      - ".github/workflows/net-de-quality-audit.yml"
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: sss-de-quality-audit-20261203
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: >-
+      github.repository == 'ctimaru/steel-sales-ai' &&
+      github.event.pull_request.head.repo.full_name == 'ctimaru/steel-sales-ai' &&
+      github.event.pull_request.head.ref == 'feat/net-de-quality-diagnostics' &&
+      github.actor == 'ctimaru' && github.actor_id == '22219219' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/worker/pyproject.toml
+      - working-directory: services/worker
+        run: python -m pip install --disable-pip-version-check -e ".[test]"
+      - name: Synthetic quality tests
+        working-directory: services/worker
+        run: python -m pytest -q tests/test_net_de_auto1_reviewer.py -k quality_
+      - name: Download exact existing public source artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api repos/ctimaru/steel-sales-ai/actions/artifacts/15613860246/zip > "$RUNNER_TEMP/de-original-audit.zip"
+      - name: Read-only 24-site diagnostic audit, aggregate log only
+        run: |
+          python scripts/maintenance/net_de_quality_audit.py --archive "$RUNNER_TEMP/de-original-audit.zip"
+      - name: Remove original source copy
+        if: always()
+        run: rm -f "$RUNNER_TEMP/de-original-audit.zip"

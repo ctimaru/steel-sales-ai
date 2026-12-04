@@ -46,7 +46,7 @@ MAX_RETURN = 250
 
 QUERY = """
 WITH scoped AS (
-  SELECT DISTINCT id::VARCHAR AS gers, websites[1] AS website,
+  SELECT id::VARCHAR AS gers, websites[1] AS website,
          taxonomy.primary AS primary_taxonomy,
          CASE
            WHEN list_contains($categories,taxonomy.primary) THEN taxonomy.primary
@@ -58,7 +58,8 @@ WITH scoped AS (
          lower(sources[1].dataset) AS dataset,
          lower(replace(sources[1].license,' ','-')) AS license_id,
          bbox.xmin AS lon,bbox.ymin AS lat,confidence,
-         addresses[1].country AS country
+         addresses[1].country AS country,
+         CASE WHEN count(DISTINCT names.primary)=1 THEN min(names.primary) END AS source_label
   FROM read_parquet($path,hive_partitioning=true)
   WHERE bbox.xmin BETWEEN $west AND $east AND bbox.ymin BETWEEN $south AND $north
     AND addresses[1].country = $country
@@ -68,6 +69,7 @@ WITH scoped AS (
     AND NOT regexp_matches(lower(names.primary),$excluded)
     AND list_contains($providers,lower(sources[1].dataset))
     AND list_contains($licenses,lower(replace(sources[1].license,' ','-')))
+  GROUP BY ALL
 ), tiled AS (
   SELECT *,len(list_filter(CAST($lon_bands AS DOUBLE[]), x -> x <= lon)) AS lon_tile,
            len(list_filter(CAST($lat_bands AS DOUBLE[]), x -> x <= lat)) AS lat_tile
@@ -78,7 +80,7 @@ WITH scoped AS (
         license_id,category,primary_taxonomy,lon,lat
   ) AS tile_rank FROM tiled
 )
-SELECT gers,website,primary_taxonomy,category,dataset,license_id,lon,lat,confidence,country
+SELECT gers,website,primary_taxonomy,category,dataset,license_id,lon,lat,confidence,country,source_label
 FROM ranked WHERE tile_rank > $low AND tile_rank <= $high
 ORDER BY tile_rank,lat_tile,lon_tile
 """
@@ -91,7 +93,7 @@ def _bands(plan: DiscoveryWindow):
     return lon, lat
 
 
-def select_rows(con, path: str, plan: DiscoveryWindow) -> list[tuple]:
+def select_rows(con, path: str, plan: DiscoveryWindow, *, include_source_label: bool = False) -> list[tuple]:
     """Dependency-injected parquet read for offline fixture tests.
 
     Production entrypoint uses only the validated official Overture S3 path.
@@ -109,7 +111,9 @@ def select_rows(con, path: str, plan: DiscoveryWindow) -> list[tuple]:
     }).fetchall()
     if len(rows) > plan.maximum_rows:
         raise RuntimeError("Discovery output exceeds tile budget")
-    return rows
+    # Retain exactly the original ten-field public audit contract. D1 can
+    # request the unique source label, never a guessed company name.
+    return rows if include_source_label else [row[:10] for row in rows]
 
 
 def parse_pointer(raw: tuple, plan: DiscoveryWindow) -> dict | None:

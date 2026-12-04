@@ -11,6 +11,8 @@ on:
   schedule:
     # Daily bounded window; cache avoids repeating completed windows for a release.
     - cron: "31 6 * * *"
+    # Durable refill mode: at most one scan per two hours; queue gate in DB.
+    - cron: "17 */2 * * *"
 
 permissions:
   contents: read
@@ -22,7 +24,7 @@ concurrency:
 jobs:
   romania:
     name: "Overture current stable Places / RO -> private candidate queue"
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || (vars.NET_RO_AUTO1_REVIEWER_ENABLED == 'true' && github.event.schedule == '17 */2 * * *') || (vars.NET_RO_AUTO1_REVIEWER_ENABLED != 'true' && github.event.schedule == '31 6 * * *'))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -34,7 +36,15 @@ jobs:
           python-version: "3.12"
       - name: Install pinned Overture reader and API client
         run: python -m pip install --disable-pip-version-check duckdb==1.4.4 httpx==0.28.1
+      - name: Durable private refill
+        if: vars.NET_RO_AUTO1_REVIEWER_ENABLED == 'true'
+        env:
+          CRAWL_IT65B_SUPABASE_URL: ${{ vars.CRAWL_IT65B_SUPABASE_URL }}
+          CRAWL_IT65B_SUPABASE_SECRET_KEY: ${{ secrets.CRAWL_IT65B_SUPABASE_SECRET_KEY }}
+          PYTHONPATH: services/worker
+        run: python -m app.net_ro_overture1_feed --autofeed
       - name: Resolve official release and scan window
+        if: vars.NET_RO_AUTO1_REVIEWER_ENABLED != 'true'
         id: plan
         env:
           PYTHONPATH: services/worker
@@ -48,13 +58,14 @@ jobs:
           echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "page=$page" >> "$GITHUB_OUTPUT"
       - name: Check completed scan window
+        if: vars.NET_RO_AUTO1_REVIEWER_ENABLED != 'true'
         id: completed
         uses: actions/cache/restore@v4
         with:
           path: .ro-overture-completed
           key: ro-overture-scan-v1-${{ steps.plan.outputs.release }}-${{ steps.plan.outputs.page }}
       - name: Confirm authorized Smart Steel Sales production access
-        if: steps.completed.outputs.cache-hit != 'true'
+        if: vars.NET_RO_AUTO1_REVIEWER_ENABLED != 'true' && steps.completed.outputs.cache-hit != 'true'
         env:
           CRAWL_IT65B_SUPABASE_URL: ${{ vars.CRAWL_IT65B_SUPABASE_URL }}
           CRAWL_IT65B_SUPABASE_SECRET_KEY: ${{ secrets.CRAWL_IT65B_SUPABASE_SECRET_KEY }}
@@ -66,7 +77,7 @@ jobs:
           esac
           echo "::add-mask::$CRAWL_IT65B_SUPABASE_SECRET_KEY"
       - name: Overture Romania first-party research pointers (never publish)
-        if: steps.completed.outputs.cache-hit != 'true'
+        if: vars.NET_RO_AUTO1_REVIEWER_ENABLED != 'true' && steps.completed.outputs.cache-hit != 'true'
         env:
           CRAWL_IT65B_SUPABASE_URL: ${{ vars.CRAWL_IT65B_SUPABASE_URL }}
           CRAWL_IT65B_SUPABASE_SECRET_KEY: ${{ secrets.CRAWL_IT65B_SUPABASE_SECRET_KEY }}
@@ -75,10 +86,10 @@ jobs:
           PAGE: ${{ steps.plan.outputs.page }}
         run: python -m app.net_ro_overture1_feed --release "$RELEASE" --page "$PAGE"
       - name: Mark successfully completed window
-        if: steps.completed.outputs.cache-hit != 'true'
+        if: vars.NET_RO_AUTO1_REVIEWER_ENABLED != 'true' && steps.completed.outputs.cache-hit != 'true'
         run: mkdir -p .ro-overture-completed && touch .ro-overture-completed/done
       - name: Save completion marker
-        if: steps.completed.outputs.cache-hit != 'true'
+        if: vars.NET_RO_AUTO1_REVIEWER_ENABLED != 'true' && steps.completed.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: .ro-overture-completed

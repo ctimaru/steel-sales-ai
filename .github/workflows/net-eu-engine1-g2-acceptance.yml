@@ -1,0 +1,52 @@
+name: "NET-EU-ENGINE1.G2 — Reasoning contract"
+on:
+  pull_request:
+    paths:
+      - 'apps/web/lib/net-eu-engine1-reasoning*.ts'
+      - 'apps/web/lib/net-eu-engine1-specialists.ts'
+      - 'apps/web/lib/net-eu-engine1-monitor.ts'
+      - 'apps/web/lib/net-eu-engine1-intelligence.ts'
+      - 'apps/web/lib/net-eu-engine1-operations.ts'
+      - 'apps/web/components/eu-strategic-agenda.tsx'
+      - 'apps/web/components/eu-specialists.tsx'
+      - 'apps/web/components/eu-discovery-control-center.tsx'
+      - 'apps/web/app/**/platform/company-discovery/europe/**'
+      - 'apps/web/tests/net-eu-engine1-g1-*'
+      - 'apps/web/tests/net-eu-engine1-g2-*'
+      - '.github/workflows/net-eu-engine1-g2-acceptance.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Reasoning and existing contract acceptance (mock transport only)
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          node --test tests/net-eu-engine1-f1-control-center.test.mjs tests/net-eu-engine1-f2-operations.test.mjs tests/net-eu-engine1-f3-intelligence.test.mjs tests/net-eu-engine1-g1-specialists.test.mjs tests/net-eu-engine1-g2-reasoning.test.mjs
+          npm run typecheck
+      - name: Actual strategic agenda Chrome acceptance
+        working-directory: apps/web
+        env:
+          EU_G2_LOCAL_VISUAL: "1"
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          test -x /usr/bin/google-chrome
+          node tests/net-eu-engine1-g2-visual.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: eu-g2-synthetic-responsive
+          path: ${{ runner.temp }}/eu-g2-visual/*.png
+          if-no-files-found: warn
+          retention-days: 7
