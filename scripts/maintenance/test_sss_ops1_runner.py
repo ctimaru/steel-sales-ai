@@ -58,6 +58,40 @@ class Contract(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 m.owner_event(env,{**event,"issue":{**event["issue"],"state":state,"number":number}},now)
 
+    def test_network_c1_exact_merged_candidate_and_ancestry(self):
+        batch=m.REGISTRY["batches"][m.NETWORK_C1]
+        sha=batch["accepted_sha"]
+        cmd={"batch":m.NETWORK_C1,"target":"staging","sha":sha}
+        main="a"*40
+        pr=dict(state="closed",draft=False,merged=True,merge_commit_sha=batch["merged_sha"],
+            base={"ref":"main","repo":{"full_name":m.REPO}},
+            head={"sha":sha,"ref":batch["branch"],"repo":{"full_name":m.REPO}})
+        rows=[dict(id=i,workflow_id=g[0],name=g[1],path=g[2],head_sha=sha,head_branch=batch["branch"],
+             event="pull_request",repository={"full_name":m.REPO},head_repository={"full_name":m.REPO},
+             status="completed",conclusion="success",run_attempt=1) for i,g in enumerate(batch["gates"],1)]
+        def api(path):
+            if "/git/ref/heads/main" in path:return {"object":{"sha":main}}
+            if "/pulls/" in path:return pr
+            if "/compare/" in path:return {"status":"ahead"}
+            if "/actions/runs?" in path:return {"total_count":len(rows),"workflow_runs":rows}
+            raise AssertionError(path)
+        exact=m.eu_c1.MIGRATION.read_bytes()
+        def pinned(path,ref,blob):
+            if path.endswith(m.eu_c1.FILE):
+                return exact
+            return b"fixture workflow"
+        with patch.dict(os.environ,{"GITHUB_SHA":main}),patch.object(m,"api",side_effect=api),patch.object(m,"pinned_file",side_effect=pinned):
+            self.assertEqual(m.candidate(cmd),{m.eu_c1.FILE:exact})
+            with self.assertRaises(RuntimeError):m.candidate({**cmd,"target":"production"})
+            pr["merged"]=False
+            with self.assertRaises(RuntimeError):m.candidate(cmd)
+            pr["merged"]=True
+            pr["merge_commit_sha"]="0"*40
+            with self.assertRaises(RuntimeError):m.candidate(cmd)
+            pr["merge_commit_sha"]=batch["merged_sha"]
+            rows[0]["conclusion"]="failure"
+            with self.assertRaises(RuntimeError):m.candidate(cmd)
+
     def test_network_c1_readback_and_rehearsal(self):
         cmd={"batch":m.NETWORK_C1,"target":"staging"}
         history={"20261202140313":"net_de_auto1_private_intake"}
