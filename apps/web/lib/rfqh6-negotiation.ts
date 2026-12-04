@@ -11,8 +11,13 @@ export type Rfqh6NegotiationKind =
 export type Rfqh6SharedTarget = {
   position: number;
   description: string;
-  eurT: number | string;
-  eurM: number | string;
+  eurT: number;
+  eurM: number;
+};
+
+export type Rfqh6ExactSharedTarget = Omit<Rfqh6SharedTarget, "eurT" | "eurM"> & {
+  eurT: string;
+  eurM: string;
 };
 
 function escapeHtml(value: string) {
@@ -67,7 +72,7 @@ export function buildRfqh6NegotiationEmail(input: {
   body: string;
   dueAt: string | null;
   inviteToken: string;
-  targets?: Rfqh6SharedTarget[];
+  targets?: Array<Rfqh6SharedTarget | Rfqh6ExactSharedTarget>;
   sourceRevisionNo?: number;
 }) {
   const title = kindLabel(input.kind);

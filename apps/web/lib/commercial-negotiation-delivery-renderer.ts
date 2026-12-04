@@ -6,7 +6,7 @@
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createRfqh3DispatchSecurity } from "./rfqh3-dispatch.ts";
-import { buildRfqh6NegotiationEmail, type Rfqh6SharedTarget } from "./rfqh6-negotiation.ts";
+import { buildRfqh6NegotiationEmail, type Rfqh6ExactSharedTarget } from "./rfqh6-negotiation.ts";
 import { prepareDeliveryEvidence } from "./commercial-negotiation-delivery-evidence.ts";
 
 const uuid=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -23,7 +23,7 @@ function identityField(x:unknown):string {
   if(typeof x!=="string"||!uuid.test(x))throw Error("ASSISTED_RENDER_IDENTITY");
   return x;
 }
-function exactTargets(input:unknown):Rfqh6SharedTarget[]{
+function exactTargets(input:unknown):Rfqh6ExactSharedTarget[]{
   if(!Array.isArray(input)||input.length<1||input.length>200)throw Error("ASSISTED_RENDER_TARGETS");
   const lines=new Set<string>(),positions=new Set<number>();
   const targets=input.map(x=>{

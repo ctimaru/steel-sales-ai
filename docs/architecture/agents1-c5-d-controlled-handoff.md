@@ -87,3 +87,7 @@ E.1 begins the actual supplier interface on the existing capability-scoped RFQH6
 
 
 E.1 mandatory browser acceptance extends the disposable FLOW1 harness after B.3: read the actual guest capability, inspect own quote and current shared target on 1440/390/320, save screenshot of each, verify an independent recipient cannot see the same message/target, preserve all quotes and existing provider captures on view. Then deliberately open one synthetic revision via existing RFQH4 action, assert previous supplier price was not overwritten, explicitly enter a different rate, submit through the ordinary form, and verify buyer comparison references the new revision, prior quote lines are unchanged and active request is closed. No actual provider call or new guest privilege. These are acceptance criteria, not passed evidence until exact-head CI.
+
+
+### 090f698 build compatibility correction
+PERF2.1 job 144918517746 and P0 frontend job 144918584478 both failed compile on the existing manual sender's type predicate: widening Rfqh6SharedTarget from number to number|string invalidates its filter. Retain the original numeric Rfqh6SharedTarget unchanged; add distinct Rfqh6ExactSharedTarget for the assisted renderer, accept their union only at the existing template boundary. No change to legacy sender or its formatting, no gate bypass. New exact-head CI required.
