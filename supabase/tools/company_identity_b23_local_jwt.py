@@ -84,11 +84,18 @@ def main() -> None:
        reviewed_by,reviewed_at,proof_method,proof_status,proof_verified_by,proof_verified_at)
     VALUES ('{cla}','{ca}','{org_a}','{a}','approved','{platform}',now(),'manual_review','verified','{platform}',now()),
            ('{clb}','{cb}','{org_b}','{b}','approved','{platform}',now(),'registration_bridge','verified','{platform}',now());
-    INSERT INTO public.company_registration_applications(id,applicant_user_id,applicant_email_snapshot,
-       legal_name,country_code,primary_company_type,contact_name,application_status,submitted_at,email_verified_at,
-       reviewed_at,reviewed_by,activated_organization_id,matched_network_company_id)
-    VALUES ('{app}','{b}','{emails[1]}','{bridge_name}','IT','producer','Synthetic contact',
-       'activated',now(),now(),now(),'{platform}','{org_b}','{cb}');
+    -- Registration INSERT always creates a draft from auth.uid; exercise the
+    -- real lifecycle guard rather than injecting an activated row.
+    SELECT set_config('request.jwt.claim.sub','{b}',false);
+    INSERT INTO public.company_registration_applications(id,legal_name,country_code,primary_company_type,contact_name)
+    VALUES ('{app}','{bridge_name}','IT','producer','Synthetic contact');
+    UPDATE public.company_registration_applications SET application_status='pending_review',
+       submitted_at=now(),email_verified_at=now() WHERE id='{app}';
+    UPDATE public.company_registration_applications SET application_status='approved',
+       reviewed_at=now(),reviewed_by='{platform}' WHERE id='{app}';
+    UPDATE public.company_registration_applications SET application_status='activated',
+       activated_organization_id='{org_b}',matched_network_company_id='{cb}' WHERE id='{app}';
+    SELECT set_config('request.jwt.claim.sub','',false);
     INSERT INTO public.organization_network_company_links(id,organization_id,network_company_id,claim_id,linked_by,link_status)
     VALUES ('{la}','{org_a}','{ca}','{cla}','{platform}','active');
     INSERT INTO public.organization_network_company_links(id,organization_id,network_company_id,application_id,linked_by,link_status)
