@@ -178,6 +178,11 @@ DECLARE
  v_country text; v_claimed integer; v_delivered integer; v_held integer;
  v_result jsonb; v_delivered_total integer:=0;
 BEGIN
+ -- Advisory locks serialize native ledger writers but cannot refresh an
+ -- earlier REPEATABLE READ/SERIALIZABLE snapshot. Native RO refill does
+ -- not advance the EU singleton fence. Reject before any write or replay.
+ IF current_setting('transaction_isolation') IS DISTINCT FROM 'read committed'
+ THEN RAISE EXCEPTION 'EU dispatch: READ COMMITTED required' USING ERRCODE='25001'; END IF;
  IF p_commit IS DISTINCT FROM true OR jsonb_typeof(p_request) IS DISTINCT FROM 'object'
     OR pg_column_size(p_request)>4000
     OR NOT coalesce(p_request->>'contract'='net-eu-dispatch-request-v1'

@@ -102,6 +102,13 @@ def test_real_postgres_snapshot_e1_request_and_concurrent_commit():
     raw=json.loads(s.stdout)
     ledger=decode_and_plan(raw,as_of=datetime.now(timezone.utc))
     assert {m.country:m.allocated for m in ledger.plan.markets}=={"RO":0,"DE":1}
+    # A caller holding an old repeatable-read or serializable snapshot
+    # must not be able to consume the last shared RO quota after native
+    # refill committed. Reject regardless of fingerprint or allocation.
+    for isolation in ("REPEATABLE READ","SERIALIZABLE"):
+        req=make_request(ledger,uuid4())
+        failed=psql(f"BEGIN ISOLATION LEVEL {isolation}; SELECT private.net_eu_engine1_dispatch_snapshot(); SELECT private.net_eu_engine1_dispatch_commit(:'request'::jsonb,true); COMMIT;",req)
+        assert failed.returncode!=0 and "READ COMMITTED required" in failed.stderr,failed.stderr
     requests=[make_request(ledger,uuid4()),make_request(ledger,uuid4())]
     sql="SELECT private.net_eu_engine1_dispatch_commit(:'request'::jsonb,true);"
     with ThreadPoolExecutor(max_workers=2) as pool:
