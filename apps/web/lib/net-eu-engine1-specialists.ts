@@ -31,7 +31,12 @@ const ev=(source:Source,observedAt:string,metric:string,label:string,value:Scala
 const rate=(n:number,d:number)=>Math.round(n/d*1000)/10;
 const finding=(agent:Agent,country:Country,id:string,priority:Priority,title:string,reason:string,recommendation:string,evidence:Evidence[],target:Finding["target"]):Finding=>({id,agent,country,priority,title,reason,recommendation,evidence,target});
 const gates=(m:EuMonitor["markets"][number])=>m.activation_ready&&m.route_active&&m.handoff_active&&m.native_active;
-function discovery(m:EuMonitor|null,i:OperationalIntelligence|null,clock:number):Finding[]{
+const comparable=(m:EuMonitor,o:OperationsState)=>Math.abs(Date.parse(m.observed_at)-Date.parse(o.observed_at))<=TRIAGE.skewMs;
+const policyDrift=(m:EuMonitor,o:OperationsState)=>m.periodic.cycle_cap!==o.cycle_cap||
+  m.markets.some(x=>o.markets.find(y=>y.country===x.country)?.weight!==x.weight)||
+  (m.periodic.state==="live"||m.periodic.state==="shadow")&&!o.periodic_enabled||
+  m.periodic.state==="disabled"&&o.periodic_enabled;
+function discovery(m:EuMonitor|null,o:OperationsState|null,i:OperationalIntelligence|null,clock:number):Finding[]{
  const out:Finding[]=[];
  const q=i?.italy.queue;
  if(q&&i&&q.policy_active&&q.expires_at&&Date.parse(q.expires_at)>clock){
@@ -40,7 +45,7 @@ function discovery(m:EuMonitor|null,i:OperationalIntelligence|null,clock:number)
   if(remaining>0&&q.waiting===0&&q.claimed===0)out.push(finding("discovery","IT","it-queue-empty","P0","Italia · alimentazione esaurita","La coda è vuota, nessun dominio in lavorazione e il limite giornaliero non è esaurito.","Verificare il prossimo refill delle fonti già autorizzate e i suoi esiti. Non rilanciare scansioni duplicate.",proof,"italy"));
   else if(remaining>0&&q.waiting<Math.max(1,Math.ceil(remaining*TRIAGE.lowQueueFraction)))out.push(finding("discovery","IT","it-queue-low","P1","Italia · riserva ridotta","I domini in attesa sono inferiori al 10% della capacità indicativa residua. Le prese in carico sono conteggi per dominio, non tentativi.","Controllare la disponibilità delle fonti e la prossima raccolta, mantenendo le quote attuali.",proof,"italy"));
  }
- if(m)for(const x of m.markets){
+ if(m&&o&&comparable(m,o)&&!policyDrift(m,o)&&o.periodic_enabled)for(const x of m.markets){
   // Do not suggest extra discovery when gate, global policy or downstream
   // capacity is unavailable. F1 ready is structural, not rights clearance.
   if(m.periodic.state!=="live"||!m.periodic.expires_at||Date.parse(m.periodic.expires_at)<=clock||!m.periodic.global_enabled||m.periodic.global_route_remaining===0||!gates(x)||!x.route_remaining||!x.handoff_remaining||!x.shared_intake_remaining||!x.crawl_remaining||x.backlog>=x.backlog_cap||x.inflight>=x.inflight_cap)continue;
@@ -50,7 +55,7 @@ function discovery(m:EuMonitor|null,i:OperationalIntelligence|null,clock:number)
    ev("F1",m.observed_at,"markets."+x.country+".backlog","Arretrato nazionale",x.backlog),
    ev("F1",m.observed_at,"markets."+x.country+".backlog_cap","Limite arretrato",x.backlog_cap),
    ev("F1",m.observed_at,"markets."+x.country+".crawl_remaining","Verifiche residue UTC",x.crawl_remaining),
-   ev("F1",m.observed_at,"periodic.global_enabled","Routing autorizzato",m.periodic.global_enabled)],"monitor"));
+   ev("F1",m.observed_at,"periodic.global_enabled","Routing autorizzato",m.periodic.global_enabled),ev("F2",o.observed_at,"periodic_enabled","Policy periodica abilitata",o.periodic_enabled)],"monitor"));
  }
  return out;
 }
@@ -95,10 +100,9 @@ function capacity(m:EuMonitor|null,o:OperationsState|null,i:OperationalIntellige
      ev("F1",m.observed_at,"markets."+x.country+".ready","Puntatori pronti",x.ready),ev("F1",m.observed_at,"periodic.global_route_remaining","Routing globale residuo",p.global_route_remaining),ev("F1",m.observed_at,"markets."+x.country+".route_remaining","Routing residuo",x.route_remaining),ev("F1",m.observed_at,"markets."+x.country+".handoff_remaining","Trasferimenti residui",x.handoff_remaining),ev("F1",m.observed_at,"markets."+x.country+".shared_intake_remaining","Ingressi residui",x.shared_intake_remaining),ev("F1",m.observed_at,"markets."+x.country+".crawl_remaining","Verifiche residue",x.crawl_remaining)],"monitor"));
   }
  }
- if(m&&o&&Math.abs(Date.parse(m.observed_at)-Date.parse(o.observed_at))<=TRIAGE.skewMs&&
-   (m.periodic.cycle_cap!==o.cycle_cap||m.markets.some(x=>o.markets.find(y=>y.country===x.country)?.weight!==x.weight)))
+ if(m&&o&&comparable(m,o)&&policyDrift(m,o))
   out.push(finding("capacity","EU","eu-config-drift","P1","Europa · snapshot di policy discordanti","Le letture F1 e F2, ravvicinate ma non atomiche, riportano configurazioni diverse.","Aggiornare i dati prima di qualsiasi decisione sulla capacità. Non interpretare la differenza come modifica autorizzata.",[
-   ev("F1",m.observed_at,"periodic.cycle_cap","Limite F1",m.periodic.cycle_cap),ev("F2",o.observed_at,"cycle_cap","Limite F2",o.cycle_cap),
+   ev("F1",m.observed_at,"periodic.cycle_cap","Limite F1",m.periodic.cycle_cap),ev("F2",o.observed_at,"cycle_cap","Limite F2",o.cycle_cap),ev("F1",m.observed_at,"periodic.state","Stato F1",m.periodic.state),ev("F2",o.observed_at,"periodic_enabled","Policy F2 abilitata",o.periodic_enabled),
    ...m.markets.flatMap(x=>[ev("F1",m.observed_at,"markets."+x.country+".weight","Peso F1 "+x.country,x.weight),ev("F2",o.observed_at,"markets."+x.country+".weight","Peso F2 "+x.country,o.markets.find(y=>y.country===x.country)?.weight??"non disponibile")])],"operations"));
  if(i?.italy.publications?.auto3_policy_active&&i.italy.publications.auto3_expires_at&&Date.parse(i.italy.publications.auto3_expires_at)>clock){
   const p=i.italy.publications;
@@ -124,7 +128,8 @@ export function evaluateSpecialists(input:AdvisoryInputs,now:Date):AdvisoryRepor
  if(!i?.italy.queue)dlimits.push("Registro SEED1 non disponibile o non recente.");
  else if(!i.italy.queue.policy_active||!i.italy.queue.expires_at||Date.parse(i.italy.queue.expires_at)<=clock)dlimits.push("Policy SEED1 non attiva o scaduta; nessuna proposta di refill.");
  if(m&&(m.periodic.state!=="live"||!m.periodic.expires_at||Date.parse(m.periodic.expires_at)<=clock||!m.periodic.global_enabled))dlimits.push("Routing europeo non operativo nello snapshot; nessuna proposta di alimentazione EU.");
- report("discovery",discovery(m,i,clock),!!(m||i?.italy.queue),dlimits);
+ if(!o||m&&(!comparable(m,o)||policyDrift(m,o)))dlimits.push("Policy F2 non verificabile o discordante; nessuna proposta di alimentazione EU.");
+ report("discovery",discovery(m,o,i,clock),!!(m||i?.italy.queue),dlimits);
  const qlimits:string[]=[];
  for(const [label,n] of [["AUTO2 Italia",i?.italy.reviews?.reviews_24h],["Romania",i?.romania.native?.finished_24h],["Germania",i?.germany.native?.finished_24h]] as const){
   if(n===undefined)qlimits.push(label+": registro non disponibile.");
