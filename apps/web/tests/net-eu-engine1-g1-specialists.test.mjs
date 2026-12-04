@@ -49,7 +49,7 @@ test("queue empty versus in-flight work, healthy supply, exhausted or expired ca
 test("EU recommendation requires live, fresh coherent policy and downstream capacity",()=>{
  for(const change of [f=>f.operations=null,f=>f.operations.periodic_enabled=false,f=>f.operations.cycle_cap=5,
   f=>f.operations.observed_at="2026-12-04T14:21:30Z",f=>f.monitor.periodic.expires_at="2026-12-04T14:23:15Z",
-  f=>f.monitor.periodic.state="shadow",f=>f.monitor.periodic.global_enabled=false,
+  f=>f.monitor.periodic.state="shadow",f=>f.monitor.cron=null,f=>f.monitor.cron.state="configuration_conflict",f=>f.monitor.periodic.global_enabled=false,
   f=>f.monitor.markets[0].activation_ready=false,f=>f.monitor.markets[0].route_remaining=0,
   f=>f.monitor.markets[0].handoff_remaining=0,f=>f.monitor.markets[0].shared_intake_remaining=0,
   f=>f.monitor.markets[0].crawl_remaining=0,f=>f.monitor.markets[0].inflight=10,
@@ -71,7 +71,7 @@ test("quality samples and boundary percentages, not company conversion or cross-
 test("safety circuit, quota and expiry take precedence; no autonomous action",()=>{
  let f=fixture();f.monitor.periodic.state="circuit_open";let r=evaluate(f);
  assert.equal(agent(r,"capacity").findings[0].id,"eu-safety-gate");assert.ok(!ids(r).includes("ro-ready-empty"));
- f=fixture();f.monitor.cron.state="configuration_conflict";assert.ok(ids(evaluate(f)).includes("eu-safety-gate"));
+ f=fixture();f.monitor.cron.state="configuration_conflict";assert.ok(ids(evaluate(f)).includes("eu-safety-gate"));assert.ok(!ids(evaluate(f)).includes("ro-ready-empty"));
  f=fixture();f.monitor.periodic.expires_at="2026-12-04T14:23:10Z";assert.ok(ids(evaluate(f)).includes("eu-policy-expired"));
  f=fixture();f.monitor.markets[1].backlog=0;f.monitor.markets[1].route_remaining=0;assert.ok(ids(evaluate(f)).includes("de-quota-bound"));
  f=fixture();f.intelligence.italy.publications.auto3_today_receipts=1000;assert.ok(ids(evaluate(f)).includes("it-auto3-cap"));

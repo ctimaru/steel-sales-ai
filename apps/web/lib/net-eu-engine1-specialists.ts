@@ -48,14 +48,14 @@ function discovery(m:EuMonitor|null,o:OperationsState|null,i:OperationalIntellig
  if(m&&o&&comparable(m,o)&&!policyDrift(m,o)&&o.periodic_enabled)for(const x of m.markets){
   // Do not suggest extra discovery when gate, global policy or downstream
   // capacity is unavailable. F1 ready is structural, not rights clearance.
-  if(m.periodic.state!=="live"||!m.periodic.expires_at||Date.parse(m.periodic.expires_at)<=clock||!m.periodic.global_enabled||m.periodic.global_route_remaining===0||!gates(x)||!x.route_remaining||!x.handoff_remaining||!x.shared_intake_remaining||!x.crawl_remaining||x.backlog>=x.backlog_cap||x.inflight>=x.inflight_cap)continue;
+  if(m.periodic.state!=="live"||m.cron?.state!=="scheduled"||!m.periodic.expires_at||Date.parse(m.periodic.expires_at)<=clock||!m.periodic.global_enabled||m.periodic.global_route_remaining===0||!gates(x)||!x.route_remaining||!x.handoff_remaining||!x.shared_intake_remaining||!x.crawl_remaining||x.backlog>=x.backlog_cap||x.inflight>=x.inflight_cap)continue;
   if(x.ready===0)out.push(finding("discovery",x.country,x.country.toLowerCase()+"-ready-empty","P1",countryNames[x.country]+" · nessun puntatore pronto","La coda strutturale è vuota mentre le quote e i gate risultano disponibili nello snapshot.","Verificare finestre e checkpoint della discovery autorizzata; non creare un nuovo job.",[
    ev("F1",m.observed_at,"markets."+x.country+".ready","Puntatori pronti",x.ready),
    ev("F1",m.observed_at,"markets."+x.country+".held","Puntatori trattenuti",x.held),
    ev("F1",m.observed_at,"markets."+x.country+".backlog","Arretrato nazionale",x.backlog),
    ev("F1",m.observed_at,"markets."+x.country+".backlog_cap","Limite arretrato",x.backlog_cap),
    ev("F1",m.observed_at,"markets."+x.country+".crawl_remaining","Verifiche residue UTC",x.crawl_remaining),
-   ev("F1",m.observed_at,"periodic.global_enabled","Routing autorizzato",m.periodic.global_enabled),ev("F2",o.observed_at,"periodic_enabled","Policy periodica abilitata",o.periodic_enabled)],"monitor"));
+   ev("F1",m.observed_at,"periodic.global_enabled","Routing autorizzato",m.periodic.global_enabled),ev("F2",o.observed_at,"periodic_enabled","Policy periodica abilitata",o.periodic_enabled),ev("F1",m.observed_at,"cron.state","Registrazione cron",m.cron.state)],"monitor"));
  }
  return out;
 }
@@ -89,7 +89,7 @@ function capacity(m:EuMonitor|null,o:OperationsState|null,i:OperationalIntellige
     ev("F1",m.observed_at,"periodic.state","Stato periodico",p.state),ev("F1",m.observed_at,"periodic.consecutive_errors","Errori consecutivi",p.consecutive_errors),ev("F1",m.observed_at,"cron.state","Stato cron",m.cron?.state??"non disponibile")],"monitor"));
   else if(p.state==="expired"||(p.expires_at!==null&&Date.parse(p.expires_at)<=clock&&(p.state==="live"||p.state==="shadow")))out.push(finding("capacity","EU","eu-policy-expired","P1","Europa · autorizzazione scaduta","L'orchestratore riporta una policy scaduta.","Verificare la scadenza con il proprietario nel percorso di manutenzione. Nessuna estensione automatica.",[
    ev("F1",m.observed_at,"periodic.state","Stato periodico",p.state),ev("F1",m.observed_at,"periodic.expires_at","Scadenza",p.expires_at??"non disponibile")],"monitor"));
-  if(p.state==="live"&&p.expires_at&&Date.parse(p.expires_at)>clock&&p.global_enabled)for(const x of m.markets){
+  if(p.state==="live"&&m.cron?.state==="scheduled"&&p.expires_at&&Date.parse(p.expires_at)>clock&&p.global_enabled)for(const x of m.markets){
    if(!gates(x))out.push(finding("capacity",x.country,x.country.toLowerCase()+"-gate-closed","P1",countryNames[x.country]+" · gate non pronti","Almeno una delle autorizzazioni nazionali richieste non è attiva.","Completare l'accettazione prevista; nessuna consegna prima dei gate.",[
     ev("F1",m.observed_at,"markets."+x.country+".activation_ready","Canary attestato",x.activation_ready),ev("F1",m.observed_at,"markets."+x.country+".route_active","Routing attivo",x.route_active),ev("F1",m.observed_at,"markets."+x.country+".handoff_active","Trasferimento attivo",x.handoff_active),ev("F1",m.observed_at,"markets."+x.country+".native_active","Policy nazionale attiva",x.native_active)],"monitor"));
    else if(x.backlog_cap>0&&x.backlog/x.backlog_cap*100>=TRIAGE.backlogPercent)
@@ -127,7 +127,7 @@ export function evaluateSpecialists(input:AdvisoryInputs,now:Date):AdvisoryRepor
  if(!m)dlimits.push("F1 non disponibile o non recente.");
  if(!i?.italy.queue)dlimits.push("Registro SEED1 non disponibile o non recente.");
  else if(!i.italy.queue.policy_active||!i.italy.queue.expires_at||Date.parse(i.italy.queue.expires_at)<=clock)dlimits.push("Policy SEED1 non attiva o scaduta; nessuna proposta di refill.");
- if(m&&(m.periodic.state!=="live"||!m.periodic.expires_at||Date.parse(m.periodic.expires_at)<=clock||!m.periodic.global_enabled))dlimits.push("Routing europeo non operativo nello snapshot; nessuna proposta di alimentazione EU.");
+ if(m&&(m.periodic.state!=="live"||m.cron?.state!=="scheduled"||!m.periodic.expires_at||Date.parse(m.periodic.expires_at)<=clock||!m.periodic.global_enabled))dlimits.push("Routing europeo non operativo nello snapshot; nessuna proposta di alimentazione EU.");
  if(!o||m&&(!comparable(m,o)||policyDrift(m,o)))dlimits.push("Policy F2 non verificabile o discordante; nessuna proposta di alimentazione EU.");
  report("discovery",discovery(m,o,i,clock),!!(m||i?.italy.queue),dlimits);
  const qlimits:string[]=[];
