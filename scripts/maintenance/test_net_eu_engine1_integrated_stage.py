@@ -105,7 +105,7 @@ CREATE TABLE private.net_it_auto2_evidence(reviewed_at timestamptz,verdict text)
         with tempfile.TemporaryDirectory(prefix="sss-integrated-local-") as directory:
             root=Path(directory);src=root/"source";src.mkdir();work=root/"workspace";work.mkdir()
             run(["supabase","init"],cli,cwd=src,label="Local baseline init")
-            md=src/"supabase"/"migrations"
+            md=src/"supabase"/"migrations";md.mkdir(parents=True,exist_ok=True)
             for version,name in e.REGISTRY["prerequisites"].items():
                 file=version+"_"+name+".sql"
                 (md/file).write_bytes((ROOT/"supabase/migrations"/file).read_bytes())

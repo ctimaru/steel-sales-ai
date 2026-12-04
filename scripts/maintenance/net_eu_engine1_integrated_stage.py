@@ -182,6 +182,24 @@ BEGIN
       OR has_table_privilege('authenticated','private.'||obj,'SELECT,INSERT,UPDATE,DELETE')
     THEN RAISE EXCEPTION 'RO native table/RLS boundary'; END IF;
  END LOOP;
+ -- Preserve the existing native access contracts: DE maintenance-only,
+ -- RO narrow service-only intake/cycle/publisher, no browser execution.
+ FOREACH obj IN ARRAY ARRAY['private.net_de_overture1_reconcile(text[])','private.net_de_overture1_intake(jsonb,boolean)',
+   'private.net_de_cycle_claim(integer)','private.net_de_cycle_record(text,uuid,jsonb)'] LOOP
+   IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure(obj) AND NOT prosecdef AND pg_get_userbyid(proowner)='postgres')
+    THEN RAISE EXCEPTION 'DE native routine missing or unsafe'; END IF;
+   FOREACH role_name IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+     IF has_function_privilege(role_name,obj,'EXECUTE') THEN RAISE EXCEPTION 'DE native routine ACL'; END IF;
+   END LOOP;
+ END LOOP;
+ FOREACH obj IN ARRAY ARRAY['private.network_ro14c_publish_pilot(boolean)','private.net_ro1_auto2_unchecked_queue(integer)',
+   'private.net_ro1_auto2_publish_verified(integer,boolean)','public.net_ro_overture1_stage(text,jsonb)',
+   'public.net_ro_auto1_cycle(text,jsonb)','public.net_ro_auto1_refill(text,text,integer,integer,jsonb)'] LOOP
+   IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure(obj) AND pg_get_userbyid(proowner)='postgres'
+     AND prosecdef=(obj IN ('private.network_ro14c_publish_pilot(boolean)','public.net_ro_overture1_stage(text,jsonb)')))
+    OR has_function_privilege('anon',obj,'EXECUTE') OR has_function_privilege('authenticated',obj,'EXECUTE')
+    OR NOT has_function_privilege('service_role',obj,'EXECUTE') THEN RAISE EXCEPTION 'RO native routine boundary'; END IF;
+ END LOOP;
  IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='private.network_ro14c_publication_links'::regclass
      AND tgname='net_eu_engine1_ro_publication_fence' AND tgenabled IN ('O','A')
      AND tgfoid=to_regprocedure('private.net_eu_engine1_ro_publication_fence()'))
