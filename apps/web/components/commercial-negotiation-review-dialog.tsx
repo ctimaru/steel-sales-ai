@@ -34,7 +34,7 @@ export function CommercialNegotiationReviewDialog({review,lines,scenarioLines,va
       }catch{setPhase("blocked");return;}
     }
     void preparation.current.then(result=>{
-      if(!active)return;
+      if(!active||attempted.current)return;
       if(result.status==="ready"){setGrant(result);setPhase("ready");}else setPhase("blocked");
     }).catch(()=>{if(active)setPhase("blocked");});
     return ()=>{active=false;};
