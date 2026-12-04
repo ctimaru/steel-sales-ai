@@ -6,6 +6,8 @@ import { parseOperationsState,parseReviewQuery,type OperationsState } from "@/li
 import { EuropeanDiscoveryControlCenterView } from "@/components/eu-discovery-control-center";
 import { EuropeanDiscoveryOperationsView } from "@/components/eu-discovery-operations";
 import { applyEuropeanDiscoveryOperation } from "./actions";
+import { parseOperationalIntelligence,type OperationalIntelligence } from "@/lib/net-eu-engine1-intelligence";
+import { EuropeanOperationalIntelligenceView } from "@/components/eu-operational-intelligence";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -14,18 +16,20 @@ export default async function EuropeanDiscoveryControlCenter({searchParams}:{sea
   const query=await searchParams;
   let snapshot:EuMonitor|null=null;
   let operations:OperationsState|null=null;
+  let intelligence:OperationalIntelligence|null=null;
   // F1 telemetry can be unavailable while a safety pause is still possible.
   // Read only the fixed owner RPCs independently; never synthesize policy values.
   try{
     const client=await createClient();
-    const [monitor,ops]=await Promise.allSettled([
-      client.rpc("net_eu_engine1_owner_monitor"),client.rpc("net_eu_engine1_owner_operations")
+    const [monitor,ops,intel]=await Promise.allSettled([
+      client.rpc("net_eu_engine1_owner_monitor"),client.rpc("net_eu_engine1_owner_operations"),client.rpc("net_eu_engine1_owner_intelligence")
     ]);
     if(monitor.status==="fulfilled"&&!monitor.value.error)snapshot=parseEuMonitor(monitor.value.data);
     if(ops.status==="fulfilled"&&!ops.value.error)operations=parseOperationsState(ops.value.data);
-  }catch{snapshot=null;operations=null;}
+    if(intel.status==="fulfilled"&&!intel.value.error)intelligence=parseOperationalIntelligence(intel.value.data);
+  }catch{snapshot=null;operations=null;intelligence=null;}
   const receipt=typeof query.receipt==="string"&&/^\d{1,15}$/.test(query.receipt)?Number(query.receipt):undefined;
-  return <EuropeanDiscoveryControlCenterView snapshot={snapshot} operations={
+  return <EuropeanDiscoveryControlCenterView snapshot={snapshot} intelligence={<EuropeanOperationalIntelligenceView data={intelligence}/>} operations={
     <EuropeanDiscoveryOperationsView state={operations} proposal={parseReviewQuery(query)} requested={query.op!==undefined}
       requestId={randomUUID()} result={typeof query.result==="string"?query.result:undefined}
       receiptRevision={receipt} submit={applyEuropeanDiscoveryOperation}/>
