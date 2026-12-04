@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "date": "2026-12-04",
+  "base_commit": "ad43c9011c436797c5f075809b2c0c1af7ad5181",
+  "scope": "evidence_only_not_executable_migration_directory",
+  "global_issue": 780,
+  "apply_authorized": false,
+  "entries": [
+    {
+      "pr": 643,
+      "source_head": "1bd01ff566f69ce9c9437fe7caa0b0eef105bba3",
+      "historical_filename": "20261016161918_netlaunch2_failed_run_recovery.sql",
+      "old_repository_filename": "20261016240300_netlaunch2_failed_run_recovery.sql",
+      "git_blob": "55f78e5ca5ce350e7ffe9d88d488c038d6b616e8",
+      "exact_history_text": true,
+      "bytes_utf8": 7918,
+      "restore_status": "blocked_local_dependency_order",
+      "prerequisites": [
+        {
+          "name": "netlaunch2_cc0_density_schema",
+          "repo_version": "20261016240000",
+          "production_version": "20261016160852"
+        },
+        {
+          "name": "netlaunch2_cc0_density_rpc",
+          "repo_version": "20261016240100",
+          "production_version": "20261016160908"
+        },
+        {
+          "name": "netlaunch2_latest_companies_first",
+          "repo_version": "20261016240200",
+          "production_version": "20261016160911"
+        }
+      ],
+      "current_metadata": {
+        "claim_recovery": true,
+        "counter_accepted": true,
+        "counter_skipped": true,
+        "invoker": true,
+        "empty_search_path": true,
+        "anon_execute": false,
+        "authenticated_execute": false,
+        "service_role_execute": true
+      }
+    },
+    {
+      "pr": 957,
+      "source_head": "346937a2dfffd353dfa5844b6ed68db6800adb82",
+      "historical_filename": "20261026121351_net_pipeline1b2n_provenance_inventory.sql",
+      "old_repository_filename": "20261026151000_net_pipeline1b2n_provenance_inventory.sql",
+      "git_blob": "745bfb29145b2f2f704324429c5e841b0f0ae3b9",
+      "exact_history_text": true,
+      "bytes_utf8": 1532,
+      "restore_status": "blocked_global_ledger_and_rls_review",
+      "current_metadata": {
+        "rows": 434,
+        "unexpected_rights_states": 0,
+        "rls": false,
+        "forced_rls": false,
+        "owner": "postgres",
+        "anon_direct_access": false,
+        "authenticated_direct_access": false,
+        "service_role_direct_access": false,
+        "browser_column_grants": 0,
+        "policy_count": 0,
+        "dependent_view_edges": 0,
+        "routine_body_references": 0,
+        "custom_triggers": 0
+      }
+    }
+  ]
+}
