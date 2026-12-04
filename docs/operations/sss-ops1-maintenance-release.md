@@ -69,3 +69,7 @@ workspace and catalog rejection. The offline job also uses the pinned CLI and a
 fresh localhost PostgreSQL 17 to generate, fetch and apply a harmless fixture
 migration exactly once; it asserts PLAN has zero writes. Actual hosted PLAN/APPLY, administrative
 configuration and production release remain separate evidence gates.
+
+## Staging connection compatibility (4 Dec 2026)
+
+The first hosted PLAN [47341429711](https://github.com/ctimaru/steel-sales-ai/actions/runs/47341429711) passed owner/CI preflight but stopped at connection parsing, before SQL. OPS1 now reuses the established staging-only guard that normalizes reserved URI password characters while enforcing the exact staging project, session port 5432 and verify-full TLS. Production retains its separate strict URI path. Regression tests use only synthetic credentials; no existing secret is read, changed, disclosed or copied across environments. A new successful PLAN on protected main is required before APPLY.

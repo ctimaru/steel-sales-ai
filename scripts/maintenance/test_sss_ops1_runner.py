@@ -47,6 +47,22 @@ class Contract(unittest.TestCase):
                     url("production")+"?sslmode=disable",url("production").replace("pooler.supabase.com","example.org")]:
             with self.assertRaises(RuntimeError):m.connection("production",bad,Path("/tmp/ca.pem"))
 
+    def test_staging_legacy_reserved_password_normalization(self):
+        ref=m.TARGETS["staging"]
+        prefix="postgresql://postgres."+ref+":"
+        suffix="@aws-0-eu-central-1.pooler.supabase.com:5432/postgres"
+        # Synthetic password only: raw reserved chars used by the legacy guard.
+        raw=prefix+"fixture@:/#[]" + suffix
+        url,env=m.connection("staging",raw,Path("/tmp/ca.pem"))
+        self.assertIn("sslmode=verify-full",url)
+        self.assertIn("fixture%40%3A%2F%23%5B%5D",url)
+        self.assertEqual(env["PGPASSWORD"],"fixture@:/#[]")
+        self.assertEqual(env["PGAPPNAME"],"sss_ops1_maintenance")
+        for bad in [raw.replace(ref,m.TARGETS["production"]),raw.replace(":5432",":6543"),
+                    raw+"?sslmode=disable",raw.replace("pooler.supabase.com","example.org")]:
+            with self.assertRaises(RuntimeError):m.connection("staging",bad,Path("/tmp/ca.pem"))
+        with self.assertRaises(RuntimeError):m.connection("production",raw,Path("/tmp/ca.pem"))
+
     def test_exact_gate_latest_attempt(self):
         rows=[dict(id=i,workflow_id=g[0],name=g[1],path=g[2],head_sha=SHA,head_branch=B["branch"],
              event="pull_request",repository={"full_name":m.REPO},head_repository={"full_name":m.REPO},
