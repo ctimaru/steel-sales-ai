@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install --disable-pip-version-check duckdb==1.4.4 pytest==8.4.2
+      - run: python -m pip install --disable-pip-version-check duckdb==1.4.4 pytest==8.4.2 fastapi==0.115.14 httpx==0.28.1
       - name: Synthetic parquet and planner acceptance (no network data or credentials)
         working-directory: services/worker
         env:
