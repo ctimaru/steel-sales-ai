@@ -92,6 +92,16 @@ class Contract(unittest.TestCase):
             rows[0]["conclusion"]="failure"
             with self.assertRaises(RuntimeError):m.candidate(cmd)
 
+    def test_network_c1_exact_independent_later_history(self):
+        history={"20261202140313":"net_de_auto1_private_intake",
+                 "20261204100919":"rfqh6_assisted_delivery"}
+        self.assertEqual(m.c1_pending(history),[m.eu_c1.FILE])
+        self.assertEqual(m.c1_pending({**history,m.eu_c1.VERSION:m.eu_c1.NAME}),[])
+        for bad in [{**history,"20261204100919":"wrong"},
+                    {**history,"20261204100920":"unknown_later"},
+                    {**history,m.eu_c1.VERSION:"wrong"}]:
+            with self.assertRaises(RuntimeError):m.c1_pending(bad)
+
     def test_network_c1_readback_and_rehearsal(self):
         cmd={"batch":m.NETWORK_C1,"target":"staging"}
         history={"20261202140313":"net_de_auto1_private_intake"}

@@ -287,13 +287,29 @@ def state(env, history):
                 and s["webhook"] == "f29b7781dd76f04d9aee0bfd64fbdfae", "Legacy functions drifted")
     return s
 
+def c1_pending(history):
+    require(history.get("20261202140313") == "net_de_auto1_private_intake",
+            "Required DE staging migration absent")
+    # Staging already received the independent commercial D4 migration.
+    # OPS1 selective --include-all can install the exact missing older C1
+    # without history repair. All other later versions remain fail closed.
+    known_later = {"20261204100919": "rfqh6_assisted_delivery"}
+    for version, name in history.items():
+        if version > eu_c1.VERSION:
+            require(known_later.get(version) == name, "Unrecognized later staging migration")
+    if eu_c1.VERSION in history:
+        require(history[eu_c1.VERSION] == eu_c1.NAME, "C1 version/name collision")
+        return []
+    return [eu_c1.FILE]
+
+
 def batch_state(env, history, cmd):
     if cmd["batch"] != NETWORK_C1:
         return state(env, history)
     require(cmd["target"] == "staging", "C1 staging only")
     require(read_json(env,"SELECT to_jsonb(current_database()='postgres' AND session_user='postgres' AND NOT pg_is_in_recovery());") is True,
             "Unexpected staging identity")
-    pending = eu_c1.pending(history)
+    pending = c1_pending(history)
     status = eu_c1.installed_state(env)
     require((status == "missing") == bool(pending), "C1 catalog/history mismatch")
     query(env,eu_c1.transaction(eu_c1.PRECHECK,readonly=True),label="C1 dependency readback")
@@ -303,7 +319,7 @@ def batch_state(env, history, cmd):
 
 
 def c1_rehearsal(env, history, files, cmd):
-    if cmd["batch"] != NETWORK_C1 or not eu_c1.pending(history):
+    if cmd["batch"] != NETWORK_C1 or not c1_pending(history):
         return
     require(ledger(env)==history and batch_state(env,history,cmd)["c1"]=="missing",
             "C1 staging drift before rehearsal")
