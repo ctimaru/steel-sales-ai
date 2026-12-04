@@ -407,6 +407,231 @@ SELECT pg_temp.auto3_assert(private.net_eu_engine1_ai_reserve(gen_random_uuid(),
 ROLLBACK TO SAVEPOINT b4b_cap;
 \echo COMPANY_IDENTITY_B4B_SHARED_LEDGER_PASS
 
+-- B5.A one-item synthetic transaction. Keep preceding B4/B4B assertions
+-- and following rollback/no-mutation invariants unchanged.
+SAVEPOINT b5_scenario;
+CREATE FUNCTION pg_temp.b5_reject(p_action text,p_target uuid,p_request uuid,p_hash text,p_note text,p_code text)
+RETURNS boolean LANGUAGE plpgsql AS $check$
+BEGIN
+ PERFORM private.company_identity_b5a_commit(p_action,p_target,p_request,p_hash,p_note);
+ RETURN false;
+EXCEPTION WHEN OTHERS THEN
+ IF SQLSTATE<>p_code THEN RAISE; END IF;
+ RETURN true;
+END;
+$check$;
+SELECT pg_temp.auto3_assert(
+ NOT has_function_privilege('authenticated','private.company_identity_b5a_commit(text,uuid,uuid,text,text)','EXECUTE')
+ AND NOT has_function_privilege('anon','private.company_identity_b5a_plan(uuid)','EXECUTE')
+ AND NOT has_function_privilege('service_role','private.company_identity_b5a_restore_plan(uuid)','EXECUTE')
+ AND NOT has_function_privilege('authenticated','private.company_identity_b5a_operator()','EXECUTE')
+ AND NOT has_table_privilege('authenticated','private.company_identity_b5a_transitions','SELECT')
+ AND (SELECT relrowsecurity FROM pg_class WHERE oid='private.company_identity_b5a_transitions'::regclass),
+ 'B5A maintenance-only and RLS ledger');
+SELECT pg_temp.auto3_assert(private.company_identity_b5a_plan(:'b4b_assessment')->>'status'='held',
+ 'B5A mixed evidence including reconciled AI advisory never authorizes apply');
+SELECT pg_temp.auto3_assert(pg_temp.b5_reject('apply',:'b4b_assessment',gen_random_uuid(),repeat('0',64),
+ 'Synthetic approval note for tests only','42501'),'B5A no verified owner context denied');
+
+-- The original fixture intentionally used a non-fiscal VAT placeholder.
+-- Make a checksum-valid synthetic canonical/candidate pair in this savepoint.
+-- These are never used as real tax identity or real VIES requests.
+UPDATE public.network_companies SET vat_id='12345678903' WHERE id=:'b4_company';
+UPDATE public.network_company_discovery_candidates SET vat_id='12345678903'
+ WHERE id='00000000-0000-0000-0000-000000018002';
+
+-- First exercise a matching VIES name that lacks the required first-party VAT method.
+INSERT INTO private.net_it_auto2_evidence(candidate_id,source_run_id,reviewed_at,reviewer_kind,
+ reviewer_version,verdict,reason_codes,observed_domain,matched_company_name,observed_business_name,
+ company_page_url,page_evidence_hash,source_terms_url,source_rights_state,identity_confidence,evidence)
+SELECT candidate_id,source_run_id,clock_timestamp(),reviewer_kind,'net-it-vies1-v1',
+ 'identity_supported','{}'::text[],observed_domain,true,'AUTO3 Revised Metalworking S.r.l.',
+ company_page_url,repeat('1',64),source_terms_url,'unknown',0.95,
+ jsonb_build_object('method','crawler_vat_plus_vies','vat_id','12345678903',
+ 'vies_registered_name','AUTO3 Revised Metalworking S.r.l.','rights_not_approved_by_agent',true,'publication_authorized',false)
+ FROM private.net_it_auto2_evidence WHERE id=:'b4_evidence';
+SELECT private.company_identity_b4_prepare(:'b4_correction') AS b5_weak \gset
+SELECT pg_temp.auto3_assert(:'b5_weak'::jsonb->>'status'='corroborated' AND :'b5_weak'::jsonb->>'reliability'='strong',
+ 'B5A strong B4 advisory alone is not tax continuity');
+SELECT private.company_identity_b4_record(:'b4_correction',:'b5_weak'::jsonb->>'snapshot_hash') AS b5_weak_receipt \gset
+SELECT pg_temp.auto3_assert(private.company_identity_b5a_plan((:'b5_weak_receipt'::jsonb->>'assessment_id')::uuid)->>'reason'='same_tax_identity_not_corroborated',
+ 'B5A reject crawler-only VAT route');
+
+INSERT INTO private.net_it_auto2_evidence(candidate_id,source_run_id,reviewed_at,reviewer_kind,
+ reviewer_version,verdict,reason_codes,observed_domain,matched_company_name,observed_business_name,
+ company_page_url,page_evidence_hash,source_terms_url,source_rights_state,identity_confidence,evidence)
+SELECT candidate_id,source_run_id,clock_timestamp(),reviewer_kind,'net-it-vies1-v1',
+ 'identity_supported','{}'::text[],observed_domain,true,'AUTO3 Revised Metalworking S.r.l.',
+ company_page_url,repeat('2',64),source_terms_url,'unknown',0.95,
+ jsonb_build_object('method','first_party_vat_plus_vies','vat_id','12345678903',
+ 'vies_registered_name','AUTO3 Revised Metalworking S.r.l.','rights_not_approved_by_agent',true,'publication_authorized',false)
+ FROM private.net_it_auto2_evidence WHERE id=:'b4_evidence';
+SELECT private.company_identity_b4_prepare(:'b4_correction') AS b5_strong \gset
+SELECT private.company_identity_b4_record(:'b4_correction',:'b5_strong'::jsonb->>'snapshot_hash') AS b5_saved \gset
+SELECT (:'b5_saved'::jsonb->>'assessment_id') AS b5_assessment,gen_random_uuid() AS b5_request,
+ gen_random_uuid() AS b5_session,gen_random_uuid() AS b5_restore_request \gset
+SELECT private.company_identity_b5a_plan(:'b5_assessment') AS b5_plan \gset
+SELECT (:'b5_plan'::jsonb->>'plan_hash') AS b5_hash \gset
+SELECT pg_temp.auto3_assert(:'b5_plan'::jsonb->>'status'='ready'
+ AND :'b5_plan'::jsonb->>'before'='AUTO3 Metalworking S.r.l.'
+ AND :'b5_plan'::jsonb->>'after'='AUTO3 Revised Metalworking S.r.l.'
+ AND :'b5_plan'::jsonb->>'ai_authorizes'='false',
+ 'B5A exact plan bound to fresh same-VAT evidence, without AI authority');
+SELECT pg_temp.auto3_assert(private.company_identity_b5a_plan((:'b5_weak_receipt'::jsonb->>'assessment_id')::uuid)->>'reason'='stale_assessment',
+ 'B5A previous assessment rejected');
+
+-- Synthetic SQL JWT context only: this is not signed HTTP JWT validation.
+INSERT INTO auth.sessions(id,user_id,created_at,updated_at,not_after)
+ VALUES(:'b5_session',:'owner_id',now(),now(),clock_timestamp()+interval '1 hour');
+SELECT set_config('request.jwt.claim.sub',:'owner_id',true);
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub',:'owner_id','role','authenticated','session_id',:'b5_session')::text,true);
+SELECT pg_temp.auto3_assert(private.company_identity_b5a_operator()=:'owner_id'::uuid,
+ 'B5A synthetic current platform owner and live session');
+SAVEPOINT b5_revoked_session;
+DELETE FROM auth.sessions WHERE id=:'b5_session';
+SELECT pg_temp.auto3_assert(pg_temp.b5_reject('apply',:'b5_assessment',:'b5_request',:'b5_hash',
+ 'Synthetic approval note for tests only','42501'),'B5A revoked session denied');
+ROLLBACK TO SAVEPOINT b5_revoked_session;
+
+SAVEPOINT b5_other_actor;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000018001',true);
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub','00000000-0000-0000-0000-000000018001','role','authenticated','session_id',:'b5_session')::text,true);
+SELECT pg_temp.auto3_assert(pg_temp.b5_reject('apply',:'b5_assessment',:'b5_request',:'b5_hash',
+ 'Synthetic approval note for tests only','42501'),'B5A other actor cannot use owner session');
+ROLLBACK TO SAVEPOINT b5_other_actor;
+
+SAVEPOINT b5_duplicate_name;
+INSERT INTO public.network_companies(legal_name,country_code,publication_status,archived_at,claimed_status,verification_status)
+ VALUES('AUTO3 Revised Metalworking S.r.l.','IT','archived',now(),'unclaimed','unverified');
+SELECT pg_temp.auto3_assert(private.company_identity_b5a_plan(:'b5_assessment')->>'reason'='duplicate_identity'
+ AND pg_temp.b5_reject('apply',:'b5_assessment',:'b5_request',:'b5_hash',
+ 'Synthetic approval note for tests only','40001'),'B5A even archived same-name collision blocks commit');
+ROLLBACK TO SAVEPOINT b5_duplicate_name;
+
+SAVEPOINT b5_duplicate_vat;
+INSERT INTO public.network_companies(legal_name,country_code,vat_id,publication_status,archived_at,claimed_status,verification_status)
+ VALUES('Unrelated Synthetic VAT S.r.l.','IT','IT12345678903','archived',now(),'unclaimed','unverified');
+SELECT pg_temp.auto3_assert(private.company_identity_b5a_plan(:'b5_assessment')->>'reason'='duplicate_identity',
+ 'B5A IT-prefix VAT duplicate detected beyond existing unique raw key');
+ROLLBACK TO SAVEPOINT b5_duplicate_vat;
+
+SAVEPOINT b5_changed_vat;
+UPDATE public.network_companies SET vat_id='00000000000' WHERE id=:'b4_company';
+SELECT pg_temp.auto3_assert(private.company_identity_b5a_plan(:'b5_assessment')->>'reason'='identity_anchor_invalid',
+ 'B5A invalid VAT anchor held');
+ROLLBACK TO SAVEPOINT b5_changed_vat;
+
+SAVEPOINT b5_stale_profile;
+UPDATE public.network_companies SET description='Newer synthetic profile metadata' WHERE id=:'b4_company';
+SELECT pg_temp.auto3_assert(pg_temp.b5_reject('apply',:'b5_assessment',:'b5_request',:'b5_hash',
+ 'Synthetic approval note for tests only','40001'),'B5A newer canonical snapshot cannot be overwritten by stale plan');
+ROLLBACK TO SAVEPOINT b5_stale_profile;
+
+SAVEPOINT b5_withdrawn;
+INSERT INTO private.company_identity_owner_decisions(correction_id,actor_user_id,event_key,event_no,event_kind,decision_note)
+ VALUES(:'b4_correction',:'owner_id',gen_random_uuid(),2,'owner_withdrawn','Synthetic withdrawal before apply');
+SELECT pg_temp.auto3_assert(pg_temp.b5_reject('apply',:'b5_assessment',:'b5_request',:'b5_hash',
+ 'Synthetic approval note for tests only','40001'),'B5A owner withdrawal invalidates prior plan');
+ROLLBACK TO SAVEPOINT b5_withdrawn;
+
+SAVEPOINT b5_restricted;
+INSERT INTO private.net_it_auto2_evidence(candidate_id,source_run_id,reviewed_at,reviewer_kind,
+ reviewer_version,verdict,reason_codes,observed_domain,matched_company_name,observed_business_name,
+ company_page_url,page_evidence_hash,source_terms_url,source_rights_state,identity_confidence,evidence)
+SELECT candidate_id,source_run_id,clock_timestamp(),reviewer_kind,'net-it-auto2-firstparty-v4',
+ 'blocked',ARRAY['explicit_reuse_restriction_detected'],observed_domain,false,null,
+ company_page_url,repeat('3',64),source_terms_url,'restricts_reuse',0.4,evidence
+ FROM private.net_it_auto2_evidence WHERE id=:'b4_evidence';
+SELECT pg_temp.auto3_assert(pg_temp.b5_reject('apply',:'b5_assessment',:'b5_request',:'b5_hash',
+ 'Synthetic approval note for tests only','40001'),'B5A newly restricted source invalidates plan');
+ROLLBACK TO SAVEPOINT b5_restricted;
+
+SELECT (to_jsonb(n)-ARRAY['legal_name','normalized_legal_name','updated_at']) AS b5_unchanged
+ FROM public.network_companies n WHERE id=:'b4_company' \gset
+SELECT private.company_identity_b5a_commit('apply',:'b5_assessment',:'b5_request',:'b5_hash',
+ 'Synthetic approval note for tests only') AS b5_applied \gset
+SELECT (:'b5_applied'::jsonb->>'event_id') AS b5_event \gset
+SELECT pg_temp.auto3_assert(:'b5_applied'::jsonb->>'status'='committed'
+ AND (SELECT legal_name='AUTO3 Revised Metalworking S.r.l.' AND
+   (to_jsonb(n)-ARRAY['legal_name','normalized_legal_name','updated_at'])=:'b5_unchanged'::jsonb
+   FROM public.network_companies n WHERE id=:'b4_company')
+ AND (SELECT count(*) FROM private.company_identity_b5a_transitions WHERE correction_id=:'b4_correction')=1
+ AND EXISTS(SELECT 1 FROM private.company_identity_b5a_transitions t
+   JOIN public.network_profile_management_events e ON e.id=t.event_id
+   JOIN public.network_data_assertions a ON a.id=e.source_assertion_id
+   WHERE t.event_id=:'b5_event' AND t.actor_user_id=:'owner_id'
+   AND t.assessment_id=:'b5_assessment' AND e.network_company_id=:'b4_company'
+   AND e.before_value=to_jsonb('AUTO3 Metalworking S.r.l.'::text)
+   AND e.after_value=to_jsonb('AUTO3 Revised Metalworking S.r.l.'::text)
+   AND a.asserted_value=e.after_value AND a.entity_id=e.entity_id
+   AND a.source_type='system_derived' AND a.ownership_type='platform_curated'
+   AND a.asserted_by IS NULL AND e.actor_user_id IS NULL),
+ 'B5A exact canonical update and existing ledger written atomically, no other canonical mutation');
+SELECT pg_temp.auto3_assert(private.company_identity_b5a_commit('apply',:'b5_assessment',:'b5_request',:'b5_hash',
+ 'Synthetic approval note for tests only')->>'status'='historical_receipt'
+ AND pg_temp.b5_reject('apply',:'b5_assessment',:'b5_request',:'b5_hash',
+ 'Different synthetic approval note','22023'),'B5A idempotent exact replay, no changed payload');
+SELECT pg_temp.auto3_assert(private.company_identity_b5a_plan(:'b5_assessment')->>'reason'='already_processed',
+ 'B5A same correction cannot be applied twice');
+SELECT private.company_identity_b5a_restore_plan(:'b5_event') AS b5_restore_plan \gset
+SELECT (:'b5_restore_plan'::jsonb->>'plan_hash') AS b5_restore_hash \gset
+SELECT pg_temp.auto3_assert(:'b5_restore_plan'::jsonb->>'status'='ready'
+ AND :'b5_restore_plan'::jsonb->>'after'='AUTO3 Metalworking S.r.l.',
+ 'B5A restore derives old value from immutable existing management event');
+
+SAVEPOINT b5_newer_after_apply;
+UPDATE public.network_companies SET description='Newer approved synthetic change' WHERE id=:'b4_company';
+SELECT pg_temp.auto3_assert(private.company_identity_b5a_restore_plan(:'b5_event')->>'reason'='newer_change_or_inactive_epoch'
+ AND pg_temp.b5_reject('restore',:'b5_event',:'b5_restore_request',:'b5_restore_hash',
+ 'Synthetic compensating restore only','40001'),'B5A restore never overwrites newer profile change');
+ROLLBACK TO SAVEPOINT b5_newer_after_apply;
+
+SAVEPOINT b5_restore_collision;
+INSERT INTO public.network_companies(legal_name,country_code,publication_status,archived_at,claimed_status,verification_status)
+ VALUES('AUTO3 Metalworking S.r.l.','IT','archived',now(),'unclaimed','unverified');
+SELECT pg_temp.auto3_assert(private.company_identity_b5a_restore_plan(:'b5_event')->>'reason'='duplicate_identity',
+ 'B5A restoration also checks duplicate name');
+ROLLBACK TO SAVEPOINT b5_restore_collision;
+
+SAVEPOINT b5_revoked_claim;
+UPDATE public.network_company_claims SET status='revoked',revoked_at=now() WHERE id=:'b4_claim';
+SELECT pg_temp.auto3_assert(private.company_identity_b5a_restore_plan(:'b5_event')->>'reason'='newer_change_or_inactive_epoch',
+ 'B5A changed claim epoch requires separate case review');
+ROLLBACK TO SAVEPOINT b5_revoked_claim;
+
+SELECT private.company_identity_b5a_commit('restore',:'b5_event',:'b5_restore_request',:'b5_restore_hash',
+ 'Synthetic compensating restore only') AS b5_restored \gset
+SELECT pg_temp.auto3_assert(:'b5_restored'::jsonb->>'status'='committed'
+ AND (SELECT legal_name='AUTO3 Metalworking S.r.l.' AND
+   (to_jsonb(n)-ARRAY['legal_name','normalized_legal_name','updated_at'])=:'b5_unchanged'::jsonb
+   FROM public.network_companies n WHERE id=:'b4_company')
+ AND (SELECT count(*) FROM private.company_identity_b5a_transitions WHERE correction_id=:'b4_correction')=2
+ AND EXISTS(SELECT 1 FROM private.company_identity_b5a_transitions t
+  JOIN public.network_profile_management_events e ON e.id=t.event_id
+  JOIN public.network_data_assertions a ON a.id=e.source_assertion_id
+  WHERE t.restores_event_id=:'b5_event' AND t.action='restore'
+  AND e.before_value=to_jsonb('AUTO3 Revised Metalworking S.r.l.'::text)
+  AND e.after_value=to_jsonb('AUTO3 Metalworking S.r.l.'::text)
+  AND a.asserted_value=e.after_value)
+ AND private.company_identity_b5a_restore_plan(:'b5_event')->>'reason'='already_restored'
+ AND private.company_identity_b5a_plan(:'b5_assessment')->>'reason'='already_processed',
+ 'B5A compensating restore appends and preserves history; no reapply');
+SELECT pg_temp.auto3_assert(private.company_identity_b5a_commit('apply',:'b5_assessment',:'b5_request',:'b5_hash',
+ 'Synthetic approval note for tests only')->>'current_value_confirmed'='false',
+ 'B5A old receipt replay never claims current application after restore');
+DO $b5_immutable$
+BEGIN
+ BEGIN
+  UPDATE private.company_identity_b5a_transitions SET operator_note='Attempt to alter approved history';
+  RAISE EXCEPTION 'B5A mutable transition'; EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
+ BEGIN
+  DELETE FROM private.company_identity_b5a_transitions;
+  RAISE EXCEPTION 'B5A deleted transition'; EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
+END;
+$b5_immutable$;
+\echo COMPANY_IDENTITY_B5A_TRANSACTION_RESTORE_PASS
+ROLLBACK TO SAVEPOINT b5_scenario;
+
 -- Unsupported registration-number evidence must not be inferred from company VAT.
 SELECT gen_random_uuid() AS b4_reg \gset
 INSERT INTO private.company_identity_owner_corrections(id,organization_id,network_company_id,claim_id,link_id,
