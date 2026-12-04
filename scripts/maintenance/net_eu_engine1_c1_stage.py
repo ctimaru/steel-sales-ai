@@ -81,6 +81,20 @@ def github_gate():
     require(compare.get("status") in ("identical", "ahead"), "C1 merge not on main")
     for run_id, workflow_id in GATES.items():
         verify_run(api(f"repos/{REPO}/actions/runs/{run_id}"), run_id, workflow_id)
+    comments = api(f"repos/{REPO}/issues/{PR}/comments?per_page=100")
+    summaries = []
+    for comment in comments:
+        user = comment.get("user", {})
+        if user.get("login") not in ("chatgpt-codex-connector[bot]", "chatgpt-codex-connector") or user.get("type") != "Bot":
+            continue
+        match = re.search(r"<!-- codex-review-state:v1 (\{[^\n]+\}) -->", comment.get("body", ""))
+        if match:
+            summaries.append(json.loads(match.group(1)).get("code_review", {}))
+    require(len(summaries)==1 and summaries[0].get("commit_sha")==CANDIDATE
+            and summaries[0].get("status")=="completed"
+            and summaries[0].get("has_any_findings") is False
+            and summaries[0].get("has_unresolved_findings") is False,
+            "C1 exact independent review missing")
     return sha
 
 
