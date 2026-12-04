@@ -89,13 +89,59 @@ F2 policy reads remain independent. Missing F2 backend hides all command
 controls; if only F1 telemetry fails, a verified F2 pause remains possible.
 All commands still require real hosted acceptance before release.
 
-## F3 — Operational coverage and health
+## F3 — Operational Intelligence
 
-Integrate the independent Italian ledger by read-only adapter, not by moving
-its crawler into E3. Add country coverage for the future H adapters, separately
-labeled freshness and health from authoritative worker logs, measured latency,
-actual spend only when a reliable cost ledger exists, and evidence-backed
-publication yield once D2.B.3 is accepted. Keep unknown distinct from zero.
+F3.A implements the independent owner-only SQL projection and responsive
+view. It does not depend on C1/E2/E3 being activated. A missing national
+ledger returns null for that group, not a fictitious zero; canonical
+published stock is always the nonarchived published catalog.
+
+- Italy: actual SEED1 domain states (staged, claimed), latest index harvest,
+  last domain claim and Rome calendar day quota. The domain register stores
+  the latest claim per domain, not all attempts. Exact discovery run scope:
+  country IT, source_type other, source_reference net-it-seed1. Aggregate
+  completed and other finished runs, reported candidates/skips/errors/matches,
+  measured median completed-run duration and sample count. Partial missing
+  count fields return null. AUTO2 review records and identity-supported
+  outcome rate (not distinct entities or conversion to publication).
+  AUTO1/AUTO3 distinct company receipt union; separate ledger counts and
+  AUTO3 Rome-day cap. The current stock and historical publication receipts
+  have different definitions.
+- Romania: native RO AUTO1 claim and finish ledgers, outcome counts,
+  median claim-to-finish duration, current policy; legacy evidence register
+  separately labeled as latest records by seed, not attempts. Publication
+  links are historical receipt counts; no inference that EU dispatch produced
+  those publications. EU-origin publication fence D2.B.3 stays in place.
+- Germany: native DE claim/finish counts, supported outcomes, failures
+  (unreachable/expired lease), median claim-to-finish and policy. No
+  publication attribution ledger in this scope, so historical flow is null.
+- Rolling 24h windows for observed activity, seven Rome calendar days for
+  distinct publication receipts; current day partial. A claim and a finish
+  may be in different windows. Yield is supported / settled evidence
+  outcomes (or supported / review records for IT), never a guaranteed
+  publication rate. Undefined denominator is null. No cross-country ranking
+  on noncomparable denominators. Native policy daily quota windows are UTC.
+- Operational health: measured last claims, completions, review/harvest
+  timestamps, errors and sample counts. These prove recorded activity,
+  not real-time uptime. The dashboard does not invent a health status.
+- F3.B remains a dependency: connect authoritative provider runtime
+  telemetry and actual billed charges with source, period, environment,
+  service scope, currency and freshness. No provider credentials or new
+  network calls in F3.A; no actual billing ledger identified. Existing
+  estimated_cost_usd is an estimate, not billed cost. Do not mix it with
+  actual spend or compute a cost per publication from incomplete data.
+  Until an approved read-only provider integration is present, both
+  provider_runtime and billed_cost are null. Do not create a false zero.
+- Security: authenticated owner gate inside private SECURITY DEFINER,
+  public SECURITY INVOKER wrapper; no raw sources, identifiers or grants
+  on tables. No policy changes, cron, scanning or publication. F1, F2
+  and F3 reads remain independent. Missing telemetry cannot block F2 pause.
+- Acceptance: real native and owner foundation migrations, isolated
+  schema-compatible IT fixture matching live catalog, missing ledger,
+  exact scope, future exclusions, partial/null counts, duration samples,
+  deduplicated receipts, read-only and revoked/nonowner checks, parser
+  Rome midnight tests, actual responsive UI. Hosted data readback,
+  permissions and query latency still require staging acceptance.
 
 ## Release and maintenance
 
