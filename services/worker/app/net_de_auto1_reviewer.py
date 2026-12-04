@@ -298,9 +298,9 @@ _NOTICE_VAT_LABEL = re.compile(r"(?:umsatzsteuer(?:[- ]identifikationsnummer|[- 
 _NOTICE_VAT_DE = re.compile(r"\bde\s*(?:\d\s*){9}(?!\d)",re.I)
 _NOTICE_FOREIGN = re.compile(r"^(?:osterreich|austria|schweiz|switzerland|suisse|liechtenstein|luxemburg|luxembourg|frankreich|france|italien|italy|polen|poland|niederlande|netherlands|belgien|belgium|tschechien|czechia|danemark|denmark|grossbritannien|united kingdom|romania|rumanien|(?:at|a|ch|fl|li|lu|fr|f|it|i|pl|nl|be|b|cz|dk|gb|uk|ro)\s*[-–]\s*\d{4,6}\s+.+)$",re.I)
 
-# An explicit operator heading under the German DDG is an alternative
-# national corroborator, not proof by itself. Retain the labelled DE VAT,
-# full address, unique legal operator and labelled HR number requirements.
+# A DDG heading is not geographic evidence. For its alternate registry
+# layout, require an explicit German country marker attached to the operator
+# postal address, as well as labelled DE VAT and HR number.
 # Official basis: https://www.gesetze-im-internet.de/ddg/__5.html
 _NOTICE_DDG_HEADING = re.compile(
     r"^(?:angaben\s+gemass|angaben\s+nach)\s+§\s*5\s+ddg\s*:?\s*$",re.I)
@@ -308,10 +308,17 @@ _NOTICE_LABELLED_HR = re.compile(
     r"^handelsregister\s*:\s*hr[ab]\s*[-:]?\s*\d(?:[\d ]{0,14}\d)?(?:\s+[a-z][a-z .'-]{1,65})?\s*$",re.I)
 
 
-def notice_country(lines, *, ddg_operator_heading=False):
+def notice_country(lines, *, postal, ddg_operator_heading=False):
     if any(_NOTICE_FOREIGN.fullmatch(line) for line in lines):
         return False
-    if any(_NOTICE_COUNTRY.fullmatch(line) for line in lines):
+    # Positive country evidence must belong to THIS operator's address, not
+    # a later disclaimer or another location. A DDG heading and bare five
+    # digits do not distinguish Germany from Spain or other countries.
+    explicit_country = (
+        bool(_NOTICE_COUNTRY.fullmatch(lines[postal]))
+        or (postal + 1 < len(lines) and lines[postal + 1] in {"deutschland", "germany"})
+    )
+    if explicit_country and not ddg_operator_heading:
         return True
     # Match the VAT value only within its explicit label or nearby lines.
     # This avoids using an unrelated DE number anywhere in the legal text.
@@ -320,11 +327,11 @@ def notice_country(lines, *, ddg_operator_heading=False):
                        for i,line in enumerate(lines))
     standard_register = (any(_NOTICE_COURT.search(line) for line in lines)
                          and any(_NOTICE_HR_NUMBER.search(line) for line in lines))
-    labelled_ddg_register = (ddg_operator_heading
-                             and any(_NOTICE_LABELLED_HR.fullmatch(line) for line in lines))
-    return (any(_NOTICE_POSTAL.fullmatch(line) for line in lines)
-            and (standard_register or labelled_ddg_register)
-            and labelled_vat)
+    if ddg_operator_heading:
+        return (explicit_country
+                and any(_NOTICE_LABELLED_HR.fullmatch(line) for line in lines)
+                and labelled_vat)
+    return standard_register and labelled_vat
 
 _THIRD_PARTY = re.compile(r"\b(?:unser(?:e|en|er|em)?\s+kunden|unsere\s+partner|fur\s+hersteller|zulieferer\s+von|im\s+auftrag\s+von|arbeiten\s+mit)\b",re.I)
 _THIRD_PARTY_EXTRA = re.compile(r"\b(?:herstellern\s+von|produkte\s+(?:der|von)\s+(?:firma|hersteller)|referenzen|kundenreferenz|stellenangebot|bewerbung|ausbildung|stellenanzeige|wir\s+suchen|(?:kunden|partner|lieferanten|zulieferer|dienstleister)\s*,\s*(?:die|welche|der|denen)|(?:kunden|partner|lieferanten)\s+(?:konnen|schneiden|biegen|bearbeiten|verarbeiten))\b",re.I)
@@ -589,7 +596,7 @@ def _notice_operator(lines):
         # The alternative legal heading must directly introduce THIS operator,
         # not occur later in a disclaimer or third-party section.
         ddg_heading=bool(i>0 and _NOTICE_DDG_HEADING.fullmatch(normalized[i-1]))
-        if not notice_country(normalized,ddg_operator_heading=ddg_heading):
+        if not notice_country(normalized,postal=postal,ddg_operator_heading=ddg_heading):
             continue
         between=normalized[i+1:postal]
         if (between and _NOTICE_STREET.fullmatch(between[-1])

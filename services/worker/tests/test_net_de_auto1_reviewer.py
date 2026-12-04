@@ -682,8 +682,9 @@ INLINE_NOTICE=DOMESTIC_NOTICE.replace("Musterstraße 10<br>12345 Musterstadt",
         INLINE_NOTICE.replace("<h1>Impressum</h1>","")+"</body></html>",
     "<html><head><title>| Impressum</title></head><body>"+
         INLINE_NOTICE.replace("<h1>Impressum</h1>","")+"</body></html>",
-    DDG_NOTICE,
-    DDG_NOTICE.replace("Angaben gemäß","Angaben nach"),
+    DDG_NOTICE.replace("12345 Musterstadt","12345 Musterstadt<br>Deutschland"),
+    DDG_NOTICE.replace("Angaben gemäß","Angaben nach").replace("12345 Musterstadt","DE-12345 Musterstadt"),
+    DDG_NOTICE.replace("12345 Musterstadt","12345 Musterstadt<br>Germany"),
     NOTICE.replace("Musterstraße 10<br>12345 Musterstadt<br>Deutschland",
                    "Musterstraße 10, 12345 Musterstadt, Deutschland"),
 ])
@@ -696,6 +697,13 @@ def test_quality_notice_explicit_document_layouts(notice):
 
 
 @pytest.mark.parametrize("notice",[
+    DDG_NOTICE,
+    DDG_NOTICE.replace("Musterstraße 10<br>12345 Musterstadt","Calle Mayor 10<br>28001 Madrid<br>Spanien"),
+    DDG_NOTICE.replace("Musterstraße 10<br>12345 Musterstadt","Calle Mayor 10<br>28001 Madrid<br>Spain"),
+    DDG_NOTICE.replace("Musterstraße 10<br>12345 Musterstadt","Via Roma 10<br>20100 Milano<br>Italia"),
+    DDG_NOTICE.replace("Musterstraße 10<br>12345 Musterstadt","Calle Mayor 10<br>28001 Madrid<br>Spanien")+"<p>Deutschland</p>",
+    DDG_NOTICE.replace("12345 Musterstadt","DE-12345 Musterstadt").replace("UST-ID: DE 123 456 789","UST-ID: AT 123 456 789"),
+    DDG_NOTICE.replace("12345 Musterstadt","12345 Musterstadt<br>Deutschland").replace("Handelsregister: HRB 12345 Musterstadt","Referenz: HRB 12345 Musterstadt"),
     DDG_NOTICE.replace("Angaben gemäß § 5 DDG:","Angaben gemäß § 5:"),
     DDG_NOTICE.replace("Angaben gemäß § 5 DDG:","")+
         "<p>Angaben gemäß § 5 DDG:</p>",
