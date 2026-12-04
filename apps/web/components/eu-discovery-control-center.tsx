@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import type { EuMonitor } from "@/lib/net-eu-engine1-monitor";
 
 const route="/platform/company-discovery/europe";
@@ -47,7 +48,7 @@ function MarketRow({m}:{m:EuMonitor["markets"][number]}){
     <p className="mt-2 text-[11px] leading-4 text-[#607168]">Pronte EU = idoneità strutturale; diritti e identità vengono ricontrollati alla consegna.</p>
   </section>;
 }
-export function EuropeanDiscoveryControlCenterView({snapshot}:{snapshot:EuMonitor|null}){
+export function EuropeanDiscoveryControlCenterView({snapshot,operations}:{snapshot:EuMonitor|null;operations?:ReactNode}){
   const total=snapshot?snapshot.markets.reduce((a,m)=>a+m.handoffs_24h,0):null;
   const ready=snapshot?snapshot.markets.reduce((a,m)=>a+m.ready,0):null;
   const max=snapshot?Math.max(1,...snapshot.history.map(d=>d.ro+d.de)):1;
@@ -57,7 +58,7 @@ export function EuropeanDiscoveryControlCenterView({snapshot}:{snapshot:EuMonito
         <Link href="/platform/company-discovery" className="text-xs font-semibold text-[#175640] underline underline-offset-4">← Discovery aziende</Link>
         <p className="mt-3 text-[10px] font-bold uppercase tracking-[0.14em] text-[#527063]">Network intelligence · EU-ENGINE1</p>
         <h1 className="mt-1 text-xl font-semibold tracking-tight text-[#183e33] sm:text-2xl">European Discovery Control Center</h1>
-        <p className="mt-1 max-w-3xl text-sm text-[#52635b]">Capacità, code e rendimento dei mercati. Monitor amministrativo in sola lettura.</p>
+        <p className="mt-1 max-w-3xl text-sm text-[#52635b]">Capacità, code e rendimento dei mercati. Monitoraggio amministrativo{operations?" e gestione operativa":" in sola lettura"}.</p>
       </div>
       <form method="get" action={route} className="flex items-center gap-2">
         <button type="submit" className="platform-secondary min-h-10 rounded-lg px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">Aggiorna dati</button>
@@ -77,6 +78,7 @@ export function EuropeanDiscoveryControlCenterView({snapshot}:{snapshot:EuMonito
       <Metric title="Consegne EU · 24h" value={total} note="Ricevute nazionali, non pubblicazioni"/>
       <Metric title="Errori orchestratore · 24h" value={snapshot?.errors_24h??null} note="Registro E3; errori cron separati"/>
     </section>
+    {operations}
     {snapshot?<><section className={surface+" p-4"} aria-label="Orchestratore">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Orchestratore europeo</h2>

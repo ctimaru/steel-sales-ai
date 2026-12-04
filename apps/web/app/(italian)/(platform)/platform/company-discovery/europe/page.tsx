@@ -1,17 +1,33 @@
+import { randomUUID } from "node:crypto";
 import { requirePlatformSuperadmin } from "@/lib/platform-admin";
 import { createClient } from "@/lib/supabase/server";
 import { parseEuMonitor, type EuMonitor } from "@/lib/net-eu-engine1-monitor";
+import { parseOperationsState,parseReviewQuery,type OperationsState } from "@/lib/net-eu-engine1-operations";
 import { EuropeanDiscoveryControlCenterView } from "@/components/eu-discovery-control-center";
+import { EuropeanDiscoveryOperationsView } from "@/components/eu-discovery-operations";
+import { applyEuropeanDiscoveryOperation } from "./actions";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-export default async function EuropeanDiscoveryControlCenter(){
+export default async function EuropeanDiscoveryControlCenter({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
   await requirePlatformSuperadmin();
+  const query=await searchParams;
   let snapshot:EuMonitor|null=null;
+  let operations:OperationsState|null=null;
+  // F1 telemetry can be unavailable while a safety pause is still possible.
+  // Read only the fixed owner RPCs independently; never synthesize policy values.
   try{
     const client=await createClient();
-    const {data,error}=await client.rpc("net_eu_engine1_owner_monitor");
-    if(!error)snapshot=parseEuMonitor(data);
-  }catch{snapshot=null;}
-  return <EuropeanDiscoveryControlCenterView snapshot={snapshot}/>;
+    const [monitor,ops]=await Promise.allSettled([
+      client.rpc("net_eu_engine1_owner_monitor"),client.rpc("net_eu_engine1_owner_operations")
+    ]);
+    if(monitor.status==="fulfilled"&&!monitor.value.error)snapshot=parseEuMonitor(monitor.value.data);
+    if(ops.status==="fulfilled"&&!ops.value.error)operations=parseOperationsState(ops.value.data);
+  }catch{snapshot=null;operations=null;}
+  const receipt=typeof query.receipt==="string"&&/^\d{1,15}$/.test(query.receipt)?Number(query.receipt):undefined;
+  return <EuropeanDiscoveryControlCenterView snapshot={snapshot} operations={
+    <EuropeanDiscoveryOperationsView state={operations} proposal={parseReviewQuery(query)} requested={query.op!==undefined}
+      requestId={randomUUID()} result={typeof query.result==="string"?query.result:undefined}
+      receiptRevision={receipt} submit={applyEuropeanDiscoveryOperation}/>
+  }/>;
 }

@@ -16,7 +16,7 @@ function ReasonSelect({id,initial}:{id:string;initial:keyof typeof reasons}){
   </label>;
 }
 function WeightForm({m}:{m:OperationsState["markets"][number]}){
-  return <form method="get" action={operationRoute} className="min-w-0 space-y-2 rounded-lg border border-[#e1e9e3] p-3" aria-label={"Peso "+countryLabel[m.country]}>
+  return <form method="get" action={operationRoute+"#eu-operation-review-title"} className="min-w-0 space-y-2 rounded-lg border border-[#e1e9e3] p-3" aria-label={"Peso "+countryLabel[m.country]}>
     <input type="hidden" name="op" value="set_weight"/><input type="hidden" name="country" value={m.country}/>
     <div className="flex items-start justify-between gap-2"><h3 className="text-sm font-semibold">{countryLabel[m.country]}</h3><span className="text-xs text-[#52655b]">Peso {m.weight}</span></div>
     {m.weight_allowed?<><label className="grid gap-1 text-xs text-[#52655b]">Nuovo peso
@@ -41,13 +41,13 @@ export function EuropeanDiscoveryOperationsView({state,proposal,requested,reques
     {result==="recorded"?<p role="status" className="mt-3 rounded-lg border border-[#d6e5db] bg-[#f3f8f4] p-3 text-sm text-[#28533d]">{receipt?"Ricevuta registrata #"+receipt.revision+" · "+actionLabel[receipt.action]:"Consulta il registro delle modifiche per verificare la ricevuta."}</p>:null}
     {!state?<p role="status" className="mt-3 text-sm text-[#85501e]">Comandi non disponibili: il backend operativo non è ancora raggiungibile. Nessuna modifica possibile.</p>:<>
       <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <form method="get" action={operationRoute} aria-label="Pausa orchestratore" className="min-w-0 space-y-2 rounded-lg border border-[#e1e9e3] p-3">
+        <form method="get" action={operationRoute+"#eu-operation-review-title"} aria-label="Pausa orchestratore" className="min-w-0 space-y-2 rounded-lg border border-[#e1e9e3] p-3">
           <input type="hidden" name="op" value="pause"/>
           <h3 className="text-sm font-semibold">Ciclo periodico</h3>
           <p className="text-xs text-[#52655b]">Policy: {state.periodic_enabled?"abilitata":"in pausa"}</p>
           {state.periodic_enabled?<><ReasonSelect id="reason-pause" initial="incident"/><button className={btn+" w-full"} type="submit">Prepara pausa</button></>:<p className="text-xs leading-5 text-[#52655b]">Già disabilitato. La riattivazione richiede manutenzione protetta.</p>}
         </form>
-        <form method="get" action={operationRoute} aria-label="Riduzione capacità" className="min-w-0 space-y-2 rounded-lg border border-[#e1e9e3] p-3">
+        <form method="get" action={operationRoute+"#eu-operation-review-title"} aria-label="Riduzione capacità" className="min-w-0 space-y-2 rounded-lg border border-[#e1e9e3] p-3">
           <input type="hidden" name="op" value="lower_cap"/>
           <h3 className="text-sm font-semibold">Capacità automatica</h3>
           <p className="text-xs text-[#52655b]">Limite per ciclo: {state.cycle_cap}</p>
