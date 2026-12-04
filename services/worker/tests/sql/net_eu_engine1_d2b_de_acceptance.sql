@@ -1,14 +1,14 @@
 -- Run after the real C1/C2/D2A migrations and acceptance in one PG17 session.
 -- Failure injection is confined to disposable test DB: prove that failure
 -- after native lead insertion rolls back the native lead AND EU settlement.
-CREATE FUNCTION pg_temp.fail_de_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION private.eu_d2b_test_fail_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF NEW.domain='d2b-rollback.de' THEN RAISE EXCEPTION 'synthetic receipt failure'; END IF;
  RETURN NEW;
 END;
 $$;
 CREATE TRIGGER d2b_test_fail_receipt BEFORE INSERT ON private.net_eu_engine1_de_handoffs
- FOR EACH ROW EXECUTE FUNCTION pg_temp.fail_de_receipt();
+ FOR EACH ROW EXECUTE FUNCTION private.eu_d2b_test_fail_receipt();
 
 DO $test$
 DECLARE p jsonb; b jsonb; failp jsonb; r jsonb; bundle jsonb; result jsonb;
@@ -116,3 +116,4 @@ BEGIN
 END;
 $test$;
 DROP TRIGGER d2b_test_fail_receipt ON private.net_eu_engine1_de_handoffs;
+DROP FUNCTION private.eu_d2b_test_fail_receipt();
