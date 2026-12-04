@@ -31,4 +31,4 @@ jobs:
           PYTHONPATH: .
         run: |
           python -c "import duckdb; assert duckdb.__version__ == '1.4.4'"
-          python -m pytest -q -rs tests/test_net_eu_engine1_plan.py tests/test_net_eu_engine1_overture.py
+          python -m pytest -q -rs tests/test_net_eu_engine1_plan.py tests/test_net_eu_engine1_overture.py tests/test_net_eu_engine1_national_adapters.py
