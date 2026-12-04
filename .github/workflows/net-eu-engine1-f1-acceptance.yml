@@ -62,7 +62,7 @@ jobs:
           # Local-only Supabase auth.uid fixture; load actual owner foundation.
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
           CREATE TABLE auth.users(id uuid PRIMARY KEY);
-          CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $;
+          CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
           GRANT USAGE ON SCHEMA public,private,auth TO authenticated;
           SQL
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20260925143133_p0a_1_platform_superadmin_foundation.sql
