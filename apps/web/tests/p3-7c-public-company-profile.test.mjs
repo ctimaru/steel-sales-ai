@@ -7,6 +7,7 @@ const page = fs.readFileSync(
   "utf8",
 );
 const overview = fs.readFileSync(new URL("../components/network-profile-overview.tsx", import.meta.url), "utf8");
+const journey = fs.readFileSync(new URL("../components/network-company-identity-journey.tsx", import.meta.url), "utf8");
 const network = fs.readFileSync(
   new URL("../lib/network.ts", import.meta.url),
   "utf8",
@@ -41,10 +42,10 @@ test("P3.7C composes trust, provenance and industrial sections on the public pro
 });
 
 test("P3.7C keeps the unified forest-neutral design and readable selected actions", () => {
-  assert.match(page, /bg-\[#1a5144\]/);
-  assert.match(page, /text-white/);
-  assert.match(page, /bg-\[#f3f6f4\]/);
+  assert.match(journey, /bg-\[#1a5144\][^"]*text-white/);
+  assert.match(journey, /bg-\[#f3f6f4\]/);
+  assert.match(journey, /state === "manage" \? <Link href="\/network\/manage"/);
   assert.doesNotMatch(page, /bg-\[#1b4c5d\]/);
   assert.doesNotMatch(page, /text-\[#1b4c5d\]/);
-  assert.doesNotMatch(page, /#2f6fed|#245ed1/i);
+  assert.doesNotMatch(page + overview + journey, /#2f6fed|#245ed1/i);
 });

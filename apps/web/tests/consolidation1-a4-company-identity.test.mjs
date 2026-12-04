@@ -89,6 +89,9 @@ test("both profile readers render one identity journey in the header without new
   assert.match(overview, /\{ownershipContent\}\s*<\/header>\s*<NetworkProfileHub/);
   assert.match(journey, /state === "request" \? <NetworkActivationCta mode="published"/);
   assert.match(journey, /state === "manage" \? <Link href="\/network\/manage"/);
+  assert.match(journey, /state === "review" && claim/);
+  assert.match(journey, /proofStatus === "verified"/);
+  assert.match(journey, /proofStatus === "rejected"/);
   assert.match(journey, /state === "source" && isWorkspaceAdmin/);
   assert.match(journey, /<PublicCompanyLookup bare initialQuery=\{companyName\}/);
   assert.doesNotMatch(journey, /service_role|\/reconcile|\/suggest-correction|\.rpc\(|mode="discovered"/);
