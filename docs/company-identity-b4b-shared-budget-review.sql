@@ -193,10 +193,11 @@ BEGIN
  OR (SELECT count(*) FROM jsonb_object_keys(p_advice))<>2
  OR jsonb_typeof(p_advice->'reason_order') IS DISTINCT FROM 'array'
  OR jsonb_typeof(p_advice->'next_action') IS DISTINCT FROM 'string' THEN RETURN false; END IF;
- RETURN coalesce(jsonb_array_length(p_advice->'reason_order')=jsonb_array_length(p_packet->'reasons')
-  AND p_advice->'reason_order' @> p_packet->'reasons'
-  AND p_packet->'reasons' @> p_advice->'reason_order'
-  AND p_packet->'allowed_actions' ? (p_advice->>'next_action'),false);
+ RETURN coalesce(
+  (jsonb_array_length(p_advice->'reason_order')=jsonb_array_length(p_packet->'reasons'))
+  AND ((p_advice->'reason_order') @> (p_packet->'reasons'))
+  AND ((p_packet->'reasons') @> (p_advice->'reason_order'))
+  AND ((p_packet->'allowed_actions') ? (p_advice->>'next_action')),false);
 END; $fn$;
 
 -- Settle accounting even when source/claim changed after dispatch. Only a

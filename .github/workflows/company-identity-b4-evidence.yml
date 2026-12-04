@@ -76,6 +76,27 @@ jobs:
           set -euo pipefail
           psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/tests/company_identity_b4_evidence_local.sql
+      - name: Re-run unchanged EU budget assertions on integrated schema (synthetic only)
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          # Original EU fixture truncates its disposable reservation table for
+          # mathematical bounds. Include the two new empty dependent tables,
+          # without changing any of its assertions or the pinned G2 migration.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          source=Path('services/worker/tests/sql/net_eu_engine1_g2b_acceptance.sql').read_text()
+          old='TRUNCATE private.net_eu_engine1_ai_reservations;'
+          assert source.count(old)==3
+          Path(os.environ['RUNNER_TEMP'],'identity-b4b-eu-regression.sql').write_text(source.replace(old,
+              'TRUNCATE private.company_identity_b4b_advisories,private.company_identity_b4b_requests,private.net_eu_engine1_ai_reservations;'))
+          PY
+          psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "INSERT INTO auth.users(id,email,email_confirmed_at) VALUES ('00000000-0000-4000-8000-000000000101','b4b-eu-owner@example.test',now()),('00000000-0000-4000-8000-000000000102','b4b-eu-viewer@example.test',now()) ON CONFLICT(id) DO NOTHING;"
+          psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f "$RUNNER_TEMP/identity-b4b-eu-regression.sql"
       - name: Destroy disposable stack
         if: always()
         run: |
