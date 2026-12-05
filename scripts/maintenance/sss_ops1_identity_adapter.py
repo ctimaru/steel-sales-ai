@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Identity staging adapter candidate. Protected PLAN-only registration.
-No APPLY until catalog acceptance and independent review. No production scope.
+"""Identity staging-only PLAN/APPLY, with protected exact-head review and
+receipt validation performed by OPS1. No production scope or AI activation.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 
 IDENTITY_SHA = "ec7c6a4123c4bb43d217748a565fba50a9c84d58"
@@ -44,6 +45,12 @@ TABLES = ("private.net_pipeline1b2_publication_ledger", "private.net_it_auto2_di
 ROUTINES = ("private.company_ux2c1_require_owner(uuid,uuid)",
             "private.company_ux2c1_decision_immutable_guard()",
             "private.net_it_legal_name_quality_ok(text)", "private.net_vat1_it_vat_ok(text)")
+ROUTINE_SIGNATURES = {
+    ROUTINES[0]: ("168b6e7ea4fbc844795143598b203a8d", True, "s"),
+    ROUTINES[1]: ("9a7ef8556d13e6a3b8081f69d0b01736", False, "v"),
+    ROUTINES[2]: ("a452bc8d4d7c1a43fe9a415e28b6856e", False, "i"),
+    ROUTINES[3]: ("395952ac869ebd3bab9b3e95cc0e1335", False, "i"),
+}
 SECONDARY = ("public.network_company_discovery_candidates", "public.network_companies",
              "private.net_it_auto2_evidence", "public.organization_memberships",
              "public.organization_network_company_links", "public.network_company_claims")
@@ -51,6 +58,15 @@ SECONDARY_ROUTINES = ("private.m7_user_can_manage_network_company(uuid,uuid)", "
 IDENTITY_TABLES = tuple("private.company_identity_" + x for x in (
     "owner_corrections", "owner_decisions", "b4_assessments", "b4b_requests", "b4b_advisories",
     "b5a_transitions", "b5b_refresh_requests", "b5b_refresh_dispatches", "b5b_refresh_results"))
+PUBLIC_FACADES = (
+    "public.company_identity_b1_resolve(uuid)",
+    "public.company_identity_b23_submit(uuid,uuid,uuid,text,text,text,text,text,text)",
+    "public.company_identity_b23_decide(uuid,uuid,uuid,uuid,text,text)",
+    "public.company_identity_b23_list(uuid,uuid,integer,uuid)",
+    "public.company_identity_b5b_request(uuid,uuid,uuid,uuid)",
+    "public.company_identity_b5b_list(uuid,uuid,integer,uuid)",
+)
+AUTH_IMPLS = tuple(x.replace("public.","private.").replace("(","_impl(") for x in PUBLIC_FACADES)
 GATE_NAMES = {
     358887567: "P0 Required Gate",
     442012456: "IDENTITY B6.B2 - selective recovery rehearsal",
@@ -134,10 +150,14 @@ def _quoted(values):
     return ",".join("'" + value + "'" for value in values)
 
 
-def catalog_sql():
+def catalog_sql(*, recovered=False, installed=False):
     """One read-only inventory; no rows of business data or raw definitions."""
     relations = _quoted(TABLES)
     routines = _quoted(ROUTINES)
+    # Exact constant identifiers only; never interpolate command-provided SQL.
+    emptiness = (" AND ".join("NOT EXISTS (SELECT 1 FROM "+t+")"
+                  for t in TABLES + (IDENTITY_TABLES if installed else ()))
+                 if recovered else "true")
     return f"""
 SELECT jsonb_build_object(
  'target_ok', current_database()='postgres' AND session_user='postgres'
@@ -152,12 +172,37 @@ SELECT jsonb_build_object(
  'recovery_routines', (SELECT coalesce(jsonb_object_agg(x,
    CASE WHEN p.oid IS NULL THEN NULL ELSE jsonb_build_object(
    'owner',pg_get_userbyid(p.proowner),
+   'body_md5',md5(p.prosrc),'definer',p.prosecdef,'volatility',p.provolatile,
+   'fixed_path',p.proconfig=ARRAY['search_path=""'],
    'private_acl',NOT EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) r
    WHERE has_function_privilege(r,p.oid,'EXECUTE'))) END),'{{}}'::jsonb)
    FROM unnest(ARRAY[{routines}]) x LEFT JOIN pg_proc p ON p.oid=to_regprocedure(x)),
  'secondary', (SELECT count(*) FROM unnest(ARRAY[{_quoted(SECONDARY)}]) x WHERE to_regclass(x) IS NOT NULL)
    + (SELECT count(*) FROM unnest(ARRAY[{_quoted(SECONDARY_ROUTINES)}]) x WHERE to_regprocedure(x) IS NOT NULL),
  'identity_tables', (SELECT count(*) FROM unnest(ARRAY[{_quoted(IDENTITY_TABLES)}]) x WHERE to_regclass(x) IS NOT NULL),
+ 'identity_table_safe', (SELECT count(*) FROM unnest(ARRAY[{_quoted(IDENTITY_TABLES)}]) x
+   JOIN pg_class c ON c.oid=to_regclass(x) WHERE c.relrowsecurity
+   AND pg_get_userbyid(c.relowner)='postgres'
+   AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) r
+   WHERE has_table_privilege(r,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+   AND EXISTS(SELECT 1 FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal
+     AND t.tgname LIKE '%immutable%' AND t.tgenabled IN ('O','A'))),
+ 'identity_public', (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+   WHERE n.nspname='public' AND p.proname LIKE 'company_identity_%'),
+ 'identity_public_safe', (SELECT count(*) FROM unnest(ARRAY[{_quoted(PUBLIC_FACADES)}]) x
+   JOIN pg_proc p ON p.oid=to_regprocedure(x)
+   WHERE NOT p.prosecdef AND p.proconfig=ARRAY['search_path=""']
+   AND has_function_privilege('authenticated',p.oid,'EXECUTE')
+   AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+   AND NOT has_function_privilege('service_role',p.oid,'EXECUTE')),
+ 'identity_private_unsafe', (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+   WHERE n.nspname='private' AND p.proname LIKE 'company_identity_%'
+   AND (has_function_privilege('anon',p.oid,'EXECUTE') OR has_function_privilege('service_role',p.oid,'EXECUTE')
+    OR (has_function_privilege('authenticated',p.oid,'EXECUTE')
+      AND p.oid NOT IN (SELECT to_regprocedure(x)::oid FROM unnest(ARRAY[{_quoted(AUTH_IMPLS)}]) x WHERE to_regprocedure(x) IS NOT NULL)))),
+ 'budget_purpose', EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('private.net_eu_engine1_ai_trials')
+   AND attname='purpose' AND NOT attisdropped AND attnotnull),
+ 'empty_new_ledgers', ({emptiness}),
  'budget_closed', ((SELECT count(*)=1 FROM private.net_eu_engine1_ai_policy WHERE singleton AND NOT enabled AND active_trial IS NULL AND NOT overrun)
    AND NOT EXISTS (SELECT 1 FROM private.net_eu_engine1_ai_trials)
    AND NOT EXISTS (SELECT 1 FROM private.net_eu_engine1_ai_reservations)
@@ -184,21 +229,32 @@ def validate_catalog(batch, history, state):
             v = tables[name]
             require(v["rls"] is True and v["private_acl"] is True and v["owner"] == "postgres"
                     and v["constraints"] == (4, 5)[index], "Recovery table fence drift")
-        for v in routines.values():
-            require(v["private_acl"] is True and v["owner"] == "postgres", "Recovery routine fence drift")
+        for name, v in routines.items():
+            require(v["private_acl"] is True and v["owner"] == "postgres" and v["fixed_path"] is True
+                    and (v["body_md5"],v["definer"],v["volatility"]) == ROUTINE_SIGNATURES[name],
+                    "Recovery routine fence drift")
     require(state.get("identity_tables") == (len(IDENTITY_TABLES) if phase == "installed" else 0),
             "Identity catalog/history mismatch")
+    installed = phase == "installed"
+    require(state.get("identity_table_safe") == (len(IDENTITY_TABLES) if installed else 0)
+            and state.get("identity_public") == (len(PUBLIC_FACADES) if installed else 0)
+            and state.get("identity_public_safe") == (len(PUBLIC_FACADES) if installed else 0)
+            and state.get("identity_private_unsafe") == 0
+            and state.get("budget_purpose") is installed
+            and state.get("empty_new_ledgers") is True,
+            "Identity security/default-closed catalog drift")
     if batch == ENGINE:
         require(present == 6, "Recovery must be verified before Identity")
     else:
-        require(present == 0 and phase == "missing", "Recovery is not pristine; reconcile")
-    return {"recovery": "present" if present else "missing", "identity": phase}
+        require(phase == "missing", "Recovery cannot run after Identity installation")
+    return {"recovery": "present" if present else "missing", "identity": phase,
+            "catalog": state}
 
 
 def authorize(batch, target, mode):
-    """PLAN only, even after this candidate is reviewed and merged."""
-    require(batch in RELEASES and target == "staging" and mode == "plan",
-            "Identity candidate is staging PLAN only")
+    """Only registered staging batches; generic OPS1 requires an actual PLAN receipt for APPLY."""
+    require(batch in RELEASES and target == "staging" and mode in ("plan","apply"),
+            "Identity candidate is staging only")
 
 
 def candidate(cmd, main_sha, pr, api, pinned_file):
@@ -256,4 +312,48 @@ def candidate(cmd, main_sha, pr, api, pinned_file):
 def state(env, history, cmd, read_json):
     authorize(cmd["batch"],cmd["target"],cmd["mode"])
     # All catalog checks are read-only; the generic runner repeats these around PLAN.
-    return validate_catalog(cmd["batch"],history,read_json(env,catalog_sql()))
+    recovered = RECOVERY_VERSION in history
+    installed = migration_phase(history) == "installed"
+    return validate_catalog(cmd["batch"],history,
+                            read_json(env,catalog_sql(recovered=recovered,installed=installed)))
+
+
+def expected_pending(batch, history, pending):
+    require(batch in RELEASES, "Unknown Identity batch")
+    wanted = [RECOVERY_FILE] if batch == RECOVERY else [name for name, _ in MIGRATIONS]
+    require(not any(name[:14] in history for name in wanted) and list(pending)==wanted,
+            "Identity requires exact entirely pending batch; no replay or partial repair")
+
+
+def rehearse(env, history, files, pending, before, cmd, query, read_json, ledger):
+    """DDL is rehearsed inside a transaction, never committed here.
+    The same final catalog acceptance is used for rehearsal and actual APPLY.
+    No fixture, source fetch, pilot, or business-row write is executed.
+    """
+    expected_pending(cmd["batch"],history,pending)
+    require(ledger(env)==history and state(env,history,cmd,read_json)==before,
+            "Identity state drift before rehearsal")
+    future = dict(history)
+    future.update({name[:14]:name[15:-4] for name in pending})
+    statements = []
+    for name in pending:
+        sql=files[name].decode("utf-8")
+        require(not re.search(r"(?mi)^\s*(BEGIN|COMMIT|ROLLBACK|ABORT|START TRANSACTION)\s*;\s*$|^\s*\\[!a-z]",sql),
+                "Identity migration escapes rehearsal transaction")
+        statements.append(sql)
+    actual = query(env,"BEGIN;\nSET LOCAL search_path=public,pg_catalog;\n"
+                   +"\n".join(statements)+"\n"
+                   +catalog_sql(recovered=True,installed=cmd["batch"]==ENGINE)
+                   +"\nROLLBACK;\n", label="Identity rollback rehearsal")
+    validate_catalog(cmd["batch"],future,json.loads(actual.splitlines()[-1]))
+    require(ledger(env)==history and state(env,history,cmd,read_json)==before,
+            "Identity rehearsal failed to restore original catalog")
+
+
+def preserve(before, after, batch):
+    require(after["recovery"]=="present" and after["identity"]==("installed" if batch==ENGINE else "missing"),
+            "Identity post-apply phase mismatch")
+    if batch==ENGINE:
+        for key in ("recovery_tables","recovery_routines","secondary","budget_closed"):
+            require(before["catalog"][key]==after["catalog"][key],
+                    "Identity changed recovery or shared budget unexpectedly")
