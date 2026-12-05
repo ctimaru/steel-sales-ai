@@ -1,0 +1,69 @@
+name: NET-IT-MASS13 archive verified inventory
+on:
+  push:
+    branches: [net-it-autofeed5b-mass13-evidence-20261205]
+    paths: ['.github/workflows/net-it-mass13-archive.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: net-it-mass13-archive-20261205
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ctimaru/steel-sales-ai
+          run-id: 47514757152
+          name: net-it-mass13-pointer-inventory
+          path: /tmp/mass13
+      - name: Verify exact original bytes and archive bounded CSV shards
+        run: |
+          python - <<'PY'
+          import csv, hashlib, io, json, re
+          from collections import Counter
+          from pathlib import Path
+          from uuid import UUID
+          raw=Path('/tmp/mass13/net_it_mass13_pointer_inventory.csv').read_bytes()
+          assert hashlib.sha256(raw).hexdigest()=='ba13adad37d15d576eea14c8625d549c95ae53823cc2dfa8d80f070a32768cdb'
+          reader=csv.DictReader(io.StringIO(raw.decode('utf-8')))
+          fields=('domain','gers_id','area_bucket','primary_taxonomy','matched_taxonomy','cohort','source_license','release')
+          assert tuple(reader.fieldnames)==fields
+          rows=list(reader)
+          assert len(rows)==len({r['domain'] for r in rows})==21314
+          assert Counter(r['cohort'] for r in rows)=={'broad_hold':16248,'focused_new':5065,'additional_primary':1}
+          assert [r['domain'] for r in rows]==sorted(r['domain'] for r in rows)
+          for r in rows:
+              assert UUID(r['gers_id'])
+              assert re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.[a-z]{2,24}',r['domain'])
+              assert r['source_license']=='CDLA-Permissive-2.0' and r['release']=='2026-11-18.0'
+          folder=Path('services/worker/audits/mass13_inventory')
+          folder.mkdir(parents=True,exist_ok=False)
+          manifest={'original_run':47514757152,'original_artifact':15930482797,'original_head':'bb7f0427aa435aace34d1886b794d0a85df7a40b','original_csv_sha256':hashlib.sha256(raw).hexdigest(),'rows':len(rows),'files':[],'production_writes':0}
+          for cohort in ('additional_primary','focused_new','broad_hold'):
+              group=[r for r in rows if r['cohort']==cohort]
+              for i in range(0,len(group),1000):
+                  path=folder/f'{cohort}_{i//1000+1:02d}.csv'
+                  with path.open('w',encoding='utf-8',newline='') as f:
+                      writer=csv.DictWriter(f,fieldnames=fields,lineterminator='\n')
+                      writer.writeheader()
+                      writer.writerows(group[i:i+1000])
+                  manifest['files'].append({'path':str(path),'rows':len(group[i:i+1000]),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()})
+          (folder/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+          print('MASS13_ARCHIVE_VERIFIED',len(rows),len(manifest['files']))
+          PY
+      - name: Commit only evidence on the isolated archive branch
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/net-it-autofeed5b-mass13-evidence-20261205
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add services/worker/audits/mass13_inventory
+          git commit -m "audit(network): preserve exact MASS13 inventory with provenance manifest"
+          git push origin HEAD:refs/heads/net-it-autofeed5b-mass13-evidence-20261205
+          echo "MASS13_ARCHIVE_COMMIT=$(git rev-parse HEAD)"
