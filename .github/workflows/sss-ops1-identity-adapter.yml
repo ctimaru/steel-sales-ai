@@ -1,0 +1,18 @@
+name: "Identity OPS1 adapter - offline contract"
+on:
+  pull_request:
+    paths:
+      - 'scripts/maintenance/sss_ops1_identity_adapter.py'
+      - 'scripts/maintenance/test_sss_ops1_identity_adapter.py'
+      - '.github/workflows/sss-ops1-identity-adapter.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_identity_adapter.py -v
