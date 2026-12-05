@@ -1,4 +1,5 @@
 import json
+import os
 import unittest
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -83,6 +84,42 @@ class HostedQAContract(unittest.TestCase):
             self.assertNotIn("DELETE FROM AUTH.USERS",sql.upper())
             self.assertNotIn("ALTER TABLE ",sql.upper())
             self.assertTrue(sql.rstrip().endswith("COMMIT;"))
+
+@unittest.skipUnless(os.environ.get("IDENTITY_B6C3_DISPOSABLE_LOCAL")=="1","Disposable CLI fixture only")
+class LocalFixtureSQL(unittest.TestCase):
+    def test_seed_and_retire_against_full_local_schema(self):
+        # This test cannot inherit a hosted DSN or use a hosted endpoint.
+        env={k:os.environ[k] for k in live.ops.BASE_ENV if k in os.environ}
+        env.update(PGHOST="127.0.0.1",PGPORT="54322",PGDATABASE="postgres",
+                   PGUSER="postgres",PGPASSWORD="postgres",PGSSLMODE="disable",
+                   PGCONNECT_TIMEOUT="5",PGOPTIONS="-c statement_timeout=60000")
+        f=live.layout(987654321)
+        live.clean_start(env,f)
+        users={role:{"id":str(uuid4())} for role in live.ROLES}
+        values=",".join(f"({live.sql_uuid(users[role]['id'])},{live.sql_text(f['emails'][role])},now(),jsonb_build_object('qa_marker',{live.sql_text(f['marker'])}))" for role in live.ROLES)
+        live.ops.query(env,"INSERT INTO auth.users(id,email,email_confirmed_at,raw_app_meta_data) VALUES "+values+";",label="Disposable QA Auth fixture")
+        self.assertEqual(len(live.fixture_users(env,f)),3)
+        live.ops.query(env,live.seed_sql(f,users),label="Disposable hosted fixture SQL")
+        before=live.business_state(env,f)
+        self.assertTrue(before["draft"])
+        self.assertIsNotNone(before["canonical_hash"])
+        self.assertEqual(before["corrections"],0)
+        s=live.scope(f)
+        verified=live.ops.read_json(env,f"""SELECT jsonb_build_object(
+            'organizations',(SELECT count(*) FROM public.organizations WHERE id IN ({s['org']},{s['other']})),
+            'memberships',(SELECT count(*) FROM public.organization_memberships WHERE organization_id IN ({s['org']},{s['other']}) AND status='active'),
+            'link',(SELECT count(*) FROM public.organization_network_company_links WHERE id={s['link']} AND link_status='active'),
+            'claim',(SELECT count(*) FROM public.network_company_claims WHERE id={s['claim']} AND status='approved' AND proof_status='verified'));""")
+        self.assertEqual(verified,dict(organizations=2,memberships=3,link=1,claim=1))
+        live.ops.query(env,live.retire_sql(f,users),label="Disposable hosted retirement SQL")
+        live.ops.query(env,live.retire_sql(f,users),label="Disposable retirement idempotency")
+        retired=live.ops.read_json(env,f"""SELECT jsonb_build_object(
+            'archived',(SELECT count(*) FROM public.network_companies WHERE id={s['company']} AND publication_status='archived' AND claimed_status='revoked' AND vat_id IS NULL),
+            'active_memberships',(SELECT count(*) FROM public.organization_memberships WHERE organization_id IN ({s['org']},{s['other']}) AND status='active'),
+            'revoked_link',(SELECT count(*) FROM public.organization_network_company_links WHERE id={s['link']} AND link_status='revoked'),
+            'revoked_claim',(SELECT count(*) FROM public.network_company_claims WHERE id={s['claim']} AND status='revoked'));""")
+        self.assertEqual(retired,dict(archived=1,active_memberships=0,revoked_link=1,revoked_claim=1))
+        print("IDENTITY_B6C3_LOCAL_FIXTURE_PASS actual draft seed and idempotent retirement; no hosted access")
 
 if __name__=="__main__":
     unittest.main()
