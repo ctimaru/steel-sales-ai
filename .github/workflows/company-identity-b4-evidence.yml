@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'docs/company-identity-b4-evidence-review.sql'
+      - 'docs/company-identity-b5b-claim-refresh-review.sql'
+      - 'supabase/migrations/*_company_identity_b5b_claim_refresh.sql'
+      - 'services/worker/app/company_identity_b5b_refresh.py'
+      - 'services/worker/tests/test_company_identity_b5b_refresh.py'
       - 'docs/company-identity-b5a-governed-update-review.sql'
       - 'supabase/migrations/*_company_identity_b5a_governed_update.sql'
       - 'supabase/tools/company_identity_b5a_lock_acceptance.py'
@@ -70,6 +74,17 @@ jobs:
           cmp docs/company-identity-b5a-governed-update-review.sql "${files[0]}"
           printf 'IDENTITY_B5A_MIGRATION_PATH=%s\n' "${files[0]}"
           sha256sum "${files[0]}"
+          files=(supabase/migrations/*_company_identity_b5b_claim_refresh.sql)
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            supabase migration new company_identity_b5b_claim_refresh
+            files=(supabase/migrations/*_company_identity_b5b_claim_refresh.sql)
+            test "${#files[@]}" -eq 1
+            cp docs/company-identity-b5b-claim-refresh-review.sql "${files[0]}"
+          fi
+          cmp docs/company-identity-b5b-claim-refresh-review.sql "${files[0]}"
+          printf 'IDENTITY_B5B_MIGRATION_PATH=%s\n' "${files[0]}"
+          sha256sum "${files[0]}"
       - name: Replay local schema with established CI-only baseline
         run: |
           set -euo pipefail
@@ -115,6 +130,13 @@ jobs:
         env:
           IDENTITY_B5A_DISPOSABLE_LOCAL: "1"
         run: python3 supabase/tools/company_identity_b5a_lock_acceptance.py
+      - name: Claim-bound protected reader regression with mocked sources
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/b5b-reader"
+          "$RUNNER_TEMP/b5b-reader/bin/pip" install --disable-pip-version-check -e services/worker
+          cd services/worker
+          "$RUNNER_TEMP/b5b-reader/bin/python" -m unittest discover -s tests -p test_company_identity_b5b_refresh.py -v
       - name: Destroy disposable stack
         if: always()
         run: |

@@ -630,6 +630,104 @@ BEGIN
 END;
 $b5_immutable$;
 \echo COMPANY_IDENTITY_B5A_TRANSACTION_RESTORE_PASS
+
+-- B5B exact owner readback after compensation and a directly registered
+-- synthetic company, without any discovery/publication receipt.
+SET LOCAL ROLE authenticated;
+SELECT public.company_identity_b5b_list(:'b4_org',:'b4_company') AS b5b_restored_list \gset
+RESET ROLE;
+SELECT pg_temp.auto3_assert(EXISTS(SELECT 1 FROM jsonb_array_elements(:'b5b_restored_list'::jsonb->'corrections') x
+ WHERE x->>'correction_id'=:'b4_correction' AND x->>'application_state'='restored'
+ AND x->'applied'='false'::jsonb AND jsonb_array_length(x->'application_history')=2),
+ 'B5B owner sees compensating history, not a fabricated current application');
+SELECT gen_random_uuid() AS b5b_org,gen_random_uuid() AS b5b_company,gen_random_uuid() AS b5b_claim,
+ gen_random_uuid() AS b5b_link,gen_random_uuid() AS b5b_app,gen_random_uuid() AS b5b_session,
+ gen_random_uuid() AS b5b_submit,gen_random_uuid() AS b5b_request \gset
+INSERT INTO public.organizations(id,name,slug,created_by,country_code,industry)
+ VALUES(:'b5b_org','B5B direct synthetic','b5b-direct-synthetic','00000000-0000-0000-0000-000000018001','IT','steel');
+INSERT INTO public.organization_memberships(organization_id,user_id,role,status,is_default)
+ VALUES(:'b5b_org','00000000-0000-0000-0000-000000018001','admin','active',true);
+INSERT INTO public.network_companies(id,legal_name,country_code,vat_id,publication_status,claimed_status,verification_status)
+ VALUES(:'b5b_company','B5B Synthetic Steel S.r.l.','IT','98765432103','pending_review','claimed','unverified');
+INSERT INTO public.network_company_claims(id,network_company_id,organization_id,requested_by,status,
+ reviewed_by,reviewed_at,proof_method,proof_status,proof_verified_by,proof_verified_at)
+ VALUES(:'b5b_claim',:'b5b_company',:'b5b_org','00000000-0000-0000-0000-000000018001','approved',
+ :'owner_id',now(),'registration_bridge','verified',:'owner_id',now());
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000018001',true);
+INSERT INTO public.company_registration_applications(id,legal_name,country_code,primary_company_type,contact_name)
+ VALUES(:'b5b_app','B5B Synthetic Steel S.r.l.','IT','producer','Synthetic Contact');
+UPDATE public.company_registration_applications SET application_status='pending_review',submitted_at=now(),email_verified_at=now() WHERE id=:'b5b_app';
+UPDATE public.company_registration_applications SET application_status='approved',reviewed_at=now(),reviewed_by=:'owner_id' WHERE id=:'b5b_app';
+UPDATE public.company_registration_applications SET application_status='activated',activated_organization_id=:'b5b_org',
+ matched_network_company_id=:'b5b_company' WHERE id=:'b5b_app';
+INSERT INTO public.organization_network_company_links(id,organization_id,network_company_id,application_id,linked_by,link_status)
+ VALUES(:'b5b_link',:'b5b_org',:'b5b_company',:'b5b_app',:'owner_id','active');
+INSERT INTO auth.sessions(id,user_id,created_at,updated_at,not_after)
+ VALUES(:'b5b_session','00000000-0000-0000-0000-000000018001',now(),now(),clock_timestamp()+interval '1 hour');
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub','00000000-0000-0000-0000-000000018001','role','authenticated','session_id',:'b5b_session')::text,true);
+SET LOCAL ROLE authenticated;
+SELECT public.company_identity_b23_submit(:'b5b_org',:'b5b_company',:'b5b_submit','legal_name','B5B Synthetic Steel S.r.l.',
+ 'B5B Revised Steel S.r.l.','owner_declaration',NULL,NULL) AS b5b_submitted \gset
+SELECT (:'b5b_submitted'::jsonb->>'correction_id') AS b5b_correction \gset
+SELECT public.company_identity_b5b_request(:'b5b_org',:'b5b_company',:'b5b_correction',:'b5b_request') AS b5b_missing \gset
+RESET ROLE;
+SELECT pg_temp.auto3_assert(:'b5b_missing'::jsonb->>'status'='held' AND :'b5b_missing'::jsonb->>'reason'='missing_https_site',
+ 'B5B missing official HTTPS site holds request');
+UPDATE public.network_companies SET website_url='https://b5b-direct.example.test/' WHERE id=:'b5b_company';
+SET LOCAL ROLE authenticated;
+SELECT public.company_identity_b5b_request(:'b5b_org',:'b5b_company',:'b5b_correction',:'b5b_request') AS b5b_requested \gset
+SELECT public.company_identity_b5b_request(:'b5b_org',:'b5b_company',:'b5b_correction',gen_random_uuid()) AS b5b_duplicate \gset
+SELECT public.company_identity_b5b_list(:'b5b_org',:'b5b_company') AS b5b_pending_list \gset
+RESET ROLE;
+SELECT pg_temp.auto3_assert(:'b5b_requested'::jsonb->>'status'='requested'
+ AND :'b5b_duplicate'::jsonb->>'request_id'=:'b5b_request'
+ AND :'b5b_duplicate'::jsonb->>'status'='historical_receipt'
+ AND :'b5b_pending_list'::jsonb->'corrections'->0->'refresh'->>'status'='requested'
+ AND NOT EXISTS(SELECT 1 FROM private.net_it_auto3_publications WHERE company_id=:'b5b_company'),
+ 'B5B registration bridge request, deduplicated, no discovery receipt');
+SELECT pg_temp.auto3_assert(NOT has_function_privilege('authenticated','private.company_identity_b5b_dispatch(uuid,text,text)','EXECUTE')
+ AND NOT has_function_privilege('service_role','private.company_identity_b5b_record(uuid,text,jsonb)','EXECUTE')
+ AND NOT has_table_privilege('authenticated','private.company_identity_b5b_refresh_results','SELECT')
+ AND NOT has_function_privilege('anon','public.company_identity_b5b_request(uuid,uuid,uuid,uuid)','EXECUTE'),
+ 'B5B dispatch maintenance-only');
+SELECT set_config('request.jwt.claim.sub',:'owner_id',true);
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub',:'owner_id','role','authenticated','session_id',:'b5_session')::text,true);
+SELECT private.company_identity_b5b_plan(:'b5b_request') AS b5b_plan \gset
+SELECT (:'b5b_plan'::jsonb->>'snapshot_hash') AS b5b_hash \gset
+SELECT pg_temp.auto3_assert(:'b5b_plan'::jsonb->>'status'='ready'
+ AND private.company_identity_b5b_dispatch(:'b5b_request',repeat('0',64),'Synthetic exact approval for test only') IS NULL,
+ 'B5B exact approved snapshot required');
+SELECT private.company_identity_b5b_dispatch(:'b5b_request',:'b5b_hash','Synthetic exact approval for test only') AS b5b_packet \gset
+SELECT pg_temp.auto3_assert(:'b5b_packet'::jsonb->>'scope'='claim_bound_legal_name'
+ AND private.company_identity_b5b_dispatch(:'b5b_request',:'b5b_hash','Synthetic exact approval for test only') IS NULL,
+ 'B5B one dispatch; no retry');
+SAVEPOINT b5b_stale_result;
+UPDATE public.network_companies SET description='Changed synthetic direct profile' WHERE id=:'b5b_company';
+SELECT private.company_identity_b5b_record(:'b5b_request',:'b5b_hash','{"reason":"reader_unavailable"}'::jsonb) AS b5b_stale \gset
+SELECT pg_temp.auto3_assert(:'b5b_stale'::jsonb->>'outcome'='stale','B5B stale observation cannot corroborate');
+ROLLBACK TO SAVEPOINT b5b_stale_result;
+SELECT md5(to_jsonb(n)::text) AS b5b_before FROM public.network_companies n WHERE id=:'b5b_company' \gset
+SELECT private.company_identity_b5b_record(:'b5b_request',:'b5b_hash',jsonb_build_object(
+ 'reason','exact_name_and_vat','vat','98765432103','registered_name','B5B Revised Steel S.r.l.',
+ 'first_party_exact_name',true,'vies_status','valid','source_url','https://b5b-direct.example.test/legal','page_hash',repeat('a',64))) AS b5b_recorded \gset
+SELECT pg_temp.auto3_assert(:'b5b_recorded'::jsonb->>'outcome'='corroborated'
+ AND :'b5b_recorded'::jsonb->>'applied'='false'
+ AND (SELECT md5(to_jsonb(n)::text) FROM public.network_companies n WHERE id=:'b5b_company')=:'b5b_before'
+ AND NOT EXISTS(SELECT 1 FROM private.net_it_auto3_publications WHERE company_id=:'b5b_company')
+ AND NOT EXISTS(SELECT 1 FROM private.company_identity_b5a_transitions WHERE correction_id=:'b5b_correction'),
+ 'B5B typed synthetic observation without canonical write or fabricated receipt');
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000018001',true);
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub','00000000-0000-0000-0000-000000018001','role','authenticated','session_id',:'b5b_session')::text,true);
+SET LOCAL ROLE authenticated;
+SELECT public.company_identity_b5b_list(:'b5b_org',:'b5b_company') AS b5b_owner_list \gset
+RESET ROLE;
+SELECT pg_temp.auto3_assert(:'b5b_owner_list'::jsonb->'corrections'->0->'refresh'->>'status'='corroborated'
+ AND :'b5b_owner_list'::jsonb->'corrections'->0->>'application_state'='not_applied'
+ AND :'b5b_owner_list'::jsonb::text NOT LIKE '%approval_note%'
+ AND :'b5b_owner_list'::jsonb::text NOT LIKE '%registered_name%',
+ 'B5B owner sees typed source outcome without operator note or raw VIES data');
+\echo COMPANY_IDENTITY_B5B_DIRECT_CLAIM_PASS
+
 ROLLBACK TO SAVEPOINT b5_scenario;
 
 -- Unsupported registration-number evidence must not be inferred from company VAT.
