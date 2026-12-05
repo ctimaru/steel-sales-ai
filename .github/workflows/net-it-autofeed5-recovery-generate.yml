@@ -1,0 +1,79 @@
+name: AUTOFEED5.C3 - Generate staging-only recovery migration
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/net-it-autofeed5-recovery-generate.yml'
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 84cfbaa40bf59cc5a6888494ccbbd5477846c584
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Generate exact staging-only migration with pinned CLI
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 84cfbaa40bf59cc5a6888494ccbbd5477846c584
+          source="$GITHUB_WORKSPACE/scripts/maintenance/net_it_autofeed5_staging_baseline.sql"
+          test "$(git hash-object "$source")" = 833ca44be9766d31520e6250e726858364b90d17
+          supabase --version
+          supabase migration new --help >/dev/null
+          workspace="$(mktemp -d "$RUNNER_TEMP/autofeed5-cli.XXXXXX")"
+          cd "$workspace"
+          supabase init
+          supabase migration new net_it_autofeed5_staging_baseline
+          shopt -s nullglob
+          files=(supabase/migrations/*_net_it_autofeed5_staging_baseline.sql)
+          test "${#files[@]}" -eq 1
+          cp "$source" "${files[0]}"
+          cmp "$source" "${files[0]}"
+          mkdir -p "$RUNNER_TEMP/autofeed5-recovery"
+          cp "${files[0]}" "$RUNNER_TEMP/autofeed5-recovery/"
+          export MIGRATION_NAME="$(basename "${files[0]}")"
+          export MIGRATION_SHA256="$(sha256sum "${files[0]}" | cut -d' ' -f1)"
+          export MIGRATION_BLOB="$(git hash-object "${files[0]}")"
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          name=os.environ["MIGRATION_NAME"]
+          assert re.fullmatch(r"[0-9]{14}_net_it_autofeed5_staging_baseline[.]sql",name)
+          manifest={"schema":1,"target":"staging","source_sha":"84cfbaa40bf59cc5a6888494ccbbd5477846c584",
+                    "blob":os.environ["MIGRATION_BLOB"],"sha256":os.environ["MIGRATION_SHA256"],
+                    "name":name,"cli":"2.118.0","run_id":int(os.environ["GITHUB_RUN_ID"])}
+          assert manifest["blob"]=="833ca44be9766d31520e6250e726858364b90d17"
+          Path(os.environ["RUNNER_TEMP"],"autofeed5-recovery","manifest.json").write_text(json.dumps(manifest,sort_keys=True)+"\n")
+          print("AUTOFEED5_RECOVERY_GENERATED "+json.dumps(manifest,sort_keys=True))
+          PY
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 43858b12afc681cffc4005357d989b633ec74015
+          path: mass12
+          persist-credentials: false
+      - name: Verify immutable exhausted MASS12 audit for future rotation
+        run: |
+          set -euo pipefail
+          test "$(git -C mass12 rev-parse HEAD)" = 43858b12afc681cffc4005357d989b633ec74015
+          path=mass12/services/worker/audits/net_it_mass12_national_20261130_gers.csv
+          test "$(git hash-object "$path")" = 5358562206454be68cd3e64b3175134dbdfa51f7
+          python3 - "$path" <<'PY'
+          import csv, hashlib, json, sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          with p.open(newline="") as f: rows=list(csv.DictReader(f))
+          assert len(rows)==18896 and rows[-1]["domain"]=="zvmeccanica.com"
+          assert all(r["release"]=="2026-11-18.0" for r in rows)
+          print("AUTOFEED5_MASS12_VERIFIED "+json.dumps({"rows":len(rows),"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"last_domain":rows[-1]["domain"],"release":"2026-11-18.0"}))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: autofeed5-recovery-migration
+          path: ${{ runner.temp }}/autofeed5-recovery/
+          if-no-files-found: error
+          retention-days: 7
