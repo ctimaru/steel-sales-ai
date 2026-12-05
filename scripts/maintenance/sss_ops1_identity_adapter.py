@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Identity staging-only PLAN/APPLY, with protected exact-head review and
-receipt validation performed by OPS1. No production scope or AI activation.
+"""Identity staging-only PLAN/APPLY with independent review by default.
+Single-founder acceptance is a separately recorded, exact-scope governance
+path for the two registered releases, not an independent review.
+No production scope or AI activation.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import re
+from datetime import datetime, timezone
 
 IDENTITY_SHA = "ec7c6a4123c4bb43d217748a565fba50a9c84d58"
 RECOVERY_SHA = "3c11a1973528e8a44fa9c516ef1b246f5ef2c6b0"
@@ -257,14 +260,78 @@ def authorize(batch, target, mode):
             "Identity candidate is staging only")
 
 
-def candidate(cmd, main_sha, pr, api, pinned_file):
-    """Called only by protected OPS1 after live owner event validation."""
-    batch = cmd["batch"]
-    authorize(batch, cmd["target"], cmd["mode"])
-    number, branch, sha = RELEASES[batch]
-    require(cmd["sha"] == sha and pr["number"] == number and pr["state"] == "open"
-            and not pr["draft"] and not pr["merged"], "Identity release not accepted")
-    # Require actual independent approval for the exact release head.
+OWNER_LOGIN = "ctimaru"
+OWNER_ID = 22219219
+OWNER_ACCEPTANCE_TOKEN = "SINGLE_FOUNDER_NO_INDEPENDENT_REVIEW"
+OWNER_ACCEPTANCE_TTL = 86400
+
+
+def acceptance_reference(cmd):
+    """Receipt-visible provenance, never a claim of independent review."""
+    cid = cmd.get("owner_acceptance_id")
+    if cid is None:
+        return {"method": "independent_review"}
+    require(cmd.get("batch") in RELEASES and cmd.get("target") == "staging"
+            and type(cid) is int and 0 < cid < 10**16,
+            "Invalid single-founder acceptance reference")
+    return {"method": "single_founder", "comment_id": cid}
+
+
+def verify_owner_acceptance(cmd, main_sha, pr, api, now=None):
+    ref = acceptance_reference(cmd)
+    require(ref["method"] == "single_founder", "Single-founder acceptance missing")
+    number, _, sha = RELEASES[cmd["batch"]]
+    require(re.fullmatch(r"[a-f0-9]{40}", main_sha) is not None
+            and cmd["sha"] == sha and pr["number"] == number
+            and pr.get("user", {}).get("login") == OWNER_LOGIN
+            and pr.get("user", {}).get("id") == OWNER_ID,
+            "Single-founder scope or ownership changed")
+    cid = ref["comment_id"]
+    # The caller already authenticated and re-read the separate live owner
+    # issue_comment event; do not allow that command to stand in for acceptance.
+    command_id = cmd.get("_owner_command_id")
+    require(type(command_id) is int and command_id > 0 and command_id != cid
+            and isinstance(cmd.get("_owner_command_created"), str),
+            "Separate authenticated owner command required")
+    c = api(f"repos/{REPO}/issues/comments/{cid}")
+    expected = f"SSS_OPS1_ACCEPT staging {cmd['batch']} {sha} {main_sha} {OWNER_ACCEPTANCE_TOKEN}"
+    require(c.get("id") == cid
+            and c.get("issue_url") == f"https://api.github.com/repos/{REPO}/issues/{number}"
+            and c.get("body") == expected and c.get("author_association") == "OWNER"
+            and c.get("user", {}).get("login") == OWNER_LOGIN
+            and c.get("user", {}).get("id") == OWNER_ID
+            and c.get("created_at") == c.get("updated_at")
+            and isinstance(c.get("created_at"), str),
+            "Single-founder acceptance missing, edited, or wrong scope")
+    try:
+        created = datetime.fromisoformat(c["created_at"].replace("Z","+00:00"))
+        command_at = datetime.fromisoformat(cmd["_owner_command_created"].replace("Z","+00:00"))
+        current = now or datetime.now(timezone.utc)
+        valid = (0 < (command_at-created).total_seconds() <= OWNER_ACCEPTANCE_TTL
+                 and 0 <= (current-created).total_seconds() <= OWNER_ACCEPTANCE_TTL
+                 and command_at <= current)
+    except (ValueError,TypeError):
+        valid = False
+    require(valid, "Single-founder acceptance expired or not prior to command")
+    # Explicitly reject unresolved inline review findings as well as the
+    # active CHANGES_REQUESTED reviews checked by the common gate.
+    query = """query($number:Int!) {
+      repository(owner:"ctimaru",name:"steel-sales-ai") {
+        pullRequest(number:$number) {
+          reviewThreads(first:100) { pageInfo { hasNextPage } nodes { isResolved } }
+        }
+      }
+    }"""
+    result = api("graphql","-f","query="+query,"-F","number="+str(number))
+    threads = result.get("data",{}).get("repository",{}).get("pullRequest",{}).get("reviewThreads",{})
+    require(threads.get("pageInfo",{}).get("hasNextPage") is False
+            and isinstance(threads.get("nodes"),list)
+            and all(x.get("isResolved") is True for x in threads["nodes"]),
+            "Unresolved or ambiguous Identity review threads")
+
+
+def verify_release_acceptance(cmd, main_sha, pr, api):
+    number, _, sha = RELEASES[cmd["batch"]]
     reviews = api(f"repos/{REPO}/pulls/{number}/reviews?per_page=100")
     require(isinstance(reviews, list) and len(reviews) < 100, "Ambiguous review history")
     latest = {}
@@ -273,9 +340,23 @@ def candidate(cmd, main_sha, pr, api, pinned_file):
         if login and login != pr.get("user",{}).get("login") and review.get("state") in (
                 "APPROVED","CHANGES_REQUESTED","DISMISSED"):
             latest[login] = review
-    require(any(x.get("state") == "APPROVED" and x.get("commit_id") == sha for x in latest.values())
-            and not any(x.get("state") == "CHANGES_REQUESTED" for x in latest.values()),
-            "Independent exact-head Identity review required")
+    require(not any(x.get("state") == "CHANGES_REQUESTED" for x in latest.values()),
+            "Outstanding Identity changes requested")
+    if acceptance_reference(cmd)["method"] == "single_founder":
+        verify_owner_acceptance(cmd, main_sha, pr, api)
+    else:
+        require(any(x.get("state") == "APPROVED" and x.get("commit_id") == sha for x in latest.values()),
+                "Independent exact-head Identity review required")
+
+
+def candidate(cmd, main_sha, pr, api, pinned_file):
+    """Called only by protected OPS1 after live owner event validation."""
+    batch = cmd["batch"]
+    authorize(batch, cmd["target"], cmd["mode"])
+    number, branch, sha = RELEASES[batch]
+    require(cmd["sha"] == sha and pr["number"] == number and pr["state"] == "open"
+            and not pr["draft"] and not pr["merged"], "Identity release not accepted")
+    verify_release_acceptance(cmd, main_sha, pr, api)
     # Resolve exact workflow ID to its named definition at the immutable accepted SHA.
     paths = {}
     for wid, _ in GATES[batch]:
