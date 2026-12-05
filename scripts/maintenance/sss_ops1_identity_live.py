@@ -6,6 +6,7 @@ verification, or AI. Durable synthetic audit rows are retired, never erased.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -197,8 +198,10 @@ def auth_request(key,path,method="GET",payload=None,expected=(200,)):
     need(re.fullmatch(r"/auth/v1/(?:settings|admin/users(?:\?page=1&per_page=1|/[a-f0-9-]{36})?)",path) is not None,
          "Unexpected Auth admin path")
     data=None if payload is None else json.dumps(payload).encode()
-    request=Request(ORIGIN+path,data=data,method=method,headers={"apikey":key,
-              "Authorization":"Bearer "+key,"Content-Type":"application/json"})
+    headers={"apikey":key,"Content-Type":"application/json"}
+    if key.startswith("eyJ"):
+        headers["Authorization"]="Bearer "+key
+    request=Request(ORIGIN+path,data=data,method=method,headers=headers)
     try:
         with build_opener(NoRedirect()).open(request,timeout=20) as res:
             status=res.status; value=json.loads(res.read(2*1024*1024) or b"{}")
@@ -220,6 +223,16 @@ def public_key():
 def admin_key():
     key=os.environ.get("STAGING_READY2B_AUTH_SECRET_KEY","")
     need(key.startswith("sb_secret_") or key.startswith("eyJ"),"Dedicated staging Auth admin key missing")
+    if key.startswith("eyJ"):
+        # Check scope before sending a legacy credential to any endpoint.
+        # This is not JWT authentication; the staging Auth server validates it.
+        try:
+            payload=key.split(".")[1]
+            claims=json.loads(base64.urlsafe_b64decode(payload+"="*(-len(payload)%4)))
+        except Exception:
+            raise RuntimeError("Invalid legacy staging Auth key") from None
+        need(claims.get("ref")==REF and claims.get("role")=="service_role",
+             "Legacy Auth key is not staging service role")
     auth_request(key,"/auth/v1/admin/users?page=1&per_page=1")
     return key
 
@@ -234,6 +247,11 @@ def db_preflight(env,f):
     need(state["identity"]=="installed" and state["recovery"]=="present",
          "Staging Identity is not installed")
     clean_start(env,f)
+    names=[f["legal_name"]]+[f"DEMO Identity B6C3 {f['run_id']} R{w} S.r.l." for w in (1440,390,320)]
+    quality=ops.read_json(env,"SELECT jsonb_build_object('names',"
+        +" AND ".join("private.net_it_legal_name_quality_ok("+sql_text(n)+")" for n in names)
+        +",'vat',private.net_vat1_it_vat_ok('"+VAT+"'));")
+    need(quality=={"names":True,"vat":True},"Synthetic name or VAT checksum guard failed")
     public_key(); admin_key()
     return history,state
 
