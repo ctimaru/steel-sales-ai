@@ -83,7 +83,7 @@ async function run(){
         await panel.waitFor({state:"visible",timeout:30000});
         // Only the private managed draft is used; never publish the QA company.
         await panel.getByText("Proponi una correzione",{exact:true}).click();
-        const proposed="DEMO Identity B6C3 "+f.run_id+" "+width+" S.r.l.";
+        const proposed="DEMO Identity B6C3 "+f.run_id+" R"+width+" S.r.l.";
         await panel.locator('input[name="proposed"]').fill(proposed);
         await panel.getByRole("button",{name:"Registra proposta",exact:true}).click();
         const item=panel.locator("article").filter({hasText:proposed});
