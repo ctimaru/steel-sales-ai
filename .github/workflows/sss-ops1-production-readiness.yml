@@ -55,9 +55,9 @@ jobs:
           INSERT INTO supabase_migrations.schema_migrations VALUES('20261130160000','net_it_autofeed_metal_supplier');
           CREATE SCHEMA private;
           CREATE FUNCTION private.net_it_seed1_stage_impl(uuid,jsonb) RETURNS jsonb
-          LANGUAGE sql AS $ SELECT '{}'::jsonb $;
+          LANGUAGE sql AS $fixture$ SELECT '{}'::jsonb $fixture$;
           CREATE FUNCTION public.net_it_autofeed_stage(uuid,jsonb) RETURNS jsonb
-          LANGUAGE sql AS $ SELECT '{}'::jsonb $;
+          LANGUAGE sql AS $fixture$ SELECT '{}'::jsonb $fixture$;
           REVOKE ALL ON FUNCTION public.net_it_autofeed_stage(uuid,jsonb) FROM PUBLIC;
           GRANT EXECUTE ON FUNCTION public.net_it_autofeed_stage(uuid,jsonb) TO service_role;
           SQL
