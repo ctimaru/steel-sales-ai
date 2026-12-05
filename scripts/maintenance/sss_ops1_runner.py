@@ -26,12 +26,14 @@ from net_de_staging_runner import (
 from net_geo4_staging_runner import pinned_file
 import net_eu_engine1_c1_stage as eu_c1
 import net_eu_engine1_integrated_stage as eu_release
+import sss_ops1_identity_adapter as identity
 
 REPO = "ctimaru/steel-sales-ai"
 OWNER, OWNER_ID = "ctimaru", 22219219
 HERE = Path(__file__).resolve().parent
 REGISTRY = json.loads((HERE / "sss_ops1_batches.json").read_text())
 REGISTRY["batches"][eu_release.BATCH] = {**eu_release.REGISTRY, "targets":["staging"]}
+REGISTRY["batches"].update(identity.REGISTRY)
 TARGETS = {"staging": "lwrrrphakpbjhbzljqhn", "production": "ecrafjdummcdfycznitx"}
 WORKFLOW = ".github/workflows/sss-ops1-maintenance.yml"
 ARTIFACT = "sss-ops1-receipt"
@@ -43,6 +45,8 @@ NETWORK_C1 = "network-c1-1690"
 
 
 def versions_for(batch):
+    if batch in identity.REGISTRY:
+        return identity.versions_for(batch)
     if batch == eu_release.BATCH:
         return eu_release.VERSIONS
     require(batch in ("commercial-1676", NETWORK_C1), "No catalog adapter for this batch")
@@ -66,6 +70,8 @@ def parse_command(body):
     # The registry is executable approval scope, not a mutable PR comment.
     require(REGISTRY["batches"][batch]["accepted_sha"] == sha, "Release SHA not registered")
     apply = action == "SSS_OPS1_APPLY"
+    if batch in identity.REGISTRY:
+        identity.authorize(batch,target,"apply" if apply else "plan")
     require(len(p) == 4 + (2 if apply else 0) + (1 if target == "production" else 0),
             "Invalid approval arguments")
     cmd = dict(mode="apply" if apply else "plan", target=target, batch=batch, sha=sha,
@@ -138,6 +144,8 @@ def candidate(cmd):
             and p["base"]["repo"]["full_name"] == REPO
             and p["head"]["sha"] == cmd["sha"] and p["head"]["ref"] == batch["branch"]
             and p["head"]["repo"]["full_name"] == REPO, "Accepted release changed")
+    if cmd["batch"] in identity.REGISTRY:
+        return identity.candidate(cmd,main_sha,p,api,pinned_file)
     if cmd["batch"] == eu_release.BATCH:
         return eu_release.candidate(cmd,main_sha,p,api)
     if cmd["batch"] == NETWORK_C1:
@@ -310,6 +318,8 @@ def c1_pending(history):
 
 
 def batch_state(env, history, cmd):
+    if cmd["batch"] in identity.REGISTRY:
+        return identity.state(env,history,cmd,read_json)
     if cmd["batch"] == eu_release.BATCH:
         require(cmd["target"]=="staging","Integrated staging only")
         return eu_release.state(env,history)
@@ -425,6 +435,8 @@ def execute():
         ca=configured_ca(root,os.environ.get("OPS1_DB_CA_PEM"))
         url,env=connection(cmd["target"],os.environ.get("OPS1_DB_URL"),ca)
         history=ledger(env);before=batch_state(env,history,cmd);pending=pending_files(files,history)
+        if cmd["batch"] in identity.REGISTRY:
+            identity.expected_pending(cmd["batch"],history,pending)
         if cmd["target"]=="staging" and cmd["batch"]=="commercial-1676":
             require(all(v in history for v in VERSIONS[:2]), "C3 staging prerequisite missing")
         work=root/"workspace";work.mkdir(mode=0o700)
@@ -434,11 +446,13 @@ def execute():
             require(current==cmd["manifest"], "PLAN changed: obtain fresh PLAN")
             require(command_live()==cmd and candidate(cmd)==files and
                     ledger(env)==history and batch_state(env,history,cmd)==before, "State changed before APPLY")
-            if cmd["batch"]==eu_release.BATCH:
+            if cmd["batch"] in identity.REGISTRY:
+                identity.rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
+            elif cmd["batch"]==eu_release.BATCH:
                 eu_release.rehearse(env,history,files,pending,before)
             else:
                 c1_rehearsal(env,history,files,cmd)
-            if cmd["batch"] in (NETWORK_C1,eu_release.BATCH):
+            if cmd["batch"] in (NETWORK_C1,eu_release.BATCH) or cmd["batch"] in identity.REGISTRY:
                 require(command_live()==cmd and candidate(cmd)==files and ledger(env)==history
                         and batch_state(env,history,cmd)==before, "C1 state changed after rehearsal")
             if pending:
@@ -453,7 +467,9 @@ def execute():
             final=ledger(env)
             require(final==expected,"Unexpected history after APPLY: stop and reconcile")
             after=batch_state(env,final,cmd)
-            if cmd["batch"]==eu_release.BATCH:
+            if cmd["batch"] in identity.REGISTRY:
+                identity.preserve(before,after,cmd["batch"])
+            elif cmd["batch"]==eu_release.BATCH:
                 eu_release.preserve(before,after)
             result="verified"
         else:

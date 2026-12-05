@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "target": "staging",
+  "source_sha": "3c11a1973528e8a44fa9c516ef1b246f5ef2c6b0",
+  "blob": "b7c0243dbef1621fd06e59dbff3818f5d0d42de5",
+  "sha256": "2a874de58d6250f0b463ee3c8a6c2a4de6f7da3e1d6ed0e578e15c92727db638",
+  "name": "20261205133136_company_identity_b6b1_staging_baseline.sql",
+  "cli": "2.118.0",
+  "run_id": 47525451956,
+  "path": "supabase/staging-only/migrations/20261205133136_company_identity_b6b1_staging_baseline.sql"
+}
