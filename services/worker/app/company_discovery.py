@@ -960,6 +960,65 @@ def _weighted_signal_score(text: str, signals: tuple[tuple[str, float], ...]) ->
     return score
 
 
+# Production must refer to the company's own declared activity, not a
+# catalogue, supplier description or explicit denial. This remains a
+# conservative text signal, not verified legal identity or product capacity.
+_PRODUCTION_CONTEXT_EXCLUSION = re.compile(
+    r"\b(?:non|not|never|senza|without|fornitor[ei]|suppliers?|"
+    r"third[- ]party|di terzi|nostri partner|our partners|"
+    r"nostri clienti|our customers|rivendiamo|resellers?|"
+    r"distribuiamo|distributors?|catalogo|catalogue|catalog)\b",
+    re.I,
+)
+_NON_STEEL_PRODUCTION = re.compile(
+    r"\b(?:plastica|plastic|pvc|polietilene|polyethylene|legno|wood)\b", re.I
+)
+_TUBE_MILL_SIGNALS = (
+    ("tubificio", 6.0),
+    ("produttore di tubi", 6.0),
+    ("produttori di tubi", 6.0),
+    ("produzione di tubi", 5.0),
+    ("produciamo tubi", 6.0),
+    ("fabbricazione di tubi", 5.0),
+    ("tube manufacturer", 6.0),
+    ("manufacturer of tubes", 6.0),
+    ("manufacturer of steel tubes", 7.0),
+    ("manufactures steel tubes", 7.0),
+    ("welded tube manufacturer", 7.0),
+    ("seamless tube manufacturer", 7.0),
+    ("welded pipe manufacturer", 7.0),
+    ("seamless pipe manufacturer", 7.0),
+    ("production of steel tubes", 6.0),
+    ("steel pipe manufacturer", 6.0),
+    ("manufactures steel pipes", 7.0),
+    ("manufacturer of steel pipes", 7.0),
+    ("production of steel pipes", 6.0),
+)
+_HOLLOW_MILL_SIGNAL = re.compile(
+    r"\b(?:produzione di|produttor[ei] di|produciamo|fabbricazione di)\s+"
+    r"(?:profilati cavi|tubi\s+(?:tondi\s*[,e]\s*)?(?:quadri|rettangolari))\b"
+    r"|\b(?:production of|manufacturer of|manufactures|we manufacture|we produce)\s+"
+    r"(?:steel\s+)?(?:hollow sections?|square tubes?|rectangular tubes?)\b"
+    r"|\b(?:hollow sections?|square tubes?|rectangular tubes?) manufacturer\b",
+    re.I,
+)
+_FITTINGS_PRODUCTION = re.compile(
+    r"\b(?:produce|produciamo|producono|fabbrica|fabbrichiamo)"
+    r"(?:\s+da\s+(?:oltre\s+|più\s+di\s+)?\d{1,3}\s+anni)?"
+    r"\s+(?:raccordi|raccorderia)\b", re.I
+)
+
+
+def _own_production_text(text: str) -> str:
+    # Preserve sentence/page boundaries instead of joining unrelated evidence.
+    clauses = (" ".join(part.lower().split()) for part in re.split(r"[.!?;\n]+", text))
+    return " | ".join(
+        clause for clause in clauses
+        if clause and not _PRODUCTION_CONTEXT_EXCLUSION.search(clause)
+        and not _NON_STEEL_PRODUCTION.search(clause)
+    )
+
+
 def classify_company(
     text: str,
 ) -> tuple[
@@ -1006,22 +1065,25 @@ def classify_company(
             "end_user": 0.0,
         }, ["classification_no_steel_evidence"]
 
-    producer_raw = _weighted_signal_score(lowered, (
-        ("tubificio", 6.0),
-        ("produttore di tubi", 6.0),
-        ("produttori di tubi", 6.0),
-        ("produzione di tubi", 5.0),
-        ("produciamo tubi", 6.0),
-        ("fabbricazione di tubi", 5.0),
-        ("tube manufacturer", 6.0),
-        ("manufacturer of tubes", 6.0),
-        ("manufacturer of steel tubes", 7.0),
-        ("manufactures steel tubes", 7.0),
-        ("welded tube manufacturer", 7.0),
-        ("seamless tube manufacturer", 7.0),
-        ("welded pipe manufacturer", 7.0),
-        ("seamless pipe manufacturer", 7.0),
-        ("production of steel tubes", 6.0),
+    own_production = _own_production_text(text)
+    tube_score = _weighted_signal_score(own_production, _TUBE_MILL_SIGNALS)
+    hollow_production_evidenced = bool(_HOLLOW_MILL_SIGNAL.search(own_production))
+    tube_production_evidenced = tube_score > 0 or hollow_production_evidenced
+    if hollow_production_evidenced:
+        tube_score = max(tube_score, 5.0)
+    fittings_score = _weighted_signal_score(own_production, (
+        ("produzione di raccordi", 5.0),
+        ("produttore di raccordi", 5.0),
+        ("produzione di flange", 5.0),
+        ("produttore di flange", 5.0),
+        ("fabbricazione di raccordi", 5.0),
+        ("fabbricazione di raccorderia", 5.0),
+        ("produzione di raccorderia", 5.0),
+        ("produciamo raccordi", 5.0),
+    ))
+    if _FITTINGS_PRODUCTION.search(own_production):
+        fittings_score = max(fittings_score, 5.0)
+    producer_raw = tube_score + fittings_score + _weighted_signal_score(lowered, (
         ("acciaieria", 6.0),
         ("acciaierie", 6.0),
         ("steel mill", 6.0),
@@ -1052,10 +1114,6 @@ def classify_company(
         ("fonderia acciaio", 5.0),
         ("getti in acciaio", 5.0),
         ("fusioni in acciaio", 5.0),
-        ("produzione di raccordi", 5.0),
-        ("produttore di raccordi", 5.0),
-        ("produzione di flange", 5.0),
-        ("produttore di flange", 5.0),
         ("produzione", 0.5),
         ("manufacturing", 0.5),
     ))
@@ -1192,6 +1250,17 @@ def classify_company(
         ("punzonatura", 3.0),
         ("spianatura", 3.0),
         ("cesoiatura", 3.0),
+        # Inflected first-party tube processing wording from FAST1.
+        ("taglio dei tubi", 6.0),
+        ("taglio del tubo", 6.0),
+        ("taglio di tubi", 6.0),
+        ("deformazione dei tubi", 6.0),
+        ("deformazione del tubo", 6.0),
+        ("deformazione di tubi", 6.0),
+        ("lavorazione dei tubi", 6.0),
+        ("lavorazioni dei tubi", 6.0),
+        ("lavorazione del tubo", 6.0),
+        ("lavorazione di tubi", 6.0),
         ("lavorazioni meccaniche", 1.5),
     ))
     end_user_raw = _weighted_signal_score(lowered, (
@@ -1244,7 +1313,7 @@ def classify_company(
         quality_flags.append("classification_insufficient_role_evidence")
 
     subtypes: list[str] = []
-    if "producer" in roles and has_tube:
+    if "producer" in roles and tube_production_evidenced:
         subtypes.append("tube_pipe_producer")
     if "trader_distributor" in roles:
         if _has_any(lowered, (
@@ -1280,12 +1349,14 @@ def classify_company(
                 "processor_service_provider": "processes",
                 "end_user": "uses",
             }[role]
-            if has_tube:
+            if ((role == "producer" and tube_production_evidenced)
+                    or (role != "producer" and has_tube)):
                 product_relations.append({
                     "key": "tubes_pipes",
                     "relationship_type": relation,
                 })
-            if _has_any(lowered, hollow_terms):
+            if ((role == "producer" and hollow_production_evidenced)
+                    or (role != "producer" and _has_any(lowered, hollow_terms))):
                 product_relations.append({
                     "key": "hollow_sections",
                     "relationship_type": relation,
