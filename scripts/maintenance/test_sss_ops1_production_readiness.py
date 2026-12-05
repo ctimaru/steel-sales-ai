@@ -48,5 +48,26 @@ class Readiness(unittest.TestCase):
         self.assertIn("20261205114850",m.CATALOG)
         self.assertNotRegex(m.CATALOG.upper(),r"\b(INSERT|UPDATE|DELETE|ALTER|DROP|GRANT|CREATE|TRUNCATE)\b")
 
+    def test_fixed_failure_classes_without_secret_details(self):
+        for stage, message, expected in [
+            ("CONNECTION", "Wrong Supabase target", "TARGET_MISMATCH"),
+            ("CONNECTION", "Encode URI password characters", "PASSWORD_ENCODING"),
+            ("CONNECTION", "Missing or invalid database password", "PASSWORD_PLACEHOLDER_OR_INVALID"),
+            ("CONNECTION", "Expected direct/session PostgreSQL URI on port 5432", "URI_FORMAT_OR_PORT"),
+            ("CATALOG", "Production read-only readiness failed [TLS_CERTIFICATE]", "TLS_CERTIFICATE"),
+            ("CATALOG", "Production read-only readiness failed [AUTHENTICATION]", "AUTHENTICATION"),
+            ("CATALOG", "postgresql://user:DO_NOT_LOG@host failed [SECRET]", "FAILED"),
+            ("CA", "DO_NOT_LOG", "FAILED"),
+        ]:
+            with self.subTest(stage=stage, expected=expected):
+                with self.assertRaises(m.ReadinessFailure) as got:
+                    with m.checked(stage):
+                        raise RuntimeError(message)
+                self.assertEqual(got.exception.stage, stage)
+                self.assertEqual(got.exception.category, expected)
+                self.assertNotIn("DO_NOT_LOG", str(got.exception))
+        failure=m.ReadinessFailure("SECRET_STAGE","SECRET_VALUE")
+        self.assertEqual((failure.stage,failure.category),("UNKNOWN","FAILED"))
+
 if __name__=="__main__":
     unittest.main()
