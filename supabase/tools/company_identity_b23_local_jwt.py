@@ -270,5 +270,82 @@ def main() -> None:
         "canonical_changes":0,"production_touched":False,"hosted_staging_tested":False},sort_keys=True))
 
 
+    # B6 extends the already signed B23 fixture AFTER its original checks.
+    # B remains a real local signed registration-bridge owner. A has a
+    # deleted session. All changes remain in the disposable loopback stack.
+    prior_checks=checks
+    sql(f"UPDATE public.network_companies SET vat_id='98765432103' WHERE id='{cb}';")
+    b6_baseline=snapshot()
+    def b5rpc(name,payload,token=tokens[1],key=anon):
+        return http_json(api+"/rest/v1/rpc/company_identity_b5b_"+name,apikey=key,bearer=token,
+                         method="POST",payload=payload)
+    def b5ok(name,payload):
+        status,data=b5rpc(name,payload)
+        expected="company-identity-b5b-owner-v1" if name=="list" else "company-identity-b5b-request-v1"
+        must(status==200 and isinstance(data,dict) and data.get("contract")==expected,
+             "B6 successful signed "+name)
+        return data
+    def b5denied(name,payload,token,key=anon):
+        status,data=b5rpc(name,payload,token,key)
+        must(status in (401,403,404) and
+             (not isinstance(data,dict) or not any(k in data for k in ("correction_id","corrections","current_identity","request_id"))),
+             "B6 no unauthorized private response "+name)
+    direct=ok("submit",proposal(other,"legal_name",bridge_name,"B6 Revised Bridge S.r.l."),tokens[1])
+    direct_id=direct["correction_id"]
+    request={**other,"p_correction":direct_id,"p_request":str(uuid.uuid4())}
+    for token,key in [(tokens[0],anon),(tokens[2],anon),(tokens[3],anon),
+                      (anon,anon),(service,service),("invalid-jwt",anon)]:
+        b5denied("list",other,token,key)
+        b5denied("request",request,token,key)
+    b5denied("request",{**request,"p_correction":cid},tokens[1])
+    b5denied("list",{**other,"p_org":str(org_a)},tokens[1])
+    b5denied("list",{**other,"p_company":str(ca)},tokens[1])
+    status,data=b5rpc("list",{**other,"p_before_id":cid})
+    must(status>=400 and isinstance(data,dict) and data.get("code")=="22023","B6 tenant-scoped cursor")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        refreshes=list(pool.map(lambda _:b5rpc("request",request),range(2)))
+    must(all(status==200 and isinstance(data,dict) for status,data in refreshes),"B6 concurrent real HTTP requests")
+    received=[data for _,data in refreshes]
+    must({row["status"] for row in received}=={"requested","historical_receipt"} and
+         all(row["request_id"]==request["p_request"] for row in received),"B6 exactly one queued request")
+    replay=b5ok("request",{**request,"p_request":str(uuid.uuid4())})
+    must(replay["status"]=="historical_receipt" and replay["request_id"]==request["p_request"],"B6 same snapshot dedup")
+    state=b5ok("list",other)
+    row=next(r for r in state["corrections"] if r["correction_id"]==direct_id)
+    must(row["application_state"]=="not_applied" and row["applied"] is False
+         and row["refresh"]["status"]=="requested" and row["refresh"]["historical"] is False
+         and row["assessment"] is None and row["application_history"]==[],
+         "B6 queued does not mean verified or applied")
+    must("approval_note" not in json.dumps(state) and "registered_name" not in json.dumps(state),
+         "B6 no raw registry or operator detail")
+    must(sql(f"SELECT count(*) FROM private.company_identity_b5b_refresh_dispatches d JOIN private.company_identity_b5b_refresh_requests r ON r.id=d.request_id WHERE r.correction_id='{direct_id}';")=="0",
+         "B6 owner request does not dispatch")
+    ok("decide",decision(other,direct_id,"owner_withdrawn"),tokens[1])
+    row=next(r for r in b5ok("list",other)["corrections"] if r["correction_id"]==direct_id)
+    must(row["status"]=="withdrawn" and row["refresh"]["historical"] is True and row["applied"] is False,
+         "B6 withdrawal makes refresh historical")
+    held=b5ok("request",{**request,"p_request":str(uuid.uuid4())})
+    must(held["status"]=="held" and held["reason"]=="stale_correction","B6 withdrawn proposal cannot request new observation")
+    must(snapshot()==b6_baseline,"B6 unchanged canonical company, claim, link and public ledger")
+    must(sql(f"SELECT count(*) FROM private.net_it_auto3_publications WHERE company_id='{cb}';")=="0",
+         "B6 direct registration no fabricated discovery receipt")
+    for off,on in [
+        (f"UPDATE public.organization_memberships SET status='suspended' WHERE organization_id='{org_b}' AND user_id='{b}';",
+         f"UPDATE public.organization_memberships SET status='active' WHERE organization_id='{org_b}' AND user_id='{b}';"),
+        (f"UPDATE public.organization_network_company_links SET link_status='revoked' WHERE id='{lb}';",
+         f"UPDATE public.organization_network_company_links SET link_status='active' WHERE id='{lb}';"),
+        (f"UPDATE public.network_company_claims SET status='revoked',revoked_at=now() WHERE id='{clb}';",
+         f"UPDATE public.network_company_claims SET status='approved',revoked_at=NULL WHERE id='{clb}';")]:
+        sql(off)
+        b5denied("list",other,tokens[1])
+        b5denied("request",request,tokens[1])
+        sql(on)
+    sql(f"DELETE FROM auth.sessions WHERE user_id='{b}';")
+    b5denied("list",other,tokens[1]); b5denied("request",request,tokens[1])
+    print(json.dumps({"contract":"company-identity-b6-real-local-jwt-v1","assertions_passed":checks-prior_checks,
+        "signed_jwt":"local_gotrue","registration_bridge":True,"concurrent_refresh_dedup":True,
+        "canonical_changes":0,"external_calls":0,"production_touched":False},sort_keys=True))
+
+
 if __name__=="__main__":
     main()
