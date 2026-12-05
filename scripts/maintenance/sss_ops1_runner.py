@@ -72,10 +72,18 @@ def parse_command(body):
     apply = action == "SSS_OPS1_APPLY"
     if batch in identity.REGISTRY:
         identity.authorize(batch,target,"apply" if apply else "plan")
-    require(len(p) == 4 + (2 if apply else 0) + (1 if target == "production" else 0),
-            "Invalid approval arguments")
+    base_length = 4 + (2 if apply else 0) + (1 if target == "production" else 0)
+    owner_acceptance_id = None
+    if batch in identity.REGISTRY and target == "staging" and len(p) == base_length+2:
+        require(p[-2] == "OWNER_ACCEPT" and re.fullmatch(RUNID,p[-1]),
+                "Invalid single-founder acceptance arguments")
+        owner_acceptance_id = int(p[-1])
+    else:
+        require(len(p) == base_length, "Invalid approval arguments")
     cmd = dict(mode="apply" if apply else "plan", target=target, batch=batch, sha=sha,
                plan_run=None, manifest=None, staging_run=None)
+    if owner_acceptance_id is not None:
+        cmd["owner_acceptance_id"] = owner_acceptance_id
     if apply:
         require(re.fullmatch(RUNID, p[4]) and re.fullmatch(DIGEST, p[5]), "Invalid PLAN receipt")
         cmd.update(plan_run=int(p[4]), manifest=p[5])
@@ -107,6 +115,9 @@ def owner_event(env=None, event=None, now=None):
     created = datetime.fromisoformat(c["created_at"].replace("Z", "+00:00"))
     require(0 <= ((now or datetime.now(timezone.utc)) - created).total_seconds() <= 7200,
             "Owner command expired")
+    if cmd.get("owner_acceptance_id") is not None:
+        require(cmd["owner_acceptance_id"] != c["id"], "Separate acceptance comment required")
+        cmd.update(_owner_command_id=c["id"], _owner_command_created=c["created_at"])
     return cmd, c
 
 def command_live():
@@ -395,6 +406,9 @@ def receipt_from(run_id, tooling, mode, target, cmd, directory):
             and p.get("mode")==mode and p.get("target")==target and p.get("batch")==cmd["batch"]
             and p.get("sha")==cmd["sha"] and re.fullmatch(DIGEST,p.get("manifest","")),
             "Receipt does not match command")
+    if cmd["batch"] in identity.REGISTRY:
+        require(p.get("acceptance") == identity.acceptance_reference(cmd),
+                "Identity receipt acceptance changed: obtain a fresh PLAN")
     when=datetime.fromisoformat(p["created_at"])
     require(0 <= (datetime.now(timezone.utc)-when).total_seconds() <= 86400, "Receipt expired")
     return p
@@ -407,10 +421,13 @@ def pending_files(files, history):
     return [name for name in files if name[:14] not in history]
 
 def manifest(cmd,tooling,ca,history,status,files,pending,stage_receipt):
-    return digest(dict(schema=1,target=cmd["target"],batch=cmd["batch"],sha=cmd["sha"],
+    data=dict(schema=1,target=cmd["target"],batch=cmd["batch"],sha=cmd["sha"],
         tooling=tooling,cli=CLI_VERSION,ca=hashlib.sha256(ca.read_bytes()).hexdigest(),
         history=history,catalog=status,files={n:hashlib.sha256(v).hexdigest() for n,v in files.items()},
-        pending=pending,staging_receipt=stage_receipt))
+        pending=pending,staging_receipt=stage_receipt)
+    if cmd["batch"] in identity.REGISTRY:
+        data["acceptance"] = identity.acceptance_reference(cmd)
+    return digest(data)
 
 def execute():
     cmd=command_live()
@@ -482,6 +499,8 @@ def execute():
             manifest=current,result=result,pending=[n[:14] for n in pending],
             versions=[v for v in versions if v in final],
             history_count=len(final),created_at=datetime.now(timezone.utc).isoformat())
+        if cmd["batch"] in identity.REGISTRY:
+            receipt["acceptance"] = identity.acceptance_reference(cmd)
         out=Path(os.environ["RUNNER_TEMP"])/"sss-ops1-receipt"
         out.mkdir(mode=0o700)
         (out/"receipt.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
