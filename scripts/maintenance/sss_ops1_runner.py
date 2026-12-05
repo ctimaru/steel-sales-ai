@@ -435,6 +435,8 @@ def execute():
         ca=configured_ca(root,os.environ.get("OPS1_DB_CA_PEM"))
         url,env=connection(cmd["target"],os.environ.get("OPS1_DB_URL"),ca)
         history=ledger(env);before=batch_state(env,history,cmd);pending=pending_files(files,history)
+        if cmd["batch"] in identity.REGISTRY:
+            identity.expected_pending(cmd["batch"],history,pending)
         if cmd["target"]=="staging" and cmd["batch"]=="commercial-1676":
             require(all(v in history for v in VERSIONS[:2]), "C3 staging prerequisite missing")
         work=root/"workspace";work.mkdir(mode=0o700)
@@ -444,11 +446,13 @@ def execute():
             require(current==cmd["manifest"], "PLAN changed: obtain fresh PLAN")
             require(command_live()==cmd and candidate(cmd)==files and
                     ledger(env)==history and batch_state(env,history,cmd)==before, "State changed before APPLY")
-            if cmd["batch"]==eu_release.BATCH:
+            if cmd["batch"] in identity.REGISTRY:
+                identity.rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
+            elif cmd["batch"]==eu_release.BATCH:
                 eu_release.rehearse(env,history,files,pending,before)
             else:
                 c1_rehearsal(env,history,files,cmd)
-            if cmd["batch"] in (NETWORK_C1,eu_release.BATCH):
+            if cmd["batch"] in (NETWORK_C1,eu_release.BATCH) or cmd["batch"] in identity.REGISTRY:
                 require(command_live()==cmd and candidate(cmd)==files and ledger(env)==history
                         and batch_state(env,history,cmd)==before, "C1 state changed after rehearsal")
             if pending:
@@ -463,7 +467,9 @@ def execute():
             final=ledger(env)
             require(final==expected,"Unexpected history after APPLY: stop and reconcile")
             after=batch_state(env,final,cmd)
-            if cmd["batch"]==eu_release.BATCH:
+            if cmd["batch"] in identity.REGISTRY:
+                identity.preserve(before,after,cmd["batch"])
+            elif cmd["batch"]==eu_release.BATCH:
                 eu_release.preserve(before,after)
             result="verified"
         else:
