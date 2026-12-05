@@ -1,0 +1,130 @@
+{
+  "original_run": 47514757152,
+  "original_artifact": 15930482797,
+  "original_head": "bb7f0427aa435aace34d1886b794d0a85df7a40b",
+  "original_csv_sha256": "ba13adad37d15d576eea14c8625d549c95ae53823cc2dfa8d80f070a32768cdb",
+  "rows": 21314,
+  "files": [
+    {
+      "path": "services/worker/audits/mass13_inventory/additional_primary_01.csv",
+      "rows": 1,
+      "sha256": "fce03f8645c6aa519a04566d5051ea72e884c08415426eb2ee3ae42601dd1706"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/focused_new_01.csv",
+      "rows": 1000,
+      "sha256": "bb65a24021c440f403132367f7e72fec4778c146a7a6dc709157589929cb53a4"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/focused_new_02.csv",
+      "rows": 1000,
+      "sha256": "c007b3968664f7d511b75dd85830d12aabd9cc228aa66d9e64aa334ea52d00ed"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/focused_new_03.csv",
+      "rows": 1000,
+      "sha256": "e5a9324f8004ce370e1bfdd56ed0f03b3b7f8d66cc20dfa0c4dac8af51cd71da"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/focused_new_04.csv",
+      "rows": 1000,
+      "sha256": "ab0aefe7dfee8c29b201c7e5dd4c6bf10941a6876ad5c5465d9e9cf323f637f8"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/focused_new_05.csv",
+      "rows": 1000,
+      "sha256": "7e8a35970b6de151fc794e7747b285c652ecad2855c9350a770d63df361b881f"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/focused_new_06.csv",
+      "rows": 65,
+      "sha256": "0c875bb17481a7550dbe79a29ab37886d229002e4f0feb5c3c44bdff302d5468"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_01.csv",
+      "rows": 1000,
+      "sha256": "56a5e6a75fdd469154d0358a8b62ffbe0eabcac9d3f81cf3dbdee8c90514fc11"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_02.csv",
+      "rows": 1000,
+      "sha256": "4e43356a76d3ac93b342f00d2371e52b2d1615179bb5103dcbd7025a5061172f"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_03.csv",
+      "rows": 1000,
+      "sha256": "c3a09f11ad737a00c33a45936f16fa0e8efd9d24a3cb033370f40126bc47d1f4"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_04.csv",
+      "rows": 1000,
+      "sha256": "6328b135fb5791d388917b79b0e224a826b9182ba78038c2925b66ace9ca35b5"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_05.csv",
+      "rows": 1000,
+      "sha256": "80b13758746d56de3fcbb6fb82baaa2af2bcdc5553ffd452a5aa0f68ecb23e06"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_06.csv",
+      "rows": 1000,
+      "sha256": "2ee3cf01896068f209454138d2c4a5d1ad22d781c5ef9dae34855a7bf303c95c"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_07.csv",
+      "rows": 1000,
+      "sha256": "7f589a801f0c784d02e4e8dda0f3e2b4cc104f06906b0d63cacba78e18425d49"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_08.csv",
+      "rows": 1000,
+      "sha256": "45b84a3a6503c9e67d81d5be39337910b2f62ed303c057e6c25c6f1cc8deaf9c"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_09.csv",
+      "rows": 1000,
+      "sha256": "eaa2f44f023aa2be5071e81d9473cb2676cf38f01017ad9a58de7b27b598e71a"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_10.csv",
+      "rows": 1000,
+      "sha256": "8a16c79ff2db737180e391a2c043a351811fc172aa24ad3013c21a7d865f77db"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_11.csv",
+      "rows": 1000,
+      "sha256": "757108d646ebd1bb0f574254ef52e7258d3cee2e815bad23ba4ebb24bf68a619"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_12.csv",
+      "rows": 1000,
+      "sha256": "a78968305198e1c33e0b924e3a9e5cf24cb0ae6ebeaa37932f2c6a47136ad981"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_13.csv",
+      "rows": 1000,
+      "sha256": "9b39f1c755d089966a43d4c670541400b7013940e9430d9a6439785bcb38a9d6"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_14.csv",
+      "rows": 1000,
+      "sha256": "a5649eafd5832856bdce23ba3d0f3c243a96148942c6a293917fc16a9788cd26"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_15.csv",
+      "rows": 1000,
+      "sha256": "e9f8f7e399abb0a4a8feae28739ec1cf3e78871f829b7aeeaa2774a6de15f0ad"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_16.csv",
+      "rows": 1000,
+      "sha256": "19fc613bc6ff1f6c2e6144259131e6b33e0009d1aa6725a1a1fd2b53562a6980"
+    },
+    {
+      "path": "services/worker/audits/mass13_inventory/broad_hold_17.csv",
+      "rows": 248,
+      "sha256": "f5f4d7b2cab395c1486208e520f84c6e42e31a09204e5f4caa261013a625983d"
+    }
+  ],
+  "production_writes": 0
+}
