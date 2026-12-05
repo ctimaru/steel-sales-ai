@@ -81,25 +81,29 @@ def owner_event(env=None, event=None, now=None):
     run_id = int(e["GITHUB_RUN_ID"]) if original is None else original
     return mode, layout(run_id), c
 
-def command_live():
+def command_live(*, cleanup=False):
     mode, fixture, c = owner_event()
-    live = ops.api(f"repos/{ops.REPO}/issues/comments/{c['id']}")
-    need(live.get("issue_url") == f"https://api.github.com/repos/{ops.REPO}/issues/1717"
-         and all(live.get(k)==c[k] for k in ("id","body","created_at","updated_at","author_association"))
-         and live.get("user",{}).get("id")==ops.OWNER_ID
-         and live.get("user",{}).get("login")==ops.OWNER,
-         "Live owner command changed or deleted")
+    # Automatic retirement must still be possible if main advances or the
+    # original owner removes a comment after fixture creation. It is confined
+    # to this actual run and the exact marked synthetic scope. Manual retirement
+    # always needs a new genuine owner command.
+    if not (cleanup and mode=="accept"):
+        live = ops.api(f"repos/{ops.REPO}/issues/comments/{c['id']}")
+        need(live.get("issue_url") == f"https://api.github.com/repos/{ops.REPO}/issues/1717"
+             and all(live.get(k)==c[k] for k in ("id","body","created_at","updated_at","author_association"))
+             and live.get("user",{}).get("id")==ops.OWNER_ID
+             and live.get("user",{}).get("login")==ops.OWNER,
+             "Live owner command changed or deleted")
     sha = os.environ.get("GITHUB_SHA","")
     need(re.fullmatch(ops.SHA, sha) and os.environ.get("GITHUB_WORKFLOW_SHA")==sha,
          "Unexpected trusted workflow revision")
-    actual,_=ops.run(["git","rev-parse","HEAD"],ops.BASE_ENV and
-                    {k:os.environ[k] for k in ops.BASE_ENV if k in os.environ},
+    actual,_=ops.run(["git","rev-parse","HEAD"],{k:os.environ[k] for k in ops.BASE_ENV if k in os.environ},
                     cwd=ops.ROOT,label="Live QA tooling revision")
     need(actual.strip()==sha,"Live QA tooling checkout drift")
-    if mode != "retire":
+    if mode != "retire" and not cleanup:
         need(ops.api(f"repos/{ops.REPO}/git/ref/heads/main")["object"]["sha"]==sha,
              "Protected main changed before live QA")
-    else:
+    elif mode=="retire":
         r=ops.api(f"repos/{ops.REPO}/actions/runs/{fixture['run_id']}")
         need(r.get("path","").split("@",1)[0]==WORKFLOW and r.get("event")=="issue_comment"
              and r.get("head_branch")=="main" and r.get("actor",{}).get("id")==ops.OWNER_ID
@@ -190,7 +194,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 def auth_request(key,path,method="GET",payload=None,expected=(200,)):
     need(isinstance(key,str) and len(key)>20,"Dedicated staging Auth key missing")
-    need(re.fullmatch(r"/auth/v1/admin/users(?:\?page=1&per_page=1|/[a-f0-9-]{36})?",path) is not None,
+    need(re.fullmatch(r"/auth/v1/(?:settings|admin/users(?:\?page=1&per_page=1|/[a-f0-9-]{36})?)",path) is not None,
          "Unexpected Auth admin path")
     data=None if payload is None else json.dumps(payload).encode()
     request=Request(ORIGIN+path,data=data,method=method,headers={"apikey":key,
@@ -209,6 +213,7 @@ def public_key():
     key=os.environ.get("STAGING_IDENTITY_PUBLISHABLE_KEY","")
     # Use the modern public key only; a secret or another key type fails closed.
     need(key.startswith("sb_publishable_") and len(key)>25,"Set staging publishable key variable")
+    auth_request(key,"/auth/v1/settings")
     auth_request(key,"/auth/v1/admin/users?page=1&per_page=1",expected=(401,403))
     return key
 
@@ -331,6 +336,7 @@ def verify_live(env,f,directory):
 def retire_sql(f,users):
     s=scope(f); mark=sql_text(f["marker"]); legal=sql_text(f["legal_name"])
     u=",".join(sql_uuid(x["id"]) for x in users.values()) or "NULL::uuid"
+    unexpected_user = f"user_id NOT IN ({u})" if users else "true"
     return f"""BEGIN;
       SET LOCAL search_path=public,pg_catalog;
       DO $qa$ BEGIN
@@ -342,7 +348,7 @@ def retire_sql(f,users):
           OR EXISTS(SELECT 1 FROM public.organization_network_company_links WHERE (id={s['link']} OR network_company_id={s['company']} OR organization_id IN ({s['org']},{s['other']})) AND
              (id<>{s['link']} OR network_company_id<>{s['company']} OR organization_id<>{s['org']} OR claim_id IS DISTINCT FROM {s['claim']}))
           OR EXISTS(SELECT 1 FROM public.organization_memberships WHERE (organization_id IN ({s['org']},{s['other']}) OR user_id IN ({u})) AND
-             (organization_id NOT IN ({s['org']},{s['other']}) OR user_id NOT IN ({u}) OR user_id IS NULL))
+             (organization_id NOT IN ({s['org']},{s['other']}) OR {unexpected_user} OR user_id IS NULL))
           OR EXISTS(SELECT 1 FROM auth.users WHERE id IN ({u}) AND raw_app_meta_data->>'qa_marker' IS DISTINCT FROM {mark})
         THEN RAISE EXCEPTION 'retirement provenance mismatch'; END IF;
       END $qa$;
@@ -385,7 +391,7 @@ def retire(env,f):
 def main():
     step=sys.argv[1] if len(sys.argv)==2 else ""
     need(step in ("gate","preflight","seed","verify","retire"),"Invalid QA step")
-    mode,f=command_live()
+    mode,f=command_live(cleanup=step=="retire")
     with tempfile.TemporaryDirectory(prefix="identity-b6c3-") as temp:
         root=Path(temp)
         if step=="gate":
@@ -399,6 +405,7 @@ def main():
         directory.mkdir(mode=0o700,exist_ok=True)
         env=connect(root)
         if step=="retire":
+            need(mode in ("accept","retire"),"Retirement scope mismatch")
             retire(env,f)
         elif step=="preflight":
             need(mode in ("accept","preflight"),"Preflight scope mismatch")
