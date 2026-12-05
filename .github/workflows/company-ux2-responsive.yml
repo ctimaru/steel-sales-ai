@@ -33,6 +33,7 @@ on:
       - "apps/web/lib/company-contact-publication.ts"
       - "apps/web/tests/company-ux2a-chrome.mjs"
       - "apps/web/tests/company-ux2c1-chrome.mjs"
+      - "apps/web/tests/company-identity-b6-chrome.mjs"
       - "apps/web/tests/company-ux2c2-chrome.mjs"
       - "apps/web/tests/company-ux2d1-chrome.mjs"
       - "apps/web/tests/company-ux2d2-chrome.mjs"
@@ -195,6 +196,13 @@ jobs:
         run: |
           set -euo pipefail
           node tests/company-ux2c1-chrome.mjs
+      - name: B6 owner correction journey and refresh history in Chrome 1440 / 390 / 320
+        working-directory: apps/web
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/company-identity-b6-chrome.mjs
       - name: Verify industrial proposals and decisions in Chrome 1440 / 390 / 320
         working-directory: apps/web
         timeout-minutes: 12

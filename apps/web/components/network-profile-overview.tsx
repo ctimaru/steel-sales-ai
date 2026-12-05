@@ -82,6 +82,7 @@ export function NetworkProfileOverview({
   phone,
   logoUrl,
   actions,
+  ownershipContent,
   requestHref,
   requestNetworkCompanyId,
   connectionsAvailable = false,
@@ -120,6 +121,8 @@ export function NetworkProfileOverview({
   phone?: string | null;
   logoUrl?: string | null;
   actions?: ReactNode;
+  /** Server-derived claim and correction entry; separate from commercial actions. */
+  ownershipContent?: ReactNode;
   /** Authorized entry to the single Distinta/RDO flow; does not send anything. */
   requestHref?: string | null;
   requestNetworkCompanyId?: string | null;
@@ -358,6 +361,7 @@ export function NetworkProfileOverview({
             </span>
           </div>
         </div>
+        {ownershipContent}
       </header>
 
       <NetworkProfileHub sections={sections} />

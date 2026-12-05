@@ -1,5 +1,8 @@
 import Link from "next/link";
 import { CompanyDescriptionAssistant } from "@/components/company-description-assistant";
+import { CompanyIdentityCorrections } from "@/components/company-identity-corrections";
+import { getIdentityCorrectionReview } from "@/lib/network-identity-corrections";
+import { identityCorrectionAction } from "./identity-actions";
 import { CompanyIndustrialAssistant } from "@/components/company-industrial-assistant";
 import { CompanyProfileVisibility } from "@/components/company-profile-visibility";
 import { CompanyRoleSummary } from "@/components/company-role-summary";
@@ -194,11 +197,11 @@ function ScopeProvenanceBadge({
 export default async function ManagedNetworkProfilePage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; message?: string }>;
+  searchParams: Promise<{ error?: string; message?: string; identityBefore?: string }>;
 }) {
   if (!isNetworkFrontendEnabled()) redirect("/dashboard");
 
-  const { error, message } = await searchParams;
+  const { error, message, identityBefore } = await searchParams;
   const context = await requireWorkspaceAdmin();
   const managed = await getManagedNetworkCompany();
 
@@ -223,12 +226,13 @@ export default async function ManagedNetworkProfilePage({
     );
   }
 
-  const [state, profileAccess, inventory, descriptionReview, industrialReview] = await Promise.all([
+  const [state, profileAccess, inventory, descriptionReview, industrialReview, identityReview] = await Promise.all([
     getManagedNetworkProfileState(managed.network_company_id),
     getCompanyProfileAccess(managed.organization_id),
     getManagedNetworkInventory(managed.organization_id, managed.network_company_id),
     getCompanyDescriptionReview(context.organizationId, managed.network_company_id),
     getCompanyIndustrialReview(context.organizationId, managed.network_company_id),
+    getIdentityCorrectionReview(context.organizationId, managed.network_company_id, identityBefore),
   ]);
 
   if (!state) redirect("/network?error=Profilo%20gestito%20non%20disponibile");
@@ -466,6 +470,8 @@ export default async function ManagedNetworkProfilePage({
             <p className="mt-1 text-sm font-semibold text-[#34445c]">{state.company.registration_id || "—"}</p>
           </div>
         </div>
+
+        <CompanyIdentityCorrections key={context.organizationId+":"+companyId} company={companyId} review={identityReview} action={identityCorrectionAction} />
 
         <form key={"overview:" + context.organizationId + ":" + companyId} action={updateManagedNetworkProfile} className="grid gap-5 lg:grid-cols-2" data-testid="company-overview-form">
           <input type="hidden" name="network_company_id" value={companyId} />

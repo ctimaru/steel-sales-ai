@@ -6,6 +6,7 @@ const read=(p)=>readFileSync(new URL(p,import.meta.url),"utf8");
 const free=read("../components/free-network-profile.tsx");
 const pro=read("../app/(italian)/(workspace)/network/[id]/page.tsx");
 const overview=read("../components/network-profile-overview.tsx");
+const journey=read("../components/network-company-identity-journey.tsx");
 
 test("NET-PROFILE-UX1.A: both profile modes use the same identity, products and contact layout",()=>{
   for(const profile of [free,pro]){
@@ -31,8 +32,11 @@ test("NET-PROFILE-UX1.A: actions are real, gated and precede optional detail pan
   assert.ok(pro.includes("Connetti"),"Pro connection label is present");
   assert.match(pro,/<NetworkSaveToggle/);
   assert.match(pro,/canWriteWorkspace\(membershipRole\)/);
-  assert.match(pro,/data-testid="network-unclaimed-company-claim"/);
-  assert.ok(pro.indexOf("<NetworkProfileOverview") < pro.indexOf('data-testid="network-unclaimed-company-claim"'));
+  assert.match(pro,/ownershipContent=\{<NetworkCompanyIdentityJourney/);
+  assert.match(free,/ownershipContent=\{<NetworkCompanyIdentityJourney/);
+  assert.match(journey,/data-testid=\{state === "request" \|\| state === "admin_required" \? "network-unclaimed-company-claim"/);
+  assert.ok(overview.indexOf("{ownershipContent}") < overview.indexOf("<NetworkProfileHub sections"));
+  assert.ok(pro.indexOf("ownershipContent=") < pro.indexOf('data-testid="network-profile-technical-details"'));
   assert.match(pro,/data-testid="network-profile-technical-details"/);
   assert.match(free,/status==="available"&&canConnect/);
   assert.ok(free.includes("Connetti →"),"Free connection label is present");

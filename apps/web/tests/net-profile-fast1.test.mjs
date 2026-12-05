@@ -29,8 +29,10 @@ test("NET-PROFILE-FAST1 Pro profile: one parallel batch, viewer from the workspa
 
 test("NET-PROFILE-FAST1 discovery profile: no second read, remaining reads in parallel",()=>{
   assert.match(free,/profile = preloadedProfile \? preloadedProfile :/);
-  assert.match(free,/const \[reviewedEvidence, officialProductPages, readiness, savedIds, inventory, companyVat, research\] = await Promise\.all\(\[/);
+  assert.match(free,/const \[reviewedEvidence, officialProductPages, readiness, savedIds, inventory, companyVat, research, claimState\] = await Promise\.all\(\[/);
   assert.match(free,/getNetworkProducerOfficialPages\(organizationId,companyId,accessMode\)/);
+  assert.match(free,/!provisional && claimAdmin \? getMyCompanyClaim\(companyId, organizationId\)\.catch\(\(\)=>undefined\)/);
+  assert.equal((free.match(/await Promise\.all\(/g)||[]).length,1);
 });
 
 test("NET-PROFILE-FAST1 instant profile-shaped skeleton; sub-pages keep a generic loader",()=>{

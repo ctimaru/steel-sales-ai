@@ -1,0 +1,144 @@
+name: "COMPANY-IDENTITY B4 — Evidence verification acceptance"
+on:
+  pull_request:
+    paths:
+      - 'docs/company-identity-b4-evidence-review.sql'
+      - 'docs/company-identity-b5b-claim-refresh-review.sql'
+      - 'supabase/migrations/*_company_identity_b5b_claim_refresh.sql'
+      - 'services/worker/app/company_identity_b5b_refresh.py'
+      - 'services/worker/tests/test_company_identity_b5b_refresh.py'
+      - 'docs/company-identity-b5a-governed-update-review.sql'
+      - 'supabase/migrations/*_company_identity_b5a_governed_update.sql'
+      - 'supabase/tools/company_identity_b5a_lock_acceptance.py'
+      - 'docs/company-identity-b4b-shared-budget-review.sql'
+      - 'supabase/migrations/*_company_identity_b4b_shared_budget.sql'
+      - 'services/worker/app/company_identity_b4b_controlled.py'
+      - 'services/worker/tests/test_company_identity_b4b_controlled.py'
+      - 'supabase/migrations/*_company_identity_b4_evidence.sql'
+      - 'supabase/tests/company_identity_b4_evidence_local.sql'
+      - 'services/worker/app/company_identity_b4_adviser.py'
+      - 'services/worker/tests/test_company_identity_b4_adviser.py'
+      - '.github/workflows/company-identity-b4-evidence.yml'
+permissions:
+  contents: read
+jobs:
+  local-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bounded adviser unit tests (no provider or credentials)
+        working-directory: services/worker
+        run: python3 -m unittest discover -s tests -p 'test_company_identity_b4*.py' -v
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Generate or verify exact migration locally
+        run: |
+          set -euo pipefail
+          supabase --version
+          supabase migration new --help >/dev/null
+          shopt -s nullglob
+          files=(supabase/migrations/*_company_identity_b4_evidence.sql)
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            supabase migration new company_identity_b4_evidence
+            files=(supabase/migrations/*_company_identity_b4_evidence.sql)
+            test "${#files[@]}" -eq 1
+            cp docs/company-identity-b4-evidence-review.sql "${files[0]}"
+          fi
+          cmp docs/company-identity-b4-evidence-review.sql "${files[0]}"
+          printf 'IDENTITY_B4_MIGRATION_PATH=%s\n' "${files[0]}"
+          sha256sum "${files[0]}"
+          files=(supabase/migrations/*_company_identity_b4b_shared_budget.sql)
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            supabase migration new company_identity_b4b_shared_budget
+            files=(supabase/migrations/*_company_identity_b4b_shared_budget.sql)
+            test "${#files[@]}" -eq 1
+            cp docs/company-identity-b4b-shared-budget-review.sql "${files[0]}"
+          fi
+          cmp docs/company-identity-b4b-shared-budget-review.sql "${files[0]}"
+          printf 'IDENTITY_B4B_MIGRATION_PATH=%s\n' "${files[0]}"
+          sha256sum "${files[0]}"
+          files=(supabase/migrations/*_company_identity_b5a_governed_update.sql)
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            supabase migration new company_identity_b5a_governed_update
+            files=(supabase/migrations/*_company_identity_b5a_governed_update.sql)
+            test "${#files[@]}" -eq 1
+            cp docs/company-identity-b5a-governed-update-review.sql "${files[0]}"
+          fi
+          cmp docs/company-identity-b5a-governed-update-review.sql "${files[0]}"
+          printf 'IDENTITY_B5A_MIGRATION_PATH=%s\n' "${files[0]}"
+          sha256sum "${files[0]}"
+          files=(supabase/migrations/*_company_identity_b5b_claim_refresh.sql)
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            supabase migration new company_identity_b5b_claim_refresh
+            files=(supabase/migrations/*_company_identity_b5b_claim_refresh.sql)
+            test "${#files[@]}" -eq 1
+            cp docs/company-identity-b5b-claim-refresh-review.sql "${files[0]}"
+          fi
+          cmp docs/company-identity-b5b-claim-refresh-review.sql "${files[0]}"
+          printf 'IDENTITY_B5B_MIGRATION_PATH=%s\n' "${files[0]}"
+          sha256sum "${files[0]}"
+      - name: Replay local schema with established CI-only baseline
+        run: |
+          set -euo pipefail
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          if ! supabase start > "$RUNNER_TEMP/identity-b4-start.log" 2>&1; then
+            grep -Ei 'error|failed|timeout|migration' "$RUNNER_TEMP/identity-b4-start.log" | tail -n 25 || true
+            exit 1
+          fi
+          if ! supabase db reset --local > "$RUNNER_TEMP/identity-b4-reset.log" 2>&1; then
+            grep -Ei 'error|failed|migration' "$RUNNER_TEMP/identity-b4-reset.log" | tail -n 25 || true
+            exit 1
+          fi
+      - name: Actual publisher fixture and immutable evidence assessment
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/tests/company_identity_b4_evidence_local.sql
+      - name: Re-run unchanged EU budget assertions on integrated schema (synthetic only)
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          # Original EU fixture truncates its disposable reservation table for
+          # mathematical bounds. Include the two new empty dependent tables,
+          # without changing any of its assertions or the pinned G2 migration.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          source=Path('services/worker/tests/sql/net_eu_engine1_g2b_acceptance.sql').read_text()
+          old='TRUNCATE private.net_eu_engine1_ai_reservations;'
+          assert source.count(old)==3
+          Path(os.environ['RUNNER_TEMP'],'identity-b4b-eu-regression.sql').write_text(source.replace(old,
+              'TRUNCATE private.company_identity_b4b_advisories,private.company_identity_b4b_requests,private.net_eu_engine1_ai_reservations;'))
+          PY
+          psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "INSERT INTO auth.users(id,email,email_confirmed_at) VALUES ('00000000-0000-4000-8000-000000000101','b4b-eu-owner@example.test',now()),('00000000-0000-4000-8000-000000000102','b4b-eu-viewer@example.test',now()) ON CONFLICT(id) DO NOTHING;"
+          psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f "$RUNNER_TEMP/identity-b4b-eu-regression.sql"
+      - name: B5.A concurrency fence against canonical and evidence writers (local only)
+        env:
+          IDENTITY_B5A_DISPOSABLE_LOCAL: "1"
+        run: python3 supabase/tools/company_identity_b5a_lock_acceptance.py
+      - name: Claim-bound protected reader regression with mocked sources
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/b5b-reader"
+          "$RUNNER_TEMP/b5b-reader/bin/pip" install --disable-pip-version-check -e services/worker
+          cd services/worker
+          "$RUNNER_TEMP/b5b-reader/bin/python" -m unittest discover -s tests -p test_company_identity_b5b_refresh.py -v
+      - name: Destroy disposable stack
+        if: always()
+        run: |
+          supabase stop --no-backup >/dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/identity-b4-start.log" "$RUNNER_TEMP/identity-b4-reset.log"
