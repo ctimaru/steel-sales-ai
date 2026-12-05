@@ -7,7 +7,9 @@ import {
   submitCompanyDataRequest,
 } from "./actions";
 
-export function CompanyDataRequestForm() {
+export function CompanyDataRequestForm({ initialCompanyName = "", initialCountryCode = "" }: {
+  initialCompanyName?: string; initialCountryCode?: string;
+} = {}) {
   const [state, action, pending] = useActionState(
     submitCompanyDataRequest,
     initialCompanyDataRequestState,
@@ -33,11 +35,11 @@ export function CompanyDataRequestForm() {
         </label>
         <label className="text-sm font-medium text-[#34423d]">
           Azienda
-          <input name="company_name" required minLength={2} maxLength={255} autoComplete="organization" className="mt-2 h-11 w-full rounded-xl border border-[#d0dad6] px-3" />
+          <input name="company_name" defaultValue={initialCompanyName} required minLength={2} maxLength={255} autoComplete="organization" className="mt-2 h-11 w-full rounded-xl border border-[#d0dad6] px-3" />
         </label>
         <label className="text-sm font-medium text-[#34423d]">
           Paese (ISO, opzionale)
-          <input name="country_code" maxLength={2} placeholder="IT" className="mt-2 h-11 w-full rounded-xl border border-[#d0dad6] px-3 uppercase" />
+          <input name="country_code" defaultValue={initialCountryCode} maxLength={2} placeholder="IT" className="mt-2 h-11 w-full rounded-xl border border-[#d0dad6] px-3 uppercase" />
         </label>
         <label className="text-sm font-medium text-[#34423d]">
           Email di contatto (opzionale)
