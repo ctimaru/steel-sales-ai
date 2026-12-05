@@ -7,6 +7,8 @@ class IdentityAdapterTests(unittest.TestCase):
     def setUp(self):
         self.history = {a.BUDGET_VERSION: a.BUDGET_NAME}
         self.state = {"target_ok": True, "secondary": 8, "identity_tables": 0, "budget_closed": True,
+                      "identity_table_safe": 0, "identity_public": 0, "identity_public_safe": 0,
+                      "identity_private_unsafe": 0, "budget_purpose": False, "empty_new_ledgers": True,
                       "recovery_tables": dict.fromkeys(a.TABLES),
                       "recovery_routines": dict.fromkeys(a.ROUTINES)}
 
@@ -16,7 +18,9 @@ class IdentityAdapterTests(unittest.TestCase):
             self.state["recovery_tables"][t] = {"rls": True, "private_acl": True,
                                                 "owner": "postgres", "constraints": (4,5)[i]}
         for f in a.ROUTINES:
-            self.state["recovery_routines"][f] = {"private_acl": True, "owner": "postgres"}
+            body,definer,volatility = a.ROUTINE_SIGNATURES[f]
+            self.state["recovery_routines"][f] = {"private_acl": True, "owner": "postgres",
+                "body_md5": body, "definer": definer, "volatility": volatility, "fixed_path": True}
 
     def test_recovery_before_engine(self):
         self.assertEqual(a.validate_catalog(a.RECOVERY, self.history, self.state)["recovery"], "missing")
@@ -25,7 +29,7 @@ class IdentityAdapterTests(unittest.TestCase):
         self.recovered()
         self.assertEqual(a.validate_catalog(a.ENGINE, self.history, self.state)["recovery"], "present")
         with self.assertRaises(ValueError):
-            a.validate_catalog(a.RECOVERY, self.history, self.state)
+            a.expected_pending(a.RECOVERY,self.history,[])
 
     def test_partial_catalog(self):
         self.recovered()
@@ -61,14 +65,15 @@ class IdentityAdapterTests(unittest.TestCase):
             self.history[name[:14]] = name[15:-4]
         with self.assertRaises(ValueError):
             a.validate_catalog(a.ENGINE, self.history, self.state)
-        self.state["identity_tables"] = len(a.IDENTITY_TABLES)
+        self.state.update(identity_tables=len(a.IDENTITY_TABLES),identity_table_safe=len(a.IDENTITY_TABLES),
+                          identity_public=len(a.PUBLIC_FACADES),identity_public_safe=len(a.PUBLIC_FACADES),budget_purpose=True)
         self.assertEqual(a.validate_catalog(a.ENGINE, self.history, self.state)["identity"], "installed")
 
-    def test_plan_only_authorization(self):
+    def test_staging_only_authorization(self):
         for batch in (a.RECOVERY, a.ENGINE, "unknown"):
             for target in ("staging", "production"):
                 for mode in ("plan", "apply"):
-                    if batch in a.RELEASES and target == "staging" and mode == "plan":
+                    if batch in a.RELEASES and target == "staging":
                         a.authorize(batch, target, mode)
                     else:
                         with self.assertRaises(ValueError):
@@ -79,10 +84,12 @@ class IdentityAdapterTests(unittest.TestCase):
             cmd = runner.parse_command(f"SSS_OPS1_PLAN staging {batch} {sha}")
             self.assertEqual(cmd["batch"], batch)
             self.assertEqual(runner.versions_for(batch), a.versions_for(batch))
+            apply = runner.parse_command(f"SSS_OPS1_APPLY staging {batch} {sha} 123 {'a'*64}")
+            self.assertEqual((apply["plan_run"],apply["manifest"]),(123,"a"*64))
             for invalid in (
                 f"SSS_OPS1_PLAN production {batch} {sha} 123",
                 f"SSS_OPS1_PLAN staging {batch} {'0'*40}",
-                f"SSS_OPS1_APPLY staging {batch} {sha} 123 {'a'*64}",
+                f"SSS_OPS1_APPLY staging {batch} {sha}",
             ):
                 with self.assertRaises((ValueError,RuntimeError)):
                     runner.parse_command(invalid)
@@ -94,6 +101,27 @@ class IdentityAdapterTests(unittest.TestCase):
         self.state["budget_closed"] = True
         self.recovered()
         self.history.pop(a.RECOVERY_VERSION)
+        with self.assertRaises(ValueError):
+            a.validate_catalog(a.ENGINE,self.history,self.state)
+
+    def test_pending_scope_and_replay(self):
+        a.expected_pending(a.RECOVERY,self.history,[a.RECOVERY_FILE])
+        for bad in ([],[a.RECOVERY_FILE,"unrelated.sql"]):
+            with self.assertRaises(ValueError):
+                a.expected_pending(a.RECOVERY,self.history,bad)
+        self.recovered()
+        with self.assertRaises(ValueError):
+            a.expected_pending(a.RECOVERY,self.history,[a.RECOVERY_FILE])
+        a.expected_pending(a.ENGINE,self.history,[name for name,_ in a.MIGRATIONS])
+
+    def test_routine_and_postcondition_drift(self):
+        self.recovered()
+        v=self.state["recovery_routines"][a.ROUTINES[0]]
+        v["body_md5"]="changed"
+        with self.assertRaises(ValueError):
+            a.validate_catalog(a.ENGINE,self.history,self.state)
+        v["body_md5"]=a.ROUTINE_SIGNATURES[a.ROUTINES[0]][0]
+        self.state["empty_new_ledgers"]=False
         with self.assertRaises(ValueError):
             a.validate_catalog(a.ENGINE,self.history,self.state)
 
