@@ -5,9 +5,11 @@ create an environment, run a crawler, or expose a connection string.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import os
+import re
 from pathlib import Path
 import tempfile
 
@@ -17,6 +19,48 @@ ENVIRONMENT = "sss-production-maintenance"
 COMMAND = "SSS_OPS1_PRODUCTION_CHECK"
 PR = 1719
 ENV_PATH = f"repos/{ops.REPO}/environments/{ENVIRONMENT}"
+
+# Only hard-coded stage names and failure classes can leave the runner.
+STAGES = frozenset({"OWNER_ENVIRONMENT", "TOOLING", "CA", "CONNECTION",
+                    "CATALOG", "IDENTITY", "FINAL_CHECK", "RECEIPT"})
+FAILURES = frozenset({"TLS_HOSTNAME", "TLS_CERTIFICATE", "TLS_HANDSHAKE",
+                      "AUTHENTICATION", "DNS", "NETWORK_TIMEOUT", "NETWORK",
+                      "SQL_PERMISSION", "SQL_SCHEMA", "SQL_ERROR", "UNKNOWN",
+                      "PROCESS_TIMEOUT", "PROCESS_ERROR"})
+CONNECTION_ERRORS = {
+    "Missing authorized target connection": "MISSING_OR_MALFORMED_URI",
+    "Expected direct/session PostgreSQL URI on port 5432": "URI_FORMAT_OR_PORT",
+    "Wrong Supabase target": "TARGET_MISMATCH",
+    "Encode URI password characters": "PASSWORD_ENCODING",
+    "Missing or invalid database password": "PASSWORD_PLACEHOLDER_OR_INVALID",
+    "Invalid authorized connection": "INVALID_URI",
+}
+
+class ReadinessFailure(RuntimeError):
+    def __init__(self, stage, category):
+        # Refuse even a caller-supplied diagnostic if outside the fixed vocab.
+        super().__init__("readiness failed")
+        self.stage = stage if stage in STAGES else "UNKNOWN"
+        self.category = category if category in (FAILURES | frozenset(CONNECTION_ERRORS.values()) |
+                                                 {"FAILED", "MISSING_SECRET"}) else "FAILED"
+
+def failure_class(stage, exc):
+    if stage == "CONNECTION" and isinstance(exc, RuntimeError):
+        return CONNECTION_ERRORS.get(str(exc), "FAILED")
+    if stage in ("CATALOG", "TOOLING") and isinstance(exc, RuntimeError):
+        match = re.search(r" failed \[([A-Z_]+)\]$", str(exc))
+        if match and match.group(1) in FAILURES:
+            return match.group(1)
+    return "FAILED"
+
+@contextmanager
+def checked(stage):
+    try:
+        yield
+    except ReadinessFailure:
+        raise
+    except (RuntimeError, ValueError, KeyError, TypeError, OSError) as exc:
+        raise ReadinessFailure(stage, failure_class(stage, exc)) from None
 
 def validate_event(env, event, now=None):
     expected = dict(GITHUB_EVENT_NAME="issue_comment",
@@ -82,20 +126,30 @@ CATALOG = """SELECT jsonb_build_object(
                  AND has_function_privilege('service_role',to_regprocedure('public.net_it_autofeed_stage(uuid,jsonb)'),'execute'),false));"""
 
 def probe():
-    tooling=preflight()
-    ops.require(ops.trusted_tooling()[0]==tooling,"Trusted tooling changed")
+    with checked("OWNER_ENVIRONMENT"):
+        tooling=preflight()
+    with checked("TOOLING"):
+        ops.require(ops.trusted_tooling()[0]==tooling,"Trusted tooling changed")
     # Deliberately independent of OPS1_ENABLED: the administrator can test
     # connectivity while write-capable maintenance stays disabled.
     with tempfile.TemporaryDirectory(prefix="ops1-readonly-") as tmp:
         root=Path(tmp); os.chmod(root,0o700)
-        ca=ops.configured_ca(root,os.environ.get("OPS1_DB_CA_PEM"))
-        _,env=ops.connection("production",os.environ.get("OPS1_DB_URL"),ca)
+        with checked("CA"):
+            ca=ops.configured_ca(root,os.environ.get("OPS1_DB_CA_PEM"))
+        with checked("CONNECTION"):
+            raw=os.environ.get("OPS1_DB_URL")
+            if not raw:
+                raise ReadinessFailure("CONNECTION","MISSING_SECRET")
+            _,env=ops.connection("production",raw,ca)
         env["PGOPTIONS"]+=" -c default_transaction_read_only=on"
-        data=ops.read_json(env,CATALOG,label="Production read-only readiness")
-        ops.require(data["identity"] and data["read_only"] and data["migration_count"]>0,
-                    "Unexpected database identity or read-only contract")
+        with checked("CATALOG"):
+            data=ops.read_json(env,CATALOG,label="Production read-only readiness")
+        with checked("IDENTITY"):
+            ops.require(data["identity"] and data["read_only"] and data["migration_count"]>0,
+                        "Unexpected database identity or read-only contract")
         # No raw SQL, row data, secret, connection details, or history export.
-        ops.require(preflight()==tooling,"Environment or owner command changed")
+        with checked("FINAL_CHECK"):
+            ops.require(preflight()==tooling,"Environment or owner command changed")
         receipt={"schema":1,"mode":"readiness_readonly","tooling":tooling,
                  "target":"production","run_id":int(os.environ["GITHUB_RUN_ID"]),
                  "catalog":data,"write_maintenance_enabled":os.environ.get("OPS1_ENABLED")=="1",
@@ -115,8 +169,11 @@ if __name__=="__main__":
             probe()
         else:
             raise RuntimeError("Only readiness preflight or probe supported")
+    except ReadinessFailure as exc:
+        print("OPS1_PRODUCTION_READINESS_FAILURE stage="+exc.stage+" category="+exc.category,
+              file=sys.stderr)
+        sys.exit(1)
     except (RuntimeError, ValueError, KeyError, TypeError, OSError):
-        # The existing runner redacts subprocess failures. Never expose
-        # exception details from secret parsing or network responses here.
+        # Never print raw errors, connection strings or secret-bearing tracebacks.
         print("OPS1 production readiness stopped: check owner event, environment restrictions, authorized connection, TLS and read-only identity.",file=sys.stderr)
         sys.exit(1)
