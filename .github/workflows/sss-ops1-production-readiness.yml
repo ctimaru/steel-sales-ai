@@ -1,0 +1,86 @@
+name: SSS-OPS1.C - Protected production readiness
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/sss-ops1-production-readiness.yml'
+      - 'scripts/maintenance/sss_ops1_production_readiness.py'
+      - 'scripts/maintenance/test_sss_ops1_production_readiness.py'
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_production_readiness.py -v
+
+  preflight:
+    if: >-
+      github.event_name == 'issue_comment' && github.repository == 'ctimaru/steel-sales-ai' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event.action == 'created' && github.event.issue.number == 1719 &&
+      github.event.issue.pull_request && github.event.comment.user.id == 22219219 &&
+      github.event.comment.author_association == 'OWNER' && github.actor == 'ctimaru' &&
+      github.triggering_actor == 'ctimaru' && github.run_attempt == '1' &&
+      github.event.comment.body == 'SSS_OPS1_PRODUCTION_CHECK'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify genuine owner and pre-existing main-only environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/maintenance/sss_ops1_production_readiness.py --preflight
+
+  readiness:
+    needs: preflight
+    if: needs.preflight.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment: sss-production-maintenance
+    concurrency:
+      group: sss-maintenance-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Check production connection with fixed read-only catalog (no migration)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPS1_ENABLED: ${{ vars.SSS_OPS1_PRODUCTION_ENABLED }}
+          OPS1_DB_URL: ${{ secrets.SSS_OPS1_PRODUCTION_DB_URL }}
+          OPS1_DB_CA_PEM: ${{ secrets.SSS_OPS1_PRODUCTION_DB_CA_PEM }}
+        run: python3 scripts/maintenance/sss_ops1_production_readiness.py --probe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ops1-production-readiness
+          path: ${{ runner.temp }}/ops1-production-readiness/receipt.json
+          if-no-files-found: error
+          retention-days: 7
