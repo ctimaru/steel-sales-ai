@@ -37,7 +37,7 @@ jobs:
       - name: Validate worker selector and exact audit
         working-directory: services/worker
         run: |
-          python -m pip install pytest==8.3.5
+          python -m pip install --disable-pip-version-check -e '.[test]'
           PYTHONPATH=. python -m pytest -q tests/test_net_it_autofeed.py tests/test_net_it_autofeed5_phase1.py
           sha256sum audits/net_it_mass13_phase1_20261205_gers.csv
       - name: Real existing stage function with both known caps on disposable PostgreSQL
