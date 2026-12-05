@@ -1,15 +1,17 @@
 import unittest
 import sss_ops1_identity_adapter as a
+import sss_ops1_runner as runner
 
 
 class IdentityAdapterTests(unittest.TestCase):
     def setUp(self):
         self.history = {a.BUDGET_VERSION: a.BUDGET_NAME}
-        self.state = {"target_ok": True, "secondary": 8, "identity_tables": 0,
+        self.state = {"target_ok": True, "secondary": 8, "identity_tables": 0, "budget_closed": True,
                       "recovery_tables": dict.fromkeys(a.TABLES),
                       "recovery_routines": dict.fromkeys(a.ROUTINES)}
 
     def recovered(self):
+        self.history[a.RECOVERY_VERSION] = a.RECOVERY_NAME
         for i, t in enumerate(a.TABLES):
             self.state["recovery_tables"][t] = {"rls": True, "private_acl": True,
                                                 "owner": "postgres", "constraints": (4,5)[i]}
@@ -62,12 +64,48 @@ class IdentityAdapterTests(unittest.TestCase):
         self.state["identity_tables"] = len(a.IDENTITY_TABLES)
         self.assertEqual(a.validate_catalog(a.ENGINE, self.history, self.state)["identity"], "installed")
 
-    def test_no_authorization(self):
+    def test_plan_only_authorization(self):
         for batch in (a.RECOVERY, a.ENGINE, "unknown"):
             for target in ("staging", "production"):
                 for mode in ("plan", "apply"):
-                    with self.assertRaises(ValueError):
+                    if batch in a.RELEASES and target == "staging" and mode == "plan":
                         a.authorize(batch, target, mode)
+                    else:
+                        with self.assertRaises(ValueError):
+                            a.authorize(batch, target, mode)
+
+    def test_protected_runner_dispatch(self):
+        for batch, (_, _, sha) in a.RELEASES.items():
+            cmd = runner.parse_command(f"SSS_OPS1_PLAN staging {batch} {sha}")
+            self.assertEqual(cmd["batch"], batch)
+            self.assertEqual(runner.versions_for(batch), a.versions_for(batch))
+            for invalid in (
+                f"SSS_OPS1_PLAN production {batch} {sha} 123",
+                f"SSS_OPS1_PLAN staging {batch} {'0'*40}",
+                f"SSS_OPS1_APPLY staging {batch} {sha} 123 {'a'*64}",
+            ):
+                with self.assertRaises((ValueError,RuntimeError)):
+                    runner.parse_command(invalid)
+
+    def test_budget_and_recovery_history_fences(self):
+        self.state["budget_closed"] = False
+        with self.assertRaises(ValueError):
+            a.validate_catalog(a.RECOVERY,self.history,self.state)
+        self.state["budget_closed"] = True
+        self.recovered()
+        self.history.pop(a.RECOVERY_VERSION)
+        with self.assertRaises(ValueError):
+            a.validate_catalog(a.ENGINE,self.history,self.state)
+
+    def test_recovery_official_file(self):
+        from pathlib import Path
+        import hashlib
+        root = Path(__file__).resolve().parents[2]
+        data = (root / a.RECOVERY_OFFICIAL_PATH).read_bytes()
+        a.verify_blob(data,a.RECOVERY_BLOB)
+        self.assertEqual(hashlib.sha256(data).hexdigest(),a.RECOVERY_SHA256)
+        self.assertEqual(a.versions_for(a.RECOVERY),(a.RECOVERY_VERSION,))
+        self.assertFalse((root / "supabase" / "migrations" / a.RECOVERY_FILE).exists())
 
     def test_blob_and_scope(self):
         with self.assertRaises(ValueError):
