@@ -73,6 +73,9 @@ BEGIN
  OR nullif(btrim(n.website_domain),'') IS NULL
  OR private.hp4_normalize_domain(split_part(n.website_url,'/',3)) IS DISTINCT FROM private.hp4_normalize_domain(n.website_domain)
  THEN RETURN jsonb_build_object('status','held','reason','missing_https_site'); END IF;
+ IF EXISTS(SELECT 1 FROM public.network_netfast3_suppressed_domains s
+ WHERE private.hp4_normalize_domain(s.domain)=private.hp4_normalize_domain(n.website_domain))
+ THEN RETURN jsonb_build_object('status','held','reason','source_restricted'); END IF;
  IF private.company_identity_b5a_collision(n.id,c.proposed_value)
  THEN RETURN jsonb_build_object('status','held','reason','duplicate_identity'); END IF;
  IF NOT coalesce(private.net_it_legal_name_quality_ok(c.proposed_value),false)
@@ -242,9 +245,9 @@ BEGIN
   i.value||jsonb_build_object(
    'application_state',CASE
      WHEN t.action='restore' THEN 'restored'
-     WHEN t.action='apply' AND e.after_value=v->'current_identity'->(i.value->>'field') THEN 'applied'
+     WHEN t.action='apply' AND e.after_value=((v->'current_identity')->(i.value->>'field')) THEN 'applied'
      WHEN t.action='apply' THEN 'changed_since_application' ELSE 'not_applied' END,
-   'applied',coalesce(t.action='apply' AND e.after_value=v->'current_identity'->(i.value->>'field'),false),
+   'applied',coalesce(t.action='apply' AND e.after_value=((v->'current_identity')->(i.value->>'field')),false),
    'application_history',coalesce((SELECT jsonb_agg(jsonb_build_object('action',h.action,'at',h.created_at,
       'before',me.before_value,'after',me.after_value) ORDER BY h.created_at,h.event_id)
      FROM private.company_identity_b5a_transitions h JOIN public.network_profile_management_events me ON me.id=h.event_id
@@ -252,7 +255,7 @@ BEGIN
    'refresh',CASE WHEN rr.id IS NULL THEN NULL ELSE jsonb_build_object('requested_at',rr.requested_at,
        'status',CASE WHEN rs.request_id IS NOT NULL THEN rs.outcome WHEN rd.request_id IS NOT NULL THEN 'dispatched' ELSE 'requested' END,
        'reason',rs.reason,'source_url',rs.source_url,'recorded_at',rs.recorded_at,
-       'historical',rr.snapshot_hash IS DISTINCT FROM private.company_identity_b5b_context(rr.correction_id)->>'snapshot_hash') END
+       'historical',rr.snapshot_hash IS DISTINCT FROM (private.company_identity_b5b_context(rr.correction_id)->>'snapshot_hash')) END
   ) ORDER BY i.ordinality),'[]'::jsonb) INTO v_items
  FROM jsonb_array_elements(v->'corrections') WITH ORDINALITY i(value,ordinality)
  LEFT JOIN LATERAL (SELECT h.* FROM private.company_identity_b5a_transitions h WHERE h.correction_id=(i.value->>'correction_id')::uuid ORDER BY h.created_at DESC,h.event_id DESC LIMIT 1) t ON true
