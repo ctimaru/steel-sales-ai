@@ -6,6 +6,7 @@ const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 const activation=read("../components/network-activation-cta.tsx");
 const provisional=read("../components/network-launch-discovery.tsx");
 const freeProfile=read("../components/free-network-profile.tsx");
+const journey=read("../components/network-company-identity-journey.tsx");
 const freeList=read("../components/free-network-directory.tsx");
 const proList=read("../app/(workspace)/network/page.tsx");
 const proProfile=read("../app/(workspace)/network/[id]/page.tsx");
@@ -31,7 +32,10 @@ test("NET-CONNECT2: all discovery cards can offer voluntary company registration
  assert.match(provisional,/La rivendicazione e le segnalazioni sono disponibili nel profilo/);
  assert.doesNotMatch(provisional,/submitNetworkConnection|netconnect1_submit/);
  assert.match(freeProfile,/provisional \?/);
- assert.match(freeProfile,/<NetworkActivationCta mode="discovered"/);
+ assert.match(freeProfile,/<NetworkCompanyIdentityJourney/);
+ assert.match(journey,/state === "source" && isWorkspaceAdmin/);
+ assert.match(journey,/<PublicCompanyLookup bare initialQuery=\{companyName\}/);
+ assert.doesNotMatch(journey,/<NetworkActivationCta mode="discovered"/);
 });
 
 test("NET-CONNECT2: claim only from admin context; same guarded claim path in Free and Pro",()=>{
@@ -40,9 +44,11 @@ test("NET-CONNECT2: claim only from admin context; same guarded claim path in Fr
  assert.match(proList,/Esplora azienda/);
  assert.match(proProfile,/isWorkspaceAdmin=\{context\.role==="admin"\}/g);
  assert.match(proProfile,/adminOrganizationId/);
- assert.match(proProfile,/<NetworkActivationCta mode="published"/);
+ assert.match(proProfile,/<NetworkCompanyIdentityJourney/);
+ assert.match(journey,/state === "request" \? <NetworkActivationCta mode="published"/);
  assert.doesNotMatch(freeList,/<NetworkActivationCta/);
- assert.match(freeProfile,/isWorkspaceAdmin && \["unclaimed","revoked"\]/);
+ assert.match(freeProfile,/const claimAdmin = isWorkspaceAdmin && workspace\.role === "admin"/);
+ assert.match(freeProfile,/!provisional && claimAdmin \? getMyCompanyClaim/);
  assert.match(claims,/requireWorkspaceAdmin/);
  assert.match(claims,/getCompanyClaimExperience/);
  assert.match(claims,/authority_confirmed/);
