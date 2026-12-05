@@ -1,0 +1,143 @@
+name: SSS-OPS1.C - Protected production readiness
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/sss-ops1-production-readiness.yml'
+      - 'scripts/maintenance/sss_ops1_production_readiness.py'
+      - 'scripts/maintenance/test_sss_ops1_production_readiness.py'
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_production_readiness.py -v
+      - name: Verify fixed SELECT and explicit read-only transaction on disposable PostgreSQL
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: local_test_only
+          PGDATABASE: postgres
+          PGSSLMODE: disable
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN;
+          CREATE SCHEMA supabase_migrations;
+          CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY, name text);
+          INSERT INTO supabase_migrations.schema_migrations VALUES('20261130160000','net_it_autofeed_metal_supplier');
+          CREATE SCHEMA private;
+          CREATE FUNCTION private.net_it_seed1_stage_impl(uuid,jsonb) RETURNS jsonb
+          LANGUAGE sql AS $fixture$ SELECT '{}'::jsonb $fixture$;
+          CREATE FUNCTION public.net_it_autofeed_stage(uuid,jsonb) RETURNS jsonb
+          LANGUAGE sql AS $fixture$ SELECT '{}'::jsonb $fixture$;
+          REVOKE ALL ON FUNCTION public.net_it_autofeed_stage(uuid,jsonb) FROM PUBLIC;
+          GRANT EXECUTE ON FUNCTION public.net_it_autofeed_stage(uuid,jsonb) TO service_role;
+          SQL
+          PYTHONPATH=scripts/maintenance python3 - <<'PY'
+          import os
+          import sss_ops1_production_readiness as m
+          env={**os.environ,"PGOPTIONS":"-c default_transaction_read_only=on"}
+          result=m.ops.read_json(env,m.CATALOG)
+          assert result["identity"] and result["read_only"]
+          assert result["migration_count"]==1 and result["service_only"]
+          assert result["autofeed5_version_count"]==0 and not result["autofeed5_installed"]
+          assert len(result["stage_hash"])==32 and len(result["owner_hash"])==32 and len(result["acl_hash"])==32
+          try:
+              m.ops.query(env,"INSERT INTO supabase_migrations.schema_migrations VALUES('20261205114850','forbidden');")
+          except RuntimeError:
+              pass
+          else:
+              raise AssertionError("Read-only session admitted a mutation")
+          assert m.ops.read_json(env,m.CATALOG)==result
+          print("OPS1_READINESS_SQL_PASS")
+          PY
+
+  preflight:
+    if: >-
+      github.event_name == 'issue_comment' && github.repository == 'ctimaru/steel-sales-ai' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event.action == 'created' && github.event.issue.number == 1719 &&
+      github.event.issue.pull_request && github.event.comment.user.id == 22219219 &&
+      github.event.comment.author_association == 'OWNER' && github.actor == 'ctimaru' &&
+      github.triggering_actor == 'ctimaru' && github.run_attempt == '1' &&
+      github.event.comment.body == 'SSS_OPS1_PRODUCTION_CHECK'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify genuine owner and pre-existing main-only environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/maintenance/sss_ops1_production_readiness.py --preflight
+
+  readiness:
+    needs: preflight
+    if: needs.preflight.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment: sss-production-maintenance
+    concurrency:
+      group: sss-maintenance-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Check production connection with fixed read-only catalog (no migration)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPS1_ENABLED: ${{ vars.SSS_OPS1_PRODUCTION_ENABLED }}
+          OPS1_DB_URL: ${{ secrets.SSS_OPS1_PRODUCTION_DB_URL }}
+          OPS1_DB_CA_PEM: ${{ secrets.SSS_OPS1_PRODUCTION_DB_CA_PEM }}
+        run: python3 scripts/maintenance/sss_ops1_production_readiness.py --probe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ops1-production-readiness
+          path: ${{ runner.temp }}/ops1-production-readiness/receipt.json
+          if-no-files-found: error
+          retention-days: 7
