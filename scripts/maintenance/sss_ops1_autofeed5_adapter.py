@@ -311,12 +311,21 @@ def state(env,history,cmd,read_json):
 def expected_pending(cmd,history,pending):
     phase(history,cmd)
     expected=filename(cmd["batch"])
-    require(expected[:14] not in history and list(pending)==[expected],
-            "AUTOFEED5 requires the exact entirely pending migration; no replay")
+    # An already-verified staging install may refresh its receipt after main
+    # changes or receipt expiry. No migration bytes are reapplied.
+    if cmd["target"]=="staging" and expected[:14] in history:
+        require(list(pending)==[],"AUTOFEED5 staging version already installed; do not replay")
+    else:
+        require(expected[:14] not in history and list(pending)==[expected],
+                "AUTOFEED5 requires the exact entirely pending migration; no replay")
 
 
 def preserve(before,after,cmd):
     require(after["recovered"] is True,"AUTOFEED5 recovery not verified")
+    if cmd["target"]=="staging" and ((cmd["batch"]==RECOVERY and before["recovered"])
+            or (cmd["batch"]==PHASE1 and before["installed"])):
+        require(before==after,"AUTOFEED5 installed staging state changed")
+        return
     a=copy.deepcopy(before["catalog"]);b=copy.deepcopy(after["catalog"])
     if cmd["batch"]==RECOVERY:
         require(before["recovered"] is False and after["installed"] is False,
@@ -354,7 +363,7 @@ def rehearse(env,history,files,pending,before,cmd,query,read_json,ledger):
             "AUTOFEED5 state drift before APPLY")
     # Production is not used as a test database. Only staging performs the
     # rollback DDL rehearsal; production is receipt-bound and applies exact SQL.
-    if cmd["target"]=="production":
+    if cmd["target"]=="production" or not pending:
         return
     name=pending[0];future={**history,name[:14]:name[15:-4]}
     sql=rehearsal_sql(files[name],cmd["batch"])
