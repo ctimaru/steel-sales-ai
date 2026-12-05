@@ -1,0 +1,47 @@
+name: NET-IT-MASS13 supplemental discovery audit
+on:
+  pull_request:
+    paths:
+      - 'services/worker/scripts/overture_mass13_supplemental.py'
+      - '.github/workflows/net-it-mass13-supplemental.yml'
+permissions:
+  contents: read
+concurrency:
+  group: net-it-mass13-supplemental-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install existing public dataset query engine
+        run: python -m pip install duckdb==1.5.6
+      - name: Validate selection rules offline
+        working-directory: services/worker/scripts
+        run: |
+          python - <<'PY'
+          import overture_mass13_supplemental as m
+          assert m.classify("metal_supplier", []) == ("additional_primary", "metal_supplier")
+          assert m.classify("manufacturer", ["metal_fabricator"]) == ("accepted_alternate", "metal_fabricator")
+          assert m.classify("manufacturer", []) == ("broad_hold", "manufacturer")
+          assert m.classify("metal_plating_service", []) == ("focused_new", "metal_plating_service")
+          assert m.classify("restaurant", []) is None
+          assert m.candidate_domains(["https://example.it", "https://www.example.it", "https://facebook.com/foo", "https://tinyurl.com/x", "https://user:pass@bad.it"]) == ["example.it"]
+          print("MASS13_OFFLINE_PASS")
+          PY
+      - name: Scan only public Overture pointers (no production access)
+        env:
+          AWS_EC2_METADATA_DISABLED: "true"
+        run: python services/worker/scripts/overture_mass13_supplemental.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: net-it-mass13-pointer-inventory
+          path: mass13-audit/
+          if-no-files-found: error
+          retention-days: 7
