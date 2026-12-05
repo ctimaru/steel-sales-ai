@@ -18,6 +18,7 @@ export const identityStatus: Record<string,string> = {
   requested: "Richiesta di verifica registrata", dispatched: "Verifica autorizzata, esito non disponibile",
   corroborated: "Fonti concordanti", discordant: "Fonti discordanti", insufficient: "Evidenze insufficienti",
   blocked: "Verifica bloccata", stale: "Verifica superata",
+  conflicting_evidence: "Fonti discordanti", mixed: "Evidenze contraddittorie", historical_only: "Solo evidenze storiche",
 };
 export const identityReason: Record<string,string> = {
   missing_valid_vat: "È necessaria una Partita IVA valida già associata al profilo.",
@@ -55,6 +56,7 @@ export type IdentityCorrection = {
   createdAt:string; application:string; sourceKind:string; sourceUrl:string|null; note:string|null;
   events:{kind:string; at:string; note:string|null}[];
   history:{action:string; at:string; before:string; after:string}[];
+  assessment:{status:string; reliability:string; at:string}|null;
   refresh:{status:string; reason:string|null; requestedAt:string; recordedAt:string|null; sourceUrl:string|null; historical:boolean}|null;
 };
 export type IdentityReview = { current:Record<IdentityField,string|null>; corrections:IdentityCorrection[]; nextCursor:string|null };
@@ -92,9 +94,16 @@ export function parseIdentityReview(raw:unknown):IdentityReview|null {
          !nullable(r.source_url)||typeof r.historical!=="boolean")return null;
       refresh={status:r.status,reason:r.reason,requestedAt:r.requested_at,recordedAt:r.recorded_at,sourceUrl:r.source_url,historical:r.historical};
     }
+    let assessment:IdentityCorrection["assessment"]=null;
+    if(item.assessment!==null){
+      const a=item.assessment;
+      if(!object(a)||typeof a.status!=="string"||!["corroborated","conflicting_evidence","mixed","historical_only","insufficient","blocked"].includes(a.status)||
+         typeof a.reliability!=="string"||!["strong","moderate","low","not_assessable"].includes(a.reliability)||!timestamp(a.at))return null;
+      assessment={status:a.status,reliability:a.reliability,at:a.at};
+    }
     corrections.push({id:item.correction_id,field:item.field,previous:item.previous_value,proposed:item.proposed_value,
       createdAt:item.created_at,status:item.status,application:item.application_state,sourceKind:String(item.source_kind),
-      sourceUrl:item.source_url,note:item.owner_note,events,history,refresh});
+      sourceUrl:item.source_url,note:item.owner_note,events,history,assessment,refresh});
   }
   return {current:current as IdentityReview["current"],corrections,nextCursor:raw.next_cursor};
 }

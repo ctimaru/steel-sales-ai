@@ -113,9 +113,9 @@ BEGIN
  SELECT id INTO v_id FROM private.company_identity_b5b_refresh_requests
  WHERE correction_id=p_correction AND owner_event_id=(v->>'owner_event_id')::uuid AND snapshot_hash=v->>'snapshot_hash';
  IF FOUND THEN RETURN jsonb_build_object('contract','company-identity-b5b-request-v1','status','historical_receipt','request_id',v_id,'replayed',true); END IF;
- IF (SELECT count(*) FROM private.company_identity_b5b_refresh_requests r
- JOIN private.company_identity_owner_corrections c ON c.id=r.correction_id
- WHERE c.network_company_id=p_company AND r.requested_at>clock_timestamp()-interval '24 hours')>=3
+ IF (SELECT count(*) FROM private.company_identity_b5b_refresh_requests rq
+ JOIN private.company_identity_owner_corrections c ON c.id=rq.correction_id
+ WHERE c.network_company_id=p_company AND rq.requested_at>clock_timestamp()-interval '24 hours')>=3
  THEN RAISE EXCEPTION 'refresh request daily limit reached' USING ERRCODE='54000'; END IF;
  INSERT INTO private.company_identity_b5b_refresh_requests(id,correction_id,owner_event_id,snapshot_hash,actor_user_id)
  VALUES(p_request,p_correction,(v->>'owner_event_id')::uuid,v->>'snapshot_hash',a.actor_id);
@@ -252,6 +252,8 @@ BEGIN
       'before',me.before_value,'after',me.after_value) ORDER BY h.created_at,h.event_id)
      FROM private.company_identity_b5a_transitions h JOIN public.network_profile_management_events me ON me.id=h.event_id
      WHERE h.correction_id=(i.value->>'correction_id')::uuid),'[]'::jsonb),
+   'assessment',CASE WHEN ba.id IS NULL THEN NULL ELSE jsonb_build_object(
+       'status',ba.assessment->>'status','reliability',ba.assessment->>'reliability','at',ba.assessed_at) END,
    'refresh',CASE WHEN rr.id IS NULL THEN NULL ELSE jsonb_build_object('requested_at',rr.requested_at,
        'status',CASE WHEN rs.request_id IS NOT NULL THEN rs.outcome WHEN rd.request_id IS NOT NULL THEN 'dispatched' ELSE 'requested' END,
        'reason',rs.reason,'source_url',rs.source_url,'recorded_at',rs.recorded_at,
@@ -260,6 +262,7 @@ BEGIN
  FROM jsonb_array_elements(v->'corrections') WITH ORDINALITY i(value,ordinality)
  LEFT JOIN LATERAL (SELECT h.* FROM private.company_identity_b5a_transitions h WHERE h.correction_id=(i.value->>'correction_id')::uuid ORDER BY h.created_at DESC,h.event_id DESC LIMIT 1) t ON true
  LEFT JOIN public.network_profile_management_events e ON e.id=t.event_id
+ LEFT JOIN LATERAL (SELECT aa.* FROM private.company_identity_b4_assessments aa WHERE aa.correction_id=(i.value->>'correction_id')::uuid ORDER BY aa.assessed_at DESC,aa.id DESC LIMIT 1) ba ON true
  LEFT JOIN LATERAL (SELECT x.* FROM private.company_identity_b5b_refresh_requests x WHERE x.correction_id=(i.value->>'correction_id')::uuid ORDER BY x.requested_at DESC,x.id DESC LIMIT 1) rr ON true
  LEFT JOIN private.company_identity_b5b_refresh_dispatches rd ON rd.request_id=rr.id
  LEFT JOIN private.company_identity_b5b_refresh_results rs ON rs.request_id=rr.id;

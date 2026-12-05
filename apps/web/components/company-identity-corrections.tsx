@@ -34,17 +34,18 @@ function Proposal({action,company,review}:{action:Action;company:string;review:I
   const [field,setField]=useState<IdentityField>("legal_name");
   const [kind,setKind]=useState("owner_declaration");
   const [value,setValue]=useState("");
-  const old=review.current[field];
+  const [old,setOld]=useState<string|null>(review.current.legal_name);
   return <details className="rounded-lg border border-[#dce7df] bg-white p-3">
     <summary className="cursor-pointer font-semibold text-sm text-[#1a5144]">Proponi una correzione</summary>
     <div className="mt-3">
       <CorrectionForm company={company} operation="submit" action={action} submit="Registra proposta">
         <label className={label}>Dato da correggere
-          <select className={input} name="field" value={field} onChange={e=>{setField(e.target.value as IdentityField);setValue("");}}>
+          <select className={input} name="field" value={field} onChange={e=>{const next=e.target.value as IdentityField;setField(next);setOld(review.current[next]);setValue("");}}>
             {identityFields.map(f=><option key={f} value={f}>{identityLabels[f]}</option>)}
           </select>
         </label>
-        <p className="break-words text-xs text-[#52645b]">Valore attuale: <strong>{old??"Non presente"}</strong></p>
+        <p className="break-words text-xs text-[#52645b]">Valore di partenza: <strong>{old??"Non presente"}</strong></p>
+        {old!==review.current[field]?<p role="status" className="text-xs text-[#52645b]">Il valore attuale è cambiato. <button type="button" className="underline" onClick={()=>setOld(review.current[field])}>Aggiorna il confronto</button></p>:null}
         <input type="hidden" name="expected_old" value={old??""}/>
         <input type="hidden" name="expected_null" value={String(old===null)}/>
         <label className={label}>Nuovo valore
@@ -76,6 +77,7 @@ function HistoryItem({item,company,action}:{item:IdentityCorrection;company:stri
       <div className="min-w-0 break-words [overflow-wrap:anywhere]"><p className="text-xs text-[#52645b]">Proposto</p>{item.proposed}</div>
     </div>
     <p className="text-xs text-[#52645b]">{item.sourceKind==="owner_declaration"?"Dichiarazione aziendale":"Riferimento prima parte"} · <time dateTime={item.createdAt}>{date(item.createdAt)}</time></p>
+    {item.assessment?<p className="text-xs leading-5 text-[#52645b]">Ultima valutazione archiviata: <strong>{identityStatus[item.assessment.status]}</strong> · {date(item.assessment.at)}. Non attesta lo stato attuale.</p>:null}
     {refresh?<div className="rounded-md bg-[#f3f6f4] p-2 text-xs leading-5">
       <p className="font-semibold">{identityStatus[refresh.status]}{refresh.historical?" · storico":""}</p>
       {refresh.reason?<p>{identityReason[refresh.reason]??"Esito registrato."}</p>:null}
