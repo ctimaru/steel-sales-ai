@@ -7,17 +7,21 @@ verification, or AI. Durable synthetic audit rows are retired, never erased.
 from __future__ import annotations
 
 import base64
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from uuid import UUID, uuid5
+from zipfile import ZipFile
 
 import sss_ops1_runner as ops
 import sss_ops1_identity_adapter as identity
@@ -29,6 +33,31 @@ APPLY_RUN = 47538458668
 APPLY_TOOLING = "f519a27e73541f77af73f2674d0ed70caf776f77"
 APPLY_MANIFEST = "de4de645baac0a6a35e516f2b57d75ee1af4ffcc117a3540e5937b2e5d5ec1d3"
 ACCEPTANCE = 7440186829
+# Historical installation evidence, not a PLAN/APPLY authorization. This is
+# exactly the redacted receipt emitted by the successful 2026-12-05 run
+# (maintenance job 145731204226), verified against the original artifact while
+# available. A new owner event and live schema/catalog checks are still required.
+INSTALL_ARTIFACT_ID = 15939969436
+INSTALL_ARTIFACT_DIGEST = "sha256:2027badfdf7d95c7a7e02b4c9bfb322bf18ec5201707587c2c157e8355ff5df0"
+INSTALL_ARTIFACT_EXPIRES = "2026-12-12T15:51:55Z"
+INSTALL_RECEIPT = {
+    "acceptance": {"comment_id": 7440186829, "method": "single_founder"},
+    "batch": "identity-engine-1717",
+    "created_at": "2026-12-05T15:51:54.838947+00:00",
+    "history_count": 487,
+    "manifest": "de4de645baac0a6a35e516f2b57d75ee1af4ffcc117a3540e5937b2e5d5ec1d3",
+    "mode": "apply",
+    "pending": ["20261204155137", "20261204160651", "20261204161844",
+                "20261204163748", "20261204165530", "20261205105950"],
+    "result": "verified",
+    "run_id": 47538458668,
+    "schema": 1,
+    "sha": "ec7c6a4123c4bb43d217748a565fba50a9c84d58",
+    "target": "staging",
+    "tooling": "f519a27e73541f77af73f2674d0ed70caf776f77",
+    "versions": ["20261204155137", "20261204160651", "20261204161844",
+                 "20261204163748", "20261204165530", "20261205105950"],
+}
 WORKFLOW = ".github/workflows/sss-identity-b6c3-live.yml"
 VAT = "12345678903"  # existing disposable B6 fixture; never send to an external service
 LEGAL_VERSION = "2026-10-04-lr5-v1"
@@ -113,6 +142,88 @@ def command_live(*, cleanup=False):
              "Retirement requires an actual completed live QA run")
     return mode, fixture
 
+def validate_installation_receipt(receipt):
+    """Only the registered already-completed staging installation is evidence."""
+    need(receipt==INSTALL_RECEIPT
+         and receipt["run_id"]==APPLY_RUN and receipt["tooling"]==APPLY_TOOLING
+         and receipt["manifest"]==APPLY_MANIFEST and receipt["sha"]==SOURCE
+         and receipt["acceptance"]=={"comment_id":ACCEPTANCE,"method":"single_founder"}
+         and receipt["versions"]==list(identity.versions_for(identity.ENGINE))
+         and receipt["pending"]==receipt["versions"],
+         "Historical Identity installation record mismatch")
+
+def validate_installation_run(run):
+    need(run.get("id")==APPLY_RUN and run.get("status")=="completed"
+         and run.get("conclusion")=="success"
+         and run.get("path","").split("@",1)[0]==ops.WORKFLOW
+         and run.get("event")=="issue_comment" and run.get("head_branch")=="main"
+         and run.get("head_sha")==APPLY_TOOLING and run.get("run_attempt")==1
+         and run.get("actor",{}).get("id")==ops.OWNER_ID
+         and run.get("actor",{}).get("login")==ops.OWNER
+         and run.get("repository",{}).get("full_name")==ops.REPO,
+         "Historical installation run is not trusted")
+
+def validate_installation_artifacts(result,now=None,require_archive=False):
+    """Fail closed for missing evidence before the observed retention deadline.
+    After actual retention expiry the reviewed, exact record is historical proof,
+    never a reusable authorization to install or modify a schema.
+    """
+    now=now or datetime.now(timezone.utc)
+    expiry=datetime.fromisoformat(INSTALL_ARTIFACT_EXPIRES.replace("Z","+00:00"))
+    items=result.get("artifacts")
+    need(isinstance(items,list) and result.get("total_count")==len(items) and len(items)<=1,
+         "Ambiguous historical installation artifact")
+    if not items:
+        need(not require_archive and now>=expiry,"Original installation artifact missing")
+        return False
+    a=items[0]
+    need(a.get("id")==INSTALL_ARTIFACT_ID and a.get("name")==ops.ARTIFACT
+         and a.get("digest")==INSTALL_ARTIFACT_DIGEST and a.get("size_in_bytes")==511
+         and a.get("expires_at")==INSTALL_ARTIFACT_EXPIRES
+         and a.get("workflow_run",{}).get("id")==APPLY_RUN
+         and a.get("workflow_run",{}).get("head_sha")==APPLY_TOOLING
+         and type(a.get("expired")) is bool,
+         "Historical installation artifact metadata changed")
+    if a["expired"]:
+        need(not require_archive and now>=expiry,"Original installation artifact expired unexpectedly")
+        return False
+    return True
+
+def read_installation_archive():
+    # Binary GitHub artifact download; check the actual archive digest before
+    # decoding exactly one small receipt. No DB credentials inherited by gh.
+    env={k:os.environ[k] for k in ("PATH","HOME","LANG","LC_ALL","GH_TOKEN") if k in os.environ}
+    need(bool(env.get("GH_TOKEN")),"Read-only GitHub credential missing")
+    try:
+        p=subprocess.run(["gh","api",f"repos/{ops.REPO}/actions/artifacts/{INSTALL_ARTIFACT_ID}/zip"],
+                         capture_output=True,check=False,timeout=60,env=env)
+        raw=p.stdout
+        need(p.returncode==0 and len(raw)==511 and
+             "sha256:"+hashlib.sha256(raw).hexdigest()==INSTALL_ARTIFACT_DIGEST,
+             "Original installation archive digest mismatch")
+        with ZipFile(io.BytesIO(raw)) as archive:
+            members=archive.infolist()
+            need(len(members)==1 and members[0].filename=="receipt.json"
+                 and not members[0].is_dir() and members[0].file_size<=32768,
+                 "Unexpected historical receipt archive members")
+            receipt=json.loads(archive.read(members[0]))
+    except RuntimeError:
+        raise
+    except Exception:
+        raise RuntimeError("Historical installation archive read failed") from None
+    validate_installation_receipt(receipt)
+
+def verify_historical_installation(*,require_archive=False):
+    validate_installation_receipt(INSTALL_RECEIPT)
+    validate_installation_run(ops.api(f"repos/{ops.REPO}/actions/runs/{APPLY_RUN}"))
+    artifacts=ops.api(f"repos/{ops.REPO}/actions/runs/{APPLY_RUN}/artifacts?name={ops.ARTIFACT}&per_page=100")
+    if validate_installation_artifacts(artifacts,require_archive=require_archive):
+        read_installation_archive()
+        print("IDENTITY_B6C3_INSTALLATION_ARCHIVE_PASS exact historical receipt and original archive digest")
+    else:
+        print("IDENTITY_B6C3_INSTALLATION_RECORD_PASS registered historical evidence after artifact retention")
+    # No call to receipt_from: its 24h authorization semantics remain intact.
+
 def verify_installed_source(directory):
     p=ops.api(f"repos/{ops.REPO}/pulls/1717")
     number, branch, sha=identity.RELEASES[identity.ENGINE]
@@ -141,11 +252,7 @@ def verify_installed_source(directory):
     identity.verify_evidence(identity.ENGINE,found.values())
     for name, blob in identity.MIGRATIONS:
         ops.pinned_file("supabase/migrations/"+name,sha,blob)
-    cmd=dict(batch=identity.ENGINE,sha=SOURCE,target="staging",owner_acceptance_id=ACCEPTANCE)
-    receipt=ops.receipt_from(APPLY_RUN,APPLY_TOOLING,"apply","staging",cmd,directory)
-    need(receipt["result"]=="verified" and receipt["manifest"]==APPLY_MANIFEST
-         and receipt["versions"]==list(identity.versions_for(identity.ENGINE))
-         and receipt["pending"]==receipt["versions"],"Installed source receipt mismatch")
+    verify_historical_installation()
 
 def sql_text(value):
     need(isinstance(value,str) and not any(ord(c)<32 for c in value),"Invalid SQL fixture literal")
@@ -408,6 +515,12 @@ def retire(env,f):
 
 def main():
     step=sys.argv[1] if len(sys.argv)==2 else ""
+    if step=="attest-installation-record":
+        # Read-only CI registration check, never reaches staging or credentials.
+        need(os.environ.get("GITHUB_EVENT_NAME")=="pull_request"
+             and os.environ.get("GITHUB_REPOSITORY")==ops.REPO,"Installation attestation requires PR CI")
+        verify_historical_installation(require_archive=True)
+        return
     need(step in ("gate","preflight","seed","verify","retire"),"Invalid QA step")
     mode,f=command_live(cleanup=step=="retire")
     with tempfile.TemporaryDirectory(prefix="identity-b6c3-") as temp:
