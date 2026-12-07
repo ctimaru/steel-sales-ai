@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import unittest
@@ -84,6 +85,61 @@ class HostedQAContract(unittest.TestCase):
             self.assertNotIn("DELETE FROM AUTH.USERS",sql.upper())
             self.assertNotIn("ALTER TABLE ",sql.upper())
             self.assertTrue(sql.rstrip().endswith("COMMIT;"))
+
+class HistoricalInstallationContract(unittest.TestCase):
+    def artifact(self,expired=False):
+        return dict(total_count=1,artifacts=[dict(
+            id=live.INSTALL_ARTIFACT_ID,name=live.ops.ARTIFACT,
+            digest=live.INSTALL_ARTIFACT_DIGEST,size_in_bytes=511,
+            expires_at=live.INSTALL_ARTIFACT_EXPIRES,expired=expired,
+            workflow_run=dict(id=live.APPLY_RUN,head_sha=live.APPLY_TOOLING))])
+
+    def test_only_exact_verified_staging_record(self):
+        live.validate_installation_receipt(copy.deepcopy(live.INSTALL_RECEIPT))
+        for key,value in (("target","production"),("mode","plan"),("result","planned"),
+                          ("run_id",1),("manifest","0"*64),("tooling","a"*40),
+                          ("sha","b"*40),("history_count",486),("versions",[]),
+                          ("acceptance",{"comment_id":1,"method":"single_founder"})):
+            with self.subTest(key=key):
+                receipt=copy.deepcopy(live.INSTALL_RECEIPT)
+                receipt[key]=value
+                with self.assertRaises(RuntimeError):live.validate_installation_receipt(receipt)
+
+    def test_historical_run_must_be_original_successful_owner_apply(self):
+        run=dict(id=live.APPLY_RUN,status="completed",conclusion="success",
+                 path=live.ops.WORKFLOW,event="issue_comment",head_branch="main",
+                 head_sha=live.APPLY_TOOLING,run_attempt=1,
+                 actor=dict(id=live.ops.OWNER_ID,login=live.ops.OWNER),
+                 repository=dict(full_name=live.ops.REPO))
+        live.validate_installation_run(run)
+        for key,value in (("conclusion","failure"),("run_attempt",2),("id",1),
+                          ("event","pull_request"),("head_sha","a"*40),("head_branch","other"),
+                          ("actor",{"id":123,"login":"someone"}),("path",live.WORKFLOW)):
+            with self.subTest(key=key):
+                with self.assertRaises(RuntimeError):live.validate_installation_run({**run,key:value})
+
+    def test_original_artifact_remains_required_during_retention(self):
+        before=datetime(2026,12,7,tzinfo=timezone.utc)
+        self.assertTrue(live.validate_installation_artifacts(self.artifact(),before))
+        for invalid in (dict(total_count=0,artifacts=[]),self.artifact(True)):
+            with self.assertRaises(RuntimeError):live.validate_installation_artifacts(invalid,before)
+        for key,value in (("id",1),("digest","sha256:"+"0"*64),("size_in_bytes",512),
+                          ("workflow_run",{"id":1}),("expires_at","2026-12-06T00:00:00Z")):
+            result=self.artifact()
+            result["artifacts"][0][key]=value
+            with self.assertRaises(RuntimeError):live.validate_installation_artifacts(result,before)
+
+    def test_retention_expiry_only_allows_registered_historical_record(self):
+        after=datetime(2026,12,13,tzinfo=timezone.utc)
+        for result in (dict(total_count=0,artifacts=[]),self.artifact(True)):
+            self.assertFalse(live.validate_installation_artifacts(result,after))
+            with self.assertRaises(RuntimeError):
+                live.validate_installation_artifacts(result,after,require_archive=True)
+        self.assertTrue(live.validate_installation_artifacts(self.artifact(),after))
+        # Expiration must never forgive a mismatched artifact.
+        changed=self.artifact(True)
+        changed["artifacts"][0]["digest"]="sha256:"+"1"*64
+        with self.assertRaises(RuntimeError):live.validate_installation_artifacts(changed,after)
 
 @unittest.skipUnless(os.environ.get("IDENTITY_B6C3_DISPOSABLE_LOCAL")=="1","Disposable CLI fixture only")
 class LocalFixtureSQL(unittest.TestCase):
