@@ -148,6 +148,13 @@ jobs:
           source "$RUNNER_TEMP/identity-b6c3-local.env"
           test "$API_URL" = "http://127.0.0.1:54321"
           IDENTITY_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" python3 scripts/maintenance/identity_b6c3_local_browser.py retire
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success() && steps.local_browser.outcome == 'success'
+        with:
+          name: identity-b6c3-disposable-browser-synthetic
+          path: ${{ runner.temp }}/identity-b6c3-synthetic-screens/identity-*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Destroy only disposable local stack
         if: always()
         run: |
