@@ -9,6 +9,7 @@ on:
       - 'scripts/maintenance/test_sss_ops1_identity_live.py'
       - 'scripts/maintenance/identity_b6c3_app.sh'
       - 'scripts/maintenance/identity_b6c3_browser.mjs'
+      - 'scripts/maintenance/identity_b6c3_local_browser.py'
   issue_comment:
     types: [created]
 
@@ -28,7 +29,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_identity_live.py -v
-      - run: bash -n scripts/maintenance/identity_b6c3_app.sh && node --check scripts/maintenance/identity_b6c3_browser.mjs
+      - run: bash -n scripts/maintenance/identity_b6c3_app.sh && node --check scripts/maintenance/identity_b6c3_browser.mjs && python3 -m py_compile scripts/maintenance/identity_b6c3_local_browser.py
       - name: Verify the original installation archive before registering durable evidence
         if: github.event.pull_request.head.repo.full_name == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.ref == 'fix/identity-b6c3-durable-installation-evidence'
         env:
@@ -38,7 +39,7 @@ jobs:
   local-fixture:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -51,6 +52,9 @@ jobs:
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
         with:
           version: 2.118.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
       - name: Replay accepted Identity SQL in disposable local stack only
         run: |
           set -euo pipefail
@@ -70,11 +74,93 @@ jobs:
         env:
           IDENTITY_B6C3_DISPOSABLE_LOCAL: "1"
         run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_identity_live.py -v
+      - name: Prepare exact candidate and trusted Chrome driver
+        run: |
+          set -euo pipefail
+          test "$(git -C identity-source rev-parse HEAD)" = ec7c6a4123c4bb43d217748a565fba50a9c84d58
+          test -x /usr/bin/google-chrome
+          npm ci --prefix identity-source/apps/web --no-audit --no-fund
+          mkdir -m 700 "$RUNNER_TEMP/identity-browser"
+          npm install --prefix "$RUNNER_TEMP/identity-browser" --no-save --no-package-lock --ignore-scripts playwright@1.56.1
+          cp scripts/maintenance/identity_b6c3_browser.mjs "$RUNNER_TEMP/identity-browser/run.mjs"
+          umask 077
+          supabase status -o env > "$RUNNER_TEMP/identity-b6c3-local.env"
+      - id: local_seed
+        name: Seed real disposable Auth users with the exact hosted fixture contract
+        env:
+          IDENTITY_B6C3_DISPOSABLE_BROWSER: "1"
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/identity-b6c3-local.env"
+          test "$API_URL" = "http://127.0.0.1:54321"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          echo "::add-mask::$ANON_KEY"
+          IDENTITY_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" python3 scripts/maintenance/identity_b6c3_local_browser.py seed
+      - name: Start exact candidate with private-draft settings (no visual fixtures)
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/identity-b6c3-local.env"
+          test "$API_URL" = "http://127.0.0.1:54321"
+          cd identity-source/apps/web
+          nohup setsid env -i PATH="$PATH" HOME="$HOME" LANG=C.UTF-8 \
+            NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$ANON_KEY" \
+            NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3000 NEXT_TELEMETRY_DISABLED=1 \
+            WORKER_URL=http://127.0.0.1:9 FLOW1_LOCAL_PROVIDER=false NETWORK_VISUAL_FIXTURE=false \
+            NETWORK_FRONTEND_ENABLED=true COMPANY_DISCOVERY_ENABLED=false SEMANTIC_INDEX_ENABLED=false CRAWL_IT3_ENABLED=false \
+            npm run dev -- --hostname 127.0.0.1 --port 3000 >"$RUNNER_TEMP/identity-b6c3-local-next.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/identity-b6c3-local-next.pid"
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail --max-time 8 http://127.0.0.1:3000/login >/dev/null; then
+              echo "IDENTITY_B6C3_DISPOSABLE_APP_PASS"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Disposable candidate app did not start"
+          exit 1
+      - id: local_browser
+        name: Actual signed private owner Chrome journey on localhost 1440 390 320
+        timeout-minutes: 15
+        env:
+          IDENTITY_B6C3_DISPOSABLE_BROWSER: "1"
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/identity-b6c3-local.env"
+          test "$API_URL" = "http://127.0.0.1:54321"
+          IDENTITY_LOCAL_ANON_KEY="$ANON_KEY" node "$RUNNER_TEMP/identity-browser/run.mjs" --disposable-local
+      - name: Verify the actual local immutable events and unchanged canonical row
+        env:
+          IDENTITY_B6C3_DISPOSABLE_BROWSER: "1"
+        run: python3 scripts/maintenance/identity_b6c3_local_browser.py verify
+      - name: Stop disposable candidate app
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/identity-b6c3-local-next.pid" ]; then
+            pid="$(cat "$RUNNER_TEMP/identity-b6c3-local-next.pid")"
+            [[ "$pid" =~ ^[1-9][0-9]*$ ]] && kill -- "-$pid" 2>/dev/null || true
+          fi
+      - name: Retire only disposable signed fixture
+        if: always() && (steps.local_seed.outcome == 'success' || steps.local_seed.outcome == 'failure' || steps.local_seed.outcome == 'cancelled')
+        env:
+          IDENTITY_B6C3_DISPOSABLE_BROWSER: "1"
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/identity-b6c3-local.env"
+          test "$API_URL" = "http://127.0.0.1:54321"
+          IDENTITY_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" python3 scripts/maintenance/identity_b6c3_local_browser.py retire
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success() && steps.local_browser.outcome == 'success'
+        with:
+          name: identity-b6c3-disposable-browser-synthetic
+          path: ${{ runner.temp }}/identity-b6c3-synthetic-screens/identity-*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Destroy only disposable local stack
         if: always()
         run: |
           supabase stop --no-backup >/dev/null 2>&1 || true
-          rm -f "$RUNNER_TEMP/identity-b6c3-local.log"
+          rm -rf "$RUNNER_TEMP/identity-b6c3-private" "$RUNNER_TEMP/identity-browser" "$RUNNER_TEMP/identity-b6c3-synthetic-screens"
+          rm -f "$RUNNER_TEMP/identity-b6c3-local.log" "$RUNNER_TEMP/identity-b6c3-local.env" "$RUNNER_TEMP/identity-b6c3-local-next.log" "$RUNNER_TEMP/identity-b6c3-local-next.pid"
 
   gate:
     if: >-

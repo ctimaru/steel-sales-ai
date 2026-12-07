@@ -2,10 +2,12 @@ import copy
 import json
 import os
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timezone
 from uuid import uuid4
 
 import sss_ops1_identity_live as live
+import identity_b6c3_local_browser as local_browser
 
 class HostedQAContract(unittest.TestCase):
     def event(self, body=None):
@@ -140,6 +142,48 @@ class HistoricalInstallationContract(unittest.TestCase):
         changed=self.artifact(True)
         changed["artifacts"][0]["digest"]="sha256:"+"1"*64
         with self.assertRaises(RuntimeError):live.validate_installation_artifacts(changed,after)
+
+class BrowserRetryContract(unittest.TestCase):
+    def previous_users(self):
+        return {r:dict(id=str(uuid4()),banned=True) for r in live.ROLES}
+
+    def retired_state(self):
+        return dict(retired_company=1,revoked_claim=1,revoked_link=1,
+                    active_memberships=0,active_sessions=0,prior_corrections=0,active_qa_users=0)
+
+    def test_previous_retirement_exact_readback(self):
+        users=self.previous_users()
+        with patch.object(live,"fixture_users",return_value=users),patch.object(live.ops,"read_json",return_value=self.retired_state()) as read:
+            live.reconcile_previous_browser_fixture({})
+        query=read.call_args.args[1]
+        previous=live.layout(47843004404)
+        self.assertIn(previous["marker"],query)
+        self.assertIn(previous["company"],query)
+        self.assertIn("prior_corrections",query)
+
+    def test_previous_fixture_active_or_partial_is_refused(self):
+        for key in ("active_memberships","active_sessions","prior_corrections","active_qa_users"):
+            state={**self.retired_state(),key:1}
+            with patch.object(live,"fixture_users",return_value=self.previous_users()),patch.object(live.ops,"read_json",return_value=state):
+                with self.assertRaises(RuntimeError):live.reconcile_previous_browser_fixture({})
+        users=self.previous_users()
+        users["viewer"]["banned"]=False
+        with patch.object(live,"fixture_users",return_value=users):
+            with self.assertRaises(RuntimeError):live.reconcile_previous_browser_fixture({})
+
+    def test_disposable_browser_requires_pr_and_exact_loopback(self):
+        env=dict(GITHUB_ACTIONS="true",GITHUB_REPOSITORY=live.ops.REPO,
+                 GITHUB_EVENT_NAME="pull_request",GITHUB_RUN_ATTEMPT="1",
+                 GITHUB_REF="refs/pull/1729/merge",GITHUB_RUN_ID="12345",
+                 IDENTITY_B6C3_DISPOSABLE_BROWSER="1",RUNNER_TEMP="/tmp/identity-test")
+        with patch.dict(os.environ,env,clear=True):
+            pg,f,_=local_browser.local_guard()
+            self.assertEqual((pg["PGHOST"],pg["PGPORT"],f["run_id"]),("127.0.0.1","54322",12345))
+        for key,value in (("GITHUB_EVENT_NAME","issue_comment"),("GITHUB_REF","refs/heads/main"),
+                          ("IDENTITY_B6C3_DISPOSABLE_BROWSER","0"),("STAGING_READY1_DB_URL","forbidden"),
+                          ("STAGING_READY2B_AUTH_SECRET_KEY","forbidden"),("SSS_OPS1_PRODUCTION_DB_URL","forbidden")):
+            with patch.dict(os.environ,{**env,key:value},clear=True):
+                with self.assertRaises(RuntimeError):local_browser.local_guard()
 
 @unittest.skipUnless(os.environ.get("IDENTITY_B6C3_DISPOSABLE_LOCAL")=="1","Disposable CLI fixture only")
 class LocalFixtureSQL(unittest.TestCase):
