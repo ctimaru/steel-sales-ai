@@ -186,7 +186,7 @@ async function run(){
           const nav=workspace.getByRole("navigation",{name:"Gestione azienda"});
           const link=nav.getByRole("link",{name:"Identità aziendale",exact:true});
           await link.click();
-          await p.waitForFunction(()=>window.location.hash==="#overview");
+          await p.waitForFunction(()=>window.location.hash==="#overview"&&document.querySelector('nav[aria-label="Gestione azienda"] a[href="#overview"]')?.getAttribute("aria-current")==="page",null,{timeout:30000});
           need(await link.getAttribute("aria-current")==="page","identity_navigation_active");
         });
         const panel=p.getByTestId("company-identity-corrections");
