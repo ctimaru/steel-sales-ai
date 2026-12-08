@@ -31,7 +31,7 @@ const english=new Intl.DisplayNames(["en"],{type:"region"});
 for(const c of EUROPE_NETWORK_COUNTRIES){
   for(const name of [c.code,c.name,english.of(c.code)??c.code])countries.set(fold(name),c.code);
 }
-countries.set("uk","GB");countries.set("gran bretagna","GB");
+countries.set("uk","GB");countries.set("gran bretagna","GB");countries.set("czech republic","CZ");
 const validCountry=(s:string)=>EUROPE_NETWORK_COUNTRIES.some(c=>c.code===s);
 const countryCode=(s:string)=>countries.get(fold(s.replace(/^(?:in|nel paese)\s+/i,"")))??null;
 export function industrialRevision(lines:readonly BuyerDistintaDraftLine[],locale:CoverageLocale):string {
@@ -53,7 +53,8 @@ function command(message:string,pending:IndustrialPending|null):Command|null {
   if(compare)return {kind:"compare",row:Number(compare[1]),thickness:compare[2]};
   const alternative=/^(?:(?:proponi|valuta|mostra|suggerisci|suggest|show|consider)(?: un'| una| le| delle| a| an)? )?(?:alternativ[ae](?: tecnic[ah]e?)?|alternatives?(?: technical)?|technical alternatives?)(?: (?:per |for )?(?:la |the )?(?:riga|line) (\d{1,3}))?$/.exec(s);
   if(alternative)return {kind:"alternative",row:alternative[1]?Number(alternative[1]):null};
-  if(pending?.kind==="country"&&/^(?:in )?[\p{L}][\p{L} .'-]{0,59}$/u.test(s))return {kind:"country_reply",territory:s};
+  if(pending?.kind==="country"&&/^(?:in )?[\p{L}][\p{L} .'-]{0,59}$/u.test(s)&&
+    (countryCode(s)!==null||s.startsWith("in ")||/^(?:usa|us|stati uniti|united states|cina|china)$/.test(s)||[...countries.keys()].some(n=>s.startsWith(n+" e ")||s.startsWith(n+" and "))))return {kind:"country_reply",territory:s};
   if(pending?.kind==="row"){
     const m=/^(?:(?:riga|line) )?(\d{1,3})$/.exec(s);
     if(m)return {kind:"row_reply",row:Number(m[1])};
