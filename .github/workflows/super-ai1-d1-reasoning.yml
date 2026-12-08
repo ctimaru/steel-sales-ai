@@ -1,4 +1,4 @@
-name: SUPER-AI1.D.1-D.4.C2.A - controlled generative pilot candidate
+name: SUPER-AI1.D.1-D.4.C2.B1 - authenticated pilot driver
 on:
   pull_request:
     branches:
@@ -9,6 +9,7 @@ on:
       - feat/super-ai1-d4-chat-experience
       - feat/super-ai1-d4b-conversational-intelligence
       - feat/super-ai1-d4c-generative-orchestration
+      - feat/super-ai1-d4c2-controlled-gateway
     paths:
       - '.github/workflows/super-ai1-d1-reasoning.yml'
       - 'apps/web/lib/super-ai1-*.ts'
@@ -25,6 +26,10 @@ on:
       - 'apps/web/app/**/rfq-hub/distinta/**'
       - 'apps/web/components/distinta-sheet.tsx'
       - 'supabase/review/super_ai1_d4c2_pilot_ledger.sql'
+      - 'supabase/review/super_ai1_d4c2b_runtime_role.sql'
+      - 'apps/web/tests/super-ai1-hosted-pilot-postgres.mjs'
+      - 'apps/web/package*.json'
+      - 'scripts/maintenance/super_ai1_d4c2b_stage_package.py'
       - 'scripts/maintenance/fixtures/super_ai1_d4c2_ledger_acceptance.sql'
 permissions:
   contents: read
@@ -46,7 +51,7 @@ jobs:
         working-directory: apps/web
         run: |
           set -euo pipefail
-          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-controlled-gateway.test.mjs tests/super-ai1-generative-orchestration.test.mjs tests/super-ai1-industrial-dialog.test.mjs tests/super-ai1-industrial-chat.test.mjs tests/comm-desk-ai1-coexistence.test.mjs tests/super-ai1-integrated-coverage.test.mjs tests/super-ai1-multi-item-reasoning.test.mjs tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
+          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-hosted-pilot.test.mjs tests/super-ai1-controlled-gateway.test.mjs tests/super-ai1-generative-orchestration.test.mjs tests/super-ai1-industrial-dialog.test.mjs tests/super-ai1-industrial-chat.test.mjs tests/comm-desk-ai1-coexistence.test.mjs tests/super-ai1-integrated-coverage.test.mjs tests/super-ai1-multi-item-reasoning.test.mjs tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
           echo SUPER_AI1_D1_REASONING_PASS
           echo SUPER_AI1_D2_MULTI_ITEM_PASS
           echo SUPER_AI1_D3_INTEGRATED_COVERAGE_PASS
@@ -76,12 +81,14 @@ jobs:
 
   isolated-planner-ledger:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:17
         env:
           POSTGRES_PASSWORD: synthetic-local-only
+        ports:
+          - 5432/tcp
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -99,3 +106,36 @@ jobs:
           docker exec "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN;"
           docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/review/super_ai1_d4c2_pilot_ledger.sql
           docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/maintenance/fixtures/super_ai1_d4c2_ledger_acceptance.sql
+
+      - name: Install inert function-only role in disposable database
+        run: |
+          set -euo pipefail
+          db="${{ job.services.postgres.id }}"
+          docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/review/super_ai1_d4c2b_runtime_role.sql
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Verify integrity against registry and install lockfile
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          test "$(npm view postgres@3.4.7 dist.integrity)" = "$(node -p "require('./package-lock.json').packages['node_modules/postgres'].integrity")"
+          npm ci --no-audit --no-fund
+      - name: Real isolated PostgreSQL transactions, concurrency and runtime ACL
+        working-directory: apps/web
+        env:
+          SUPER_AI1_ISOLATED_PG: "1"
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: node tests/super-ai1-hosted-pilot-postgres.mjs
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Prepare CLI-named staging-only package, never apply remotely
+        run: python3 scripts/maintenance/super_ai1_d4c2b_stage_package.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: super-ai1-d4c2b-staging-package
+          path: ${{ runner.temp }}/super-ai1-d4c2b-package/
+          if-no-files-found: error
+          retention-days: 7
