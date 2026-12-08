@@ -1,4 +1,4 @@
-name: SUPER-AI1.D.1-D.4.C1 - industrial reasoning and governed planning
+name: SUPER-AI1.D.1-D.4.C2.A - controlled generative pilot candidate
 on:
   pull_request:
     branches:
@@ -8,6 +8,7 @@ on:
       - feat/super-ai1-d3-evidence-integration
       - feat/super-ai1-d4-chat-experience
       - feat/super-ai1-d4b-conversational-intelligence
+      - feat/super-ai1-d4c-generative-orchestration
     paths:
       - '.github/workflows/super-ai1-d1-reasoning.yml'
       - 'apps/web/lib/super-ai1-*.ts'
@@ -23,6 +24,8 @@ on:
       - 'apps/web/components/buyer-distinta-builder.tsx'
       - 'apps/web/app/**/rfq-hub/distinta/**'
       - 'apps/web/components/distinta-sheet.tsx'
+      - 'supabase/review/super_ai1_d4c2_pilot_ledger.sql'
+      - 'scripts/maintenance/fixtures/super_ai1_d4c2_ledger_acceptance.sql'
 permissions:
   contents: read
 jobs:
@@ -43,13 +46,14 @@ jobs:
         working-directory: apps/web
         run: |
           set -euo pipefail
-          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-generative-orchestration.test.mjs tests/super-ai1-industrial-dialog.test.mjs tests/super-ai1-industrial-chat.test.mjs tests/comm-desk-ai1-coexistence.test.mjs tests/super-ai1-integrated-coverage.test.mjs tests/super-ai1-multi-item-reasoning.test.mjs tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
+          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-controlled-gateway.test.mjs tests/super-ai1-generative-orchestration.test.mjs tests/super-ai1-industrial-dialog.test.mjs tests/super-ai1-industrial-chat.test.mjs tests/comm-desk-ai1-coexistence.test.mjs tests/super-ai1-integrated-coverage.test.mjs tests/super-ai1-multi-item-reasoning.test.mjs tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
           echo SUPER_AI1_D1_REASONING_PASS
           echo SUPER_AI1_D2_MULTI_ITEM_PASS
           echo SUPER_AI1_D3_INTEGRATED_COVERAGE_PASS
           echo SUPER_AI1_D4_AUTHENTICATED_CONTRACT_PASS
           echo SUPER_AI1_D4B_DIALOG_CONTRACT_PASS
           echo SUPER_AI1_D4C1_OFFLINE_ORCHESTRATION_PASS
+          echo SUPER_AI1_D4C2_CONTROLLED_GATEWAY_FIXTURE_PASS
       - name: Strict application TypeScript
         working-directory: apps/web
         run: npm run typecheck
@@ -69,3 +73,29 @@ jobs:
           path: ${{ runner.temp }}/super-ai1-d4-synthetic-screenshots/*.png
           if-no-files-found: ignore
           retention-days: 7
+
+  isolated-planner-ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic-local-only
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Apply review candidate only to disposable service and verify ledger and ACL
+        run: |
+          set -euo pipefail
+          db="${{ job.services.postgres.id }}"
+          test -n "$db"
+          docker exec "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN;"
+          docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/review/super_ai1_d4c2_pilot_ledger.sql
+          docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/maintenance/fixtures/super_ai1_d4c2_ledger_acceptance.sql
