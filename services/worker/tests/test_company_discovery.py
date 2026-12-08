@@ -527,3 +527,97 @@ def test_car_repair_shop_is_not_a_processor() -> None:
     roles, _, _, _, _ = classify_company(
         "Autofficina e officina meccanica: tagliandi, freni, revisioni e rettifica motori in ferro.")
     assert roles == []
+
+
+# NET-IT-FAST1: recover real steel companies previously marked no_candidate.
+# These are self-reported manufacturing activities, NOT a source of company
+# identity or justification to bypass first-party AUTO2 evidence gates.
+def test_fast1_tube_processing_inflected_wording_qualifies_without_mill_claim() -> None:
+    roles, subtypes, products, _, _ = classify_company(
+        "CPM Srl: taglio e deformazione dei tubi in barra in acciaio "
+        "per applicazioni industriali.")
+    assert "processor_service_provider" in roles
+    assert "producer" not in roles
+    assert "tube_pipe_producer" not in subtypes
+    assert {"key": "tubes_pipes", "relationship_type": "processes"} in products
+
+
+def test_fast1_fittings_production_is_not_tube_mill() -> None:
+    roles, subtypes, products, _, _ = classify_company(
+        "La Raccordtubi produce da oltre 40 anni raccordi per tubi "
+        "in acciaio per oleodinamica industriale.")
+    assert "producer" in roles
+    assert "tube_pipe_producer" not in subtypes
+    assert {"key": "tubes_pipes", "relationship_type": "produces"} not in products
+
+
+def test_fast1_fittings_catalogue_is_not_manufacturing_evidence() -> None:
+    roles, subtypes, products, _, _ = classify_company(
+        "Catalogo raccordi per tubi in acciaio e accessori di fissaggio.")
+    assert "producer" not in roles
+    assert "tube_pipe_producer" not in subtypes
+    assert {"key": "tubes_pipes", "relationship_type": "produces"} not in products
+
+
+def test_fast1_true_tube_mill_retains_precise_production_claim() -> None:
+    roles, subtypes, products, _, _ = classify_company(
+        "Produzione di tubi saldati in acciaio per impiego strutturale.")
+    assert "producer" in roles
+    assert "tube_pipe_producer" in subtypes
+    assert {"key": "tubes_pipes", "relationship_type": "produces"} in products
+
+
+def test_fast1_flange_producer_does_not_gain_false_tube_capability() -> None:
+    roles, subtypes, products, _, _ = classify_company(
+        "Produzione di flange in acciaio inox e raccordi per tubi.")
+    assert "producer" in roles
+    assert "tube_pipe_producer" not in subtypes
+    assert {"key": "tubes_pipes", "relationship_type": "produces"} not in products
+
+
+def test_fast1_wood_or_plastic_processing_not_newly_qualified() -> None:
+    roles, _, _, _, flags = classify_company(
+        "Taglio e deformazione dei componenti in plastica e legno.")
+    assert roles == []
+    assert flags == ["classification_no_steel_evidence"]
+
+def test_consolidation_hollow_claim_needs_its_own_production_evidence() -> None:
+    roles, subtypes, products, _, _ = classify_company(
+        "Produzione di tubi tondi in acciaio. Catalogo: profilati cavi.")
+    assert "producer" in roles and "tube_pipe_producer" in subtypes
+    assert {"key": "tubes_pipes", "relationship_type": "produces"} in products
+    assert {"key": "hollow_sections", "relationship_type": "produces"} not in products
+
+
+def test_consolidation_direct_hollow_production_keeps_product_relation() -> None:
+    for text in (
+        "Produzione di profilati cavi in acciaio.",
+        "We manufacture steel hollow sections.",
+        "Produzione di tubi tondi, quadri e rettangolari in acciaio.",
+    ):
+        roles, subtypes, products, _, _ = classify_company(text)
+        assert "producer" in roles and "tube_pipe_producer" in subtypes, text
+        assert {"key": "tubes_pipes", "relationship_type": "produces"} in products
+        assert {"key": "hollow_sections", "relationship_type": "produces"} in products
+
+
+def test_consolidation_negated_supplier_and_nonsteel_claims_not_mill_evidence() -> None:
+    for text in (
+        "Non siamo produttori di tubi in acciaio. Vendita di tubi.",
+        "Distribuzione di tubi in acciaio. I nostri fornitori sono produttori di tubi.",
+        "Produzione di flange in acciaio. Catalogo tubi rettangolari.",
+        "Produzione di tubi in plastica.",
+        "We do not manufacture steel pipes. Steel distributor.",
+    ):
+        roles, subtypes, products, _, _ = classify_company(text)
+        assert "tube_pipe_producer" not in subtypes, text
+        assert {"key": "tubes_pipes", "relationship_type": "produces"} not in products, text
+        assert {"key": "hollow_sections", "relationship_type": "produces"} not in products, text
+
+
+def test_consolidation_does_not_transfer_evidence_between_products() -> None:
+    roles, _, products, _, _ = classify_company(
+        "Produzione di flange in acciaio. Lavorazione dei tubi per conto terzi.")
+    assert "producer" in roles and "processor_service_provider" in roles
+    assert {"key": "tubes_pipes", "relationship_type": "processes"} in products
+    assert {"key": "tubes_pipes", "relationship_type": "produces"} not in products
