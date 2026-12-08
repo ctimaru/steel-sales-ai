@@ -35,7 +35,7 @@ export type AgentResult = {
   plan: AgentPlan; completed: AgentTool[]; references: AgentReference[]; reason?: string;
 };
 export type AgentAdapter = (request: {
-  input: string; intent: CommercialAiIntentResult; previous: readonly AgentReference[];
+  input: string; intent: CommercialAiIntentResult; previous: readonly AgentReference[]; scope: AgentScope;
 }) => unknown;
 export type AgentRuntime = {
   readAuthority: () => { authority: AgentAuthority; mandate: AgentMandate };
@@ -129,7 +129,7 @@ export function runAgentMission(input: unknown, runtime: AgentRuntime): AgentRes
           !completed.every((prior, index) => authorizeAgentTool(prior, current.authority, current.mandate, index))) return blocked("tool_denied");
       const adapter = own(runtime.adapters, tool) ? runtime.adapters[tool] : undefined;
       if (typeof adapter !== "function") return blocked("adapter_unavailable");
-      const raw = adapter({ input: input as string, intent: { ...intent, entities: { ...intent.entities }, missing: [...intent.missing] }, previous: references.map(ref => ({ ...ref })) });
+      const raw = adapter({ input: input as string, intent: { ...intent, entities: { ...intent.entities }, missing: [...intent.missing] }, previous: references.map(ref => ({ ...ref })), scope: { ...scope } });
       const decoded = decodeRefs(tool, raw, scope);
       if (!decoded) return blocked("invalid_reference");
       const after = runtime.readAuthority();
