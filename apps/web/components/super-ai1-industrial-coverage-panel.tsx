@@ -58,6 +58,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze}: {
   const [expanded,setExpanded]=useState(false);
   const inFlight=useRef(false);
   const requestId=useRef(0);
+  const hasSearched=useRef(false);
   // Only transient UI state; no result/sessionStorage/localStorage persistence.
   // Any row edit (also non-matching fields) or territory change clears evidence.
   const key=JSON.stringify([country,locale,lines]);
@@ -65,7 +66,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze}: {
   useEffect(()=>{
     if(lastKey.current===key)return;
     lastKey.current=key;
-    const hadRequest=requestId.current>0;
+    const hadRequest=hasSearched.current;
     if(hadRequest)requestId.current++;
     setResponse(null);setExpanded(false);setChanged(hadRequest);
   },[key]);
@@ -87,7 +88,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze}: {
   async function submit(){
     if(!ready||!country||lines.length<1||lines.length>12||inFlight.current)return;
     const current=++requestId.current;
-    inFlight.current=true;setPending(true);setChanged(false);setResponse(null);setExpanded(false);
+    hasSearched.current=true;inFlight.current=true;setPending(true);setChanged(false);setResponse(null);setExpanded(false);
     try{
       const answer=await analyze(projectCoverageDraft(lines,country,locale));
       if(current===requestId.current)setResponse({key,reply:answer});
