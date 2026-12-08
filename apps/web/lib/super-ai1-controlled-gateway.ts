@@ -20,7 +20,7 @@ export type PlannerReceipt={id:string;digest:string;claimToken:string|null;outco
   generationId:string|null;usage:Usage|null;accepted:boolean;planDigest:string|null};
 export type PlannerLedger={
   /** All operations independently committed, server-only, never browser/RLS bypass. */
-  reserve:(request:{id:string;scope:AgentScope;digest:string;credentialBinding:string})=>Promise<PlannerPermit|null>;
+  reserve:(request:{id:string;scope:AgentScope;digest:string;packetDigest:string;credentialBinding:string})=>Promise<PlannerPermit|null>;
   claim:(permit:PlannerPermit,claimToken:string)=>Promise<boolean>;
   record:(receipt:PlannerReceipt)=>Promise<boolean>;
   consumeReview:(request:{scope:AgentScope;id:string;planDigest:string;credentialBinding:string})=>Promise<boolean>;
@@ -94,7 +94,7 @@ export async function planWithControlledGateway(request:PlannerRequest,scope:Age
   const key=deps.key,binding=sha(key),id=randomUUID(),digest=sha(JSON.stringify({version:1,scope,packet:plannerPacketDigest(snapshot),model:PLANNER_MODEL}));
   const fresh=async()=>allowedEnv(deps.env)&&deps.enabled===true&&await deps.revalidate()===true;
   let p:PlannerPermit|null;
-  try{if(!await fresh())return empty("blocked");p=await deps.ledger.reserve({id,scope:{...scope},digest,credentialBinding:binding});}
+  try{if(!await fresh())return empty("blocked");p=await deps.ledger.reserve({id,scope:{...scope},digest,packetDigest:plannerPacketDigest(snapshot),credentialBinding:binding});}
   catch{return empty("budget_unavailable");}
   if(!p)return empty("budget_unavailable");
   // Never send following an ambiguous reservation/claim. A committed slot
