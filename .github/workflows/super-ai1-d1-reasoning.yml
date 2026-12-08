@@ -1,4 +1,4 @@
-name: SUPER-AI1.D.1-D.4.B - industrial reasoning and conversational workspace
+name: SUPER-AI1.D.1-D.4.C1 - industrial reasoning and governed planning
 on:
   pull_request:
     branches:
@@ -7,6 +7,7 @@ on:
       - feat/super-ai1-d1-industrial-reasoning
       - feat/super-ai1-d3-evidence-integration
       - feat/super-ai1-d4-chat-experience
+      - feat/super-ai1-d4b-conversational-intelligence
     paths:
       - '.github/workflows/super-ai1-d1-reasoning.yml'
       - 'apps/web/lib/super-ai1-*.ts'
@@ -42,12 +43,13 @@ jobs:
         working-directory: apps/web
         run: |
           set -euo pipefail
-          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-industrial-dialog.test.mjs tests/super-ai1-industrial-chat.test.mjs tests/comm-desk-ai1-coexistence.test.mjs tests/super-ai1-integrated-coverage.test.mjs tests/super-ai1-multi-item-reasoning.test.mjs tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
+          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-generative-orchestration.test.mjs tests/super-ai1-industrial-dialog.test.mjs tests/super-ai1-industrial-chat.test.mjs tests/comm-desk-ai1-coexistence.test.mjs tests/super-ai1-integrated-coverage.test.mjs tests/super-ai1-multi-item-reasoning.test.mjs tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
           echo SUPER_AI1_D1_REASONING_PASS
           echo SUPER_AI1_D2_MULTI_ITEM_PASS
           echo SUPER_AI1_D3_INTEGRATED_COVERAGE_PASS
           echo SUPER_AI1_D4_AUTHENTICATED_CONTRACT_PASS
           echo SUPER_AI1_D4B_DIALOG_CONTRACT_PASS
+          echo SUPER_AI1_D4C1_OFFLINE_ORCHESTRATION_PASS
       - name: Strict application TypeScript
         working-directory: apps/web
         run: npm run typecheck
