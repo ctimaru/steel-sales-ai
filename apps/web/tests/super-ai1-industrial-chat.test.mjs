@@ -114,5 +114,5 @@ test("the canonical screen has one existing composer and sheet; pilot is server-
  assert.equal((b.match(/<IndustrialCoveragePanel/g)||[]).length,1);assert.equal((b.match(/<DistintaSheet/g)||[]).length,1);assert.equal((b.match(/<DistintaSmartBox/g)||[]).length,1);
  assert.match(b,/analyze=\{analyzeIndustrialDistinta\}/);assert.match(b,/industrialChatPilot && workspace && authenticated/);assert.match(p,/industrialChatPilot=\{industrialChatPilotAllowed\(context\)\}/);
  assert.match(a,/"use server"/);assert.match(a,/executeIndustrialChatCoverage\(input\)/);assert.doesNotMatch(a,/createBuyerRfq|saveBuyerDistinta|dispatch|\.insert\(/);
- assert.match(ui,/response\?\.key===key/);assert.match(ui,/projectCoverageDraft\(lines,country,locale\)/);assert.match(ui,/rel="noopener noreferrer"/);assert.doesNotMatch(ui,/sessionStorage\.|localStorage\.|createBuyerRfqCampaign\(/);
+ assert.match(ui,/response\?\.key===key/);assert.match(ui,/projectCoverageDraft\(lines,requestedCountry,locale\)/);assert.match(ui,/rel="noopener noreferrer"/);assert.doesNotMatch(ui,/sessionStorage\.|localStorage\.|createBuyerRfqCampaign\(/);
 });
