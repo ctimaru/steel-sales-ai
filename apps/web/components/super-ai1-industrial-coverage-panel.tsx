@@ -119,7 +119,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref}: {
     country:()=>country,
     search:submit,
     revealSources:()=>{
-      if(!result||!reasoning||!observed)return false;
+      if(!result||!reasoning||!observed||!(reasoning.items.some(i=>Boolean(i.original.evidence?.sources.length))||result.lookups.some(l=>l.status==="ready"&&l.catalogs.length>0)))return false;
       setExpanded(true);headingRef.current?.focus();return true;
     },
   }));
