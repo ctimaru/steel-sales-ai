@@ -1,0 +1,38 @@
+name: SUPER-AI1.D.1 - industrial reasoning core
+on:
+  pull_request:
+    branches:
+      - main
+      - docs/super-ai1-a-industrial-agent-foundation
+    paths:
+      - '.github/workflows/super-ai1-d1-reasoning.yml'
+      - 'apps/web/lib/super-ai1-*.ts'
+      - 'apps/web/lib/international-tube-mass.ts'
+      - 'apps/web/lib/buyer-distinta*.ts'
+      - 'apps/web/lib/commercial-ai-native-intent.ts'
+      - 'apps/web/tests/super-ai1-*.test.mjs'
+permissions:
+  contents: read
+jobs:
+  reasoning:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install existing locked web dependencies
+        working-directory: apps/web
+        run: npm ci --no-audit --no-fund
+      - name: Verify reasoning, authority, canonical math and evidence regressions
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
+          echo SUPER_AI1_D1_REASONING_PASS
+      - name: Strict application TypeScript
+        working-directory: apps/web
+        run: npm run typecheck
