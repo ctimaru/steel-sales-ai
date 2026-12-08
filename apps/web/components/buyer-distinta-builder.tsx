@@ -1054,15 +1054,17 @@ export function BuyerDistintaBuilder({
       {focusAiIntake && !restoreCandidate ? (
         <div data-testid="distinta-one-screen" data-industrial-chat-layout={industrialCoverageEnabled ? "pilot" : undefined}
           className={industrialCoverageEnabled ? "mx-auto grid w-full max-w-7xl items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]" : "mx-auto w-full max-w-4xl space-y-3"}>
-          <div className={industrialCoverageEnabled ? "min-w-0 space-y-3" : "contents"}>
-            {smartIntake}
-            {industrialCoverageEnabled ? <IndustrialCoveragePanel
-              lines={activeLineCount > 0 ? lines : []}
-              locale={uiLocale === "en" ? "en" : "it"}
-              ready={draftReady && !savePending && !rfqPending && !restoreCandidate}
-              analyze={analyzeIndustrialDistinta}
-            /> : null}
-          </div>
+          {industrialCoverageEnabled ? (
+            <div className="min-w-0 space-y-3">
+              {smartIntake}
+              <IndustrialCoveragePanel
+                lines={activeLineCount > 0 ? lines : []}
+                locale={uiLocale === "en" ? "en" : "it"}
+                ready={draftReady && !savePending && !rfqPending && !restoreCandidate}
+                analyze={analyzeIndustrialDistinta}
+              />
+            </div>
+          ) : smartIntake}
           {activeLineCount > 0 ? (
             <DistintaSheet
               lines={lines}
