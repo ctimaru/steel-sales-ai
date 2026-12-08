@@ -69,3 +69,15 @@ After exact-head package CI:
 
 No manual owner comment, no shared file edit, no hosted schema change, no
 grant, no AI calls or deployment in this step.
+
+## CLI-generated candidate pinned
+
+Generation run 48079492161, job 147523321480, exact head f47e2ebb591a6cb8f50058421b96a7baf7a303d8:
+10/10 unit tests and PostgreSQL rehearsal passed. All three rejection markers
+were verified, plus fixture acceptance and rollback. Artifact 16176317973.
+Actual generated file: supabase/staging-only/migrations/20261208141703_super_ai1_b2a1_staging_reader_baseline.sql.
+Git blob 987f001e9707e7a82d84e5263bed34e59424f597; SHA256 5fd301c4cb6559d52aac90bd03819fb53065ddb870d5f8349c50978a0cb21e0b.
+Version was absent from staging at pinning. Receipt is stored next to the
+release contract. Subsequent CI regenerates the same content and compares it
+byte-for-byte with this pinned file (not the generated timestamp). This does
+not register a batch, authorize a hosted PLAN/APPLY, or modify any shared runner.

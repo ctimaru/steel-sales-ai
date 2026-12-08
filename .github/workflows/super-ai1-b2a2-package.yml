@@ -9,6 +9,7 @@ on:
       - 'scripts/maintenance/fixtures/super_ai1_b2a1_*'
       - 'scripts/maintenance/super_ai1_b2a1_manifest.json'
       - 'supabase/review/super_ai1_b2a1_read_baseline.sql'
+      - 'supabase/staging-only/migrations/20261208141703_super_ai1_b2a1_staging_reader_baseline.sql'
 permissions:
   contents: read
 jobs:
@@ -40,6 +41,16 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_b2a2_release.py -v
           python3 scripts/maintenance/super_ai1_b2a2_release.py "$RUNNER_TEMP/super-ai1-b2a2-package"
+      - name: Verify the pinned CLI-generated migration matches the rehearsal payload
+        run: |
+          set -euo pipefail
+          pinned="supabase/staging-only/migrations/20261208141703_super_ai1_b2a1_staging_reader_baseline.sql"
+          test -f "$pinned"
+          printf '%s  %s\n' '5fd301c4cb6559d52aac90bd03819fb53065ddb870d5f8349c50978a0cb21e0b' "$pinned" | sha256sum --check
+          generated="$(find "$RUNNER_TEMP/super-ai1-b2a2-package" -maxdepth 1 -name '*_super_ai1_b2a1_staging_reader_baseline.sql' -type f)"
+          test -f "$generated"
+          cmp "$pinned" "$generated"
+          echo SUPER_AI1_B2A2_PINNED_MIGRATION_MATCH
       - name: Rehearse exact generated migration without hosted credentials
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
