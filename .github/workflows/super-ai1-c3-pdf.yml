@@ -26,7 +26,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Install existing parser and route test dependencies
-        run: python3 -m pip install 'pypdf==5.9.0' 'fastapi==0.115.14' 'httpx==0.28.1' 'pytest==8.3.5'
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/super-ai1-pdf-venv"
+          "$RUNNER_TEMP/super-ai1-pdf-venv/bin/python" -m pip install 'pypdf==5.9.0' 'fastapi==0.115.14' 'httpx==0.28.1' 'pytest==8.3.5'
+          "$RUNNER_TEMP/super-ai1-pdf-venv/bin/python" -I -c 'import pypdf; assert pypdf.__version__ == "5.9.0"'
+          echo "$RUNNER_TEMP/super-ai1-pdf-venv/bin" >> "$GITHUB_PATH"
       - name: Exercise actual PDF bytes and sealed worker route
         working-directory: services/worker
         env:
