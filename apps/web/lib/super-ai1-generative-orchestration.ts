@@ -9,8 +9,7 @@ import {normalizeGenerativeInput,plannerRequest,decodeGenerativePlan,calculateGe
 
 const MISSION_MS=30000;
 const PLANNER_MS=5000;
-const ALL=["propose_distinta","find_industrial_evidence","suggest_suppliers"] as const;
-type Preview={plan:GenerativePlan;digest:string;country:string|null;rowCount:number;expiresAtMs:number};
+type Preview={plan:GenerativePlan;digest:string;country:string|null;locale:PlannerRequest["locale"];rowCount:number;rows:PlannerRequest["rows"];maxEvidencePages:number;expiresAtMs:number};
 type Status="disabled"|"invalid_input"|"needs_clarification"|"invalid_plan"|"waiting_review"|"blocked"|"unavailable"|"ready_for_review";
 export type GenerativeRehearsalResult={
   status:Status;reason:string;plannerCalls:0|1;preview:Preview|null;
@@ -124,7 +123,8 @@ export async function rehearseGenerativeMission(raw:unknown,runtime:GenerativeRe
     if(search){if(country===null)return empty("invalid_plan","country_required");await territoryCheck(country);}
     const nonce=randomUUID();
     const digest=createHash("sha256").update(JSON.stringify({version:1,nonce,scope,mandateId,expiry,capacity,input,plan})).digest("hex");
-    const preview:Preview={plan:clone(plan),digest,country,rowCount:input.batch.items.length,expiresAtMs:expiry};
+    const preview:Preview={plan:clone(plan),digest,country,locale:input.locale,rowCount:input.batch.items.length,rows:plannerRequest(input,tools).rows,
+      maxEvidencePages:search?Math.min(4,capacity-1-(strategyRequested?1:0)):0,expiresAtMs:expiry};
     // In this fixture, approval is a trusted callback. No reusable receipt is
     // issued and browser/model assertions never authorize execution.
     if(!runtime.approveFixture)return {...empty("waiting_review","plan_requires_review"),preview};
