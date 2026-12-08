@@ -49,7 +49,7 @@ function command(message:string,pending:IndustrialPending|null):Command|null {
   if(/^(?:invia|manda|spedisci|send|dispatch)(?: la| una| the)? (?:rfq|richiesta di offerta|offerta|request)$/.test(s))return {kind:"send"};
   const search=/^(?:(?:cerca|trova|ricerca|mostra|confronta|find|search(?: for)?|show|compare)(?: i| gli| the)? (?:produttori|fornitori|producers|suppliers)(?: (?:per (?:tutta |l'intera )?(?:la |questa )?distinta|for (?:the |this )?(?:entire )?bill(?: of materials)?))?|(?:analizza|verifica)(?: la| questa)? distinta|(?:analyse|analyze|check)(?: the| this)? bill(?: of materials)?|chi puo (?:fornire|soddisfare) (?:tutta |l'intera )?(?:la )?distinta|who can supply (?:the )?(?:entire )?bill(?: of materials)?)(?: in (.+))?$/.exec(s);
   if(search)return {kind:"search",territory:search[1]??""};
-  const compare=/^(?:confronta|valuta|compare|evaluate)(?: la| the)? (?:riga|line) (\d{1,3}) (?:con(?: uno)?(?: spessore)?|with(?: a)?(?: wall)?(?: thickness)?) ([0-9]+(?:[.,][0-9]+)?)(?:\s*mm)?$/.exec(s);
+  const compare=/^(?:confronta|valuta|compare|evaluate)(?: la| the)? (?:riga|line) (\d{1,3}) (?:con(?: uno)?(?: spessore)?|with(?: a)?(?: wall)?(?: thickness)?) ([+-]?[0-9]+(?:[.,][0-9]+)?)(?:\s*mm)?$/.exec(s);
   if(compare)return {kind:"compare",row:Number(compare[1]),thickness:compare[2]};
   const alternative=/^(?:(?:proponi|valuta|mostra|suggerisci|suggest|show|consider)(?: un'| una| le| delle| a| an)? )?(?:alternativ[ae](?: tecnic[ah]e?)?|alternatives?(?: technical)?|technical alternatives?)(?: (?:per |for )?(?:la |the )?(?:riga|line) (\d{1,3}))?$/.exec(s);
   if(alternative)return {kind:"alternative",row:alternative[1]?Number(alternative[1]):null};
@@ -60,7 +60,7 @@ function command(message:string,pending:IndustrialPending|null):Command|null {
     if(m)return {kind:"row_reply",row:Number(m[1])};
   }
   if(pending?.kind==="thickness"){
-    const m=/^(?:(?:spessore|thickness) )?([0-9]+(?:[.,][0-9]+)?)(?:\s*mm)?$/.exec(s);
+    const m=/^(?:(?:spessore|thickness) )?([+-]?[0-9]+(?:[.,][0-9]+)?)(?:\s*mm)?$/.exec(s);
     if(m)return {kind:"thickness_reply",thickness:m[1]};
   }
   return null;
