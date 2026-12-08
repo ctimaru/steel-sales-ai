@@ -205,3 +205,64 @@ class ActiveProductionPath(unittest.TestCase):
             if mode=="plan":plan.assert_not_called();dryrun.assert_not_called();rehearse.assert_not_called()
             if writes: dryrun.assert_called_once();rehearse.assert_called_once()
             self.assertEqual(push.call_count,writes)
+
+
+class SnapshotDiagnostics(unittest.TestCase):
+    def test_independent_redacted_predicates_fail_closed(self):
+        cmd={"batch":feed.RECOVERY,"target":"staging"}
+        good=dict(hard_read_only=True,read_only=True,repeatable_read=True,history=HISTORY,
+                  history_count=len(HISTORY),catalog={"fixture":True})
+        fields={"hard_read_only":(False,"session read-only default not enforced"),
+                "read_only":(False,"transaction is not read-only"),
+                "repeatable_read":(False,"transaction isolation not enforced"),
+                "history_count":(0,"migration ledger row count changed"),
+                "history":({handoff.VERSION:"wrong_name"},"exact migration ledger changed"),
+                "catalog":(None,"fixed catalog missing")}
+        with patch.object(ops,"ledger",return_value=HISTORY), \
+             patch.object(feed,"catalog_sql",return_value="SELECT '{}'::jsonb;"):
+            for field,(value,message) in fields.items():
+                with self.subTest(field=field),patch.object(ops,"query",return_value=json.dumps(good|{field:value})), \
+                     self.assertRaisesRegex(RuntimeError,message):
+                    handoff.fixed_snapshot({},cmd)
+
+
+@unittest.skipUnless(os.environ.get("MASS13_LOCAL_PSQL_TEST")=="1","Disposable local psql/PostgreSQL only")
+class RealSnapshot(unittest.TestCase):
+    def test_real_postgres_read_only_without_startup_options(self):
+        # Hardcoded disposable localhost target; no caller URI/port or secrets.
+        test_env={k:os.environ[k] for k in ops.BASE_ENV if k in os.environ}
+        test_env.update(PGHOST="127.0.0.1",PGPORT="5432",PGUSER="postgres",PGDATABASE="postgres",
+                        PGPASSWORD="local_test_only",PGSSLMODE="disable")
+        self.assertEqual(ops.query(test_env,"SHOW server_version_num;")[:2],"17")
+        self.assertEqual(ops.query(test_env,"SHOW default_transaction_read_only;"),"off")
+        self.assertEqual(ops.query(test_env,"SELECT (to_regnamespace('supabase_migrations') IS NULL)::text;"),"true")
+        fixture=Path(__file__).with_name("tests")/"net_it_autofeed5_staging_fixture.sql"
+        ops.query(test_env,fixture.read_text()+"""
+          CREATE SCHEMA supabase_migrations;
+          CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY, name text);
+          INSERT INTO supabase_migrations.schema_migrations VALUES('20261204000000','mass13_local_fixture');
+          CREATE TABLE public.mass13_write_tripwire(mark integer);
+          CREATE FUNCTION public.mass13_mutation_tripwire() RETURNS jsonb LANGUAGE plpgsql AS $$
+          BEGIN INSERT INTO public.mass13_write_tripwire VALUES(1); RETURN '{}'::jsonb; END $$;
+        """,label="Disposable MASS13 baseline")
+        # Reproduce the old combined guard's failure when startup options are
+        # not propagated: only the explicit transaction had become read-only.
+        old=ops.read_json(test_env,"SELECT jsonb_build_object('default_ro',current_setting('default_transaction_read_only'),"
+                          "'tx_ro',current_setting('transaction_read_only'));")
+        self.assertEqual(old,{"default_ro":"off","tx_ro":"on"})
+        cmd={"batch":feed.RECOVERY,"target":"staging","sha":feed.REGISTRY[feed.RECOVERY]["accepted_sha"]}
+        history,cat=handoff.fixed_snapshot(test_env,cmd)
+        self.assertEqual(history,{"20261204000000":"mass13_local_fixture"})
+        self.assertFalse(feed.validate_catalog(cmd,history,cat)["recovered"])
+        observed=json.loads(ops.query(test_env,handoff.snapshot_sql("SELECT '{}'::jsonb")))
+        self.assertEqual({name:observed[name] for name in ("hard_read_only","read_only","repeatable_read")},
+                         {"hard_read_only":True,"read_only":True,"repeatable_read":True})
+        bad_guard=handoff.snapshot_sql("SELECT to_jsonb(1 / 0)").replace(
+            "SET SESSION default_transaction_read_only = on;", "SET SESSION default_transaction_read_only = off;",1)
+        observed=json.loads(ops.query(test_env,bad_guard))
+        self.assertEqual(observed,{"hard_read_only":False,"read_only":True,"repeatable_read":True})
+        with self.assertRaises(RuntimeError):
+            ops.query(test_env,handoff.snapshot_sql("SELECT public.mass13_mutation_tripwire()"))
+        self.assertEqual(ops.query(test_env,"SELECT count(*) FROM public.mass13_write_tripwire;"),"0")
+        self.assertEqual(ops.ledger(test_env),history)
+        print("MASS13_NATIVE_READ_ONLY_PASS startup options absent, real psql guards, catalog and ledger, write rejected")

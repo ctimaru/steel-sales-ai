@@ -37,12 +37,28 @@ jobs:
   offline:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: python3 -m unittest discover -s scripts/maintenance -p 'test_sss_ops1_*.py' -v
+      - env:
+          MASS13_LOCAL_PSQL_TEST: '1'
+        run: python3 -m unittest discover -s scripts/maintenance -p 'test_sss_ops1_*.py' -v
 
   preflight:
     if: >-
