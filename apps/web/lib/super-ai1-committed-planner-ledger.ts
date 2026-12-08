@@ -9,12 +9,13 @@ import type {PlannerLedger,PlannerPermit} from "./super-ai1-controlled-gateway";
  */
 export type CommittedPlannerQuery=(sql:string,params:readonly (string|number|boolean|null)[])=>Promise<unknown>;
 
-const q={
+export const PLANNER_SQL=Object.freeze({
  reserve:"select sss_super_ai1_pilot.reserve($1::uuid,$2::uuid,$3::uuid,$4::text,$5::text,$6::text) as value",
  claim:"select sss_super_ai1_pilot.claim($1::uuid,$2::text,$3::text,$4::uuid) as value",
  record:"select sss_super_ai1_pilot.record_receipt($1::uuid,$2::text,$3::uuid,$4::text,$5::text,$6::integer,$7::integer,$8::boolean,$9::text) as value",
  consume:"select sss_super_ai1_pilot.consume_review($1::uuid,$2::uuid,$3::uuid,$4::text,$5::text) as value",
-} as const;
+} as const);
+const q=PLANNER_SQL;
 function value(rows:unknown):unknown{
  if(!Array.isArray(rows)||rows.length!==1||!rows[0]||typeof rows[0]!=="object"||Object.keys(rows[0]).length!==1||!Object.hasOwn(rows[0],"value"))throw Error("ledger_response_invalid");
  return rows[0].value;
