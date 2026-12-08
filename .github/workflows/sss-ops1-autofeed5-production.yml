@@ -1,0 +1,138 @@
+name: SSS-OPS1 - MASS13 production handoff
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/sss-ops1-autofeed5-production.yml'
+      - 'scripts/maintenance/sss_ops1_mass13_handoff.py'
+      - 'scripts/maintenance/test_sss_ops1_mass13_handoff.py'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Read-only PLAN first; protected APPLY requires the production write flag'
+        type: choice
+        required: true
+        default: plan
+        options: [plan, apply]
+      plan_run_id:
+        description: 'APPLY only: numerical run ID of a successful PLAN from this production workflow'
+        type: string
+        required: false
+
+# Hold the existing staging mutex through the production handoff so no other
+# workflow sharing that mutex can invalidate the fresh staging attestation.
+# PRs and unauthorized dispatches cannot join this protected concurrency group.
+concurrency:
+  group: >-
+    ${{ github.event_name == 'workflow_dispatch' && github.repository == 'ctimaru/steel-sales-ai' &&
+    github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'ctimaru' &&
+    github.actor_id == '22219219' && github.triggering_actor == 'ctimaru' && github.run_attempt == '1' &&
+    'sss-maintenance-staging' || format('mass13-production-offline-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/maintenance -p 'test_sss_ops1_*.py' -v
+
+  preflight:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'ctimaru/steel-sales-ai' &&
+      github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'ctimaru' &&
+      github.actor_id == '22219219' && github.triggering_actor == 'ctimaru' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    outputs:
+      original: ${{ steps.contract.outputs.original }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: contract
+        name: Validate owner, exact reviewed candidate, original staging evidence and production environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/maintenance/sss_ops1_mass13_handoff.py --preflight
+
+  staging-attestation:
+    needs: preflight
+    if: needs.preflight.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment: staging
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    outputs:
+      attestation: ${{ steps.readback.outputs.attestation }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - id: readback
+        name: Attest live staging catalog and ledger read-only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MASS13_ORIGINAL: ${{ needs.preflight.outputs.original }}
+          MASS13_STAGING_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          MASS13_STAGING_DB_CA: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
+        run: python3 scripts/maintenance/sss_ops1_mass13_handoff.py --attest
+
+  production:
+    needs: [preflight, staging-attestation]
+    if: needs.preflight.result == 'success' && needs.staging-attestation.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: sss-production-maintenance
+    concurrency:
+      group: sss-maintenance-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Read-only PLAN or authorized single-migration APPLY
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MASS13_ORIGINAL: ${{ needs.preflight.outputs.original }}
+          MASS13_STAGE_PROOF: ${{ needs.staging-attestation.outputs.attestation }}
+          OPS1_ENABLED: ${{ vars.SSS_OPS1_PRODUCTION_ENABLED }}
+          MASS13_PRODUCTION_DB_URL: ${{ secrets.SSS_OPS1_PRODUCTION_DB_URL }}
+          MASS13_PRODUCTION_DB_CA: ${{ secrets.SSS_OPS1_PRODUCTION_DB_CA_PEM }}
+        run: python3 scripts/maintenance/sss_ops1_mass13_handoff.py --production
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sss-ops1-mass13-production-receipt
+          path: ${{ runner.temp }}/sss-ops1-mass13-production-receipt/receipt.json
+          if-no-files-found: error
+          retention-days: 7

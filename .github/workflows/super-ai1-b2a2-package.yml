@@ -1,0 +1,87 @@
+name: SUPER-AI1.B.2.A.2 - offline staging release package
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/super-ai1-b2a2-package.yml'
+      - 'scripts/maintenance/super_ai1_b2a2_release.py'
+      - 'scripts/maintenance/test_super_ai1_b2a2_release.py'
+      - 'scripts/maintenance/fixtures/super_ai1_b2a1_*'
+      - 'scripts/maintenance/super_ai1_b2a1_manifest.json'
+      - 'supabase/review/super_ai1_b2a1_read_baseline.sql'
+permissions:
+  contents: read
+jobs:
+  offline-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Verify pinned sources and generate candidate using Supabase CLI
+        env:
+          SUPABASE_TELEMETRY_DISABLED: '1'
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_b2a2_release.py -v
+          python3 scripts/maintenance/super_ai1_b2a2_release.py "$RUNNER_TEMP/super-ai1-b2a2-package"
+      - name: Rehearse exact generated migration without hosted credentials
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/super-ai1-b2a2-package"
+          migration="$(find "$output" -maxdepth 1 -name '*_super_ai1_b2a1_staging_reader_baseline.sql' -type f)"
+          test -f "$migration"
+          pg() { docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres; }
+          cat scripts/maintenance/fixtures/super_ai1_b2a1_base.sql scripts/maintenance/fixtures/super_ai1_b2a1_lifecycle.sql | pg
+          if { printf 'BEGIN;\n'; cat "$migration"; printf 'ROLLBACK;\n'; } | pg > "$RUNNER_TEMP/b2a2-no-ledger.log" 2>&1; then
+            echo "Missing ledger accepted"; exit 1
+          fi
+          grep -q 'staging recovery target precondition failed' "$RUNNER_TEMP/b2a2-no-ledger.log"
+          cat "$output/fixture_ledger.sql" | pg
+          if { printf '%s\n' "BEGIN;" "INSERT INTO supabase_migrations.schema_migrations(version,name) VALUES ('20261118125631','synthetic_legacy_collision');"; cat "$migration"; printf 'ROLLBACK;\n'; } | pg > "$RUNNER_TEMP/b2a2-collision.log" 2>&1; then
+            echo "Legacy overlap accepted"; exit 1
+          fi
+          grep -q 'historical writer overlap; reconcile' "$RUNNER_TEMP/b2a2-collision.log"
+          if { printf '%s\n' "BEGIN;" "DELETE FROM supabase_migrations.schema_migrations WHERE version='20261205133136';"; cat "$migration"; printf 'ROLLBACK;\n'; } | pg > "$RUNNER_TEMP/b2a2-anchor.log" 2>&1; then
+            echo "Missing staging anchor accepted"; exit 1
+          fi
+          grep -q 'staging recovery anchors missing' "$RUNNER_TEMP/b2a2-anchor.log"
+          {
+            printf 'CREATE TEMP TABLE sss_b2a_before AS\n'
+            cat scripts/maintenance/super_ai1_b2a_inventory.sql
+            printf '%s\n' "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM sss_b2a_before WHERE checked=28 AND present=12 AND missing=16 AND drift=0) THEN RAISE EXCEPTION 'incorrect fixture baseline'; END IF; END; \$\$;"
+            printf '%s\n' "BEGIN;"
+            cat "$migration"
+            printf 'CREATE TEMP TABLE sss_b2a_after AS\n'
+            cat scripts/maintenance/super_ai1_b2a_inventory.sql
+            cat scripts/maintenance/fixtures/super_ai1_b2a1_verify.sql
+            cat scripts/maintenance/fixtures/super_ai1_b2a1_acceptance.sql
+            printf 'ROLLBACK;\n'
+            cat scripts/maintenance/fixtures/super_ai1_b2a1_rollback.sql
+          } | pg
+          echo SUPER_AI1_B2A2_PACKAGE_REHEARSAL_PASS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: super-ai1-b2a2-staging-package
+          path: |
+            ${{ runner.temp }}/super-ai1-b2a2-package/*_super_ai1_b2a1_staging_reader_baseline.sql
+            ${{ runner.temp }}/super-ai1-b2a2-package/receipt.json
+          if-no-files-found: error
+          retention-days: 7
