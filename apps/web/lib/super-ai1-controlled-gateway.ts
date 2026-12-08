@@ -35,7 +35,7 @@ export type PlannerGatewayDeps={
   approvedSyntheticPacketDigest:string;reviewInputDigest:string;
   transport?:typeof fetch;
 };
-export function plannerPacketDigest(request:PlannerRequest):string{return sha(JSON.stringify(request));}
+export function plannerPacketDigest(request:PlannerRequest):string{return sha(JSON.stringify({model:PLANNER_MODEL,provider:PLANNER_PROVIDER,limits:PLANNER_LIMITS,instruction:GENERATIVE_PLANNER_INSTRUCTION,schema:planSchema,request}));}
 export function gatewayRequestDigest(scope:AgentScope,packetDigest:string,inputDigest:string):string{
   return sha(JSON.stringify({version:1,scope,packet:packetDigest,input:inputDigest,model:PLANNER_MODEL}));
 }
