@@ -1,9 +1,10 @@
-name: SUPER-AI1.D.1-D.2 - industrial reasoning core
+name: SUPER-AI1.D.1-D.3 - industrial reasoning core
 on:
   pull_request:
     branches:
       - main
       - docs/super-ai1-a-industrial-agent-foundation
+      - feat/super-ai1-d1-industrial-reasoning
     paths:
       - '.github/workflows/super-ai1-d1-reasoning.yml'
       - 'apps/web/lib/super-ai1-*.ts'
@@ -31,9 +32,10 @@ jobs:
         working-directory: apps/web
         run: |
           set -euo pipefail
-          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-multi-item-reasoning.test.mjs tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
+          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-integrated-coverage.test.mjs tests/super-ai1-multi-item-reasoning.test.mjs tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
           echo SUPER_AI1_D1_REASONING_PASS
           echo SUPER_AI1_D2_MULTI_ITEM_PASS
+          echo SUPER_AI1_D3_INTEGRATED_COVERAGE_PASS
       - name: Strict application TypeScript
         working-directory: apps/web
         run: npm run typecheck
