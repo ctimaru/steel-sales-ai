@@ -38,6 +38,9 @@ REGISTRY["batches"].update(identity.REGISTRY)
 REGISTRY["batches"].update(autofeed5.REGISTRY)
 TARGETS = {"staging": "lwrrrphakpbjhbzljqhn", "production": "ecrafjdummcdfycznitx"}
 WORKFLOW = ".github/workflows/sss-ops1-maintenance.yml"
+DISPATCH_WORKFLOW = ".github/workflows/sss-ops1-autofeed5-staging.yml"
+DISPATCH_AUTH = "autofeed5-owner-workflow-dispatch-v1"
+DISPATCH_BATCHES = frozenset((autofeed5.RECOVERY, autofeed5.PHASE1))
 ARTIFACT = "sss-ops1-receipt"
 SHA = r"[a-f0-9]{40}"
 DIGEST = r"[a-f0-9]{64}"
@@ -124,7 +127,62 @@ def owner_event(env=None, event=None, now=None):
         cmd.update(_owner_command_id=c["id"], _owner_command_created=c["created_at"])
     return cmd, c
 
+def dispatch_owner(value):
+    return isinstance(value, dict) and value.get("login") == OWNER and value.get("id") == OWNER_ID
+
+
+def dispatch_command(env=None, event=None):
+    e = os.environ if env is None else env
+    required = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
+                    GITHUB_REF_PROTECTED="true", GITHUB_REPOSITORY=REPO,
+                    GITHUB_ACTOR=OWNER, GITHUB_ACTOR_ID=str(OWNER_ID),
+                    GITHUB_TRIGGERING_ACTOR=OWNER, GITHUB_RUN_ATTEMPT="1",
+                    GITHUB_WORKFLOW_REF=f"{REPO}/{DISPATCH_WORKFLOW}@refs/heads/main")
+    tooling = e.get("GITHUB_SHA", "")
+    run_id = e.get("GITHUB_RUN_ID", "")
+    require(all(e.get(k) == v for k, v in required.items()) and re.fullmatch(SHA, tooling)
+            and e.get("GITHUB_WORKFLOW_SHA") == tooling and re.fullmatch(RUNID, run_id),
+            "Protected staging dispatch by the owner required")
+    event = json.loads(Path(e["GITHUB_EVENT_PATH"]).read_text()) if event is None else event
+    repo, inputs = event.get("repository", {}), event.get("inputs")
+    require(repo.get("full_name") == REPO and repo.get("default_branch") == "main"
+            and dispatch_owner(repo.get("owner")) and dispatch_owner(event.get("sender"))
+            and event.get("ref") in ("main", "refs/heads/main"), "Unexpected staging dispatch event")
+    require(isinstance(inputs, dict) and set(inputs) <= {"operation", "batch", "plan_run_id"},
+            "Unexpected staging dispatch inputs")
+    mode, batch, plan = inputs.get("operation"), inputs.get("batch"), inputs.get("plan_run_id", "")
+    require(mode in ("plan", "apply") and isinstance(batch, str) and batch in DISPATCH_BATCHES
+            and isinstance(plan, str), "Unregistered staging dispatch scope")
+    require((mode == "plan" and plan == "") or
+            (mode == "apply" and re.fullmatch(RUNID, plan) and plan != run_id),
+            "APPLY requires a distinct staging PLAN run ID")
+    # No SHA, target, manifest, or SQL is ever chosen from the dispatch input.
+    return dict(mode=mode, target="staging", batch=batch, sha=autofeed5.REGISTRY[batch]["accepted_sha"],
+                plan_run=int(plan) if plan else None, manifest=None, staging_run=None,
+                _authorization=DISPATCH_AUTH)
+
+
+def dispatch_run_matches(r, run_id, tooling):
+    return (r.get("id") == run_id and r.get("event") == "workflow_dispatch"
+            and r.get("path", "").split("@",1)[0] == DISPATCH_WORKFLOW
+            and r.get("head_branch") == "main" and r.get("head_sha") == tooling
+            and r.get("run_attempt") == 1 and dispatch_owner(r.get("actor"))
+            and dispatch_owner(r.get("triggering_actor"))
+            and (r.get("repository") or {}).get("full_name") == REPO
+            and (r.get("head_repository") or {}).get("full_name") == REPO)
+
+
 def command_live():
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        cmd = dispatch_command()
+        run_id = int(os.environ["GITHUB_RUN_ID"])
+        live = api(f"repos/{REPO}/actions/runs/{run_id}")
+        require(dispatch_run_matches(live, run_id, os.environ["GITHUB_SHA"])
+                and live.get("status") == "in_progress", "Untrusted staging dispatch run")
+        when = datetime.fromisoformat(live["created_at"].replace("Z", "+00:00"))
+        require(0 <= (datetime.now(timezone.utc)-when).total_seconds() <= 7200,
+                "Staging dispatch expired")
+        return cmd
     cmd, c = owner_event()
     pr = REGISTRY["batches"][cmd["batch"]]["pr"]
     live = api(f"repos/{REPO}/issues/comments/{c['id']}")
@@ -397,11 +455,22 @@ def selective_workspace(url, env, history, files, pending, workspace):
 
 def receipt_from(run_id, tooling, mode, target, cmd, directory):
     r = api(f"repos/{REPO}/actions/runs/{run_id}")
-    require(r.get("status")=="completed" and r.get("conclusion")=="success"
-            and r.get("path","").split("@",1)[0]==WORKFLOW and r.get("event")=="issue_comment"
-            and r.get("head_branch")=="main" and r.get("head_sha")==tooling
-            and r.get("run_attempt")==1 and r.get("actor",{}).get("id")==OWNER_ID
-            and r.get("repository",{}).get("full_name")==REPO, "Untrusted evidence run")
+    dispatch = cmd.get("_authorization") == DISPATCH_AUTH
+    if dispatch:
+        require(mode == "plan" and target == cmd["target"] == "staging"
+                and cmd["batch"] in DISPATCH_BATCHES and dispatch_run_matches(r,run_id,tooling),
+                "Untrusted staging dispatch evidence run")
+    else:
+        # Production and legacy owner-comment receipts have exactly the old trust boundary.
+        require(r.get("path","").split("@",1)[0]==WORKFLOW and r.get("event")=="issue_comment"
+                and r.get("head_branch")=="main" and r.get("head_sha")==tooling
+                and r.get("run_attempt")==1 and r.get("actor",{}).get("id")==OWNER_ID
+                and r.get("repository",{}).get("full_name")==REPO, "Untrusted evidence run")
+    require(r.get("status")=="completed" and r.get("conclusion")=="success", "Untrusted evidence run")
+    if dispatch:
+        when=datetime.fromisoformat(r["created_at"].replace("Z", "+00:00"))
+        require(0 <= (datetime.now(timezone.utc)-when).total_seconds() <= 86400,
+                "Staging dispatch evidence run expired")
     root=directory / ("receipt-"+str(run_id));root.mkdir(mode=0o700)
     gh_env={k:os.environ[k] for k in (*BASE_ENV,"GH_TOKEN") if k in os.environ}
     run(["gh","run","download",str(run_id),"--repo",REPO,"--name",ARTIFACT,"--dir",str(root)],
@@ -414,6 +483,8 @@ def receipt_from(run_id, tooling, mode, target, cmd, directory):
             and p.get("mode")==mode and p.get("target")==target and p.get("batch")==cmd["batch"]
             and p.get("sha")==cmd["sha"] and re.fullmatch(DIGEST,p.get("manifest","")),
             "Receipt does not match command")
+    if dispatch:
+        require(p.get("authorization") == DISPATCH_AUTH, "Unexpected staging dispatch receipt")
     if cmd["batch"] in identity.REGISTRY:
         require(p.get("acceptance") == identity.acceptance_reference(cmd),
                 "Identity receipt acceptance changed: obtain a fresh PLAN")
@@ -452,10 +523,12 @@ def execute():
             require(p.get("result")=="verified" and p.get("versions")==list(versions),
                     "Staging cutover not verified")
             stage_receipt=digest(p)
-        plan=None
+        expected_manifest=cmd["manifest"]
         if cmd["mode"]=="apply":
             plan=receipt_from(cmd["plan_run"],tooling,"plan",cmd["target"],cmd,root)
-            require(plan["manifest"]==cmd["manifest"] and plan.get("result")=="planned",
+            if cmd.get("_authorization") == DISPATCH_AUTH:
+                expected_manifest=plan["manifest"]
+            require(plan["manifest"]==expected_manifest and plan.get("result")=="planned",
                     "APPLY requires the actual successful PLAN receipt")
         ca=configured_ca(root,os.environ.get("OPS1_DB_CA_PEM"))
         url,env=connection(cmd["target"],os.environ.get("OPS1_DB_URL"),ca)
@@ -470,7 +543,7 @@ def execute():
         cli=selective_workspace(url,env,history,files,pending,work)
         current=manifest(cmd,tooling,ca,history,before,files,pending,stage_receipt)
         if cmd["mode"]=="apply":
-            require(current==cmd["manifest"], "PLAN changed: obtain fresh PLAN")
+            require(current==expected_manifest, "PLAN changed: obtain fresh PLAN")
             require(command_live()==cmd and candidate(cmd)==files and
                     ledger(env)==history and batch_state(env,history,cmd)==before, "State changed before APPLY")
             if cmd["batch"] in autofeed5.REGISTRY:
@@ -514,6 +587,8 @@ def execute():
             manifest=current,result=result,pending=[n[:14] for n in pending],
             versions=[v for v in versions if v in final],
             history_count=len(final),created_at=datetime.now(timezone.utc).isoformat())
+        if cmd.get("_authorization") == DISPATCH_AUTH:
+            receipt["authorization"] = DISPATCH_AUTH
         if cmd["batch"] in identity.REGISTRY:
             receipt["acceptance"] = identity.acceptance_reference(cmd)
         out=Path(os.environ["RUNNER_TEMP"])/"sss-ops1-receipt"
