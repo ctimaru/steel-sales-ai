@@ -40,7 +40,7 @@ export async function analyzePrivatePdf(form:FormData):Promise<Result> {
   try {
     const bytes=await file.arrayBuffer();
     if(bytes.byteLength!==file.size||new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")return fail("Il file non è un PDF valido.");
-    const sha=createHash("sha256").update(Buffer.from(bytes)).digest("hex");
+    const sha=createHash("sha256").update(new Uint8Array(bytes)).digest("hex");
     const response=await fetch(new URL("/v1/super-ai1/private-pdf/preview",url),{
       method:"POST",headers:{"content-type":"application/pdf","x-private-pdf-token":token!},
       body:bytes,cache:"no-store",redirect:"error",signal:controller.signal,
