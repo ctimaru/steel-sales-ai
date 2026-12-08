@@ -16,6 +16,7 @@ import { RfqAiIntakeUx, type RfqAiIntakeMode } from "@/components/rfq-ai-intake-
 import { DistintaSmartBox, DISTINTA_SMART_BOX_ID, type DistintaSmartArticle } from "@/components/distinta-smart-box";
 import { DistintaSheet } from "@/components/distinta-sheet";
 import { IndustrialCoveragePanel } from "@/components/super-ai1-industrial-coverage-panel";
+import { useIndustrialConversation } from "@/components/use-super-ai1-industrial-conversation";
 import { analyzeIndustrialDistinta } from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
 import { isAutomaticDistintaTitle, LEGACY_DEFAULT_TITLE } from "@/lib/distinta-defaults";
 import { quickAddWeightText } from "@/lib/distinta-quick-add";
@@ -229,6 +230,10 @@ export function BuyerDistintaBuilder({
   const activeLineCount = initialEmptyRow ? 0 : lines.length;
   const allComplete =
     calculated.length > 0 && calculated.every((line) => line.complete);
+  const {coverageRef,industrialDialog}=useIndustrialConversation({
+    enabled:industrialCoverageEnabled,lines:activeLineCount>0?lines:[],locale:uiLocale==="en"?"en":"it",
+    ready:draftReady&&!savePending&&!rfqPending&&!restoreCandidate,allComplete,
+  });
   const discoveredBuyerDimensions = useMemo(() => dimensionsFromBuyerCatalog(catalogOptions), [catalogOptions]);
   const quickMatches = useMemo(
     () => searchBuyerDistintaCatalog(catalogOptions, quickQuery, 8),
@@ -861,6 +866,7 @@ export function BuyerDistintaBuilder({
         mode={intakeMode}
         focused
         privatePdfPilot={privatePdfPilot}
+        industrialDialog={industrialDialog}
         onModeChange={setIntakeMode}
         workspace={workspace}
         authenticated={authenticated}
@@ -1058,6 +1064,7 @@ export function BuyerDistintaBuilder({
             <div className="min-w-0 space-y-3">
               {smartIntake}
               <IndustrialCoveragePanel
+                ref={coverageRef}
                 lines={activeLineCount > 0 ? lines : []}
                 locale={uiLocale === "en" ? "en" : "it"}
                 ready={draftReady && !savePending && !rfqPending && !restoreCandidate}

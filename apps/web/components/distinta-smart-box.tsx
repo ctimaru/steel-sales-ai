@@ -114,19 +114,20 @@ export function DistintaSmartBox({
     box.style.height = "auto";
     box.style.height = Math.min(box.scrollHeight, 176) + "px";
   }, [value]);
-  const intent = ai.hasProposals ? "correction" : smartBoxIntent(value, aiEnabled);
+  const industrialIntent = ai.isIndustrialTurn?.(value) === true;
+  const intent = industrialIntent ? "ai" : ai.hasProposals ? "correction" : smartBoxIntent(value, aiEnabled);
   const index = useMemo(() => buildQuickAddIndex(catalogOptions), [catalogOptions]);
   const deferredValue = useDeferredValue(value);
   const hints = useMemo(() => readSmartBoxHints(deferredValue), [deferredValue]);
   function listFor(text: string, textHints: SmartBoxHints): ListItem[] {
-    if (selected || ai.hasProposals || smartBoxIntent(text, aiEnabled) !== "search") return [];
+    if (selected || ai.hasProposals || ai.isIndustrialTurn?.(text) || smartBoxIntent(text, aiEnabled) !== "search") return [];
     const found: ListItem[] = suggestQuickAdd(index, textHints.query, textHints.standard ?? standard, 8);
     if (aiEnabled && text.trim().length >= 12) found.push({ kind: "ai", key: "ai", description: text.trim() });
     return found;
   }
   const items = useMemo<ListItem[]>(() => listFor(deferredValue, hints),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selected, ai.hasProposals, deferredValue, aiEnabled, index, hints, standard]);
+    [selected, ai.hasProposals, ai.isIndustrialTurn, deferredValue, aiEnabled, index, hints, standard]);
   const showList = open && items.length > 0 && value.trim().length > 0;
   const activeIndex = Math.min(active, Math.max(0, items.length - 1));
 
@@ -152,7 +153,7 @@ export function DistintaSmartBox({
   }
 
   function analyze() {
-    if (disabled || ai.pending || value.trim().length < 3) return;
+    if (disabled || ai.pending || (!industrialIntent && value.trim().length < 3)) return;
     setOpen(false);
     setMessage(null);
     ai.onAnalyze();
@@ -246,7 +247,8 @@ export function DistintaSmartBox({
     : ai.hasProposals ? "Correggi una proposta, ad esempio: riga 2: 20 barre"
     : aiEnabled ? "Cerca una misura o scrivi la richiesta: 40 barre quadro 100x100x5, S355, 12 m"
       : "Cerca una misura: quadro 100x100x5, tondo 60,3x3";
-  const recentTurns = ai.turns.slice(-3);
+  const recentTurns = ai.turns.slice(ai.isIndustrialTurn ? -5 : -3);
+  const industrialExamples=ai.isIndustrialTurn?(ai.industrialLocale==="en"?["Find producers","Technical alternatives"]:["Cerca produttori","Alternative tecniche"]):[];
   const optionsSummary = (quantityMode === "bars" ? "barre da " + (barLengthM.trim() || "12") + " m" : unitLabels[quantityMode]) +
     " · " + standard + (grade.trim() ? " · " + grade.trim() : "");
 
@@ -289,10 +291,10 @@ export function DistintaSmartBox({
             <button type="button" onClick={resetSelection} aria-label="Cambia articolo"
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#3f564a] hover:bg-[#eef5f0]">×</button>
           ) : intent === "ai" || intent === "correction" ? (
-            <button type="button" onClick={analyze} disabled={disabled || ai.pending || value.trim().length < 3}
-              aria-label={ai.pending ? "Analisi in corso" : ai.hasProposals ? "Correggi proposta AI" : "Analizza la richiesta con AI"}
+            <button type="button" onClick={analyze} disabled={disabled || ai.pending || (!industrialIntent && value.trim().length < 3)}
+              aria-label={ai.pending ? "Analisi in corso" : industrialIntent ? "Invia richiesta industriale" : ai.hasProposals ? "Correggi proposta AI" : "Analizza la richiesta con AI"}
               className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#175640] px-3 text-xs font-bold text-white hover:bg-[#104632] disabled:opacity-50">
-              {ai.pending ? "Analisi…" : ai.hasProposals ? "Correggi" : "Analizza"} <span aria-hidden="true">↵</span>
+              {ai.pending ? "Analisi…" : industrialIntent ? "Invia" : ai.hasProposals ? "Correggi" : "Analizza"} <span aria-hidden="true">↵</span>
             </button>
           ) : null}
         </div>
@@ -384,7 +386,7 @@ export function DistintaSmartBox({
         {!selected && !value.trim() && !ai.turns.length && !message ? (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="text-[11px] text-[#4a6155]">Esempi:</span>
-            {[...searchExamples, ...(aiEnabled ? [aiExample] : [])].map((example) => (
+            {[...searchExamples, ...(aiEnabled ? [aiExample] : []),...industrialExamples].map((example) => (
               <button key={example} type="button" disabled={disabled}
                 onClick={() => { changeText(example); boxRef.current?.focus(); }}
                 className="min-h-7 rounded-full border border-[#bfd0c5] bg-white px-2.5 text-[11px] font-medium text-[#175640] hover:bg-[#eef7f1]">
@@ -394,7 +396,7 @@ export function DistintaSmartBox({
           </div>
         ) : !selected && value.trim() && !message ? (
           <p className="min-w-0 flex-1 px-1 text-[11px] leading-4 text-[#3f564a]">
-            {intent === "correction" ? "Correggi una riga alla volta (es. riga 2: 20 barre) e confermala qui sotto."
+            {industrialIntent ? (ai.industrialLocale==="en"?"Enter: industrial search, clarification or comparison. No automatic changes.":"Invio: ricerca, chiarimento o confronto industriale. Nessuna modifica automatica.") : intent === "correction" ? "Correggi una riga alla volta (es. riga 2: 20 barre) e confermala qui sotto."
               : intent === "ai" ? "Invio: l’assistente prepara gli articoli, tu li controlli prima che entrino in distinta. Maiusc+Invio per andare a capo."
                 : "Scegli la misura con le frecce e Invio."}
           </p>

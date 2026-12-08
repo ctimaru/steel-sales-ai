@@ -9,6 +9,7 @@ import { RfqAiTextReview } from "@/components/rfq-ai-text-review";
 import { SuperAi1PrivatePdfInput } from "@/components/super-ai1-private-pdf-input";
 import type { RfqAiTextDraftResult } from "@/lib/rfq-ai-free-text";
 import type { BuyerDistintaDraftLine } from "@/lib/buyer-distinta";
+import type { IndustrialDialogControls } from "@/components/use-super-ai1-industrial-conversation";
 import { parseCommercialRfqLineCorrection, type CommercialRfqLineCorrection } from "@/lib/commercial-rfq-line-correction";
 
 import { appRoutes } from "@/lib/routes";
@@ -46,6 +47,8 @@ export type FocusedAiControls = {
   hasProposals: boolean;
   review: ReactNode;
   documentInput?: ReactNode;
+  isIndustrialTurn?: (message:string)=>boolean;
+  industrialLocale?: "it"|"en";
 };
 const SAMPLE_RFQ_TEXT = "Cerco 40 tubi quadri 100×100×5 S355J2H EN 10219, lunghezza 6 m ciascuno.";
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -59,11 +62,12 @@ const options: { mode: RfqAiIntakeMode; name: string; meta: string }[] = [
 
 export function RfqAiIntakeUx({
   mode, focused = false, onModeChange, workspace, authenticated, children, onInsertTextLines, onPreviewChange,
-  focusedView, privatePdfPilot = false,
+  focusedView, privatePdfPilot = false, industrialDialog,
 }: {
   mode: RfqAiIntakeMode;
   focused?: boolean;
   privatePdfPilot?: boolean;
+  industrialDialog?: IndustrialDialogControls;
   onModeChange: (mode: RfqAiIntakeMode) => void;
   /** Can only be true on the route guarded by requireWorkspaceWriteRole. */
   workspace: boolean;
@@ -112,7 +116,21 @@ export function RfqAiIntakeUx({
   }
   async function runTextAnalysis(source: string) {
     const submitted = source.trim();
-    if (textPending || !workspace || submitted.length < 3) return;
+    const industrial = focused && industrialDialog?.matches(submitted);
+    if (textPending || !workspace || (!industrial && submitted.length < 3)) return;
+    if (industrial && industrialDialog) {
+      const version=++extractionVersion.current;
+      appendConversationTurn("user",submitted);
+      setTextDraft("");setTextPending(true);setTextError("");
+      try {
+        const answer=await industrialDialog.turn(submitted,Boolean(textResult));
+        if(extractionVersion.current===version)appendConversationTurn("assistant",answer,"result");
+      } catch {
+        if(extractionVersion.current===version)appendConversationTurn("assistant","Analisi industriale non disponibile. Nessun dato modificato.","error");
+      } finally {setTextPending(false);}
+      return;
+    }
+    industrialDialog?.reset();
     if (textResult && focused) {
       // The existing proposals remain mounted; only an explicit numbered
       // correction may change a pending row. No history is sent to the model.
@@ -228,6 +246,8 @@ export function RfqAiIntakeUx({
       value: textDraft,
       onChange: updateFocusedDraft,
       onAnalyze: analyzeText,
+      isIndustrialTurn: industrialDialog?.matches,
+      industrialLocale: industrialDialog?.locale,
       pending: textPending,
       error: textError,
       hasProposals: Boolean(textResult),
@@ -235,6 +255,7 @@ export function RfqAiIntakeUx({
         onStart={() => {
           if (textPending || textResult) return false;
           extractionVersion.current += 1;
+          industrialDialog?.reset();
           setTextPending(true); setTextError(""); setPendingCorrection(null);
           onPreviewChange?.(null);
           appendConversationTurn("user", "Interpreta il PDF della richiesta");
