@@ -32,10 +32,13 @@ export type PlannerGatewayDeps={
   enabled:boolean;env:Readonly<Record<string,string|undefined>>;key:string;
   ledger:PlannerLedger;revalidate:()=>Promise<boolean>;
   /** Trusted owner-selected synthetic case; no real user text or commercial data in first pilot. */
-  approvedSyntheticPacketDigest:string;
+  approvedSyntheticPacketDigest:string;reviewInputDigest:string;
   transport?:typeof fetch;
 };
 export function plannerPacketDigest(request:PlannerRequest):string{return sha(JSON.stringify(request));}
+export function gatewayRequestDigest(scope:AgentScope,packetDigest:string,inputDigest:string):string{
+  return sha(JSON.stringify({version:1,scope,packet:packetDigest,input:inputDigest,model:PLANNER_MODEL}));
+}
 export function gatewayReviewDigest(requestDigest:string,plan:GenerativePlan,id:string):string{
   return sha(JSON.stringify({version:1,requestDigest,plan,id}));
 }
@@ -81,7 +84,7 @@ export async function planWithControlledGateway(request:PlannerRequest,scope:Age
   const empty=(status:PlannerGatewayResult["status"]):PlannerGatewayResult=>({status,plan:null,attemptId:null,planDigest:null,requestDigest:null,usage:null,generationId:null,
     model:PLANNER_MODEL,costMicrousd:null,actualCostState:started?"requires_provider_reconciliation":"not_applicable"});
   if(!deps?.enabled||!allowedEnv(deps.env)||typeof deps.key!=="string"||deps.key.length<32||deps.key.length>2048||/\s/.test(deps.key)||
-    !hash(deps.approvedSyntheticPacketDigest)||!uuid(scope?.organizationId)||!uuid(scope?.userId))return empty("disabled");
+    !hash(deps.approvedSyntheticPacketDigest)||!hash(deps.reviewInputDigest)||!uuid(scope?.organizationId)||!uuid(scope?.userId))return empty("disabled");
   // No supplied private free text: require exact operator-approved synthetic
   // packet digest. A later real-data policy requires separate approval.
   const snapshot=structuredClone(request);
@@ -91,16 +94,21 @@ export async function planWithControlledGateway(request:PlannerRequest,scope:Age
     response_format:{type:"json_schema",json_schema:{name:"super_ai1_plan",schema:planSchema}},
     providerOptions:{gateway:{only:[PLANNER_PROVIDER],zeroDataRetention:true,disallowPromptTraining:true}}});
   if(Buffer.byteLength(body,"utf8")>PLANNER_LIMITS.maxRequestBytes)return empty("blocked");
-  const key=deps.key,binding=sha(key),id=randomUUID(),digest=sha(JSON.stringify({version:1,scope,packet:plannerPacketDigest(snapshot),model:PLANNER_MODEL}));
-  const fresh=async()=>allowedEnv(deps.env)&&deps.enabled===true&&await deps.revalidate()===true;
+  const key=deps.key,binding=sha(key),id=randomUUID(),digest=gatewayRequestDigest(scope,plannerPacketDigest(snapshot),deps.reviewInputDigest);
+  async function bounded<T>(fn:()=>Promise<T>,ms=5000):Promise<T>{
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{return await Promise.race([fn(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error("operation_deadline")),ms);})]);}
+    finally{if(timer!==undefined)clearTimeout(timer);}
+  }
+  const fresh=async()=>allowedEnv(deps.env)&&deps.enabled===true&&await bounded(deps.revalidate)===true;
   let p:PlannerPermit|null;
-  try{if(!await fresh())return empty("blocked");p=await deps.ledger.reserve({id,scope:{...scope},digest,packetDigest:plannerPacketDigest(snapshot),credentialBinding:binding});}
+  try{if(!await fresh())return empty("blocked");p=await bounded(()=>deps.ledger.reserve({id,scope:{...scope},digest,packetDigest:plannerPacketDigest(snapshot),credentialBinding:binding}));}
   catch{return empty("budget_unavailable");}
   if(!p)return empty("budget_unavailable");
   // Never send following an ambiguous reservation/claim. A committed slot
   // stays held in storage even if this process crashes or restarts.
   const settle=async(receipt:Omit<PlannerReceipt,"id"|"digest">)=>{
-    try{return await deps.ledger.record({id,digest,...receipt})===true;}catch{return false;}
+    try{return await bounded(()=>deps.ledger.record({id,digest,...receipt}))===true;}catch{return false;}
   };
   if(!validPermit(p,scope,digest,binding,id))return empty("budget_unavailable");
   const permit=p,claimToken=randomUUID();
@@ -108,18 +116,21 @@ export async function planWithControlledGateway(request:PlannerRequest,scope:Age
   const uncertain=()=>settle({claimToken,outcome:"uncertain",generationId:null,usage:null,accepted:false,planDigest:null});
   try{if(!await fresh()||!validPermit(permit,scope,digest,binding,id))return empty(await notSent()?"blocked":"settlement_unverified");}
   catch{return empty(await notSent()?"blocked":"settlement_unverified");}
-  try{if(await deps.ledger.claim(permit,claimToken)!==true)return empty("budget_unavailable");}
-  catch{return empty("settlement_unverified");} // ambiguous claim, do not release or retry
+  try{if(await bounded(()=>deps.ledger.claim(permit,claimToken))!==true)return empty("budget_unavailable");}
+  catch{started=true;return empty("settlement_unverified");} // ambiguous claim, do not release or retry
   started=true; // claimed is conservatively treated as potentially billed
   let response:Response;let v:unknown;
   try{
     if(!await fresh()||!validPermit(permit,scope,digest,binding,id))return empty(await uncertain()?"blocked":"settlement_unverified");
     const timeout=Math.min(PLANNER_LIMITS.timeoutMs,permit.expiresAtMs-Date.now());
     if(timeout<=0)return empty(await uncertain()?"blocked":"settlement_unverified");
-    response=await (deps.transport??fetch)(ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},
-      body,cache:"no-store",redirect:"error",credentials:"omit",signal:AbortSignal.timeout(timeout)});
-    if(!response.ok)throw Error("provider_failure");
-    v=JSON.parse(await boundedBody(response));
+    const signal=AbortSignal.timeout(timeout);
+    v=await bounded(async()=>{
+      response=await (deps.transport??fetch)(ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},
+        body,cache:"no-store",redirect:"error",credentials:"omit",signal});
+      if(!response.ok)throw Error("provider_failure");
+      return JSON.parse(await boundedBody(response));
+    },timeout);
   }catch{return empty(await uncertain()?"provider_unavailable":"settlement_unverified");}
   const parsed=record(v)?v:null;
   const generationId=safeId(parsed?.id)?parsed.id:null,usage=usageFrom(parsed?.usage);
