@@ -20,7 +20,7 @@ const {planIndustrialTurn:plan,isIndustrialDialogTurn:matches}=await import(comp
 const row=(id="A",patch={})=>({id,description:"Tubo rettangolare 200 × 100 × 6 mm",standard:"EN 10219",grade:"S355J2H",quantityMode:"bars",quantity:"40",barLengthM:"12",weightKgM:"26,402",targetEurT:"900",finish:"Nero",note:"private note",...patch});
 const ctx=(patch={})=>({lines:[row(),row("B",{description:"Tubo quadro 100x100x5",grade:"S235JRH",quantityMode:"meters",quantity:"100",barLengthM:""})],locale:"it",country:"",pending:null,allComplete:true,...patch});
 test("explicit supplier search routes the existing bill to one canonical country",()=>{
- for(const [text,code] of [["cerca produttori in Italia","IT"],["Trova i fornitori per tutta la distinta in Romania","RO"],["chi può fornire tutta la distinta in Germania?","DE"],["analizza la distinta in Francia","FR"],["find producers in Czech Republic","CZ"]]){
+ for(const [text,code] of [["cerca produttori in Italia","IT"],["Cerco produttori in Italia.","IT"],["Trova i fornitori per tutta la distinta in Romania","RO"],["chi può fornire tutta la distinta in Germania?","DE"],["analizza la distinta in Francia","FR"],["find producers in Czech Republic","CZ"]]){
   const p=plan(text,ctx());assert.equal(p.kind,"search",text);assert.equal(p.country,code);assert.equal(p.pending,null);
  }
  assert.equal(plan("cerca produttori",ctx({country:"RO"})).country,"RO");
@@ -57,6 +57,8 @@ test("single-row alternative and explicit comparison preserve original and all q
  const c=ctx({lines:[row()]});const original=JSON.stringify(c);
  assert.equal(plan("alternativa",c).pending.rowId,"A");
  const r=plan("confronta riga 1 con spessore 8 mm",c);
+ assert.equal(plan("Valuta uno spessore di 8 mm per la riga 1.",c).message,r.message);
+ assert.equal(plan("Cerca produttori per tutta la distinta.",c).pending.kind,"country");
  assert.match(r.message,/6 → 8 mm/);assert.match(r.message,/480 → 480 m/);assert.match(r.message,/nessuna equivalenza/);assert.equal(JSON.stringify(c),original);
  const tonnes=ctx({lines:[row("A",{quantityMode:"tonnes",quantity:"5",barLengthM:""})]});
  assert.match(plan("confronta riga 1 con spessore 8 mm",tonnes).message,/5 → 5 t/);
