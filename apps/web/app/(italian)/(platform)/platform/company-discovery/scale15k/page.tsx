@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getPlatformAccessContext, requirePlatformPermission } from "@/lib/platform-admin";
-import { publishScale15KReadyWave, setScale15KAgentDelegation, setScale15KFactPolicy, setSeed1Policy, addSeed1Source } from "./actions";
+import { publishScale15KReadyWave, setScale15KAgentDelegation, setScale15KFactPolicy, setSeed1Policy, renewSeed1Policy, addSeed1Source } from "./actions";
 
 const ROOT = "/platform/company-discovery/scale15k";
 
@@ -494,12 +494,36 @@ export default async function NetItScale15KPage({
         </p>
         {canDelegate && seed1 ? (
           seed1.active ? (
-            <form action={setSeed1Policy} className="mt-3">
-              <input type="hidden" name="enabled" value="false" />
-              <button className="min-h-11 rounded-lg border border-rose-200 bg-white px-4 py-2 text-xs font-bold text-rose-800" type="submit">
-                Revoca subito il cercatore
-              </button>
-            </form>
+            <div className="mt-3 grid gap-3">
+              {seed1.expires_at && (
+                <form action={renewSeed1Policy} className="grid gap-3 rounded-xl border border-[#d9e9dd] bg-[#fafdfa] p-3">
+                  <input type="hidden" name="expected_expires_at" value={seed1.expires_at} />
+                  <input type="hidden" name="expected_daily_crawl_cap" value={seed1.daily_crawl_cap} />
+                  <p className="text-xs font-semibold text-[#355a44]">
+                    Rinnova per 90 giorni da oggi, mantenendo il limite di {seed1.daily_crawl_cap} siti al giorno.
+                  </p>
+                  <label className="text-xs font-semibold text-[#355a44]">
+                    Motivazione del rinnovo (80–2000 caratteri)
+                    <textarea name="policy_note" required minLength={80} maxLength={2000} rows={3}
+                      className="mt-1 w-full rounded-lg border border-[#c1d9c6] bg-white p-2.5" />
+                  </label>
+                  <label className="flex items-start gap-2 text-xs leading-5 text-[#355a44]">
+                    <input type="checkbox" name="attested" required className="mt-0.5 h-4 w-4 accent-[#176447]" />
+                    Autorizzo soltanto la scoperta e la visita dei domini aziendali italiani entro il limite esistente.
+                    Il rinnovo non autorizza alcuna pubblicazione automatica e resta revocabile.
+                  </label>
+                  <div><button type="submit" className="min-h-11 rounded-lg bg-[#176447] px-4 py-2 text-xs font-bold text-white">
+                    Rinnova il cercatore per 90 giorni
+                  </button></div>
+                </form>
+              )}
+              <form action={setSeed1Policy}>
+                <input type="hidden" name="enabled" value="false" />
+                <button className="min-h-11 rounded-lg border border-rose-200 bg-white px-4 py-2 text-xs font-bold text-rose-800" type="submit">
+                  Revoca subito il cercatore
+                </button>
+              </form>
+            </div>
           ) : (
             <form action={setSeed1Policy} className="mt-3 grid gap-3 rounded-xl border border-[#d9e9dd] bg-[#fafdfa] p-3">
               <input type="hidden" name="enabled" value="true" />
