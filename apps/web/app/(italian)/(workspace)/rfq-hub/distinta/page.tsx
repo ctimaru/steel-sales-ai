@@ -14,6 +14,7 @@ import { listBuyerDistintaPublicDimensions } from "@/lib/public-knowledge";
 import { appRoutes } from "@/lib/routes";
 import { privateNoIndexRobots } from "@/lib/seo";
 import { privatePdfPilotAllowed } from "@/lib/super-ai1-private-pdf-pilot";
+import { industrialChatPilotAllowed } from "@/lib/super-ai1-industrial-chat-pilot";
 import { requireWorkspaceWriteRole } from "@/lib/workspace-context";
 import { createClient } from "@/lib/supabase/server";
 import { nextRdoTitle, romeYear } from "@/lib/distinta-defaults";
@@ -121,6 +122,7 @@ export default async function NewRequestPage({ searchParams }: {
       <BuyerDistintaBuilder
         defaultTitle={defaultTitle}
         privatePdfPilot={privatePdfPilotAllowed(context)}
+        industrialChatPilot={industrialChatPilotAllowed(context)}
         workspace
         focusAiIntake
         // The AI chat is Italian; a bill prepared in another language starts from the «Aggiungi articolo» bar.

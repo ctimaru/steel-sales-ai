@@ -1,10 +1,11 @@
-name: SUPER-AI1.D.1-D.3 - industrial reasoning core
+name: SUPER-AI1.D.1-D.4 - industrial reasoning and workspace experience
 on:
   pull_request:
     branches:
       - main
       - docs/super-ai1-a-industrial-agent-foundation
       - feat/super-ai1-d1-industrial-reasoning
+      - feat/super-ai1-d3-evidence-integration
     paths:
       - '.github/workflows/super-ai1-d1-reasoning.yml'
       - 'apps/web/lib/super-ai1-*.ts'
@@ -12,12 +13,17 @@ on:
       - 'apps/web/lib/buyer-distinta*.ts'
       - 'apps/web/lib/commercial-ai-native-intent.ts'
       - 'apps/web/tests/super-ai1-*.test.mjs'
+      - 'apps/web/tests/super-ai1-d4-browser.mjs'
+      - 'apps/web/components/super-ai1-industrial-coverage-panel.tsx'
+      - 'apps/web/components/buyer-distinta-builder.tsx'
+      - 'apps/web/app/**/rfq-hub/distinta/**'
+      - 'apps/web/components/distinta-sheet.tsx'
 permissions:
   contents: read
 jobs:
   reasoning:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -32,10 +38,27 @@ jobs:
         working-directory: apps/web
         run: |
           set -euo pipefail
-          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-integrated-coverage.test.mjs tests/super-ai1-multi-item-reasoning.test.mjs tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
+          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-industrial-chat.test.mjs tests/comm-desk-ai1-coexistence.test.mjs tests/super-ai1-integrated-coverage.test.mjs tests/super-ai1-multi-item-reasoning.test.mjs tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
           echo SUPER_AI1_D1_REASONING_PASS
           echo SUPER_AI1_D2_MULTI_ITEM_PASS
           echo SUPER_AI1_D3_INTEGRATED_COVERAGE_PASS
+          echo SUPER_AI1_D4_AUTHENTICATED_CONTRACT_PASS
       - name: Strict application TypeScript
         working-directory: apps/web
         run: npm run typecheck
+      - name: Install ephemeral browser fixture tooling
+        working-directory: apps/web
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1 esbuild@0.25.0
+          npx playwright install --with-deps chrome
+      - name: Real Chrome synthetic UI rehearsal (1440, 768, 390, 320)
+        working-directory: apps/web
+        run: node tests/super-ai1-d4-browser.mjs
+      - name: Save synthetic-only component screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: super-ai1-d4-synthetic-visual
+          path: ${{ runner.temp }}/super-ai1-d4-synthetic-screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
