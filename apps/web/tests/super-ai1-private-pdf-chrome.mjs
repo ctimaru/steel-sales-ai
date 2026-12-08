@@ -60,9 +60,23 @@ try{
     await login(page,persona);
     await openCommercialAssistant(page);
     assert.equal(await page.getByTestId("commercial-ai-native-private-pdf").count(),0);
-    await goto(page,"/rfq-hub/distinta");
-    if(persona.id==="producer")await page.getByTestId("distinta-smart-box").waitFor({state:"visible",timeout:90000});
-    else assert.notEqual(new URL(page.url()).pathname,"/rfq-hub/distinta","viewer must not enter writable Distinta");
+    if(persona.id==="producer"){
+      await goto(page,"/rfq-hub/distinta");
+      await page.getByTestId("distinta-smart-box").waitFor({state:"visible",timeout:90000});
+    }else{
+      // Match the existing passing DEMOTEST23 viewer acceptance: Next may
+      // complete a streamed redirect after DOMContentLoaded. A transient URL
+      // is not proof of either access or denial.
+      try {
+        await goto(page,"/rfq-hub/distinta");
+      } catch(error) {
+        if(!String(error).includes("net::ERR_ABORTED"))throw error;
+      }
+      await page.waitForURL(u=>u.pathname==="/rfq-hub",{waitUntil:"domcontentloaded",timeout:30000});
+      assert.equal(new URL(page.url()).pathname,"/rfq-hub","viewer must redirect to RFQ Hub");
+      assert.equal(await page.getByTestId("distinta-smart-box").count(),0,"viewer must not see the writable editor");
+      assert.equal(await page.locator("[data-private-calculator-page]").count(),0,"private calculator must not be rendered for viewer");
+    }
     assert.equal(await page.getByTestId("super-ai1-private-pdf").count(),0);
     await ctx.close();
     console.log("SUPER_AI1_PDF_BROWSER_DENIED",persona.id);
