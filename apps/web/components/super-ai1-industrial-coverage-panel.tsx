@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { BuyerDistintaDraftLine } from "@/lib/buyer-distinta";
 import { EUROPE_NETWORK_COUNTRIES } from "@/lib/network-eu-countries";
 import { projectCoverageDraft, type CoverageDraftInput, type CoverageLocale } from "@/lib/super-ai1-chat-coverage-input";
@@ -46,9 +46,17 @@ const copy = {
   }
 } as const;
 
-export function IndustrialCoveragePanel({lines,locale,ready,analyze}: {
+export type IndustrialSearchOutcome = "ready" | "stale" | "unavailable" | "busy" | Extract<ChatCoverageReply,{ok:false}>["reason"];
+export type IndustrialCoverageHandle = {
+  country: () => string;
+  search: (country: string) => Promise<IndustrialSearchOutcome>;
+  revealSources: () => boolean;
+};
+
+export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref}: {
   lines: readonly BuyerDistintaDraftLine[]; locale: CoverageLocale; ready: boolean;
   analyze: (input: CoverageDraftInput) => Promise<ChatCoverageReply>;
+  ref?: Ref<IndustrialCoverageHandle>;
 }) {
   const t=copy[locale];
   const [country,setCountry]=useState("");
@@ -59,6 +67,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze}: {
   const inFlight=useRef(false);
   const requestId=useRef(0);
   const hasSearched=useRef(false);
+  const headingRef=useRef<HTMLHeadingElement>(null);
   // Only transient UI state; no result/sessionStorage/localStorage persistence.
   // Any row edit (also non-matching fields) or territory change clears evidence.
   const key=JSON.stringify([country,locale,lines]);
@@ -85,17 +94,35 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze}: {
     .sort((a,b)=>(a.assessment?.status==="conflicting"?1:0)-(b.assessment?.status==="conflicting"?1:0)||
       (b.assessment?.supportedOriginalLines??0)-(a.assessment?.supportedOriginalLines??0)||a.company.companyId.localeCompare(b.company.companyId));
 
-  async function submit(){
-    if(!ready||!country||lines.length<1||lines.length>12||inFlight.current)return;
+  async function submit(requestedCountry=country):Promise<IndustrialSearchOutcome>{
+    if(inFlight.current)return "busy";
+    if(!ready||!EUROPE_NETWORK_COUNTRIES.some(c=>c.code===requestedCountry)||lines.length<1||lines.length>12)return "invalid_input";
     const current=++requestId.current;
+    const requestedKey=JSON.stringify([requestedCountry,locale,lines]);
+    // The explicit chat search and manual button share the same one-shot
+    // action. A country change initiated by this request belongs to it.
+    lastKey.current=requestedKey;
+    setCountry(requestedCountry);
     hasSearched.current=true;inFlight.current=true;setPending(true);setChanged(false);setResponse(null);setExpanded(false);
     try{
-      const answer=await analyze(projectCoverageDraft(lines,country,locale));
-      if(current===requestId.current)setResponse({key,reply:answer});
+      const answer=await analyze(projectCoverageDraft(lines,requestedCountry,locale));
+      if(current!==requestId.current)return "stale";
+      setResponse({key:requestedKey,reply:answer});
+      return !answer.ok?answer.reason:answer.result.lookups.some(l=>l.status==="ready")?"ready":"unavailable";
     }catch{
-      if(current===requestId.current)setResponse({key,reply:{ok:false,reason:"unavailable",rows:[]}});
+      if(current!==requestId.current)return "stale";
+      setResponse({key:requestedKey,reply:{ok:false,reason:"unavailable",rows:[]}});
+      return "unavailable";
     }finally{inFlight.current=false;setPending(false);}
   }
+  useImperativeHandle(ref,()=>({
+    country:()=>country,
+    search:submit,
+    revealSources:()=>{
+      if(!result||!reasoning||!observed)return false;
+      setExpanded(true);headingRef.current?.focus();return true;
+    },
+  }));
   function lineStatus(c:Coverage,id:string){
     if(c.conflictingLineIds.includes(id))return t.conflict;
     if(c.exactLineIds.includes(id))return t.lineExact;
@@ -116,14 +143,14 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze}: {
       className="min-w-0 overflow-hidden rounded-2xl border border-[#bfd0c5] bg-white">
       <header className="border-b border-[#d3e0d7] bg-[#f2f8f4] px-4 py-4">
         <p className="text-[11px] font-semibold tracking-wider text-[#315c49]">SUPER-AI1 · PILOT</p>
-        <h2 id="industrial-coverage-title" className="mt-1 text-base font-bold tracking-tight text-[#0f2e23]">{t.title}</h2>
+        <h2 id="industrial-coverage-title" ref={headingRef} tabIndex={-1} className="mt-1 text-base font-bold tracking-tight text-[#0f2e23]">{t.title}</h2>
         <p className="mt-1 text-sm leading-5 text-[#3f564a]">{t.subtitle}</p>
       </header>
       <div className="space-y-3 px-4 py-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
           <label className="min-w-0 flex-1 text-xs font-semibold text-[#3f564a]">
             {t.country}
-            <select value={country} onChange={e=>setCountry(e.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-[#8da99a] bg-white px-2 text-sm text-[#173f35] focus-visible:outline-2 focus-visible:outline-[#175640]">
+            <select value={country} onChange={e=>{requestId.current++;setResponse(null);setExpanded(false);setChanged(hasSearched.current);setCountry(e.target.value);}} className="mt-1 block min-h-11 w-full rounded-lg border border-[#8da99a] bg-white px-2 text-sm text-[#173f35] focus-visible:outline-2 focus-visible:outline-[#175640]">
               <option value="">{t.choose}</option>
               {EUROPE_NETWORK_COUNTRIES.map(c=><option key={c.code} value={c.code}>{fmtCountry(c)}</option>)}
             </select>
