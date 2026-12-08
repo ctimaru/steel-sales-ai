@@ -11,7 +11,7 @@ import { retrieveIndustrialKnowledge, type KnowledgeReaders, type KnowledgeResul
 
 // Read-only counterpart of the workspace context: no invitation claim, sign-out,
 // service credentials, or cached membership. Reject ambiguous tenant selection.
-async function readAuthenticatedScope(): Promise<ScopeRead> {
+async function readAuthenticatedScope(requireWriteRole = false): Promise<ScopeRead> {
   try {
     const db = await createClient();
     const { data: auth, error: authError } = await db.auth.getUser();
@@ -20,7 +20,7 @@ async function readAuthenticatedScope(): Promise<ScopeRead> {
     const [life, legal, membership] = await Promise.all([
       db.rpc("lr5_account_lifecycle_state"),
       db.rpc("lr5_current_legal_acceptance_state"),
-      db.from("organization_memberships").select("organization_id,is_default,status").eq("user_id", auth.user.id).eq("status", "active"),
+      db.from("organization_memberships").select("organization_id,is_default,status,role").eq("user_id", auth.user.id).eq("status", "active"),
     ]);
     if (life.error || legal.error || membership.error || !Array.isArray(membership.data)) return { status: "unavailable" };
     if (life.data?.authenticated !== true || legal.data?.authenticated !== true || life.data?.access_suspended === true || legal.data?.accepted === false) return { status: "locked" };
@@ -29,6 +29,9 @@ async function readAuthenticatedScope(): Promise<ScopeRead> {
     const defaults = active.filter(row => row.is_default === true);
     const selected = defaults.length === 1 ? defaults[0] : defaults.length === 0 && active.length === 1 ? active[0] : null;
     if (!selected || typeof selected.organization_id !== "string") return { status: "locked" };
+    // D.4 uses the same explicit admin/member commercial-write roles as the
+    // workspace, but never normalizes unknown roles to member. Re-read on each guard.
+    if (requireWriteRole && selected.role !== "admin" && selected.role !== "member") return { status: "locked" };
     const organization = await db.from("organizations").select("id,onboarding_status").eq("id", selected.organization_id).maybeSingle();
     if (organization.error) return { status: "unavailable" };
     if (!organization.data || organization.data.id !== selected.organization_id || organization.data.onboarding_status === "suspended") return { status: "locked" };
@@ -47,10 +50,10 @@ export async function readIndustrialKnowledgeForWorkspace(input: unknown, countr
 
 /** The same canonical authenticated B.2 readers, for trusted server composition.
  * No caller-supplied tenant selection or client-facing action. */
-export function createWorkspaceKnowledgeReaders(): KnowledgeReaders {
+export function createWorkspaceKnowledgeReaders(requireWriteRole = false): KnowledgeReaders {
   return {
     isCountry: isSupportedNetworkCountry,
-    readScope: async () => isNetworkFrontendEnabled() ? readAuthenticatedScope() : { status: "unavailable" },
+    readScope: async () => isNetworkFrontendEnabled() ? readAuthenticatedScope(requireWriteRole) : { status: "unavailable" },
     readAccess: getNetworkProAccess,
     readDirectory: async (organizationId, country, page, request) => {
       if (country === "IT") {
