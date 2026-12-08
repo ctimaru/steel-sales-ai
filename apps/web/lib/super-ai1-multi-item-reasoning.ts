@@ -229,6 +229,9 @@ export async function reasonMultiItemPurchase(input:unknown,runtime:ReasoningRun
     if(!allowed(initial,b.country,1)) return empty("blocked",["authority_denied"]);
     const scope={organizationId:initial.authority.organizationId,userId:initial.authority.userId};
     const mandate=initial.mandate.id;
+    // Snapshot the initial capacity before any subsequent authority read.
+    let capacity=0;
+    for(let n=1;n<=MAX_LOOKUPS;n++) if(allowed(initial,b.country,n)) capacity=n; else break;
     let last=initial.authority.nowMs;
     let plannedReads=1;
     const guard=():number|null=>{
@@ -241,8 +244,6 @@ export async function reasonMultiItemPurchase(input:unknown,runtime:ReasoningRun
     const variants=[...items.map(i=>i.original),...items.flatMap(i=>i.alternatives)];
     const distinct=new Map<string,ReasoningRequest>();
     for(const v of variants) if(v.request&&v.estimate&&!distinct.has(key(v.request))) distinct.set(key(v.request),v.request);
-    let capacity=0;
-    for(let n=1;n<=MAX_LOOKUPS;n++) if(allowed(initial,b.country,n)) capacity=n; else break;
     const planned=Array.from(distinct.entries()).slice(0,capacity);
     plannedReads=Math.max(1,planned.length);
     if(guard()===null) return empty("blocked",["authority_changed"]);

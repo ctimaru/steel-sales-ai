@@ -200,3 +200,17 @@ test("scope Romania preserved and no lookup or state change beyond injected read
   assert.ok(f.calls.every(q=>q.country==="RO"));assert.ok(r.items.every(i=>i.original.evidence.country==="RO"));noWrites(r);
   assert.doesNotMatch(read("../lib/super-ai1-multi-item-reasoning.ts"),/\b(?:fetch|createClient|saveBuyerDistinta|createBuyerRfqCampaign|sendRfq|generateText|streamText|localStorage|sessionStorage)\s*\(/);
 });
+
+test("initial lookup capacity cannot expand when the same mutable authority object gains quota",async()=>{
+  const f=fixture(2);
+  let reads=0;
+  f.runtime.readAuthority=()=>{
+    if(++reads===2){f.a.authority.remainingSteps=5;f.a.mandate.maxSteps=5;}
+    return f.a;
+  };
+  const r=await run(input(),f.runtime);
+  assert.equal(r.status,"ready_for_review");
+  assert.equal(f.calls.length,1);
+  assert.equal(r.search.notSearchedBudget,1);
+  assert.equal(r.items[1].original.evidenceState,"not_searched_budget");
+});
