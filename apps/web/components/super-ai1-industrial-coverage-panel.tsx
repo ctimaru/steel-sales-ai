@@ -64,8 +64,10 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze}: {
   const lastKey=useRef(key);
   useEffect(()=>{
     if(lastKey.current===key)return;
-    lastKey.current=key;requestId.current++;
-    setResponse(null);setExpanded(false);setChanged(true);
+    lastKey.current=key;
+    const hadRequest=requestId.current>0;
+    if(hadRequest)requestId.current++;
+    setResponse(null);setExpanded(false);setChanged(hadRequest);
   },[key]);
   useEffect(()=>{
     if(!response)return;
@@ -156,7 +158,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze}: {
                 {reasoning.items.map((item,i)=><li key={item.id}>{i+1}. {item.original.evidenceState==="ready"?t.ready:item.original.evidenceState==="not_searched_budget"?t.notSearched:item.original.evidenceState==="unavailable"?t.notAvailable:t.notApplicable}</li>)}
               </ol>
             </details>
-            {!observed?<p className="rounded-lg bg-[#f6faf7] p-3 text-sm text-[#3f564a]">{t.noMatches}</p>:null}
+            {!observed?<p className="rounded-lg bg-[#f6faf7] p-3 text-sm text-[#3f564a]">{result.lookups.some(l=>l.status==="ready")?t.noMatches:t.unavailable}</p>:null}
             <ul className="divide-y divide-[#d3e0d7]" aria-label={t.result}>
               {suppliers.slice(0,expanded?suppliers.length:8).map(({company,assessment})=>{
                 const catalogs=result.lookups.flatMap(l=>l.status==="ready"?l.catalogs:[]).filter(l=>l.companyId===company.companyId);
