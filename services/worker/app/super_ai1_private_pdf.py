@@ -3,7 +3,8 @@ import hashlib
 import re
 from .net_pro_producers_catalog_b1 import CatalogueRejected
 from .net_pro_producers_catalog_b3b_pdf import _read_pdf_lines
-from .extractor_v4 import extract_observations
+from .extractor_v4 import extract_observations, GRADE_RE_V4, STANDARD_RE_V4
+from .extractor_v31 import DIMENSIONS_RE
 
 MAX_BYTES = 512 * 1024
 MAX_ROWS = 80
@@ -35,7 +36,11 @@ def interpret_private_pdf(content: bytes) -> dict:
             observations = extract_observations(line, "request.pdf")
             if not observations:
                 continue
-            if len(observations) != 1 or not REQUEST.search(line):
+            if (len(observations) != 1 or not REQUEST.search(line)
+                    or len(list(DIMENSIONS_RE.finditer(line))) != 1
+                    or len(list(GRADE_RE_V4.finditer(line))) > 1
+                    or len(list(STANDARD_RE_V4.finditer(line))) > 1
+                    or re.search(r"\b(?:EUR|euro)\b|\u20ac", line, re.I)):
                 return result("manual_review")
             row = observations[0]
             if row.get("item_role") != "requested" or row.get("price_value") is not None:

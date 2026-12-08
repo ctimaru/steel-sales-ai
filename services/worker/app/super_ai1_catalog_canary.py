@@ -101,7 +101,17 @@ def inspect_pdf_catalog_canary(snapshot, content, *, now):
     candidates, ignored = _candidate_rows(pages, manifest, parsed["document_sha256"])
     def row_key(row):
         dims = row.get("dimensions_mm")
-        need(isinstance(dims, list) and len(dims) in (2, 3), "Malformed candidate dimensions")
+        import math
+        import re
+        page, line = row.get("source_page"), row.get("source_line")
+        need(type(page) is int and 1 <= page <= 15 and type(line) is int and 1 <= line <= 500
+             and row.get("source_locator") == f"pdf_page:{page}:line:{line}"
+             and isinstance(row.get("source_line_sha256"), str)
+             and re.fullmatch(r"[0-9a-f]{64}", row["source_line_sha256"])
+             and all(isinstance(row.get(k), str) for k in ("standard", "grade", "shape"))
+             and isinstance(dims, list) and len(dims) in (2, 3)
+             and all(type(v) in (int, float) and math.isfinite(v) and v > 0 for v in dims),
+             "Malformed candidate locator or dimensions")
         return (row.get("source_locator"), row.get("source_page"), row.get("source_line"),
                 row.get("source_line_sha256"), row.get("standard"), row.get("grade"),
                 row.get("shape"), tuple(dims))
