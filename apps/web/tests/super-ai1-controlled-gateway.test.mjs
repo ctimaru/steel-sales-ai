@@ -206,12 +206,17 @@ test("D4C2 SQL adapter uses fixed parameterized operations; unexpected driver re
  reply=[{value:"true"}];assert.equal(await ledger.consumeReview(req),false);
  reply=[];await assert.rejects(ledger.consumeReview(req),/ledger_response_invalid/);
 });
-test("D4C2 live adapter not exposed or mounted until dedicated driver, role and authorization are provided",()=>{
+test("D4C2 live adapter mounted only through exact staging configuration and authenticated server actions",()=>{
  const auth=read("../lib/super-ai1-authenticated-generative-planner.ts"),hook=read("../components/use-super-ai1-industrial-conversation.ts"),
  builder=read("../components/buyer-distinta-builder.tsx"),page=read("../app/(italian)/(workspace)/rfq-hub/distinta/page.tsx");
  assert.match(auth,/createWorkspaceKnowledgeReaders\(true\)/);assert.match(auth,/SUPER_AI1_GENERATIVE_GATEWAY_KEY/);
  assert.doesNotMatch(auth,/service_role|AI_GATEWAY_API_KEY|VERCEL_OIDC_TOKEN/);
  assert.match(hook,/generative\.confirm\(p\.input,p\.review\)/);assert.match(hook,/p\.revision!==revision/);
  assert.match(builder,/generative:industrialCoverageEnabled\?generativeActions:undefined/);
- assert.doesNotMatch(page,/generativeActions=|createAuthenticatedGenerativePlanner/);
+ assert.match(page,/generativeActions=\{hostedGenerativePilotAllowed\(context\)\?/);
+ const actions=read("../app/(italian)/(workspace)/rfq-hub/distinta/generative-plan-actions.ts");
+ assert.match(actions,/createWorkspaceKnowledgeReaders\(true\)\.readScope\(\)/);
+ assert.match(actions,/hostedGenerativePilotAllowed\(s\.scope\)/);
+ assert.match(actions,/createAuthenticatedGenerativePlanner\(query\)/);
+ assert.doesNotMatch(actions,/service_role|AI_GATEWAY_API_KEY|VERCEL_OIDC_TOKEN/);
 });
