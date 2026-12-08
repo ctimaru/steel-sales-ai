@@ -247,7 +247,8 @@ export function DistintaSmartBox({
     : ai.hasProposals ? "Correggi una proposta, ad esempio: riga 2: 20 barre"
     : aiEnabled ? "Cerca una misura o scrivi la richiesta: 40 barre quadro 100x100x5, S355, 12 m"
       : "Cerca una misura: quadro 100x100x5, tondo 60,3x3";
-  const recentTurns = ai.turns.slice(-3);
+  const recentTurns = ai.turns.slice(ai.isIndustrialTurn ? -5 : -3);
+  const industrialExamples=ai.isIndustrialTurn?(ai.industrialLocale==="en"?["Find producers","Technical alternatives"]:["Cerca produttori","Alternative tecniche"]):[];
   const optionsSummary = (quantityMode === "bars" ? "barre da " + (barLengthM.trim() || "12") + " m" : unitLabels[quantityMode]) +
     " · " + standard + (grade.trim() ? " · " + grade.trim() : "");
 
@@ -385,7 +386,7 @@ export function DistintaSmartBox({
         {!selected && !value.trim() && !ai.turns.length && !message ? (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="text-[11px] text-[#4a6155]">Esempi:</span>
-            {[...searchExamples, ...(aiEnabled ? [aiExample] : [])].map((example) => (
+            {[...searchExamples, ...(aiEnabled ? [aiExample] : []),...industrialExamples].map((example) => (
               <button key={example} type="button" disabled={disabled}
                 onClick={() => { changeText(example); boxRef.current?.focus(); }}
                 className="min-h-7 rounded-full border border-[#bfd0c5] bg-white px-2.5 text-[11px] font-medium text-[#175640] hover:bg-[#eef7f1]">
@@ -395,7 +396,7 @@ export function DistintaSmartBox({
           </div>
         ) : !selected && value.trim() && !message ? (
           <p className="min-w-0 flex-1 px-1 text-[11px] leading-4 text-[#3f564a]">
-            {industrialIntent ? "Invio: ricerca, chiarimento o confronto industriale. Nessuna modifica automatica." : intent === "correction" ? "Correggi una riga alla volta (es. riga 2: 20 barre) e confermala qui sotto."
+            {industrialIntent ? (ai.industrialLocale==="en"?"Enter: industrial search, clarification or comparison. No automatic changes.":"Invio: ricerca, chiarimento o confronto industriale. Nessuna modifica automatica.") : intent === "correction" ? "Correggi una riga alla volta (es. riga 2: 20 barre) e confermala qui sotto."
               : intent === "ai" ? "Invio: l’assistente prepara gli articoli, tu li controlli prima che entrino in distinta. Maiusc+Invio per andare a capo."
                 : "Scegli la misura con le frecce e Invio."}
           </p>
