@@ -36,6 +36,16 @@ async function acceptCookie(page){
   const cookie=page.getByTestId("mobile-cookie-consent");
   if(await cookie.isVisible())await cookie.getByRole("button",{name:"Accetta necessari"}).click();
 }
+async function openCommercialAssistant(page){
+  await goto(page,"/commercial");
+  await acceptCookie(page);
+  const dock=page.getByTestId("commercial-desk-assistant");
+  if(await dock.count()){
+    await dock.waitFor({state:"visible",timeout:90000});
+    if(await dock.getAttribute("open")===null)await dock.locator("summary").click();
+  }
+  await page.getByTestId("commercial-ai-native-shell").waitFor({state:"visible",timeout:90000});
+}
 const lineCount=page=>page.locator('[data-testid="distinta-sheet-lines"] > li').count();
 async function openBill(page){
   await goto(page,"/rfq-hub/distinta");
@@ -48,8 +58,7 @@ try{
     const ctx=await browser.newContext({locale:"it-IT",viewport:{width:1440,height:900}});
     const page=await ctx.newPage();
     await login(page,persona);
-    await goto(page,"/commercial");
-    await page.getByTestId("commercial-ai-native-shell").waitFor({state:"visible",timeout:90000});
+    await openCommercialAssistant(page);
     assert.equal(await page.getByTestId("commercial-ai-native-private-pdf").count(),0);
     await goto(page,"/rfq-hub/distinta");
     if(persona.id==="producer")await page.getByTestId("distinta-smart-box").waitFor({state:"visible",timeout:90000});
@@ -62,7 +71,7 @@ try{
     const ctx=await browser.newContext({locale:"it-IT",viewport:{width,height:width===390?844:900},isMobile:width===390,reducedMotion:"reduce"});
     const page=await ctx.newPage();
     await login(page,buyer);
-    await goto(page,"/commercial");await acceptCookie(page);
+    await openCommercialAssistant(page);
     const link=page.getByTestId("commercial-ai-native-private-pdf");
     await link.waitFor({state:"visible",timeout:90000});
     await link.click();await page.waitForURL(u=>u.pathname==="/rfq-hub/distinta",{timeout:90000});
@@ -70,6 +79,7 @@ try{
     await acceptCookie(page);
     assert.equal(await lineCount(page),0,"private draft initially empty");
     const control=page.getByTestId("super-ai1-private-pdf");
+    await control.waitFor({state:"visible",timeout:90000});
     await control.locator("summary").click();
     await control.locator('input[type="file"]').setInputFiles(fixture);
     const read=control.getByRole("button",{name:"Leggi PDF e verifica articoli"});
@@ -89,6 +99,7 @@ try{
     assert.ok(viewport.s<=viewport.w+12,"horizontal overflow "+width+" "+viewport.s+"/"+viewport.w);
     await review.screenshot({path:path.join(shots,"review-"+width+".png")});
     await review.getByRole("checkbox",{name:/Ho verificato questo articolo/}).check();
+    assert.equal(await insert.isEnabled(),true,"explicit confirmation enables insert");
     await insert.click();
     await page.waitForFunction(()=>document.querySelectorAll('[data-testid="distinta-sheet-lines"] > li').length===1);
     const bill=page.getByTestId("distinta-sheet");
