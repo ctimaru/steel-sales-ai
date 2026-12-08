@@ -40,17 +40,19 @@ export function industrialRevision(lines:readonly BuyerDistintaDraftLine[],local
 }
 function command(message:string,pending:IndustrialPending|null):Command|null {
   if(typeof message!=="string"||message.length>240||/[\r\n\x00-\x1f]/.test(message))return null;
-  const s=fold(message).replace(/[?!]+$/,"").trim().replace(/\s+/g," ");
+  const s=fold(message).replace(/[.?!]+$/,"").trim().replace(/\s+/g," ");
   if(!s)return null;
   if(/^(?:aiuto|cosa puoi fare|come funziona|help|what can you do)$/.test(s))return {kind:"help"};
   if(/^(?:annulla|cancella chiarimento|cancel)$/.test(s))return {kind:"cancel"};
   if(/^(?:(?:mostra|consulta|show|view)\s+)?(?:(?:le|the)\s+)?(?:fonti|cataloghi|sources|catalogues|catalogs)$/.test(s))return {kind:"sources"};
   if(/^(?:prepara(?: la)? rfq|prepara(?: la| una)? richiesta di offerta|scegli(?: i)? fornitori|prepare(?: the)? rfq|choose(?: the)? suppliers|select(?: the)? suppliers)$/.test(s))return {kind:"rfq"};
   if(/^(?:invia|manda|spedisci|send|dispatch)(?: la| una| the)? (?:rfq|richiesta di offerta|offerta|request)$/.test(s))return {kind:"send"};
-  const search=/^(?:(?:cerca|trova|ricerca|mostra|confronta|find|search(?: for)?|show|compare)(?: i| gli| the)? (?:produttori|fornitori|producers|suppliers)(?: (?:per (?:tutta |l'intera )?(?:la |questa )?distinta|for (?:the |this )?(?:entire )?bill(?: of materials)?))?|(?:analizza|verifica)(?: la| questa)? distinta|(?:analyse|analyze|check)(?: the| this)? bill(?: of materials)?|chi puo (?:fornire|soddisfare) (?:tutta |l'intera )?(?:la )?distinta|who can supply (?:the )?(?:entire )?bill(?: of materials)?)(?: in (.+))?$/.exec(s);
+  const search=/^(?:(?:cerca|cerco|cerchiamo|cercami|trova|trovami|individua|ricerca|mostra|confronta|find|search(?: for)?|show|compare)(?: i| gli| the)? (?:produttori|fornitori|producers|suppliers)(?: (?:per (?:tutta |l'intera )?(?:la |questa )?distinta|for (?:the |this )?(?:entire )?bill(?: of materials)?))?|(?:analizza|verifica)(?: la| questa)? distinta|(?:analyse|analyze|check)(?: the| this)? bill(?: of materials)?|chi puo (?:fornire|soddisfare) (?:tutta |l'intera )?(?:la )?distinta|who can supply (?:the )?(?:entire )?bill(?: of materials)?)(?: in (.+))?$/.exec(s);
   if(search)return {kind:"search",territory:search[1]??""};
   const compare=/^(?:confronta|valuta|compare|evaluate)(?: la| the)? (?:riga|line) (\d{1,3}) (?:con(?: uno)?(?: spessore)?|with(?: a)?(?: wall)?(?: thickness)?) ([+-]?[0-9]+(?:[.,][0-9]+)?)(?:\s*mm)?$/.exec(s);
   if(compare)return {kind:"compare",row:Number(compare[1]),thickness:compare[2]};
+  const compareReversed=/^(?:confronta|valuta|compare|evaluate)(?: uno| a)? (?:spessore(?: di)?|(?:wall )?thickness(?: of)?) ([+-]?[0-9]+(?:[.,][0-9]+)?)(?:\s*mm)? (?:per|for) (?:la |the )?(?:riga|line) (\d{1,3})$/.exec(s);
+  if(compareReversed)return {kind:"compare",row:Number(compareReversed[2]),thickness:compareReversed[1]};
   const alternative=/^(?:(?:proponi|valuta|mostra|suggerisci|suggest|show|consider)(?: un'| una| le| delle| a| an)? )?(?:alternativ[ae](?: tecnic[ah]e?)?|alternatives?(?: technical)?|technical alternatives?)(?: (?:per |for )?(?:la |the )?(?:riga|line) (\d{1,3}))?$/.exec(s);
   if(alternative)return {kind:"alternative",row:alternative[1]?Number(alternative[1]):null};
   if(pending?.kind==="country"&&/^(?:in )?[\p{L}][\p{L} .'-]{0,59}$/u.test(s)&&
