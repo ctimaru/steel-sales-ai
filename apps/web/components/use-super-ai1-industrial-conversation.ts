@@ -7,7 +7,9 @@ import {isIndustrialDialogTurn,planIndustrialTurn,industrialRevision,type Indust
 import type {IndustrialCoverageHandle} from "./super-ai1-industrial-coverage-panel";
 
 export type IndustrialDialogControls = {
+  locale:CoverageLocale;
   matches:(message:string)=>boolean;
+  reset:()=>void;
   turn:(message:string,hasProposals:boolean)=>Promise<string>;
 };
 
@@ -26,7 +28,9 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
   const it=locale==="it";
   const text=(a:string,b:string)=>it?a:b;
   const industrialDialog:IndustrialDialogControls|undefined=enabled?{
+    locale,
     matches:message=>isIndustrialDialogTurn(message,pendingRef.current),
+    reset:()=>{pendingRef.current=null;},
     turn:async(message,hasProposals)=>{
       if(!ready){pendingRef.current=null;return text("La Distinta non è pronta. Completa o ripristina la bozza prima di procedere.","The bill is not ready. Complete or restore your draft first.");}
       if(hasProposals){pendingRef.current=null;return text("Prima verifica e aggiungi oppure scarta gli articoli proposti. Non eseguo analisi sulla Distinta in attesa di conferma.","Review and add or discard the proposed items first. I do not analyse an unconfirmed bill.");}
@@ -41,6 +45,7 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       }
       if(plan.kind==="sources")return coverageRef.current?.revealSources()?plan.message:
         text("Non ci sono fonti consultabili per questa analisi. Cerca prima i produttori per la Distinta attuale.","There are no sources to review for this analysis. Search producers for the current bill first.");
+      if(plan.kind!=="search")return plan.message;
       const outcome=await coverageRef.current?.search(plan.country);
       if(currentRevision.current!==revision||outcome==="stale")return text("La Distinta è cambiata durante l'analisi. Ripeti la ricerca.","The bill changed during analysis. Search again.");
       if(outcome==="ready")return plan.message;
