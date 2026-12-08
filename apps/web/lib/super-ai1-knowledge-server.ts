@@ -7,7 +7,7 @@ import { getNetworkProAccess, getNetworkProScopedDirectory } from "@/lib/network
 import { getProducerFilteredDirectory } from "@/lib/network-producer-directory";
 import { getProducerTechnicalClaims } from "@/lib/network-producer-technical";
 import { getNetworkProducerCatalogLinks } from "@/lib/network-producer-catalogs";
-import { retrieveIndustrialKnowledge, type KnowledgeResult, type ScopeRead } from "./super-ai1-knowledge-retrieval";
+import { retrieveIndustrialKnowledge, type KnowledgeReaders, type KnowledgeResult, type ScopeRead } from "./super-ai1-knowledge-retrieval";
 
 // Read-only counterpart of the workspace context: no invitation claim, sign-out,
 // service credentials, or cached membership. Reject ambiguous tenant selection.
@@ -42,9 +42,15 @@ async function readAuthenticatedScope(): Promise<ScopeRead> {
  */
 export async function readIndustrialKnowledgeForWorkspace(input: unknown, country: unknown, page: unknown = 1): Promise<KnowledgeResult> {
   if (!isNetworkFrontendEnabled()) return { status: "unavailable", matches: [], sources: [], observations: [], catalogs: [] };
-  return retrieveIndustrialKnowledge(input, country, page, {
+  return retrieveIndustrialKnowledge(input, country, page, createWorkspaceKnowledgeReaders());
+}
+
+/** The same canonical authenticated B.2 readers, for trusted server composition.
+ * No caller-supplied tenant selection or client-facing action. */
+export function createWorkspaceKnowledgeReaders(): KnowledgeReaders {
+  return {
     isCountry: isSupportedNetworkCountry,
-    readScope: readAuthenticatedScope,
+    readScope: async () => isNetworkFrontendEnabled() ? readAuthenticatedScope() : { status: "unavailable" },
     readAccess: getNetworkProAccess,
     readDirectory: async (organizationId, country, page, request) => {
       if (country === "IT") {
@@ -56,5 +62,5 @@ export async function readIndustrialKnowledgeForWorkspace(input: unknown, countr
     },
     readClaims: getProducerTechnicalClaims,
     readCatalogs: getNetworkProducerCatalogLinks,
-  });
+  };
 }
