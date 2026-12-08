@@ -246,20 +246,42 @@ def original_live(tooling):
     return verify_original(STAGING_RECORD,run,meta,p.stdout)
 
 
+def snapshot_sql(catalog_sql):
+    # The same psql session establishes its default and explicit transaction
+    # mode. Do not rely on libpq startup options surviving a session pooler.
+    # The psql conditional prevents the catalog statement from running at all
+    # when PostgreSQL does not confirm the intended transaction properties.
+    guard = """jsonb_build_object(
+        'hard_read_only',pg_catalog.current_setting('default_transaction_read_only')='on',
+        'read_only',pg_catalog.current_setting('transaction_read_only')='on',
+        'repeatable_read',pg_catalog.current_setting('transaction_isolation')='repeatable read')"""
+    return "SET SESSION default_transaction_read_only = on;\n" \
+        "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;\n" \
+        "SET LOCAL search_path=public,pg_catalog;\n" \
+        "SELECT pg_catalog.current_setting('default_transaction_read_only')='on'\n" \
+        "   AND pg_catalog.current_setting('transaction_read_only')='on'\n" \
+        "   AND pg_catalog.current_setting('transaction_isolation')='repeatable read' AS mass13_snapshot_safe\n" \
+        "\\gset\n\\if :mass13_snapshot_safe\n" \
+        f"SELECT {guard} || jsonb_build_object(" \
+        "'history',(SELECT jsonb_object_agg(version,name) FROM supabase_migrations.schema_migrations)," \
+        "'history_count',(SELECT count(*) FROM supabase_migrations.schema_migrations)," \
+        f"'catalog',({catalog_sql}));\n" \
+        f"\\else\nSELECT {guard};\n\\endif\nROLLBACK;\n"
+
+
 def fixed_snapshot(env,cmd):
     # The catalog predicate depends on one pre-read of the exact ledger. Re-read
-    # the ledger with the catalog in the same fixed read-only transaction and
-    # fail closed if the initial and final migration history do not agree.
+    # the ledger with the catalog in one explicitly guarded snapshot and fail
+    # closed if the initial and final migration history do not agree.
     checked=ops.ledger(env)
     catalog_sql=feed.catalog_sql(cmd,checked).strip().removesuffix(";")
-    data=ops.read_json(env,"SELECT jsonb_build_object('read_only',current_setting('transaction_read_only')='on',"
-        "'hard_read_only',current_setting('default_transaction_read_only')='on',"
-        "'history',(SELECT jsonb_object_agg(version,name) FROM supabase_migrations.schema_migrations),"
-        "'history_count',(SELECT count(*) FROM supabase_migrations.schema_migrations),"
-        f"'catalog',({catalog_sql}));",label="MASS13 fixed read-only catalog")
-    ops.require(data.get("read_only") is True and data.get("hard_read_only") is True
-                and data.get("history")==checked and data.get("history_count")==len(checked),
-                "MASS13 read-only connection or ledger changed")
+    data=json.loads(ops.query(env,snapshot_sql(catalog_sql),label="MASS13 fixed read-only snapshot"))
+    ops.require(data.get("hard_read_only") is True,"MASS13 session read-only default not enforced")
+    ops.require(data.get("read_only") is True,"MASS13 transaction is not read-only")
+    ops.require(data.get("repeatable_read") is True,"MASS13 transaction isolation not enforced")
+    ops.require(data.get("history_count")==len(checked),"MASS13 migration ledger row count changed")
+    ops.require(data.get("history")==checked,"MASS13 exact migration ledger changed")
+    ops.require(isinstance(data.get("catalog"),dict),"MASS13 fixed catalog missing")
     return checked,data["catalog"]
 
 
