@@ -51,6 +51,7 @@ export type IndustrialCoverageHandle = {
   country: () => string;
   search: (country: string) => Promise<IndustrialSearchOutcome>;
   revealSources: () => boolean;
+  showReviewedCoverage: (country:string,result:IntegratedCoverageResult)=>boolean;
 };
 
 export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref}: {
@@ -118,6 +119,13 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref}: {
   useImperativeHandle(ref,()=>({
     country:()=>country,
     search:submit,
+    showReviewedCoverage:(requestedCountry,value)=>{
+      if(!ready||inFlight.current||requestedCountry!==country||value.status!=="ready_for_review"||!value.reasoning||
+        value.reasoning.items.length!==lines.length||!value.reasoning.items.every((item,i)=>item.id===lines[i].id)||
+        value.lookups.some(l=>l.country!==country))return false;
+      requestId.current++;lastKey.current=key;hasSearched.current=true;
+      setResponse({key,reply:{ok:true,result:value}});setExpanded(false);setChanged(false);return true;
+    },
     revealSources:()=>{
       if(!result||!reasoning||!observed||!(reasoning.items.some(i=>Boolean(i.original.evidence?.sources.length))||result.lookups.some(l=>l.status==="ready"&&l.catalogs.length>0)))return false;
       setExpanded(true);headingRef.current?.focus();return true;

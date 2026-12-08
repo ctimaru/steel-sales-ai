@@ -17,6 +17,7 @@ import { DistintaSmartBox, DISTINTA_SMART_BOX_ID, type DistintaSmartArticle } fr
 import { DistintaSheet } from "@/components/distinta-sheet";
 import { IndustrialCoveragePanel } from "@/components/super-ai1-industrial-coverage-panel";
 import { useIndustrialConversation } from "@/components/use-super-ai1-industrial-conversation";
+import type { GenerativeChatActions } from "@/lib/super-ai1-generative-review-contract";
 import { analyzeIndustrialDistinta } from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
 import { isAutomaticDistintaTitle, LEGACY_DEFAULT_TITLE } from "@/lib/distinta-defaults";
 import { quickAddWeightText } from "@/lib/distinta-quick-add";
@@ -101,6 +102,7 @@ export function BuyerDistintaBuilder({
   defaultTitle = null,
   privatePdfPilot = false,
   industrialChatPilot = false,
+  generativeActions,
 }: {
   authenticated: boolean;
   catalogOptions: BuyerDistintaCatalogOption[];
@@ -129,6 +131,7 @@ export function BuyerDistintaBuilder({
   defaultTitle?: string | null;
   privatePdfPilot?: boolean;
   industrialChatPilot?: boolean;
+  generativeActions?: GenerativeChatActions;
 }) {
   const router = useRouter();
   const [uiLocale,setUiLocale]=useState<BuyerUiLocale>(safeBuyerUiLocale(locale));
@@ -233,6 +236,7 @@ export function BuyerDistintaBuilder({
   const {coverageRef,industrialDialog}=useIndustrialConversation({
     enabled:industrialCoverageEnabled,lines:activeLineCount>0?lines:[],locale:uiLocale==="en"?"en":"it",
     ready:draftReady&&!savePending&&!rfqPending&&!restoreCandidate,allComplete,
+    generative:industrialCoverageEnabled?generativeActions:undefined,
   });
   const discoveredBuyerDimensions = useMemo(() => dimensionsFromBuyerCatalog(catalogOptions), [catalogOptions]);
   const quickMatches = useMemo(
