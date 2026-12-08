@@ -51,7 +51,7 @@ function command(message:string,pending:IndustrialPending|null):Command|null {
   if(search)return {kind:"search",territory:search[1]??""};
   const compare=/^(?:confronta|valuta|compare|evaluate)(?: la| the)? (?:riga|line) (\d{1,3}) (?:con(?: uno)?(?: spessore)?|with(?: a)?(?: wall)?(?: thickness)?) ([0-9]+(?:[.,][0-9]+)?)(?:\s*mm)?$/.exec(s);
   if(compare)return {kind:"compare",row:Number(compare[1]),thickness:compare[2]};
-  const alternative=/^(?:(?:proponi|valuta|mostra|suggerisci|suggest|show|consider)(?: un'| una| le| delle| a| an)? )?(?:alternative?(?: tecnich[ea])?|alternatives?(?: technical)?|technical alternatives?)(?: (?:per |for )?(?:la |the )?(?:riga|line) (\d{1,3}))?$/.exec(s);
+  const alternative=/^(?:(?:proponi|valuta|mostra|suggerisci|suggest|show|consider)(?: un'| una| le| delle| a| an)? )?(?:alternativ[ae](?: tecnic[ah]e?)?|alternatives?(?: technical)?|technical alternatives?)(?: (?:per |for )?(?:la |the )?(?:riga|line) (\d{1,3}))?$/.exec(s);
   if(alternative)return {kind:"alternative",row:alternative[1]?Number(alternative[1]):null};
   if(pending?.kind==="country"&&/^(?:in )?[\p{L}][\p{L} .'-]{0,59}$/u.test(s))return {kind:"country_reply",territory:s};
   if(pending?.kind==="row"){
@@ -103,8 +103,9 @@ export function planIndustrialTurn(message:string,ctx:IndustrialContext):Industr
       "Before searching, review rows "+validated.rows.join(", ")+": explicit dimensions, EN 10219/10210, full grade and quantity/length where required.");
     return {kind:"search",country,pending:null,message:it?"Consulta il pannello per le evidenze osservate. La ricerca è limitata e non conferma disponibilità o capacità esatte.":"Review the evidence panel for observed results. Search is limited and does not confirm availability or exact capabilities."};
   }
-  const rowIndex=cmd.kind==="thickness_reply"&&ctx.pending?.kind==="thickness"?
-    ctx.lines.findIndex(l=>l.id===ctx.pending!.rowId):
+  const pendingRowId=ctx.pending?.kind==="thickness"?ctx.pending.rowId:null;
+  const rowIndex=cmd.kind==="thickness_reply"&&pendingRowId!==null?
+    ctx.lines.findIndex(l=>l.id===pendingRowId):
     cmd.kind==="alternative"&&cmd.row===null?(ctx.lines.length===1?0:-1):
     "row" in cmd&&cmd.row!==null?cmd.row-1:-1;
   if(rowIndex<0||rowIndex>=ctx.lines.length)return rowQuestion();
