@@ -143,7 +143,8 @@ export function parseReasoningRequest(input: unknown): Parsed {
   return { ok: true, request: { country: input.country, spec, quantity, barLengthM, targetEurT } };
 }
 
-function estimateRequest(q: ReasoningRequest): Estimate | null {
+/** Internal deterministic calculator, only for a successfully parsed request. */
+export function estimateRequest(q: ReasoningRequest): Estimate | null {
   const { spec } = q;
   const t = spec.mm[spec.mm.length - 1];
   const standardFamily = spec.standard.startsWith("EN 10210") ? "EN 10210" : "EN 10219";
@@ -197,7 +198,8 @@ function permitted(a: ReasoningAuthority, country: string): boolean {
     a.allowedCountries.every(countryOk) && a.allowedCountries.includes(country) &&
     tools.every((tool, i) => authorizeAgentTool(tool, a.authority, a.mandate, i));
 }
-function assemble(q: ReasoningRequest, estimate: Estimate, result: EvidenceResult | null): ReasoningResult {
+/** Internal presentation projection, only after scoped evidence validation. */
+export function assemble(q: ReasoningRequest, estimate: Estimate, result: EvidenceResult | null): ReasoningResult {
   const r = empty("estimate_only", result ? [] : ["evidence_unavailable"]);
   r.request = q;
   r.estimate = estimate;
