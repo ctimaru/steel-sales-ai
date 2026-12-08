@@ -13,14 +13,15 @@ const adapter=new Function("makeRfqAiIntakeBatch",transpile("../lib/rfq-ai-parse
 const prepare=new Function("makeRfqAiBatchFromParserV4",transpile("../lib/super-ai1-private-document.ts")+"\nreturn preparePrivateDocumentIntake;")(adapter.makeRfqAiBatchFromParserV4);
 const path="../app/(italian)/(workspace)/rfq-hub/distinta/private-pdf-actions.ts";
 const scope={organizationId:"00000000-0000-4000-8000-000000000001",userId:"00000000-0000-4000-8000-000000000002"};
-const cfg={env:{SUPER_AI1_PRIVATE_PDF_ENABLED:"1",SUPER_AI1_PRIVATE_PDF_TOKEN:"x".repeat(40),SUPER_AI1_PRIVATE_PDF_WORKER_URL:"https://worker.example.test/"}};
+const pilotAllowed=new Function(transpile("../lib/super-ai1-private-pdf-pilot.ts")+"\nreturn privatePdfPilotAllowed;")();
+const cfg={env:{NEXT_PUBLIC_SUPER_AI1_PRIVATE_PDF_ENABLED:"1",NEXT_PUBLIC_SUPABASE_URL:"http://127.0.0.1:54321",SUPER_AI1_PRIVATE_PDF_PILOT_ACTORS:scope.organizationId+":"+scope.userId,SUPER_AI1_PRIVATE_PDF_ENABLED:"1",SUPER_AI1_PRIVATE_PDF_TOKEN:"x".repeat(40),SUPER_AI1_PRIVATE_PDF_WORKER_URL:"https://worker.example.test/"}};
 const bytes=Buffer.from("%PDF-1.7\nsynthetic transport fixture");
 const digest=b=>createHash("sha256").update(b).digest("hex");
 const form=(data=bytes,confirmed=true,name="request.pdf")=>{const f=new FormData();f.set("file",new File([data],name,{type:"application/pdf"}));if(confirmed)f.set("buyerRequest","yes");return f;};
 const make=(response,config=cfg,auth=async()=>scope)=>{
   const calls=[];
-  const fn=new Function("createHash","randomUUID","requireWorkspaceWriteRole","preparePrivateDocumentIntake","mapParserV4Observation","fetch","process",transpile(path)+"\nreturn analyzePrivatePdf;")(
-    createHash,randomUUID,auth,prepare,adapter.mapParserV4Observation,
+  const fn=new Function("createHash","randomUUID","requireWorkspaceWriteRole","privatePdfPilotAllowed","preparePrivateDocumentIntake","mapParserV4Observation","fetch","process",transpile(path)+"\nreturn analyzePrivatePdf;")(
+    createHash,randomUUID,auth,(s)=>pilotAllowed(s,config.env),prepare,adapter.mapParserV4Observation,
     async (url,opt)=>{calls.push({url:String(url),opt});return new Response(JSON.stringify(response),{status:200});},config);
   return {fn,calls};
 };
@@ -80,4 +81,20 @@ test("single existing Distinta chat mounts feature-gated upload and existing rev
     const ast=ts.createSourceFile(name,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
     assert.deepEqual(ast.parseDiagnostics,[],name);
   }
+});
+
+test("pilot authority requires exact actor pair, preview/staging DB and server flag",async()=>{
+  for(const env of [
+    {...cfg.env,VERCEL_ENV:"production"},
+    {...cfg.env,NEXT_PUBLIC_SUPABASE_URL:"https://ecrafjdummcdfycznitx.supabase.co"},
+    {...cfg.env,SUPER_AI1_PRIVATE_PDF_PILOT_ACTORS:""},
+    {...cfg.env,SUPER_AI1_PRIVATE_PDF_PILOT_ACTORS:cfg.env.SUPER_AI1_PRIVATE_PDF_PILOT_ACTORS+",invalid"},
+    {...cfg.env,NEXT_PUBLIC_SUPER_AI1_PRIVATE_PDF_ENABLED:"0"}
+  ]){
+    const m=make(payload(),{env});assert.equal((await m.fn(form())).ok,false);assert.equal(m.calls.length,0);
+  }
+  for(const actor of [{...scope,userId:"00000000-0000-0000-0000-000000000099"},{...scope,organizationId:"00000000-0000-0000-0000-000000000099"}]){
+    const m=make(payload(),cfg,async()=>actor);assert.equal((await m.fn(form())).ok,false);assert.equal(m.calls.length,0);
+  }
+  assert.equal(pilotAllowed(scope,{...cfg.env,VERCEL_ENV:"preview",NEXT_PUBLIC_SUPABASE_URL:"https://lwrrrphakpbjhbzljqhn.supabase.co"}),true);
 });

@@ -2,6 +2,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { requireWorkspaceWriteRole } from "@/lib/workspace-context";
+import { privatePdfPilotAllowed } from "@/lib/super-ai1-private-pdf-pilot";
 import { preparePrivateDocumentIntake } from "@/lib/super-ai1-private-document";
 import { mapParserV4Observation, type ParserV4Observation } from "@/lib/rfq-ai-parser-v4-adapter";
 import type { RfqAiLocator } from "@/lib/rfq-ai-intake-contract";
@@ -23,7 +24,7 @@ function acquire(key:string, now:number) {
  */
 export async function analyzePrivatePdf(form:FormData):Promise<Result> {
   const scope=await requireWorkspaceWriteRole("/rfq-hub");
-  if(process.env.SUPER_AI1_PRIVATE_PDF_ENABLED!=="1") return fail("Lettura PDF non ancora attiva.");
+  if(!privatePdfPilotAllowed(scope)) return fail("Lettura PDF non disponibile per questo profilo pilota.");
   const token=process.env.SUPER_AI1_PRIVATE_PDF_TOKEN;
   const endpoint=process.env.SUPER_AI1_PRIVATE_PDF_WORKER_URL;
   let url:URL;

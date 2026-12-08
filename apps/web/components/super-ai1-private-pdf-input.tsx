@@ -5,13 +5,13 @@ import { analyzePrivatePdf } from "@/app/(italian)/(workspace)/rfq-hub/distinta/
 import type { RfqAiTextDraftResult } from "@/lib/rfq-ai-free-text";
 
 /** One explicit intake control in the existing authenticated Distinta chat. */
-export function SuperAi1PrivatePdfInput({disabled,onStart,onResult,onError}:{
-  disabled:boolean;onStart:()=>boolean;onResult:(r:RfqAiTextDraftResult)=>void;onError:(message:string)=>void;
+export function SuperAi1PrivatePdfInput({enabled,disabled,onStart,onResult,onError}:{
+  enabled:boolean;disabled:boolean;onStart:()=>boolean;onResult:(r:RfqAiTextDraftResult)=>void;onError:(message:string)=>void;
 }){
   const id=useId(), input=useRef<HTMLInputElement>(null), busyRef=useRef(false);
   const [file,setFile]=useState<File|null>(null),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  if(process.env.NEXT_PUBLIC_SUPER_AI1_PRIVATE_PDF_ENABLED!=="1")return null;
+  if(!enabled||process.env.NEXT_PUBLIC_SUPER_AI1_PRIVATE_PDF_ENABLED!=="1")return null;
   async function submit(){
     if(disabled||busyRef.current||!file||!confirmed)return;
     if(file.size<1||file.size>512*1024||!file.name.toLowerCase().endsWith(".pdf")){setError("Seleziona un PDF di massimo 512 KB.");return;}

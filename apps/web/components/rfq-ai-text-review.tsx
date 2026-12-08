@@ -223,6 +223,7 @@ export function RfqAiTextReview({
               </dl>
               {missingQuestions.length ? <p className="mt-2 text-xs text-[#79511e]" data-rfqai-summary-missing>{missingQuestions.length} {missingQuestions.length === 1 ? "informazione mancante" : "informazioni mancanti"} · completa la richiesta prima della conferma</p> : null}
             </div>
+            {candidate.locator.kind === "pdf_page" ? <p className="text-xs font-semibold text-[#315641]" data-testid="super-ai1-pdf-source-page">Fonte documentale · Pagina PDF {candidate.locator.page}</p> : null}
             {candidate.sourceExcerpt ? (
               <p className="rfqai3-source" title="Testo originale">Fonte: “{candidate.sourceExcerpt}”</p>
             ) : (

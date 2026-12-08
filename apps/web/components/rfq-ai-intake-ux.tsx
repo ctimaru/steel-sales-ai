@@ -59,10 +59,11 @@ const options: { mode: RfqAiIntakeMode; name: string; meta: string }[] = [
 
 export function RfqAiIntakeUx({
   mode, focused = false, onModeChange, workspace, authenticated, children, onInsertTextLines, onPreviewChange,
-  focusedView,
+  focusedView, privatePdfPilot = false,
 }: {
   mode: RfqAiIntakeMode;
   focused?: boolean;
+  privatePdfPilot?: boolean;
   onModeChange: (mode: RfqAiIntakeMode) => void;
   /** Can only be true on the route guarded by requireWorkspaceWriteRole. */
   workspace: boolean;
@@ -230,7 +231,7 @@ export function RfqAiIntakeUx({
       pending: textPending,
       error: textError,
       hasProposals: Boolean(textResult),
-      documentInput: <SuperAi1PrivatePdfInput disabled={textPending || Boolean(textResult)}
+      documentInput: <SuperAi1PrivatePdfInput enabled={privatePdfPilot} disabled={textPending || Boolean(textResult)}
         onStart={() => {
           if (textPending || textResult) return false;
           extractionVersion.current += 1;
