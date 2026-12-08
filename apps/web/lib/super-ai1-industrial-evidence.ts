@@ -21,7 +21,7 @@ const same = (a: AgentScope, b: AgentScope) => idOk(a.organizationId) && idOk(a.
 function axesOk(shape: TubeRequest["shape"], mm: number[]): boolean {
   return ["CHS", "RHS", "SHS"].includes(shape) && Array.isArray(mm) && mm.length === (shape === "CHS" ? 2 : 3) && mm.every(n => Number.isFinite(n) && n > 0 && n <= 10000) && (shape !== "SHS" || mm[0] === mm[1]) && (shape !== "RHS" || mm[0] > mm[1]);
 }
-function requestOk(q: TubeRequest): boolean {
+export function requestOk(q: TubeRequest): boolean {
   return !!q && typeof q.standard === "string" && typeof q.grade === "string" && standardOk(q.standard) && gradeOk(q.grade) && axesOk(q.shape, q.mm) && q.mm[q.mm.length - 1] * 2 < Math.min(...q.mm.slice(0, -1));
 }
 // Deliberately narrow single-line EN tube query; multi-line and ambiguous requests need review.

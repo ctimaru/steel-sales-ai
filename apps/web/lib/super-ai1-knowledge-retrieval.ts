@@ -1,5 +1,5 @@
 import { planAgentMission, type AgentScope } from "./super-ai1-agent-core";
-import { matchIndustrialEvidence, parseIndustrialTubeRequest, type AtomicClaim, type EvidenceResult, type TubeRequest } from "./super-ai1-industrial-evidence";
+import { matchIndustrialEvidence, parseIndustrialTubeRequest, requestOk, type AtomicClaim, type EvidenceResult, type TubeRequest } from "./super-ai1-industrial-evidence";
 
 // Internal dependency boundary. Only the server wrapper may supply live readers.
 // A directory result is a page of candidates, never proof of a combined SKU.
@@ -48,18 +48,41 @@ export async function retrieveIndustrialKnowledge(input: unknown, country: unkno
     const plan = planAgentMission(input);
     const q = parseIndustrialTubeRequest(input);
     if (plan.intent !== "industry_search" || plan.missing.length || !q) return empty("invalid_input");
+    return await retrieveIndustrialKnowledgeForSpec(q, country, page, readers, now);
+  } catch { return empty("unavailable"); }
+}
+
+/** Internal typed bridge for a trusted reasoning caller. Never replaces the
+ * session or grants access based on the expected scope. */
+export async function checkKnowledgeScope(scope: AgentScope, country: string, readers: KnowledgeReaders): Promise<"ready" | Denial> {
+  try {
+    if (!validScope(scope) || !/^[A-Z]{2}$/.test(country) || country === "US" || !readers.isCountry(country)) return "locked";
+    const current = await readers.readScope();
+    if (current.status !== "ready") return current.status;
+    if (!sameScope(scope, current.scope)) return "locked";
+    const access = await readers.readAccess(scope.organizationId);
+    const grant = country === "IT" ? access?.modules?.producers?.italy : access?.modules?.producers?.europe;
+    if (grant !== true) return grant === false ? "locked" : "unavailable";
+    // Recheck identity after the asynchronous entitlement read as well.
+    const final = await readers.readScope();
+    return final.status !== "ready" ? final.status : sameScope(scope, final.scope) ? "ready" : "locked";
+  } catch { return "unavailable"; }
+}
+
+export async function retrieveIndustrialKnowledgeForSpec(
+  spec: TubeRequest, country: string, page: number, readers: KnowledgeReaders,
+  now: () => number = Date.now, expectedScope?: AgentScope,
+): Promise<KnowledgeResult> {
+  try {
+    if (!requestOk(spec) || typeof country !== "string" || !/^[A-Z]{2}$/.test(country) || country === "US" ||
+        !Number.isSafeInteger(page) || page < 1 || page > 10000 || !readers.isCountry(country)) return empty("invalid_input");
+    const q: TubeRequest = { standard: spec.standard, grade: spec.grade, shape: spec.shape, mm: [...spec.mm] };
     const first = await readers.readScope();
     if (first.status !== "ready") return empty(first.status);
     const scope = { ...first.scope };
     if (!validScope(scope)) return empty("unavailable");
-    const guard = async (): Promise<"ready" | Denial> => {
-      const current = await readers.readScope();
-      if (current.status !== "ready") return current.status;
-      if (!sameScope(scope, current.scope)) return "locked";
-      const access = await readers.readAccess(scope.organizationId);
-      const grant = country === "IT" ? access?.modules?.producers?.italy : access?.modules?.producers?.europe;
-      return grant === true ? "ready" : grant === false ? "locked" : "unavailable";
-    };
+    if (expectedScope && !sameScope(expectedScope, scope)) return empty("locked");
+    const guard = () => checkKnowledgeScope(scope, country, readers);
     const before = await guard();
     if (before !== "ready") return empty(before);
     const directory = await readers.readDirectory(scope.organizationId, country, page, q);
