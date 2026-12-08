@@ -21,6 +21,20 @@ TAXONOMIES = frozenset({
     # NET-IT-AUTOFEED3: steel and metal traders/stockholders (commercio acciai).
     "metal_supplier",
 })
+# Only the exact reviewed MASS13 phase-1 audit may use these additional
+# discovery hints; they never imply a verified company or industrial role.
+MASS13_PHASE1_AUDIT = "https://github.com/ctimaru/steel-sales-ai/blob/1d814e0adc9723b5bcf49e6f992da7824068ca31/services/worker/audits/net_it_mass13_phase1_20261205_gers.csv"
+MASS13_PHASE1_RELEASE = "2026-11-18.0"
+MASS13_PHASE1_TAXONOMIES = frozenset({
+    "b2b_industrial_and_machine_service",
+    "metal_material_expert",
+    "metal_plating_service",
+    "welding_supply_store",
+    "industrial_spares_and_products_wholesaler",
+    "iron_and_steel_store",
+    "hardware_and_fastener_manufacturer",
+    "vehicle_parts_manufacturer",
+})
 REGIONS = frozenset({
     "nord_ovest", "lombardia", "nord_est", "emilia_romagna",
     "toscana_umbria_marche", "lazio_abruzzo_molise", "campania_puglia",
@@ -75,7 +89,10 @@ def select_items(lines: Iterable[str], *, release: str, audit_url: str,
                 or EXCLUDED.search(domain)
                 or row["source_license"] != LICENSE or row["release"] != release
                 or row["area_bucket"] not in REGIONS
-                or row["overture_taxonomy"] not in TAXONOMIES):
+                or (row["overture_taxonomy"] not in TAXONOMIES
+                    and not (audit_url == MASS13_PHASE1_AUDIT
+                             and release == MASS13_PHASE1_RELEASE
+                             and row["overture_taxonomy"] in MASS13_PHASE1_TAXONOMIES))):
             continue
         try:
             gers = str(UUID(row["gers_id"]))
