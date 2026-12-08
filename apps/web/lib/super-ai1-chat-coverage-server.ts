@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { createWorkspaceKnowledgeReaders } from "./super-ai1-knowledge-server";
-import { industrialChatPilotAllowed } from "./super-ai1-industrial-chat-pilot";
+import { industrialChatPilotAllowed, industrialChatPilotConfigured } from "./super-ai1-industrial-chat-pilot";
 import { normalizeCoverageDraft } from "./super-ai1-chat-coverage-input";
 import { integrateSupplierCoverage, type IntegratedCoverageResult } from "./super-ai1-integrated-coverage";
 import type { AgentScope } from "./super-ai1-agent-core";
@@ -33,7 +33,7 @@ async function boundedScope(read: () => Promise<ScopeRead>): Promise<ScopeRead> 
  * This is not a durable agent or a commercial writer.
  */
 export async function executeIndustrialChatCoverage(input: unknown): Promise<ChatCoverageReply> {
-  if(process.env.SUPER_AI1_INDUSTRIAL_CHAT_ENABLED!=="1" || process.env.VERCEL_ENV==="production")return fail("disabled");
+  if(!industrialChatPilotConfigured())return fail("disabled");
   const parsed=normalizeCoverageDraft(input);
   if(!parsed.ok)return fail(parsed.reason,parsed.rows);
   const base=createWorkspaceKnowledgeReaders(true);
