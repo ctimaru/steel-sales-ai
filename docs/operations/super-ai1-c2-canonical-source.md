@@ -1,6 +1,6 @@
 # SUPER-AI1.C.2 — Canonical catalog source adapter (private)
 Refs #1737, #1733. Founder approved development. Prior head 7f434d8: five of
-five exact-head gates successful. Main f5db21d. #1715 remains open with
+five exact-head gates successful. Main 955d31e, including independent AUTOFEED5 changes. #1715 remains open with
 shared OPS1 runner and workflow edits; do not overwrite or bypass them.
 
 Read-only production inventory: 204 official link-only entries, 77 distinct
@@ -36,5 +36,5 @@ revalidate rights immediately before publication/use and use true auth.
 Canary: one real producer-approved catalog, verified rights and current
 source match, through the existing submission/issuer pipeline; no synthetic
 license in hosted DB, no download before verified authority. First eligible
-catalog count currently zero. No paid LLM or deployment. Reconcile staging
+catalog count currently zero. No paid LLM or deployment. The exact aggregate query was also run read-only in production (204 links, 77 companies, 0 eligible). A synthetic nonexistent catalog/company request returned ineligible; no real private document content was retrieved. Dedicated CI uses a disposable schema fixture, not the full hosted canonical writer migrations, and checks PDF/CSV and denied snapshots through the TypeScript adapter. Reconcile staging
 canonical writer dependencies in coordination with Niki after reader recovery.

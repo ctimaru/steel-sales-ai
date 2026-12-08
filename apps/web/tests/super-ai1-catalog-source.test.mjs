@@ -31,3 +31,13 @@ test("CSV verification must bind row identity, current digest and source locator
 test("duplicates and overlong batches fail closed",()=>{const a=batch();a.rows.push(structuredClone(row));assert.equal(run(a).status,"conflicting");const b=batch();b.rows=Array.from({length:161},()=>row);assert.equal(run(b).status,"invalid_input");});
 test("no submission private IDs, license refs or raw content escape projection",()=>{const b=batch();b.grant.verification_reference="private-reference";b.submission.object_path="private-object";b.submission.submitted_by=uid(99);b.rows[0].raw_text="full raw page";const r=run(b);assert.equal(r.status,"ready_private");assert.doesNotMatch(JSON.stringify(r),/private-reference|private-object|full raw page|000000000099/);});
 test("no implicit customer projection or writes",()=>{const s=readFileSync(new URL("../lib/super-ai1-catalog-source.ts",import.meta.url),"utf8");assert.doesNotMatch(s,/fetch\(|\.rpc\(|\.insert\(|\.update\(|"use server"/);});
+
+test("disposable PostgreSQL snapshots project through the same C.2 adapter",{skip:!process.env.SSS_C2_SQL_FIXTURES},()=>{
+  const read=name=>JSON.parse(readFileSync(process.env.SSS_C2_SQL_FIXTURES+"/"+name,"utf8"));
+  const at=Date.now();
+  const pdf=project(scope,expected,read("c2-pdf.json"),at);
+  const csvResult=project(scope,{catalogId:uid(6),companyId:expected.companyId},read("c2-csv.json"),at);
+  assert.equal(pdf.status,"ready_private");assert.equal(pdf.pdfFacts[0].disposition,"awaiting_review");assert.deepEqual(pdf.joint,[]);
+  assert.equal(csvResult.status,"ready_private");assert.equal(csvResult.verifiedCsv[0].sourceLocator,"csv_row:2");assert.deepEqual(csvResult.joint,[]);
+  for(const name of ["c2-denied.json","c2-revoked.json","c2-owner-lost.json"]) assert.equal(project(scope,expected,read(name),at).status,"locked");
+});

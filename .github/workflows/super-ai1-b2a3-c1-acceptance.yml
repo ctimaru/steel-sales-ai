@@ -126,3 +126,6 @@ jobs:
           assert (p/"c2-inventory.txt").read_text().strip()=="1|1|2|2|2|1|1"
           print("SUPER_AI1_C2_CANONICAL_SQL_PASS")
           PY
+      - name: Project actual disposable SQL snapshots through C.2
+        working-directory: apps/web
+        run: SSS_C2_SQL_FIXTURES="$RUNNER_TEMP" node --test tests/super-ai1-catalog-source.test.mjs
