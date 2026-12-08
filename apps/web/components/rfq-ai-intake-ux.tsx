@@ -48,6 +48,7 @@ export type FocusedAiControls = {
   review: ReactNode;
   documentInput?: ReactNode;
   isIndustrialTurn?: (message:string)=>boolean;
+  industrialLocale?: "it"|"en";
 };
 const SAMPLE_RFQ_TEXT = "Cerco 40 tubi quadri 100×100×5 S355J2H EN 10219, lunghezza 6 m ciascuno.";
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -129,6 +130,7 @@ export function RfqAiIntakeUx({
       } finally {setTextPending(false);}
       return;
     }
+    industrialDialog?.reset();
     if (textResult && focused) {
       // The existing proposals remain mounted; only an explicit numbered
       // correction may change a pending row. No history is sent to the model.
@@ -245,6 +247,7 @@ export function RfqAiIntakeUx({
       onChange: updateFocusedDraft,
       onAnalyze: analyzeText,
       isIndustrialTurn: industrialDialog?.matches,
+      industrialLocale: industrialDialog?.locale,
       pending: textPending,
       error: textError,
       hasProposals: Boolean(textResult),
@@ -252,6 +255,7 @@ export function RfqAiIntakeUx({
         onStart={() => {
           if (textPending || textResult) return false;
           extractionVersion.current += 1;
+          industrialDialog?.reset();
           setTextPending(true); setTextError(""); setPendingCorrection(null);
           onPreviewChange?.(null);
           appendConversationTurn("user", "Interpreta il PDF della richiesta");
