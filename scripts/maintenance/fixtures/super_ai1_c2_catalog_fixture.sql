@@ -1,4 +1,5 @@
 -- Disposable fixture for C.2 SQL projection only. Never apply hosted.
+-- Source-match and grant use the same fixed daily anchor, like the issuer's single v_now.
 CREATE SCHEMA private;
 CREATE TABLE public.network_companies(id uuid PRIMARY KEY, legal_name text, website_domain text, country_code text, publication_status text, archived_at timestamptz);
 CREATE TABLE public.network_company_claims(network_company_id uuid, organization_id uuid, status text, proof_status text, proof_verified_at timestamptz, revoked_at timestamptz);
@@ -18,11 +19,11 @@ INSERT INTO public.network_company_roles VALUES ('00000000-0000-4000-8000-000000
 INSERT INTO public.network_company_role_assignments VALUES ('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000009');
 INSERT INTO private.network_producer_catalog_links VALUES ('00000000-0000-4000-8000-000000000008','00000000-0000-4000-8000-000000000004');
 INSERT INTO private.network_producer_catalog_grants VALUES
- ('00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004',repeat('a',64),'https://mill.example.test/catalog.pdf','2026','pdf',ARRAY['extract','store_derived','use_in_producer_search'],'verified_company_authorization',now()-interval '2 days',now()+interval '30 days','approved',NULL),
- ('00000000-0000-4000-8000-000000000006','00000000-0000-4000-8000-000000000004',repeat('c',64),'https://mill.example.test/catalog.csv','2026','csv',ARRAY['extract','store_derived','use_in_producer_search'],'verified_company_authorization',now()-interval '2 days',now()+interval '30 days','approved',NULL);
+ ('00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004',repeat('a',64),'https://mill.example.test/catalog.pdf','2026','pdf',ARRAY['extract','store_derived','use_in_producer_search'],'verified_company_authorization',date_trunc('day',now())-interval '2 days',now()+interval '30 days','approved',NULL),
+ ('00000000-0000-4000-8000-000000000006','00000000-0000-4000-8000-000000000004',repeat('c',64),'https://mill.example.test/catalog.csv','2026','csv',ARRAY['extract','store_derived','use_in_producer_search'],'verified_company_authorization',date_trunc('day',now())-interval '2 days',now()+interval '30 days','approved',NULL);
 INSERT INTO private.network_producer_catalog_submissions VALUES
- ('00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004',repeat('a',64),'https://mill.example.test/catalog.pdf','2026','pdf','in_analysis',now()-interval '3 days',now()-interval '2 days',repeat('a',64),NULL,'00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002'),
- ('00000000-0000-4000-8000-000000000006','00000000-0000-4000-8000-000000000004',repeat('c',64),'https://mill.example.test/catalog.csv','2026','csv','in_analysis',now()-interval '3 days',now()-interval '2 days',repeat('c',64),NULL,'00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002');
+ ('00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004',repeat('a',64),'https://mill.example.test/catalog.pdf','2026','pdf','in_analysis',now()-interval '3 days',date_trunc('day',now())-interval '2 days',repeat('a',64),NULL,'00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002'),
+ ('00000000-0000-4000-8000-000000000006','00000000-0000-4000-8000-000000000004',repeat('c',64),'https://mill.example.test/catalog.csv','2026','csv','in_analysis',now()-interval '3 days',date_trunc('day',now())-interval '2 days',repeat('c',64),NULL,'00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002');
 INSERT INTO private.network_producer_catalog_pdf_candidates VALUES
  ('00000000-0000-4000-8000-000000000005','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004',repeat('a',64),'pdf_page:4:line:2',4,2,repeat('b',64),'EN10219','S355J2H','RHS','[200,100,6]','pending_verification','pypdf_layout_exact_line_v1',now()-interval '1 day');
 INSERT INTO private.network_producer_catalog_candidate_rows VALUES
