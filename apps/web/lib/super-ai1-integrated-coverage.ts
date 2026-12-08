@@ -60,8 +60,9 @@ export async function integrateSupplierCoverage(input: unknown, readAuthority: (
   const deadline = Date.now() + MISSION_MS;
   let denied = false, uncertain = false;
   try {
-    const country = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>).country : null;
-    if (!countryOk(country) || !readers.isCountry(country)) return empty("needs_clarification", "invalid_input");
+    const requestedCountry = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>).country : null;
+    if (!countryOk(requestedCountry) || !readers.isCountry(requestedCountry)) return empty("needs_clarification", "invalid_input");
+    const country: string = requestedCountry;
     const initial = readAuthority();
     if (!countriesOk(initial, country) ||
         !authorizeAgentTool("propose_distinta", initial.authority, initial.mandate, 0) ||
