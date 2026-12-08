@@ -18,12 +18,14 @@ BEGIN
  v:=sss_super_ai1_pilot.reserve(id1,org,actor,digest,packet,binding);
  IF v IS NULL OR v->>'id'<>id1::text OR (v->>'reservedMicrousd')::int<>25000 THEN RAISE EXCEPTION 'permit'; END IF;
  IF sss_super_ai1_pilot.reserve(id2,org,actor,repeat('1',64),packet,binding) IS NOT NULL THEN RAISE EXCEPTION 'second unresolved attempt'; END IF;
- IF NOT sss_super_ai1_pilot.claim(id1,digest,binding,token) OR sss_super_ai1_pilot.claim(id1,digest,binding,token) THEN RAISE EXCEPTION 'single claim'; END IF;
+ IF NOT sss_super_ai1_pilot.claim(id1,digest,binding,token) THEN RAISE EXCEPTION 'claim'; END IF;
+ IF sss_super_ai1_pilot.claim(id1,digest,binding,token) THEN RAISE EXCEPTION 'single claim'; END IF;
  IF sss_super_ai1_pilot.record_receipt(id1,digest,NULL,'not_sent',NULL,NULL,NULL,false,NULL) THEN RAISE EXCEPTION 'claimed request released as not sent'; END IF;
  IF NOT sss_super_ai1_pilot.record_receipt(id1,digest,token,'response_received','fixture-generation-1',1200,220,true,pd) THEN RAISE EXCEPTION 'receipt'; END IF;
  IF sss_super_ai1_pilot.consume_review(id1,org,foreign_actor,pd,binding) OR
     sss_super_ai1_pilot.consume_review(id1,org,actor,repeat('9',64),binding) THEN RAISE EXCEPTION 'foreign or altered review'; END IF;
- IF NOT sss_super_ai1_pilot.consume_review(id1,org,actor,pd,binding) OR sss_super_ai1_pilot.consume_review(id1,org,actor,pd,binding) THEN RAISE EXCEPTION 'one use'; END IF;
+ IF NOT sss_super_ai1_pilot.consume_review(id1,org,actor,pd,binding) THEN RAISE EXCEPTION 'consume'; END IF;
+ IF sss_super_ai1_pilot.consume_review(id1,org,actor,pd,binding) THEN RAISE EXCEPTION 'one use'; END IF;
  IF sss_super_ai1_pilot.reserve(id2,org,actor,repeat('1',64),packet,binding) IS NOT NULL THEN RAISE EXCEPTION 'unreconciled cost released'; END IF;
  IF sss_super_ai1_pilot.reconcile(id1,binding,'wrong-generation',0.001,repeat('7',64)) THEN RAISE EXCEPTION 'wrong generation'; END IF;
  IF NOT sss_super_ai1_pilot.reconcile(id1,binding,'fixture-generation-1',0.0012341,repeat('7',64)) THEN RAISE EXCEPTION 'reconcile'; END IF;
