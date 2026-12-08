@@ -65,7 +65,6 @@ test("single-row alternative and explicit comparison preserve original and all q
 test("invalid or same wall, ambiguous decimal and impossible geometry are not applied",()=>{
  for(const thickness of ["6","0","1.000","100","99999","-5"]){
   const c=ctx({lines:[row()]}),q=plan("alternativa",c),r=plan(thickness+" mm",{...c,pending:q.pending});
-  if(thickness==="-5"){assert.equal(r,null);continue;}
   assert.equal(r.pending.kind,"thickness",thickness);assert.doesNotMatch(r.message,/kg\/m/,thickness);
  }
 });
