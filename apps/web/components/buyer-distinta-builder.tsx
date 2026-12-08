@@ -15,6 +15,8 @@ import { BuyerTubeGuidedCreator } from "@/components/buyer-tube-guided-creator";
 import { RfqAiIntakeUx, type RfqAiIntakeMode } from "@/components/rfq-ai-intake-ux";
 import { DistintaSmartBox, DISTINTA_SMART_BOX_ID, type DistintaSmartArticle } from "@/components/distinta-smart-box";
 import { DistintaSheet } from "@/components/distinta-sheet";
+import { IndustrialCoveragePanel } from "@/components/super-ai1-industrial-coverage-panel";
+import { analyzeIndustrialDistinta } from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
 import { isAutomaticDistintaTitle, LEGACY_DEFAULT_TITLE } from "@/lib/distinta-defaults";
 import { quickAddWeightText } from "@/lib/distinta-quick-add";
 import { guidedTubeMassKgM, guidedTubeMeasurement,  type GuidedTubeDraft } from "@/lib/buyer-tube-guidance";
@@ -97,6 +99,7 @@ export function BuyerDistintaBuilder({
   compactLanding = false,
   defaultTitle = null,
   privatePdfPilot = false,
+  industrialChatPilot = false,
 }: {
   authenticated: boolean;
   catalogOptions: BuyerDistintaCatalogOption[];
@@ -124,10 +127,12 @@ export function BuyerDistintaBuilder({
   /** DISTINTA-DEFAULTS1: suggested «RDO <anno>/<nnnn>» name (workspace only). */
   defaultTitle?: string | null;
   privatePdfPilot?: boolean;
+  industrialChatPilot?: boolean;
 }) {
   const router = useRouter();
   const [uiLocale,setUiLocale]=useState<BuyerUiLocale>(safeBuyerUiLocale(locale));
   const t=(key:keyof typeof import("@/lib/buyer-ui-locale").buyerUiCopy)=>buyerUiText(key,uiLocale);
+  const industrialCoverageEnabled = industrialChatPilot && workspace && authenticated && (uiLocale === "it" || uiLocale === "en");
   const [title, setTitle] = useState(defaultTitle ?? LEGACY_DEFAULT_TITLE);
   const [documents, setDocuments] = useState<BuyerDistintaDocumentRequirements>(emptyBuyerDocumentRequirements);
   const [previewDraft, setPreviewDraft] = useState<GuidedTubeDraft | null>(null);
@@ -1047,8 +1052,17 @@ export function BuyerDistintaBuilder({
         </p>
       ) : null}
       {focusAiIntake && !restoreCandidate ? (
-        <div data-testid="distinta-one-screen" className="mx-auto w-full max-w-4xl space-y-3">
-          {smartIntake}
+        <div data-testid="distinta-one-screen" data-industrial-chat-layout={industrialCoverageEnabled ? "pilot" : undefined}
+          className={industrialCoverageEnabled ? "mx-auto grid w-full max-w-7xl items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]" : "mx-auto w-full max-w-4xl space-y-3"}>
+          <div className={industrialCoverageEnabled ? "min-w-0 space-y-3" : "contents"}>
+            {smartIntake}
+            {industrialCoverageEnabled ? <IndustrialCoveragePanel
+              lines={activeLineCount > 0 ? lines : []}
+              locale={uiLocale === "en" ? "en" : "it"}
+              ready={draftReady && !savePending && !rfqPending && !restoreCandidate}
+              analyze={analyzeIndustrialDistinta}
+            /> : null}
+          </div>
           {activeLineCount > 0 ? (
             <DistintaSheet
               lines={lines}
