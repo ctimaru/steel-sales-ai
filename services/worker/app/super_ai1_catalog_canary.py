@@ -20,7 +20,7 @@ def need(ok, message):
         raise CatalogueRejected(message)
 
 
-def inspect_catalog_canary(snapshot, content, *, now):
+def _authorized_manifest(snapshot, *, now, media):
     need(isinstance(now, datetime) and now.tzinfo is not None, "UTC clock required")
     now = now.astimezone(timezone.utc)
     need(isinstance(snapshot, dict) and snapshot.get("contract") ==
@@ -43,20 +43,25 @@ def inspect_catalog_canary(snapshot, content, *, now):
     need(isinstance(domain, str) and urlsplit(url).hostname is not None
          and urlsplit(url).hostname.lower().removeprefix("www.") == domain.lower().removeprefix("www."),
          "Source is not the verified producer domain")
-    need(g.get("document_format") == "csv" and g.get("verification_method") ==
+    need(g.get("document_format") == media and g.get("verification_method") ==
          "verified_company_authorization" and s.get("state") == "in_analysis"
          and s.get("withdrawn_at") is None and g.get("status") == "approved"
          and g.get("revoked_at") is None and isinstance(g.get("rights"), list)
          and all(isinstance(r, str) for r in g["rights"])
          and len(g["rights"]) == 3 and set(g["rights"]) == REQUIRED_RIGHTS,
-         "Current exact CSV rights required")
+         "Current exact document rights required")
     need(_date(s.get("uploaded_at")) <= _date(s.get("source_checked_at")) <=
          _date(g.get("verified_at")) <= now < _date(g.get("expires_at")),
          "Source or rights chronology invalid")
     manifest = {"company_id": company, "catalog_id": catalog, "source_url": url,
-                "edition": g.get("edition"), "format": "csv", "sha256": g.get("document_sha256")}
+                "edition": g.get("edition"), "format": media, "sha256": g.get("document_sha256")}
+    return manifest, {**g, "sha256": g.get("document_sha256")}
+
+
+def inspect_catalog_canary(snapshot, content, *, now):
+    manifest, trusted = _authorized_manifest(snapshot, now=now, media="csv")
+    company, catalog, url = (manifest[k] for k in ("company_id", "catalog_id", "source_url"))
     # Canonical B1 hashes the actual bytes and checks the independent grant.
-    trusted = {**g, "sha256": g.get("document_sha256")}
     parsed = inspect_authorised_catalogue(manifest, content, grant_lookup=lambda c, k:
         trusted if (c, k) == (company, catalog) else None, now=now)
     need(parsed["status"] == "csv_parsed" and parsed["db_writes"] == 0
@@ -78,3 +83,47 @@ def inspect_catalog_canary(snapshot, content, *, now):
                  for r in rows],
         "rejectedRows": parsed["rejected_rows"], "publishedClaims": 0,
     }
+
+def inspect_pdf_catalog_canary(snapshot, content, *, now):
+    """Rehash and re-extract the original PDF; compare canonical quarantined rows.
+
+    This does NOT create a reviewer or a publishable exact claim. The caller
+    supplies bytes via the existing licensed storage/issuer pipeline, after
+    authenticating exact rights and authority. No fetch or queue lease here.
+    """
+    from .net_pro_producers_catalog_b3b_pdf import _read_pdf_lines, _candidate_rows
+    manifest, trusted = _authorized_manifest(snapshot, now=now, media="pdf")
+    company, catalog = manifest["company_id"], manifest["catalog_id"]
+    parsed = inspect_authorised_catalogue(manifest, content, grant_lookup=lambda c, k:
+        trusted if (c, k) == (company, catalog) else None, now=now)
+    need(parsed["status"] == "licensed_pdf_registered_not_extracted", "PDF registration mismatch")
+    pages = _read_pdf_lines(content)
+    candidates, ignored = _candidate_rows(pages, manifest, parsed["document_sha256"])
+    def row_key(row):
+        dims = row.get("dimensions_mm")
+        need(isinstance(dims, list) and len(dims) in (2, 3), "Malformed candidate dimensions")
+        return (row.get("source_locator"), row.get("source_page"), row.get("source_line"),
+                row.get("source_line_sha256"), row.get("standard"), row.get("grade"),
+                row.get("shape"), tuple(dims))
+    actual = [row_key(x) for x in candidates]
+    rows = snapshot.get("rows")
+    need(isinstance(rows, list) and len(rows) <= 150, "Invalid canonical PDF snapshot")
+    expected = []
+    for row in rows:
+        need(isinstance(row, dict) and row.get("catalog_id") == catalog
+             and row.get("company_id") == company
+             and row.get("document_sha256") == parsed["document_sha256"]
+             and row.get("evidence_status") == "pending_verification"
+             and row.get("extraction_method") == "pypdf_layout_exact_line_v1"
+             and row.get("verification") is None, "Canonical PDF quarantine mismatch")
+        expected.append(row_key(row))
+    need(len({x[0] for x in actual}) == len(actual)
+         and len({x[0] for x in expected}) == len(expected)
+         and sorted(actual) == sorted(expected), "Canonical PDF rows differ from original bytes")
+    return {"contract":"super-ai1-c3-pdf-byte-receipt-v1","catalogId":catalog,
+            "companyId":company,"documentSha256":parsed["document_sha256"],
+            "status":"pending_independent_review" if actual else "no_exact_lines",
+            "pages":len(pages),"ignoredLines":ignored,"matchedRows":len(actual),
+            "rows":[{"sourceLocator":a[0],"page":a[1],"line":a[2],"lineSha256":a[3],
+                     "standard":a[4],"grade":a[5],"shape":a[6],"dimensionsMm":list(a[7])} for a in actual],
+            "publishedClaims":0,"sourceVerified":0,"trainingAuthorized":False}
