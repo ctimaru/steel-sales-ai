@@ -25,3 +25,15 @@ alternate provider paths require joint review. No new public runtime RPC or
 operational migration. Revocation after commit but before external provider
 acceptance remains a residual distributed-systems race; no guarantee of
 atomic external send. No billing/hosted resources.
+
+## First real Auth execution
+
+Independent public CI on this branch, no browser/build/deploy. Exact local
+fresh-fixture check, all providers empty, cron inactive. Canonical add and
+launch create only synthetic queues. Two simultaneous real sessions of one
+owner contend for the same attempt, require exactly one winner. Wrong tenant,
+viewer, address, key, digest and replay denied. Readback exact recipient and
+payload hashes, invite/reminder sequences. Actual retry/reminder RPCs reject
+unresolved hold; synthetic historical sent-state is not provider proof.
+Changed address, same-session revocation and active-plan opt-out deny an
+unclaimed queued attempt. Zero provider IDs. No finalization/worker yet.
