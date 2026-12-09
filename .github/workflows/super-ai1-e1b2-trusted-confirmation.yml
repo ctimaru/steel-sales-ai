@@ -1,0 +1,119 @@
+name: SUPER-AI1.E.1.B.2.C.2 - trusted confirmation and reconciliation
+# Bounded QA only: public repository, standard runner, exact E.1 candidate.
+# No hosted database, deployment, environment secrets or remote writes.
+on:
+  push:
+    branches: [feat/super-ai1-e1b2-trusted-confirmation]
+    paths:
+      - 'supabase/tests/super_ai1_e1b2_durable_claim_candidate.sql'
+      - 'apps/web/tests/super-ai1-e1b2-durable-claim-patch.mjs'
+      - 'apps/web/tests/super-ai1-e1b2-delivery-patch.mjs'
+      - 'apps/web/tests/super-ai1-e1b2-integrated-patch.mjs'
+      - 'apps/web/tests/super-ai1-entitlement-evidence-local.mjs'
+      - 'apps/web/tests/super-ai1-e1b2-durable-claim-local.mjs'
+      - 'supabase/tests/super_ai1_e1b2_trusted_confirmation_candidate.sql'
+      - 'apps/web/tests/super-ai1-e1b2-trusted-confirmation-local.mjs'
+      - '.github/workflows/super-ai1-e1b2-trusted-confirmation.yml'
+permissions:
+  contents: read
+concurrency:
+  group: super-ai1-e1b2-trusted-confirmation
+  cancel-in-progress: true
+jobs:
+  isolated:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && github.ref == 'refs/heads/feat/super-ai1-e1b2-trusted-confirmation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      SUPER_AI1_DISPOSABLE_ENTITLEMENT_TEST: "1"
+      SUPER_AI1_E1B2_TRUSTED_TEST: "1"
+      DEMOTEST23_WEB_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NETWORK_FRONTEND_ENABLED: "true"
+      SUPER_AI1_INDUSTRIAL_CHAT_ENABLED: "1"
+      SUPER_AI1_GENERATIVE_PILOT: "0"
+      SUPER_AI1_PRIVATE_PDF_ENABLED: "0"
+      NEXT_PUBLIC_SUPER_AI1_PRIVATE_PDF_ENABLED: "0"
+      AI_GATEWAY_API_KEY: ""
+      VERCEL_OIDC_TOKEN: ""
+      OPENAI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      RESEND_API_KEY: ""
+      RFQ_INVITE_SECRET: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      RFQAI3_ENABLED: "false"
+      COMM_AI_NATIVE1C_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Confirm exact push revision before any fixture setup
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Validate exact source-bound durable and confirmation candidates
+        working-directory: apps/web
+        run: |
+          node --check tests/super-ai1-e1b2-durable-claim-patch.mjs
+          node --check tests/super-ai1-e1b2-trusted-confirmation-local.mjs
+          node --input-type=module -e 'import {generateDurableCandidate} from "./tests/super-ai1-e1b2-durable-claim-patch.mjs"; if(!generateDurableCandidate().includes("super_ai1_e1b2_claim_one_unresolved")) process.exit(1); console.log("SUPER_AI1_E1B2_DURABLE_SOURCE_PASS")'
+      - name: Start fresh disposable database using existing CI historical baselines
+        run: |
+          set -euo pipefail
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+          umask 077
+          supabase status -o env > "$RUNNER_TEMP/sss-entitlement-local.env"
+          source "$RUNNER_TEMP/sss-entitlement-local.env"
+          test -n "$ANON_KEY"
+          test -n "$SERVICE_ROLE_KEY"
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$ANON_KEY" >> "$GITHUB_ENV"
+      - name: Install existing pinned SDK
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+      - name: Existing reasoning, authority, canonical math and dialogue regressions
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          node --check tests/super-ai1-e1b2-durable-claim-local.mjs
+          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/rfqh3-governed-dispatch-engine.test.mjs tests/super-ai1-rfq-network-scope.test.mjs tests/net-pro-catalog1b.test.mjs tests/distinta2-a-chi-lo-chiedi.test.mjs tests/rfqh2-supplier-selection-identity-resolution.test.mjs tests/super-ai1-hosted-pilot.test.mjs tests/super-ai1-controlled-gateway.test.mjs tests/super-ai1-generative-orchestration.test.mjs tests/super-ai1-industrial-dialog.test.mjs tests/super-ai1-industrial-chat.test.mjs tests/comm-desk-ai1-coexistence.test.mjs tests/super-ai1-integrated-coverage.test.mjs tests/super-ai1-multi-item-reasoning.test.mjs tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
+      - name: Strict application TypeScript
+        working-directory: apps/web
+        run: npm run typecheck
+      - name: Create genuine LOCAL GoTrue identities using the canonical fixture
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/sss-entitlement-local.env"
+          DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" SUPABASE_URL=http://127.0.0.1:54321 node tests/demotest23-seed-auth.mjs
+      - name: Seed only the disposable tenant/legal-state baseline
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f "$RUNNER_TEMP/demotest23-psql-vars.sql" -f supabase/tests/demotest2_3_chrome_seed.sql
+      - name: Temporary local PRO entitlement ledger, synthetic IT/RO provenance and real RPCs
+        working-directory: apps/web
+        run: node tests/super-ai1-entitlement-evidence-local.mjs seed-and-rpc
+      - name: Actual authenticated confirmation, atomic queue, single-use post and receipt CAS
+        working-directory: apps/web
+        run: node tests/super-ai1-e1b2-trusted-confirmation-local.mjs
+      - name: Destroy the disposable database, including immutable synthetic audit records
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/sss-entitlement-next.pid" ]; then kill "$(cat "$RUNNER_TEMP/sss-entitlement-next.pid")" || true; fi
+          supabase stop --no-backup
+          rm -f "$RUNNER_TEMP/sss-entitlement-local.env" "$RUNNER_TEMP/demotest23-personas.json" "$RUNNER_TEMP/demotest23-psql-vars.sql" "$RUNNER_TEMP/sss-entitlement-next.log"
+          rm -rf "$RUNNER_TEMP/super-ai1-entitlement-synthetic"
