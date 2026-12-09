@@ -44,7 +44,7 @@ async function prepare(){
    assert.equal((await raw(b,"prepare",{rfq,material:projection.materialSha256,plan:[],intents:[]})).error?.code,"40001");
    sql("UPDATE public.buyer_distinta_lines SET description='RHS 200x100x6' WHERE id="+id(line)+";");
    assert.equal(dispatchCount(),0);
-   const acl=db("SELECT jsonb_build_array(has_table_privilege('authenticated','private.super_ai1_e1b2_verified_intents','SELECT'),has_table_privilege('anon','private.super_ai1_e1b2_verified_events','INSERT'),has_function_privilege('authenticated','private.super_ai1_e1b2_prepare_bound(uuid,text,timestamptz,text,jsonb,jsonb)','EXECUTE'),has_function_privilege('anon','private.super_ai1_e1b2_reconcile_verified(text,text,uuid,text,text,text,text,timestamptz)','EXECUTE'),has_function_privilege('authenticated','private.super_ai1_e1b2_mark_verified_core(uuid,uuid,text)','EXECUTE'));");
+   const acl=db("SELECT jsonb_build_array(has_table_privilege('authenticated','private.super_ai1_e1b2_verified_intents','SELECT'),has_table_privilege('anon','private.super_ai1_e1b2_verified_events','INSERT'),has_function_privilege('authenticated','private.super_ai1_e1b2_prepare_bound(uuid,text,timestamptz,text,jsonb,jsonb)','EXECUTE'),has_function_privilege('anon','private.super_ai1_e1b2_reconcile_verified(text,text,uuid,text,text,text,text,timestamptz,text,text)','EXECUTE'),has_function_privilege('authenticated','private.super_ai1_e1b2_mark_verified_core(uuid,uuid,text)','EXECUTE'));");
    assert.deepEqual(acl,[false,false,false,false,false]);
    console.log("E1B2_BOUND_PROJECTION_PASS: material drift, tenant/secret denial, private ACL, zero queue");
  }finally{await b.auth.signOut({scope:"local"});await foreign.auth.signOut({scope:"local"});}
@@ -140,11 +140,34 @@ async function browser(){
    assert.deepEqual(await webhook(e,eventId),{code:200,body:{ok:true,status:"accepted"}});
    assert.deepEqual(await webhook(e,eventId),{code:200,body:{ok:true,status:"duplicate"}});
    assert.deepEqual(ledger(),["sent",1,provider]);assert.equal(eventCount(),1);
+   // Delivery before the delayed and duplicate sent callbacks: no regression
+   // of the authoritative attempt/message status and no second send.
+   const delivered={...e,type:"email.delivered",created_at:new Date().toISOString()};
+   assert.deepEqual(await webhook(delivered),{code:200,body:{ok:true,status:"delivered"}});
+   assert.deepEqual(ledger(),["delivered",1,provider]);
+   assert.deepEqual(await webhook({...e,type:"email.delivery_delayed"}),{code:200,body:{ok:true,status:"delivered"}});
+   assert.deepEqual(await webhook(e),{code:200,body:{ok:true,status:"delivered"}});
+   assert.deepEqual(ledger(),["delivered",1,provider]);
+   assert.equal(db("SELECT to_jsonb(status) FROM public.buyer_rfq_dispatch_messages WHERE dispatch_id="+id(a.dispatch)+" AND message_kind='invite';"),"delivered");
+   assert.equal(eventCount(),4);
+   // All seven event kinds, including failure-before-sent and complaint after
+   // delivery, must reduce from the set rather than arrival order.
+   const reduce=k=>db("SELECT to_jsonb(private.super_ai1_e1b2_reduce_outcome(ARRAY["+k.map(q).join(",")+"]::text[],false));");
+   for(const [kinds,outcome] of [
+     [["accepted"],"accepted"],[["delayed","accepted"],"delayed"],
+     [["delivered","accepted","delayed"],"delivered"],[["bounced","accepted"],"bounced"],
+     [["delivered","complained"],"complained"],[["failed"],"failed"],[["suppressed","accepted"],"suppressed"],
+     [["delivered","bounced"],"conflict"],[["failed","suppressed"],"conflict"]
+   ]){
+     assert.equal(reduce(kinds),outcome);assert.equal(reduce(kinds.slice().reverse()),outcome);
+   }
+   console.log("E1B2_LIFECYCLE_REDUCER_PASS: seven event kinds, terminal precedence, contradictory terminals, arrival order independent");
+
    assert.equal(db("SELECT to_jsonb(count(*)) FROM public.buyer_rfq_events WHERE rfq_id="+id(rfq)+" AND event_type='email_sent' AND actor_user_id IS NULL AND metadata->>'source'='verified_provider_receipt';"),1);
    assert.equal((await webhook({...e,data:{...e.data,email_id:randomUUID()}},eventId)).code,500);
    assert.deepEqual(await webhook({...e,data:{...e.data,email_id:randomUUID()}}),{code:200,body:{ok:true,status:"conflict"}});
-   assert.deepEqual(ledger(),["sent",1,provider]);assert.equal(eventCount(),2);
-   console.log("E1B2_BOUND_BROWSER_RECEIPT_PASS: exact real render, stale denial, four widths, explicit queue, authorized attempt only, signature/mismatch/replay/conflict, logout and system actor; zero provider calls");
+   assert.deepEqual(ledger(),["delivered",1,provider]);assert.equal(eventCount(),5);
+   console.log("E1B2_BOUND_BROWSER_RECEIPT_PASS: exact real render, stale denial, four widths, explicit queue, authorized attempt only, signature/mismatch/replay/conflict, logout and system actor; delivered and late callbacks preserve state; zero provider calls");
  }catch(e){console.log("E1B2_BOUND_FAILURE_PHASE",phase);throw e;}
  finally{await ctx.close();await b.close();}
 }

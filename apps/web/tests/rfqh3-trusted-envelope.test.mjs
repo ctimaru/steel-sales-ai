@@ -8,7 +8,7 @@ const compile=s=>ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESN
 const uri=s=>"data:text/javascript;base64,"+Buffer.from(s).toString("base64");
 const legal=uri(compile(read("../lib/legal.ts"))),site=uri(compile(read("../lib/site.ts")));
 const dispatch=await import(uri(compile(read("../lib/rfqh3-dispatch.ts")).replace('"@/lib/legal"',JSON.stringify(legal)).replace('"@/lib/site"',JSON.stringify(site))));
-const {serializeRfqh3Envelope,prepareRfqh3TrustedEnvelope,matchRfqh3VerifiedAcceptance}=await import(uri(compile(read("../lib/rfqh3-trusted-envelope.ts"))));
+const {serializeRfqh3Envelope,prepareRfqh3TrustedEnvelope,matchRfqh3VerifiedAcceptance,verifiedRfqh3LifecycleFields}=await import(uri(compile(read("../lib/rfqh3-trusted-envelope.ts"))));
 const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const hash=s=>createHash("sha256").update(s,"utf8").digest("hex");
 const at=Date.parse("2026-12-09T12:00:00Z");
@@ -75,4 +75,18 @@ test("verified event matcher binds provider acceptance to the exact reserved att
  assert.deepEqual(matchRfqh3VerifiedAcceptance(evidence,"msg_synthetic",{...event,type:"email.delivered"}),{kind:"rejected",reason:"event"});
  assert.deepEqual(matchRfqh3VerifiedAcceptance(evidence,"msg_synthetic",{...event,created_at:new Date(at-1).toISOString()}),{kind:"rejected",reason:"time"});
  assert.deepEqual(matchRfqh3VerifiedAcceptance(evidence,null,event),{kind:"rejected",reason:"shape"});
+}));
+
+test("all documented Resend receipt types project only exact correlation fields; ambiguous tags fail closed",()=>fixture((i,input)=>{
+ const {evidence}=prepareRfqh3TrustedEnvelope(i,input,at,secret);
+ const data={email_id:id(4),to:[input.recipient],from:input.from,subject:input.subject,tags:{sss_rfq_invite_v1:evidence.correlation}};
+ for(const [type,kind] of [["email.sent","accepted"],["email.delivery_delayed","delayed"],["email.delivered","delivered"],["email.bounced","bounced"],["email.complained","complained"],["email.failed","failed"],["email.suppressed","suppressed"]]){
+   const event={type,created_at:new Date(at+1000).toISOString(),data},raw=JSON.stringify(event);
+   const fields=verifiedRfqh3LifecycleFields("msg_test",event,raw);
+   assert.equal(fields.kind,kind);assert.equal(fields.recipient,input.recipient);
+   assert.equal(fields.event_hash,hash(raw));assert.equal(fields.recipient_hash,hash(input.recipient));
+ }
+ const event={type:"email.delivered",created_at:new Date(at+1000).toISOString(),data};
+ for(const x of [{...event,type:"email.opened"},{...event,data:{...data,tags:{...data.tags,sss_negotiation_v1:hash("ambiguous")}}},{...event,data:{...data,to:[input.recipient,input.recipient]}},{...event,data:{...data,tags:[]}}])
+   assert.equal(verifiedRfqh3LifecycleFields("msg_test",x,JSON.stringify(x)),null);
 }));

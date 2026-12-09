@@ -30,7 +30,7 @@ begin
   if private.super_ai1_e1b2_hash(p_secret) is distinct from '@@RECEIPT@@'
   then raise exception 'DISPOSABLE_WEBHOOK_ONLY' using errcode='42501'; end if;
   return private.super_ai1_e1b2_reconcile_verified(p_args->>'event',p_args->>'event_hash',(p_args->>'provider')::uuid,
-    p_args->>'correlation',p_args->>'sender_hash',p_args->>'recipient_hash',p_args->>'subject_hash',(p_args->>'occurred')::timestamptz);
+    p_args->>'correlation',p_args->>'sender_hash',p_args->>'recipient_hash',p_args->>'subject_hash',(p_args->>'occurred')::timestamptz,p_args->>'kind',p_args->>'recipient');
 end;
 $$;
 revoke all on function rfqh_secure.super_ai1_e1b2_receipt_qa_impl(text,jsonb) from public,anon,authenticated,service_role;
