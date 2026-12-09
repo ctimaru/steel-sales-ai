@@ -6,6 +6,9 @@ on:
       - '.github/workflows/sss-ops1-super-ai1-staging.yml'
       - 'scripts/maintenance/sss_ops1_super_ai1_adapter.py'
       - 'scripts/maintenance/sss_ops1_super_ai1_reader_adapter.py'
+      - 'scripts/maintenance/sss_ops1_super_ai1_picker_adapter.py'
+      - 'scripts/maintenance/test_sss_ops1_super_ai1_picker.py'
+      - 'supabase/migrations/20261118091500_distinta2_supplier_picker.sql'
       - 'scripts/maintenance/super_ai1_b2a[23]_*'
       - 'scripts/maintenance/fixtures/super_ai1_b2a1_*'
       - 'scripts/maintenance/test_super_ai1_b2a3_adapter.py'
@@ -26,7 +29,7 @@ on:
         description: 'Exact registered SUPER-AI1 staging-only package'
         type: choice
         required: true
-        options: [super-ai1-pilot-1745, super-ai1-reader-recovery-1733]
+        options: [super-ai1-pilot-1745, super-ai1-reader-recovery-1733, super-ai1-picker-recovery-1428]
       plan_run_id:
         description: 'APPLY only: numerical run ID of a successful PLAN for this batch'
         type: string
@@ -99,6 +102,34 @@ jobs:
           python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_b2a3_adapter.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_reader.py -v
 
+  picker-offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Exact source and protected dispatch contracts
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_picker.py -v
+      - name: Start disposable database using existing historical CI baselines
+        run: |
+          set -euo pipefail
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+      - name: Rehearse exact historical picker restore and rollback
+        env:
+          SUPER_AI1_PICKER_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_picker.py -v
+      - name: Destroy disposable database
+        if: always()
+        run: supabase stop --no-backup
+
   preflight:
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'ctimaru/steel-sales-ai' &&
@@ -124,6 +155,7 @@ jobs:
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1.py -v
       - run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_b2a3_adapter.py -v
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_reader.py -v
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_picker.py -v
       - id: validate
         name: Validate protected owner dispatch and immutable batch without database secrets
         env:
