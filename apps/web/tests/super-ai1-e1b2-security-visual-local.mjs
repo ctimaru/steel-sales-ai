@@ -4,9 +4,10 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {chromium} from "playwright";
+import {generatePerformanceSwitch} from "./super-ai1-e1b2-performance-patch.mjs";
 import {app,origin,sql,login,people,IT,RO,access,businessSnapshot,uuid} from "./super-ai1-entitlement-evidence-local.mjs";
 assert.equal(process.env.SUPER_AI1_E1B2_SECURITY_TEST,"1");
-const mode=process.argv[2];assert.ok(["browser","benchmark","delivery"].includes(mode));
+const mode=process.argv[2];assert.ok(["browser","benchmark","delivery","optimize"].includes(mode));
 const q=s=>"'"+String(s).replaceAll("'","''")+"'";
 const id=s=>{assert.match(s,uuid);return q(s)+"::uuid";};
 const itRfq="00000000-0000-0000-0000-000000023321",euRfq="00000000-0000-0000-0000-000000023323",freeRfq="00000000-0000-0000-0000-000000023324",expiredRfq="00000000-0000-0000-0000-000000023322";
@@ -120,27 +121,41 @@ async function visual(){
    console.log("SUPER_AI1_E1B2_SCOPED_BROWSER_PASS: scoped IT/EU, exact pinned, keyboard, search, one explicit draft recipient, review cancel, Free/expired, no dispatch");
  }finally{await b.close();await c.auth.signOut({scope:"local"});}
 }
+function switchReader(target){
+ assert.equal(process.env.SUPER_AI1_E1B2_PERFORMANCE_TEST,"1");
+ sql("BEGIN;\n"+guard+"\n"+generatePerformanceSwitch(target)+"\nCOMMIT;");
+}
 async function benchmark(){
  const c=await login(actor);
  const before=businessSnapshot();
  const sizes=()=>JSON.parse(sql("BEGIN READ ONLY; SELECT count(*) FROM public.network_companies WHERE publication_status='published' AND archived_at IS NULL; ROLLBACK;"));
- async function sample(size,name,args,expectedMin,expectedMax){
-   await rpc(c,name,args);
+ async function sample(size,name,args,expectedMin,expectedMax,label,implementation){
+   const first=await rpc(c,name,args);
    const elapsed=[],counts=[];
    for(let i=0;i<5;i++){
      const start=performance.now(),x=await rpc(c,name,args);
      elapsed.push(performance.now()-start);counts.push(x.candidates.length);
+     assert.deepEqual(x,first,"Unstable candidate response");
      assert.equal(x.network_enabled,true);assert.ok(x.candidates.length>=expectedMin&&x.candidates.length<=expectedMax);
      assert.ok(x.candidates.filter(r=>r.supplier_network_company_id).every(r=>r.email?.endsWith(".example.test")));
    }
    elapsed.sort((a,b)=>a-b);
-   console.log("SUPER_AI1_E1B2_BENCH",JSON.stringify({published:size,rpc:name,query:args.p_query??null,n:5,p50_ms:Math.round(elapsed[2]),max_ms:Math.round(elapsed[4]),count:counts[0]}));
+   console.log("SUPER_AI1_E1B2_PERF_SAMPLE",JSON.stringify({published:size,rpc:name,scenario:label,implementation,query:args.p_query??null,n:5,p50_ms:Math.round(elapsed[2]),max_ms:Math.round(elapsed[4]),count:counts[0]}));
+   return first;
+ }
+ async function compare(size,name,args,min,max,label){
+   switchReader("baseline");
+   const before=await sample(size,name,args,min,max,label,"baseline");
+   switchReader("optimized");
+   const after=await sample(size,name,args,min,max,label,"optimized");
+   assert.deepEqual(after,before,"Optimized reader changed the exact ranked result");
+   console.log("SUPER_AI1_E1B2_PERF_PARITY",JSON.stringify({published:size,rpc:name,scenario:label,count:after.candidates.length}));
  }
  try{
    phase="two producer baseline";
    assert.equal(sizes(),2);
-   await sample(2,"distinta2_supplier_picker",{p_rfq_id:euRfq},1,114);
-   await sample(2,"rfqh2_supplier_candidates",{p_rfq_id:euRfq,p_query:"SUPER-AI1 QA Italia",p_limit:40},1,40);
+   await compare(2,"distinta2_supplier_picker",{p_rfq_id:euRfq},1,114,"grouped_saved");
+   await compare(2,"rfqh2_supplier_candidates",{p_rfq_id:euRfq,p_query:"SUPER-AI1 QA Italia",p_limit:40},1,40,"specific_name");
    phase="synthetic 1000 producer scale";
    // Only the disposable dataset; each company has its own synthetic source
    // assertion, active role, family and reviewed corporate email.
@@ -150,11 +165,21 @@ async function benchmark(){
    "INSERT INTO public.network_company_products(company_id,product_family_id,relationship_type,source_assertion_id) SELECT a.entity_id,f.id,'produces',a.id FROM public.network_data_assertions a JOIN public.network_companies c ON c.id=a.entity_id CROSS JOIN public.network_product_families f WHERE c.website_domain LIKE 'bench-%.example.test' AND a.field_path='qa_benchmark' AND f.canonical_key='tubes_pipes' AND f.status='active'; "+
    "INSERT INTO public.network_contacts(company_id,contact_type,display_name,email,publication_status,verification_status,privacy_classification,privacy_legal_basis,lia_status,art14_status,privacy_reviewed_at,privacy_reviewed_by,privacy_review_expires_at) SELECT id,'sales','Synthetic benchmark office','sales@'||website_domain,'published','verified','company_channel','not_applicable_company_data','not_required','not_required',now(),"+id(actor.userId)+",now()+interval '1 hour' FROM public.network_companies WHERE website_domain LIKE 'bench-%.example.test'; COMMIT;");
    assert.equal(sizes(),1002);
-   await sample(1002,"distinta2_supplier_picker",{p_rfq_id:euRfq},1,114);
-   await sample(1002,"rfqh2_supplier_candidates",{p_rfq_id:euRfq,p_query:"SUPER-AI1 QA Italia",p_limit:40},1,40);
-   await sample(1002,"rfqh2_supplier_candidates",{p_rfq_id:euRfq,p_query:"SSS BENCH QA",p_limit:40},40,40);
+   await compare(1002,"distinta2_supplier_picker",{p_rfq_id:euRfq},1,114,"grouped_saved");
+   await compare(1002,"rfqh2_supplier_candidates",{p_rfq_id:euRfq,p_query:"SUPER-AI1 QA Italia",p_limit:40},1,40,"specific_name");
+   await compare(1002,"rfqh2_supplier_candidates",{p_rfq_id:euRfq,p_query:"SSS BENCH QA",p_limit:40},40,40,"broad_name");
+   await compare(1002,"rfqh2_supplier_candidates",{p_rfq_id:euRfq,p_query:"sales@bench-999.example.test",p_limit:40},1,1,"contact_email");
+   // Exercise actual recommended group with a recognized material family.
+   const line="00000000-0000-0000-0000-000000023334";
+   const old=JSON.parse(sql("BEGIN READ ONLY; SELECT to_jsonb(description) FROM public.buyer_distinta_lines WHERE id="+id(line)+"; ROLLBACK;"));
+   sql("UPDATE public.buyer_distinta_lines SET description='RHS 200x100x6' WHERE id="+id(line)+";");
+   try{
+     await compare(1002,"distinta2_supplier_picker",{p_rfq_id:euRfq},24,114,"grouped_recommended");
+     const grouped=await rpc(c,"distinta2_supplier_picker",{p_rfq_id:euRfq});
+     assert.ok(grouped.candidates.some(x=>x.group==="recommended"),"Recommended group missing");
+   }finally{sql("UPDATE public.buyer_distinta_lines SET description="+q(old)+" WHERE id="+id(line)+";");}
    assert.deepEqual(businessSnapshot(),before);
-   console.log("SUPER_AI1_E1B2_BENCHMARK_PASS: 2 vs 1002 published synthetic producers; 5 warmed measurements per case; no production SLA claim");
+   console.log("SUPER_AI1_E1B2_PERFORMANCE_PASS: exact baseline/optimized parity on 7 scenarios, 5 warmed measurements each, no production SLA claim");
  }finally{await c.auth.signOut({scope:"local"});}
 }
 async function delivery(){
@@ -209,4 +234,4 @@ async function delivery(){
    console.log("SUPER_AI1_E1B2_DELIVERY_PASS: exact queued attempt, retry/reminder positive setup, changed address, foreign actor, revocation and active-plan opt-out deny, unchanged denied ledger, zero provider IDs or calls");
  }finally{await c.auth.signOut({scope:"local"});await foreign.auth.signOut({scope:"local"});}
 }
-try{await ({browser:visual,benchmark,delivery})[mode]();}catch(e){console.log("SUPER_AI1_E1B2_SECURITY_FAILURE_PHASE",mode,phase);throw e;}
+try{await ({browser:visual,benchmark,delivery,optimize:()=>switchReader("optimized")})[mode]();}catch(e){console.log("SUPER_AI1_E1B2_SECURITY_FAILURE_PHASE",mode,phase);throw e;}
