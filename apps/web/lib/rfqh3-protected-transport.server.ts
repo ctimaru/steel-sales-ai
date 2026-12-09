@@ -58,7 +58,7 @@ function validPrepared(p:Prepared,operationId:string){
     JSON.stringify(body.to)===JSON.stringify([e.recipient])&&body.from===e.from&&body.subject===e.subject&&
     JSON.stringify(body.tags)===JSON.stringify([{name:"sss_rfq_invite_v1",value:e.correlation}])&&
     typeof body.text==="string"&&typeof body.html==="string"&&
-    !body.cc&&!body.bcc&&!body.attachments&&!body.scheduled_at&&
+    Object.keys(body).every(k=>["from","to","subject","html","text","headers","tags"].includes(k))&&
     body.headers?.["List-Unsubscribe-Post"]==="List-Unsubscribe=One-Click";
 }
 export async function executeProtectedRfqh3Delivery(p:Prepared,operationId:string,store:Store,localUrl?:string):Promise<Result>{
@@ -66,7 +66,7 @@ export async function executeProtectedRfqh3Delivery(p:Prepared,operationId:strin
   try{if(!validPrepared(p,operationId))return result("blocked");endpoint=target(p,localUrl);}
   catch{return result("blocked");}
   if(!endpoint)return result("blocked");
-  const e=p.evidence;
+  const e=p.evidence,requestBody=p.requestBody,idempotencyKey=e.idempotencyKey;
   const a=Object.freeze({operationId,dispatchId:e.dispatchId,recipient:e.recipient,idempotencyKey:e.idempotencyKey,payloadSha256:e.payloadSha256});
   let reserved:boolean;
   try{reserved=await store.reserve(a);}catch{return result("uncertain");}
@@ -75,8 +75,8 @@ export async function executeProtectedRfqh3Delivery(p:Prepared,operationId:strin
   try{
     if(await store.authorizePost(a)!==true)return result("blocked");
     const response=await fetch(endpoint.url,{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8000),
-      headers:{Authorization:"Bearer "+endpoint.key,"Content-Type":"application/json","Idempotency-Key":e.idempotencyKey},
-      body:p.requestBody});
+      headers:{Authorization:"Bearer "+endpoint.key,"Content-Type":"application/json","Idempotency-Key":idempotencyKey},
+      body:requestBody});
     if(!response.ok)return await uncertain();
     const body:unknown=await response.json();
     if(!body||typeof body!=="object"||!("id" in body)||typeof body.id!=="string"||!uuid.test(body.id))
