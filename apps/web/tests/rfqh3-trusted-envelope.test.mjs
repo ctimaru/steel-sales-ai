@@ -7,7 +7,7 @@ const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 const compile=s=>ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const uri=s=>"data:text/javascript;base64,"+Buffer.from(s).toString("base64");
 const legal=uri(compile(read("../lib/legal.ts"))),site=uri(compile(read("../lib/site.ts")));
-const dispatch=await import(uri(compile(read("../lib/rfqh3-dispatch.ts")).replace('"@/lib/legal"',JSON.stringify(legal)).replace('"@/lib/site"',JSON.stringify(site))));
+const dispatch=await import(uri(compile(read("../lib/rfqh3-dispatch.ts")).replace('"@/lib/legal"',JSON.stringify(legal)).replace('"./legal.ts"',JSON.stringify(legal)).replace('"@/lib/site"',JSON.stringify(site)).replace('"./site.ts"',JSON.stringify(site))));
 const {serializeRfqh3Envelope,prepareRfqh3TrustedEnvelope,matchRfqh3VerifiedAcceptance,verifiedRfqh3LifecycleFields}=await import(uri(compile(read("../lib/rfqh3-trusted-envelope.ts"))));
 const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const hash=s=>createHash("sha256").update(s,"utf8").digest("hex");
