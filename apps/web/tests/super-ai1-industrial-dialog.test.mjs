@@ -118,9 +118,10 @@ test("bill review calculates original theoretical totals locally in both languag
   const r=plan(command,c);assert.equal(r.kind,"reply");assert.equal(r.pending,null);
   assert.match(r.message,/2 righe · 600 m · 10[,.]0\d+ t/);
   assert.match(r.message,/pesi manuali non sono utilizzati/);assert.match(r.message,/Nessuna modifica o RFQ creata/);
+  assert.match(r.message,/Prossimo passo: «cerca produttori».*«prepara RFQ»/);
   assert.doesNotMatch(r.message,/98765|private note|999|888/);
  }
- const en=plan("bill summary",{...c,locale:"en"});assert.equal(en.kind,"reply");assert.match(en.message,/2 rows · 600 m/);assert.match(en.message,/No conformity, availability or supplier confirmation/);
+ const en=plan("bill summary",{...c,locale:"en"});assert.equal(en.kind,"reply");assert.match(en.message,/2 rows · 600 m/);assert.match(en.message,/No conformity, availability or supplier confirmation/);assert.match(en.message,/Next step: “find producers”.*“prepare RFQ”/);
  assert.equal(JSON.stringify(c),before);
 });
 test("bill review preserves mixed metres and tonnes without rounding row totals",()=>{

@@ -25,3 +25,21 @@ cache or artifact upload. Candidate-specific results must be read back.
 Full integrated CI and responsive browser acceptance remain mandatory before
 integration/release. Hosted D1.B remains explicitly deferred; no change to
 the prior accepted exact head.
+
+## E.1.A — commercial readiness and real browser
+
+The existing IT/EN summary now offers explicit next commands to review
+producer evidence or prepare recipient selection, without initiating either.
+The real authenticated disposable browser harness extends the original
+positive IT/EU flow with actual quantity/grade/unit edits and restoration,
+no partial totals, mixed bars/metres/tonnes, English intent on the Italian
+workspace, four responsive summary viewport captures, subsequent scoped
+evidence, focus of Choose suppliers and refusal of chat dispatch. No
+RFQ button is clicked and the existing zero commercial persistence checks
+remain. No new endpoint or provider. The same branch-only free workflow
+now reruns the offline regression group and strict TypeScript, starts local
+Supabase, compiles the candidate and runs the existing full authenticated
+browser harness. Twenty synthetic PNGs are checked and hashed on the runner
+without uploading. Human visual review of new bytes remains unavailable;
+actual recipient selection, persisted draft/offer preview and hosted/real
+customer acceptance remain separate later gates. No merge or deploy.

@@ -70,6 +70,99 @@ async function turn(page,message,expected){
   await composer.fill(message);await composer.press("Enter");
   await page.getByTestId("commercial-rfq-assistant-message").last().filter({hasText:expected}).waitFor({state:"visible",timeout:60000});
 }
+// Exercise the actual single composer; never inject rows or bypass a session.
+async function reviewTurn(page,message,expected){
+  await turn(page,message,expected);
+  // A repeated summary must be the reply to THIS message, not an older bubble.
+  await page.waitForFunction(message=>{
+    const thread=document.querySelector('[data-testid="distinta-smart-thread"]');
+    const users=thread?.querySelectorAll('[data-testid="commercial-rfq-user-message"]');
+    const last=users?.[users.length-1];
+    return last?.textContent?.trim()===message &&
+      last.nextElementSibling?.getAttribute("data-testid")==="commercial-rfq-assistant-message";
+  },message);
+  const reply=page.getByTestId("commercial-rfq-assistant-message").last();
+  assert.match(await reply.innerText(),expected);
+  return reply;
+}
+async function captureReview(page,country,width){
+  const reply=page.getByTestId("commercial-rfq-assistant-message").last();
+  assert.match(await reply.innerText(),/Riepilogo teorico della Distinta: 2 righe · 600 m · 10[,.]0\d+ t/);
+  assert.match(await reply.innerText(),/Prossimo passo: «cerca produttori».*«prepara RFQ»/);
+  const paragraph=reply.locator("p");
+  await paragraph.evaluate(el=>window.scrollTo({top:Math.max(0,window.scrollY+el.getBoundingClientRect().top-128),left:0,behavior:"instant"}));
+  assert.ok(await paragraph.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    return r.width>0&&r.top>=0&&r.bottom<=window.innerHeight&&hit!==null&&el.contains(hit)&&
+      el.scrollWidth<=el.clientWidth+2&&el.scrollHeight<=el.clientHeight+2&&
+      document.documentElement.scrollWidth<=document.documentElement.clientWidth+12;
+  }),"Summary clipped, overflowing or obscured");
+  await page.screenshot({path:path.join(shots,country+"-"+width+"-review.png")});
+  console.log("SUPER_AI1_E1_REVIEW_VIEWPORT_PASS: "+country+"-"+width);
+}
+async function reviewBill(page,country,width,initial){
+  const baseline=businessSnapshot();
+  const sheet=page.getByTestId("distinta-sheet");
+  const rows=sheet.getByTestId("distinta-sheet-lines").locator(":scope > li");
+  const row=rows.nth(1);
+  const quantity=page.getByLabel("Quantità riga 2",{exact:true});
+  const toggle=row.locator("button[aria-expanded]").first();
+  const checkNoResult=async()=>assert.equal(await page.getByTestId(resultId).count(),0);
+  // First show the complete original bill, then exercise actual editable fields.
+  if(country==="IT"){
+    const value=await quantity.inputValue();
+    assert.equal(value,"10");
+    await quantity.fill("");
+    const incomplete=await reviewTurn(page,"riepiloga distinta",/Rivedi le righe 2/);
+    assert.match(await incomplete.innerText(),/Non mostro totali parziali/);
+    assert.doesNotMatch(await incomplete.innerText(),/ · \d/);
+    await reviewTurn(page,"prepara RFQ",/Completa prima tutte le righe/);
+    await checkNoResult();
+    await quantity.fill(value);
+    if(await toggle.getAttribute("aria-expanded")!=="true")await toggle.click();
+    const grade=row.getByLabel("Grado della riga 2",{exact:true});
+    const oldGrade=await grade.inputValue();
+    assert.equal(oldGrade,"S355J2H");
+    await grade.fill("S355");
+    await reviewTurn(page,"controlla i dati della distinta",/Rivedi le righe 2/);
+    await grade.fill(oldGrade);
+    const unit=row.getByLabel("Unità",{exact:true});
+    assert.equal(await unit.inputValue(),"bars");
+    await unit.selectOption("meters");
+    await quantity.fill("120");
+    await reviewTurn(page,"riepiloga distinta",/2 righe · 600 m · 10[,.]0\d+ t/);
+    await unit.selectOption("tonnes");
+    await quantity.fill("1");
+    const mixed=await reviewTurn(page,"bill summary",/Riepilogo teorico della Distinta: 2 righe/);
+    // 480 m of the original first row plus 1 tonne of the original second
+    // geometry: cross-check approximate independent expected totals.
+    const m=/2 righe · ([\d.,]+) m · ([\d.,]+) t/.exec(await mixed.innerText());
+    assert.ok(m,"Missing mixed-unit totals");
+    const decimal=s=>Number(s.replace(/\./g,"").replace(",","."));
+    assert.ok(decimal(m[1])>517&&decimal(m[1])<519,"Unexpected mixed-unit metres");
+    assert.ok(decimal(m[2])>7.90&&decimal(m[2])<7.93,"Unexpected mixed-unit tonnes");
+    await unit.selectOption("bars");await quantity.fill(value);
+    if(await toggle.getAttribute("aria-expanded")==="true")await toggle.click();
+    assert.equal(await sheet.innerText(),initial);
+    console.log("SUPER_AI1_E1_INCOMPLETE_MIXED_PASS: incomplete quantity, missing grade, bars/metres/tonnes, restoration");
+  }
+  await reviewTurn(page,country==="IT"?"riepiloga distinta":"bill summary",/2 righe · 600 m · 10[,.]0\d+ t/);
+  await checkNoResult();
+  await captureReview(page,country,width);
+  if(width===390){
+    for(const w of [320,768]){
+      await page.setViewportSize({width:w,height:w===320?800:900});
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+      await captureReview(page,country,w);
+    }
+    await page.setViewportSize({width,height:844});
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  }
+  assert.equal(await sheet.innerText(),initial);
+  assert.deepEqual(businessSnapshot(),baseline);
+  await checkNoResult();
+}
 // Keep the real browser and all normal navigation visible. Full-page captures
 // taken at a nonzero scroll offset can place fixed navigation in the middle
 // of the image; actual viewport captures also check it does not cover targets.
@@ -115,6 +208,7 @@ async function captureVisual(page,country,width){
 }
 async function positive(page,p,country,width){
   const initial=await bill(page),panel=page.getByTestId("industrial-coverage-panel");
+  await reviewBill(page,country,width,initial);
   await turn(page,"cerca produttori in "+(country==="IT"?"Italia":"Romania"),/Consulta il pannello/);
   const result=page.getByTestId(resultId);
   await result.waitFor({state:"visible",timeout:60000});
@@ -154,6 +248,9 @@ async function positive(page,p,country,width){
   await turn(page,"prepara RFQ",/Nessuna RFQ/);
   assert.equal(await page.getByTestId("distinta-choose-suppliers").evaluate(el=>document.activeElement===el),true);
   assert.equal(await page.getByTestId("distinta-sheet").innerText(),initial);
+  await reviewTurn(page,"invia RFQ",/Non invio richieste dalla chat/);
+  assert.equal(await page.getByTestId("distinta-sheet").innerText(),initial);
+  console.log("SUPER_AI1_E1_COMMERCIAL_GUIDANCE_PASS: "+country+" summary, evidence, recipient selection focus and explicit dispatch refusal");
   return {initial,completed:Date.now()};
 }
 async function blocked(page,country){

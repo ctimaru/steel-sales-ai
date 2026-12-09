@@ -120,8 +120,8 @@ export function planIndustrialTurn(message:string,ctx:IndustrialContext):Industr
       "Technical review required"+(invalid.length?" for rows "+invalid.join(", "):"")+". No partial totals are shown.");
     const amount=(n:number)=>n<0.001?(it?"meno di 0,001":"less than 0.001"):fmt(n);
     const count=normalized.batch.items.length;
-    return say("Riepilogo teorico della Distinta: "+count+" righe · "+amount(meters)+" m · "+amount(tonnes)+" t. Calcolo dalle geometrie nominali; eventuali pesi manuali non sono utilizzati. Non conferma conformità, disponibilità o fornitori. Nessuna modifica o RFQ creata.",
-      "Theoretical bill summary: "+count+" rows · "+amount(meters)+" m · "+amount(tonnes)+" t. Calculated from nominal geometry; manual weight overrides are not used. No conformity, availability or supplier confirmation. No changes or RFQ created.");
+    return say("Riepilogo teorico della Distinta: "+count+" righe · "+amount(meters)+" m · "+amount(tonnes)+" t. Calcolo dalle geometrie nominali; eventuali pesi manuali non sono utilizzati. Non conferma conformità, disponibilità o fornitori. Nessuna modifica o RFQ creata.\nProssimo passo: «cerca produttori» per verificare le evidenze oppure «prepara RFQ» per scegliere i destinatari.",
+      "Theoretical bill summary: "+count+" rows · "+amount(meters)+" m · "+amount(tonnes)+" t. Calculated from nominal geometry; manual weight overrides are not used. No conformity, availability or supplier confirmation. No changes or RFQ created.\nNext step: “find producers” to review evidence or “prepare RFQ” to choose recipients.");
   }
   if(cmd.kind==="search"||cmd.kind==="country_reply"){
     if(ctx.lines.length>MAX_REASONING_ITEMS)return say("Il pilot analizza al massimo 12 articoli. Nessuna riga sarà esclusa in automatico.","The pilot analyses at most 12 items. No row will be silently excluded.");
