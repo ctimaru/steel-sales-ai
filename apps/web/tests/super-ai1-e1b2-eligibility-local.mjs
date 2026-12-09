@@ -87,8 +87,20 @@ try {
   sql("UPDATE public.network_contacts SET email="+q(changed)+" WHERE id="+id(roId)+" AND company_id="+id(RO.id)+";");
   await check("trader",rfqs.trader,RO.id,false,roId,roMail);
   await check("trader",rfqs.trader,RO.id,true,roId,changed);
-  stage="contact unavailable";
-  sql("UPDATE public.network_contacts SET privacy_review_expires_at=now()-interval '1 second' WHERE id="+id(roId)+" AND company_id="+id(RO.id)+";");
+  stage="publication guard rejects an already expired review";
+  const roWhere=" WHERE id="+id(roId)+" AND company_id="+id(RO.id)+";";
+  assert.throws(()=>sql("UPDATE public.network_contacts SET privacy_review_expires_at=now()-interval '1 second'"+roWhere),/SQLSTATE=42501/);
+  stage="contact expires naturally";
+  // A published reviewed channel may naturally expire without an UPDATE.
+  // Never disable the publication guard to manufacture an impossible state.
+  sql("UPDATE public.network_contacts SET privacy_review_expires_at=now()+interval '4 seconds'"+roWhere);
+  let expired=false;
+  for(let i=0;i<20;i++){
+    expired=JSON.parse(sql("BEGIN READ ONLY; SELECT to_jsonb(privacy_review_expires_at<=clock_timestamp() AND publication_status='published') FROM public.network_contacts"+roWhere+" ROLLBACK;"));
+    if(expired)break;
+    await new Promise(r=>setTimeout(r,350));
+  }
+  assert.equal(expired,true,"Published fixture did not naturally expire");
   await check("trader",rfqs.trader,RO.id,false);
   stage="same-session revocation";
   revokeItaly();
