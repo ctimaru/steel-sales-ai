@@ -23,7 +23,7 @@ const pub=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY??"";
 assert.ok(pub.startsWith("sb_publishable_")||JSON.parse(Buffer.from(pub.split(".")[1],"base64url").toString()).role==="anon");
 const all=JSON.parse(readFileSync(path.join(process.env.RUNNER_TEMP,"demotest23-personas.json"),"utf8"));
 export const people=Object.fromEntries(["buyer","trader","processor","producer","buyerViewer"].map(k=>[k,all.find(p=>p.id===k)]));
-const fixed={buyer:"00000000-0000-4000-8000-000000023301",trader:"00000000-0000-4000-8000-000000023303",processor:"00000000-0000-4000-8000-000000023304",producer:"00000000-0000-4000-8000-000000023302",buyerViewer:"00000000-0000-4000-8000-000000023301"};
+const fixed={buyer:"00000000-0000-0000-0000-000000023301",trader:"00000000-0000-0000-0000-000000023303",processor:"00000000-0000-0000-0000-000000023304",producer:"00000000-0000-0000-0000-000000023302",buyerViewer:"00000000-0000-0000-0000-000000023301"};
 for(const [k,p] of Object.entries(people)){
   assert.equal(p?.org,fixed[k]);assert.match(p?.userId,uuid);
   assert.match(p?.email,/^dt23-[a-z-]+@example[.]test$/);
