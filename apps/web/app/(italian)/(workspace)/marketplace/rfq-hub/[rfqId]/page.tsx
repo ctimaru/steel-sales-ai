@@ -47,6 +47,9 @@ import { appRoutes } from "@/lib/routes";
 import { canWriteOffice } from "@/lib/office-profiles";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace-context";
+import { assistedDeliveryAvailable } from "@/lib/commercial-negotiation-delivery-server";
+import { loadCommercialOfferView } from "@/lib/commercial-offer-view-loader";
+import { industrialServicePreviewEnabled, readBuyerServiceWorkspace } from "@/lib/industrial-service-server";
 
 export const dynamic = "force-dynamic";
 
@@ -74,7 +77,7 @@ function formatDate(value: string | null) {
 
 export default async function BuyerRfqCampaignPage({ params, searchParams }: {
   params: Params;
-  searchParams?: Promise<{ dal?: string | string[]; passo?: string | string[] }>;
+  searchParams?: Promise<{ dal?: string | string[]; passo?: string | string[]; lavorazioni?: string | string[] }>;
 }) {
   const { rfqId } = await params;
   const query = await searchParams;
@@ -94,12 +97,12 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
   if (!campaign) notFound();
 
   const [
-    { data: distinta },
-    { data: lines },
-    { data: suppliers },
+    { data: distinta, error: distintaError },
+    { data: lines, error: linesError },
+    { data: suppliers, error: suppliersError },
     { data: dispatches },
     { data: quotes },
-    { data: comparison },
+    { data: comparison, error: comparisonError },
     { data: negotiationThreads },
     { data: awardRow },
     { data: marketplaceBridgeState },
@@ -184,6 +187,9 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
     (governance?.current_user?.role === "owner" ||
       campaign.owner_user_id === authData.user?.id);
 
+  const assistedDeliveryEnabled=canExecuteCritical&&["launched","collecting"].includes(campaign.status)
+    && await assistedDeliveryAvailable(supabase,campaign.id);
+
   // COMM-CYCLE1: «Chiudi senza aggiudicare» con motivo, e «Riapri» (Ufficio acquisti o Direzione).
   const { data: cycleEvents } = await supabase.from("comm_deal_events")
     .select("deal_kind,deal_id,action,reason,note,created_at")
@@ -200,7 +206,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
   const lineRows = lines ?? [];
   const quoteRows = quotes ?? [];
   const comparisonData =
-    comparison && typeof comparison === "object" && !Array.isArray(comparison)
+    !comparisonError && comparison && typeof comparison === "object" && !Array.isArray(comparison)
       ? (comparison as RfqComparisonData)
       : null;
   const latestQuoteBySupplier = new Map<
@@ -532,6 +538,36 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
     );
   }
 
+  // C.4.C: one authorized decision view, shared by chat summary and full comparison.
+  // Never query service RPCs outside the existing preview guard or select an implicit request.
+  const offerDecisionView = await loadCommercialOfferView({
+    scope: {
+      rfqId: campaign.id,
+      snapshotId: campaign.source_distinta_id ?? "",
+      campaignStatus: campaign.status,
+      sourceLineIds: lineRows.map(line => line.id),
+      suppliers: supplierRows.map(supplier => ({ id: supplier.id, status: supplier.status })),
+    },
+    authUserId: authData.user?.id ?? null,
+    viewerUserId: workspace.userId,
+    viewerOrganizationId: workspace.organizationId,
+    campaignOwnerUserId: campaign.owner_user_id ?? "",
+    campaignOrganizationId: campaign.organization_id ?? "",
+    sourceAvailable: !distintaError && !linesError && !suppliersError &&
+      distinta?.id === campaign.source_distinta_id && Number(distinta?.line_count) === lineRows.length,
+    comparison: comparisonData,
+    materialLines: lineRows.map(line => ({
+      id: line.id,
+      title: line.line_position + ". " + line.description,
+      detail: [line.standard_code, line.grade_code, line.finish_code,
+        formatNumber(line.quantity, 2) + " " + (line.quantity_mode === "bars" ? "barre" : line.quantity_mode === "meters" ? "m" : "t")].filter(Boolean).join(" · "),
+    })),
+    materialBasisLines: lineRows.map(line=>({id:line.id,lineTonnes:line.line_tonnes,weightKgM:line.weight_kg_m})),
+    requestedService: query?.lavorazioni,
+    servicePreview: industrialServicePreviewEnabled(),
+    now: new Date(),
+  }, (snapshotId, requestId) => readBuyerServiceWorkspace(workspace, snapshotId, requestId));
+
   return (
     <div className="min-w-0 space-y-4 pb-8">
       <Rfqc1ChatWorkspace
@@ -544,11 +580,13 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
           quantity: line.quantity, quantityMode: line.quantity_mode,
           weightKgM: line.weight_kg_m,
         }))}
-        responseLabel={currentResponses.label} comparison={comparisonData}
+        responseLabel={currentResponses.label} offerDecisionView={offerDecisionView}
         canExecute={canExecuteCritical}
         canStartRequest={purchasingWrite}
         readOnlyByProfile={!purchasingWrite}
+        assistedDeliveryEnabled={assistedDeliveryEnabled}
       />
+      <RfqQuoteComparison decisionView={offerDecisionView} />
       <details id="rfqc1-advanced" open={isPreparation || Boolean(awardSnapshot) || Boolean(poState?.purchase_orders?.length)} className="rounded-2xl border border-[#cddbd6] bg-white">
         <summary className="cursor-pointer px-4 py-4 text-sm font-bold text-[#214f3d]">
           Gestione RFQ · Invio, governance, offerte complete, aggiudicazione e ordini
@@ -781,8 +819,6 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
           {isPreparation ? "Fasi successive · offerte, negoziazione e ordini" : "Offerte, negoziazione e ordini"}
         </summary>
         <div className="space-y-5 border-t border-[#e1eae5] p-3 sm:p-4">
-      <RfqQuoteComparison comparison={comparisonData} />
-
       <RfqBuyerNegotiationPanel
         rfqId={campaign.id}
         suppliers={supplierRows.map((supplier) => ({

@@ -84,7 +84,8 @@ export async function POST(request: NextRequest) {
 
   let payload: {
     type?: string;
-    data?: { email_id?: string; id?: string };
+    data?: { email_id?: string; id?: string; tags?: unknown };
+    created_at?: unknown;
   };
 
   try {
@@ -93,9 +94,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false }, { status: 400 });
   }
 
-  const eventType = payload.type?.trim() || "";
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+      typeof payload.type !== "string" ||
+      (payload.data !== undefined && (!payload.data || typeof payload.data !== "object" || Array.isArray(payload.data)))) {
+    return NextResponse.json({ ok: false }, { status: 400 });
+  }
+  const eventType = payload.type.trim();
   const providerMessageId =
-    payload.data?.email_id?.trim() || payload.data?.id?.trim() || null;
+    (typeof payload.data?.email_id === "string" ? payload.data.email_id.trim() : "") ||
+    (typeof payload.data?.id === "string" ? payload.data.id.trim() : "") || null;
   const eventId = request.headers.get("svix-id") || "";
 
   const trackedEvents = new Set([
@@ -116,11 +123,17 @@ export async function POST(request: NextRequest) {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
+  // Signature already verified over the exact raw body. Assisted receipts
+  // are matched by the durable opaque correlation, NEVER by a latest
+  // dispatch or recipient. Unknown/malformed assisted tags cannot fall
+  // back to the legacy handler. During rollout a missing RPC fails closed.
+  const tags = payload.data?.tags;
+  if(tags&&typeof tags==="object"&&!Array.isArray(tags)&&Object.prototype.hasOwnProperty.call(tags,"sss_rfq_invite_v1")&&Object.prototype.hasOwnProperty.call(tags,"sss_negotiation_v1")) return NextResponse.json({ok:false},{status:400});
   // Disposable-only C.4 acceptance path. Signature was verified over the
   // raw body above. Tagged events never fall through to a legacy writer
   // while the isolated review pilot is enabled. No send capability here.
-  const tags=(payload.data as {tags?:Record<string,unknown>}|undefined)?.tags;
-  if(isRfqh3LocalReviewEnabled()&&tags&&Object.prototype.hasOwnProperty.call(tags,"sss_rfq_invite_v1")){
+  if(tags&&typeof tags==="object"&&!Array.isArray(tags)&&Object.prototype.hasOwnProperty.call(tags,"sss_rfq_invite_v1")){
+    if(!isRfqh3LocalReviewEnabled())return NextResponse.json({ok:false},{status:503});
     if(eventType!=="email.sent")return NextResponse.json({ok:true,ignored:true});
     const fields=verifiedRfqh3AcceptanceFields(eventId,payload,payloadText);
     if(!fields)return NextResponse.json({ok:false},{status:400});
@@ -131,6 +144,25 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ok:true,status:data});
   }
 
+  if (tags && typeof tags === "object" && !Array.isArray(tags) &&
+      Object.prototype.hasOwnProperty.call(tags, "sss_negotiation_v1")) {
+    const correlation = (tags as Record<string, unknown>).sss_negotiation_v1;
+    if (typeof correlation !== "string" || !/^[0-9a-f]{64}$/.test(correlation)) {
+      return NextResponse.json({ ok: false }, { status: 400 });
+    }
+    const { error: assistedError } = await supabase.rpc("rfqh6_assisted_ingest_resend_event", {
+      p_db_secret: dbSecret,
+      p_event_id: eventId,
+      p_event: payload,
+    });
+    if (assistedError) {
+      // No raw provider event, recipient, signature, capability or SQL
+      // exception text is emitted to logs.
+      console.error("Assisted negotiation webhook receipt failed:", assistedError.code);
+      return NextResponse.json({ ok: false }, { status: assistedError.code === "22023" ? 400 : 503 });
+    }
+    return NextResponse.json({ ok: true });
+  }
   const { error } = await supabase.rpc("rfqh3_ingest_resend_event", {
     p_db_secret: dbSecret,
     p_event_id: eventId,
@@ -140,7 +172,7 @@ export async function POST(request: NextRequest) {
   });
 
   if (error) {
-    console.error("RFQH3 Resend webhook ingest failed:", error.message);
+    console.error("RFQH3 Resend webhook ingest failed:", error.code);
     return NextResponse.json({ ok: false }, { status: 500 });
   }
 

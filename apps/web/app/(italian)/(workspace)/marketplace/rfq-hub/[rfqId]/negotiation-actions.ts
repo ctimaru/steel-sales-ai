@@ -14,6 +14,7 @@ import {
 } from "@/lib/rfqh6-negotiation";
 import { officeWriteDenied } from "@/lib/office-profile-guard";
 import { createClient } from "@/lib/supabase/server";
+import { prepareAssistedReview, confirmAssistedReview } from "@/lib/commercial-negotiation-delivery-server";
 
 export type BuyerNegotiationMessageType =
   | "message"
@@ -420,3 +421,9 @@ export async function sendBuyerNegotiationReminder(
   revalidatePath("/marketplace/rfq-hub/" + input.rfqId.trim());
   return { ok: true, warning: delivered.warning };
 }
+
+
+// Explicit assisted path, separate from manual negotiation. All permission,
+// source and session checks are repeated by the private transactional RPCs.
+export async function prepareBuyerAssistedReview(input:unknown){return prepareAssistedReview(input);}
+export async function confirmBuyerAssistedReview(operationId:unknown){return confirmAssistedReview(operationId);}
