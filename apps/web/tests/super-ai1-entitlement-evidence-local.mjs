@@ -52,13 +52,27 @@ function instrument(statement,phase){
   if(phase!=="seed")return {input:statement,steps:[]};
   const lines=statement.split("\n").filter(l=>l.trim());
   const steps=lines.map((l,i)=>{
-    const table=/^(?:INSERT INTO|UPDATE) ([a-z_.]+)/.exec(l)?.[1];
+    const table=/^(?:INSERT INTO|UPDATE) ([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)(?=[\s(])/.exec(l)?.[1];
     const label=seedTables.has(table)?table:l.startsWith("DO $g$")?"fixture_guard":
       l.startsWith("DO $cron$")?"local_cron":l==="BEGIN;"?"begin":l==="COMMIT;"?"commit":"unknown";
     assert.ok(label!=="unknown"&&l.endsWith(";"),"Unexpected fixture SQL statement");
     return {marker:"SSS_SQL_STEP_"+String(i+1).padStart(2,"0"),label};
   });
   return {input:lines.map((l,i)=>"\\echo "+steps[i].marker+"\n"+l).join("\n")+"\n",steps};
+}
+// Rehearse all exact allowed labels before connecting, including the digit-bearing
+// EU relation that used to be rejected by the diagnostic itself.
+function verifySeedDiagnostics(){
+  const allowed=[...seedTables];
+  const sample=["BEGIN;",...allowed.map(t=>"INSERT INTO "+t+"(fixture) VALUES (1);"),
+    "UPDATE public.network_companies SET publication_status='suspended';","COMMIT;"].join("\n");
+  const result=instrument(sample,"seed");
+  assert.deepEqual(result.steps.map(s=>s.label),["begin",...allowed,"public.network_companies","commit"]);
+  assert.equal(result.steps.length,allowed.length+3);
+  assert.throws(()=>instrument("INSERT INTO private.net_eu_tubifici1_d5_operator_sources_extra(fixture) VALUES (1);","seed"),/Unexpected fixture SQL statement/);
+  assert.throws(()=>instrument("DELETE FROM public.network_companies;","seed"),/Unexpected fixture SQL statement/);
+  assert.equal(instrument("SELECT 1;","read").input,"SELECT 1;");
+  console.log("SUPER_AI1_SEED_DIAGNOSTICS_PASS: exact allowlist, digit-bearing relation, unknown rejected");
 }
 export function sql(statement,phase="read"){
   // Do not inherit a single libpq connection variable from the caller.
@@ -93,6 +107,7 @@ export function revokeItaly(){
       [id(people.buyer.org),"'network_pro_producers_it'","'revoked'","'pilot'","'super-ai1-disposable-qa'","'super-ai1.qa.it.revoke.v1'","'system'",j({synthetic:true,suite:"B2A63C"})].join(",")+"); COMMIT;","revoke");
 }
 function seed(){
+  verifySeedDiagnostics();
   const ids=Object.values(people).map(p=>id(p.userId)).join(",");
   const orgs=[...new Set(Object.values(fixed))].map(id).join(",");
   let s="BEGIN;\nDO $g$ BEGIN IF (SELECT count(*) FROM auth.users)<>5 OR (SELECT count(*) FROM auth.users WHERE id IN ("+ids+"))<>5 OR (SELECT count(*) FROM public.organizations WHERE id IN ("+orgs+") AND slug LIKE 'dt23-%')<>4 OR (SELECT count(*) FROM public.organization_memberships WHERE user_id IN ("+ids+") AND organization_id IN ("+orgs+") AND status='active')<>5 OR EXISTS(SELECT 1 FROM public.organization_product_entitlement_events WHERE organization_id IN ("+orgs+")) OR EXISTS(SELECT 1 FROM public.network_companies WHERE id IN ("+id(IT.id)+","+id(RO.id)+") OR website_domain IN ("+q(IT.domain)+","+q(RO.domain)+")) THEN RAISE EXCEPTION 'not fresh disposable fixture'; END IF; END $g$;\n";
