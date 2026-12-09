@@ -30,3 +30,14 @@ This code is prepared only; actual CI/browser and human visual review
 remain pending. Enable SUPER_AI1_E1B_PREVIEW_TEST=1 only in a dedicated,
 reviewed disposable workflow after E.1.A exact-head PASS; keep the prior
 candidate and existing PR #1750 unchanged.
+
+## E.1.B.1 — first execution
+
+E.1.A correction exact 82f24e7: run 48339947093 all steps SUCCESS,
+196/196 tests, four responsive review viewports and 20 checked PNGs,
+real Auth and same-session revocation, zero commercial persistence and
+successful teardown. The dedicated branch-only workflow now enables
+this isolated preview harness after the unchanged industrial gate.
+It uses standard free public CI, no paid provider or artifact upload.
+Canonical DISTINTA2 and RFQH2 structural tests are added to the suite.
+The preview acceptance still requires actual exact-head run evidence.

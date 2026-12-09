@@ -82,6 +82,7 @@ export async function runRfqPreview({open,bill,reviewTurn}){
     await choose.click();
     await page.waitForURL(u=>/^\/rfq-hub\/[0-9a-f-]{36}$/.test(u.pathname),{timeout:60000});
     const campaignPath=new URL(page.url()).pathname;
+    await page.getByRole("heading",{name:title,exact:true}).waitFor({timeout:60000});
     const campaigns=await rows(client.from("buyer_rfq_campaigns").select("*").eq("title",title));
     assert.equal(campaigns.length,1);
     const campaign=campaigns[0],rfqId=campaign.id;
@@ -142,6 +143,7 @@ export async function runRfqPreview({open,bill,reviewTurn}){
     await choice.check();
     await pickerUi.getByRole("button",{name:"Aggiungi 1 alla RFQ",exact:true}).click();
     await page.getByText(/1 fornitore aggiunto alla RFQ/).waitFor({timeout:60000});
+    checkpoint="persisted recipient identity";
     const selected=await suppliers();assert.equal(selected.length,1);
     assert.equal(selected[0].supplier_contact_id,contactId);
     assert.equal(selected[0].supplier_email_normalized,contactEmail);
@@ -193,6 +195,7 @@ export async function runRfqPreview({open,bill,reviewTurn}){
     assert.equal(after.dispatches,baseline.dispatches);
     console.log("SUPER_AI1_E1B_PREVIEW_PASS: private draft, mixed units, scoped denial, explicit private recipient, reload, review and cancellation, zero dispatch");
   }catch{
+    console.log("SUPER_AI1_E1B_FAILURE_CHECKPOINT: "+checkpoint);
     throw new Error("SUPER-AI1 E1B disposable acceptance failed: "+checkpoint);
   }finally{
     if(context)await context.close();
