@@ -15,6 +15,7 @@ import {
   type BuyerNegotiationThread,
 } from "@/components/rfq-buyer-negotiation-panel";
 import { RfqDispatchPanel } from "@/components/rfq-dispatch-panel";
+import {isRfqh3LocalReviewEnabled} from "@/lib/rfqh3-local-review.server";
 import {
   RfqMarketplaceBridgePanel,
   type Rfqh8BridgeState,
@@ -476,7 +477,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
           {stepsHeader}
           {distintaLine}
           <div id="rfq-review-send" className="scroll-mt-24">
-            <RfqDispatchPanel
+            <RfqDispatchPanel localTrustedReview={isRfqh3LocalReviewEnabled()}
               layout="side"
               editRecipientsHref={step2Href}
               defaultMessage={defaultSupplierMessage({
@@ -680,7 +681,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
       ) : null}
 
       <div id="rfq-review-send" className="scroll-mt-24">
-      <RfqDispatchPanel
+      <RfqDispatchPanel localTrustedReview={isRfqh3LocalReviewEnabled()}
         rfqId={campaign.id}
         campaignStatus={campaign.status}
         dueAt={campaign.due_at}
