@@ -5,6 +5,12 @@ on:
     paths:
       - '.github/workflows/sss-ops1-super-ai1-staging.yml'
       - 'scripts/maintenance/sss_ops1_super_ai1_adapter.py'
+      - 'scripts/maintenance/sss_ops1_super_ai1_reader_adapter.py'
+      - 'scripts/maintenance/super_ai1_b2a[23]_*'
+      - 'scripts/maintenance/fixtures/super_ai1_b2a1_*'
+      - 'scripts/maintenance/test_super_ai1_b2a3_adapter.py'
+      - 'scripts/maintenance/test_sss_ops1_super_ai1_reader.py'
+      - 'supabase/staging-only/migrations/20261208141703_super_ai1_b2a1_staging_reader_baseline.sql'
       - 'supabase/staging-only/migrations/20261208212604_super_ai1_d4c2b_staging_pilot.sql'
       - 'scripts/maintenance/sss_ops1_runner.py'
       - 'scripts/maintenance/test_sss_ops1_super_ai1.py'
@@ -17,10 +23,10 @@ on:
         default: plan
         options: [plan, apply]
       batch:
-        description: 'Exact inert SUPER-AI1 ledger and NOLOGIN role only'
+        description: 'Exact registered SUPER-AI1 staging-only package'
         type: choice
         required: true
-        options: [super-ai1-pilot-1745]
+        options: [super-ai1-pilot-1745, super-ai1-reader-recovery-1733]
       plan_run_id:
         description: 'APPLY only: numerical run ID of a successful PLAN for this batch'
         type: string
@@ -62,6 +68,37 @@ jobs:
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_autofeed5_dispatch.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1.py -v
 
+  reader-offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: local_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Pinned reader recovery, rollback, selective CLI and existing pilot preservation
+        env:
+          SUPER_AI1_READER_LOCAL_TEST: "1"
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_b2a3_adapter.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_reader.py -v
+
   preflight:
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'ctimaru/steel-sales-ai' &&
@@ -85,6 +122,8 @@ jobs:
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_runner.py -v
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_autofeed5_dispatch.py -v
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1.py -v
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_b2a3_adapter.py -v
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_reader.py -v
       - id: validate
         name: Validate protected owner dispatch and immutable batch without database secrets
         env:
