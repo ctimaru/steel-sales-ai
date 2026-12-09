@@ -1,0 +1,52 @@
+name: SUPER-AI1.E.1.B.2.C.3 - canonical envelope acceptance
+# Pure renderer and application typecheck, no database or provider.
+on:
+  push:
+    branches: [feat/super-ai1-e1b2-execution-boundary]
+    paths:
+      - 'apps/web/lib/rfqh3-trusted-envelope.ts'
+      - 'apps/web/lib/rfqh3-dispatch.ts'
+      - 'apps/web/app/(italian)/(workspace)/marketplace/rfq-hub/actions.ts'
+      - 'apps/web/tests/rfqh3-trusted-envelope.test.mjs'
+      - 'apps/web/tests/rfqh3-governed-dispatch-engine.test.mjs'
+      - '.github/workflows/super-ai1-e1b2-envelope.yml'
+permissions:
+  contents: read
+concurrency:
+  group: super-ai1-e1b2-envelope
+  cancel-in-progress: true
+jobs:
+  envelope:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && github.ref == 'refs/heads/feat/super-ai1-e1b2-execution-boundary'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      RESEND_API_KEY: ""
+      RFQ_INVITE_SECRET: ""
+      RESEND_WEBHOOK_SECRET: ""
+      RFQ_WEBHOOK_DB_SECRET: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      AI_GATEWAY_API_KEY: ""
+      OPENAI_API_KEY: ""
+      VERCEL_OIDC_TOKEN: ""
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Install existing pinned application dependencies
+        working-directory: apps/web
+        run: npm ci --no-audit --no-fund
+      - name: Actual canonical renderer, exact envelope and receipt correlation
+        working-directory: apps/web
+        run: node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/rfqh3-trusted-envelope.test.mjs tests/rfqh3-governed-dispatch-engine.test.mjs tests/super-ai1-rfq-network-scope.test.mjs
+      - name: Strict application TypeScript
+        working-directory: apps/web
+        run: npm run typecheck
