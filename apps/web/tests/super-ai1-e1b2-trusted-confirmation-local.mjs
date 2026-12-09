@@ -3,9 +3,8 @@
  */
 import assert from "node:assert/strict";
 import {createHash,randomBytes,randomUUID} from "node:crypto";
-import {readFileSync} from "node:fs";
 import {sql,login,people,IT,RO,access,uuid,origin,app} from "./super-ai1-entitlement-evidence-local.mjs";
-import {generateDurableCandidate} from "./super-ai1-e1b2-durable-claim-patch.mjs";
+import {generateExecutionBoundaryCandidate} from "./super-ai1-e1b2-execution-boundary-patch.mjs";
 assert.equal(process.env.SUPER_AI1_E1B2_TRUSTED_TEST,"1");
 assert.equal(process.env.RFQ_INVITE_SECRET??"","");
 assert.equal(process.env.NEXT_PUBLIC_SUPABASE_URL,origin);
@@ -19,7 +18,6 @@ const itContact="00000000-0000-4000-8000-000000096341",roContact="00000000-0000-
 const mail="sales@"+IT.domain,roMail="sales@"+RO.domain;
 const guard="DO $g$ BEGIN IF (SELECT count(*) FROM auth.users)<>5 OR (SELECT count(*) FROM public.organizations WHERE slug LIKE 'dt23-%')<>4 OR (SELECT count(*) FROM public.network_companies WHERE publication_status='published' AND archived_at IS NULL)<>2 OR EXISTS(SELECT 1 FROM cron.job WHERE active) OR NOT EXISTS(SELECT 1 FROM public.network_companies WHERE id="+id(IT.id)+" AND website_domain="+q(IT.domain)+") OR NOT EXISTS(SELECT 1 FROM public.network_companies WHERE id="+id(RO.id)+" AND website_domain="+q(RO.domain)+") OR to_regprocedure('private.super_ai1_e1b2_owner_scope(uuid)') IS NOT NULL THEN RAISE EXCEPTION 'Not exact fresh disposable fixture'; END IF; END $g$;";
 const contact=(p,c,e)=>"INSERT INTO public.network_contacts(id,company_id,contact_type,display_name,email,publication_status,verification_status,privacy_classification,privacy_legal_basis,lia_status,art14_status,privacy_reviewed_at,privacy_reviewed_by,privacy_review_expires_at) VALUES ("+[id(c),id(p.id),"'sales'","'Synthetic confirmation QA'",q(e),"'published'","'verified'","'company_channel'","'not_applicable_company_data'","'not_required'","'not_required'","now()",id(people.buyer.userId),"now()+interval '1 hour'"].join(",")+");";
-const core=readFileSync(new URL("../../../supabase/tests/super_ai1_e1b2_trusted_confirmation_candidate.sql",import.meta.url),"utf8");
 // Only in the disposable harness. Deliberately remove earlier permissive QA
 // claim bridge; the private production-review source contains NO grant.
 const bridge=String.raw`
@@ -66,10 +64,12 @@ const dispatchCount=()=>db("SELECT to_jsonb(count(*)) FROM public.buyer_rfq_disp
 const claimRead=a=>db("SELECT to_jsonb(c) FROM private.super_ai1_e1b2_delivery_claims c WHERE dispatch_id="+id(a.dispatch)+";");
 const ledger=a=>db("SELECT jsonb_build_array(status,attempt_count,provider_message_id) FROM public.buyer_rfq_dispatches WHERE id="+id(a.dispatch)+";");
 try{
-  sql("BEGIN;\n"+guard+"\n"+generateDurableCandidate()+"\n"+core+"\n"+bridge+"\n"+contact(IT,itContact,mail)+"\n"+contact(RO,roContact,roMail)+"\nCOMMIT;");
+  sql("BEGIN;\n"+guard+"\n"+generateExecutionBoundaryCandidate()+"\n"+bridge+"\n"+contact(IT,itContact,mail)+"\n"+contact(RO,roContact,roMail)+"\nCOMMIT;");
   phase="private ACL and genuine sessions";
   const acl=db("SELECT jsonb_build_array(has_table_privilege('authenticated','private.super_ai1_e1b2_confirmations','SELECT'),has_table_privilege('service_role','private.super_ai1_e1b2_result_receipts','INSERT'),has_function_privilege('authenticated','private.super_ai1_e1b2_confirm(uuid,text)','EXECUTE'),has_function_privilege('authenticated','private.super_ai1_e1b2_record_result(uuid,uuid,text,text,uuid,text,uuid)','EXECUTE'),has_function_privilege('anon','public.super_ai1_e1b2_trusted_qa(text,text,jsonb)','EXECUTE'));");
   assert.deepEqual(acl,[false,false,false,false,false]);
+  const privateACL=db("SELECT jsonb_build_array(has_function_privilege('authenticated','private.super_ai1_e1b2_launch_confirmed_core(uuid,timestamptz,text,jsonb)','EXECUTE'),has_function_privilege('authenticated','private.super_ai1_e1b2_mark_confirmed_core(uuid,boolean,text,text)','EXECUTE'),has_function_privilege('authenticated','private.super_ai1_e1b2_delivery_preflight_impl(uuid,text,text,text)','EXECUTE'),has_function_privilege('anon','private.super_ai1_e1b2_legacy_preflight(uuid,text,text,text)','EXECUTE'));");
+  assert.deepEqual(privateACL,[false,false,false,false]);
   for(const k of ["buyer","trader","buyerViewer","processor"])sessions[k]=await login(people[k]);
   sessions.otherBuyerSession=await login(people.buyer);
   const b=sessions.buyer,e=sessions.trader;
@@ -78,6 +78,10 @@ try{
   const bi=await add(b,buyerRfq,IT,itContact,mail);
   const ei=await add(e,euRfq,IT,itContact,mail),er=await add(e,euRfq,RO,roContact,roMail);
   const bp=planned(bi,mail),ip=planned(ei,mail),rp=planned(er,roMail);
+  phase="direct legacy launch cannot bypass trusted review";
+  const oldLaunch=await b.rpc("rfqh3_launch_campaign",{p_rfq_id:buyerRfq,p_due_at:null,p_buyer_message:"QA only",p_dispatches:[{dispatch_id:bp.dispatch_id,supplier_id:bi,token_hash:bp.token_hash,idempotency_key:bp.idempotency_key}]});
+  assert.equal(oldLaunch.error?.code,"42501");assert.equal(oldLaunch.error?.message,"E1B2_TRUSTED_EXECUTION_REQUIRED");
+  assert.equal(dispatchCount(),before);
   phase="server-only review and recipient-set equality";
   await deny(b,"prepare",{rfq:buyerRfq,plan:[bp]},"42501","invalid-test-secret");
   await deny(e,"prepare",{rfq:buyerRfq,plan:[bp]},"42501");
@@ -107,6 +111,20 @@ try{
   assert.equal(db("SELECT to_jsonb(count(*)) FROM private.super_ai1_e1b2_confirmations WHERE confirmed_at IS NOT NULL;"),2);
   phase="exact confirmation, one reservation and one post authorization";
   const a=attempt(r,bp,mail);
+  phase="legacy send/result/retry/reminder denied for confirmed campaign";
+  const legacyPreflight=await b.rpc("rfqh3_delivery_preflight",{p_dispatch_id:a.dispatch,p_recipient_email:mail,p_idempotency_key:a.key,p_kind:"invite"});
+  assert.ok(!legacyPreflight.error);assert.equal(legacyPreflight.data,false);
+  for(const [name,args] of [
+    ["rfqh3_mark_dispatch_result",{p_dispatch_id:a.dispatch,p_success:true,p_provider_message_id:randomUUID(),p_error:null}],
+    ["rfqh3_prepare_retry",{p_dispatch_id:a.dispatch,p_token_hash:hash("qa-retry"),p_idempotency_key:"rfqh3-"+a.dispatch+"-invite-v2"}],
+    ["rfqh3_prepare_reminder",{p_dispatch_id:a.dispatch,p_idempotency_key:"rfqh3-"+a.dispatch+"-reminder-v1"}],
+    ["rfqh3_mark_reminder_result",{p_dispatch_id:a.dispatch,p_idempotency_key:"rfqh3-"+a.dispatch+"-reminder-v1",p_success:true,p_provider_message_id:randomUUID(),p_error:null}]
+  ]){
+    const denied=await b.rpc(name,args);
+    assert.equal(denied.error?.code,"42501",name);assert.equal(denied.error?.message,"E1B2_TRUSTED_EXECUTION_REQUIRED",name);
+  }
+  assert.deepEqual(ledger(a),["queued",0,null]);
+  phase="exact confirmation, one reservation and one post authorization";
   assert.equal(await call(b,"reserve",{...a,payload:hash("changed bytes")}),false);
   assert.equal(await call(sessions.otherBuyerSession,"reserve",a),false);
   const race=await Promise.all([raw(b,"reserve",a),raw(b,"reserve",a)]);
@@ -142,6 +160,20 @@ try{
   await denyPost(e,ia);await denyPost(e,ra);
   assert.equal(claimRead(ia).execution_state,"reserved");assert.equal(claimRead(ra).execution_state,"reserved");
   assert.deepEqual(ledger(ia),["queued",0,null]);assert.deepEqual(ledger(ra),["queued",0,null]);
+  phase="legacy private-only RFQ remains functional";
+  const legacy=sessions.processor,legacyRfq="00000000-0000-0000-0000-000000023324";
+  const manual=await legacy.rpc("rfqh2_add_supplier",{p_rfq_id:legacyRfq,p_identity_source:"manual",p_supplier_name:"Synthetic private supplier",p_supplier_email:"private@example.test"});
+  assert.ok(!manual.error);
+  const lp=planned(manual.data,"private@example.test");
+  const queued=await legacy.rpc("rfqh3_launch_campaign",{p_rfq_id:legacyRfq,p_due_at:null,p_buyer_message:"Synthetic legacy QA",p_dispatches:[{dispatch_id:lp.dispatch_id,supplier_id:manual.data,token_hash:lp.token_hash,idempotency_key:lp.idempotency_key}]});
+  assert.ok(!queued.error);
+  const allowed=await legacy.rpc("rfqh3_delivery_preflight",{p_dispatch_id:lp.dispatch_id,p_recipient_email:"private@example.test",p_idempotency_key:lp.idempotency_key,p_kind:"invite"});
+  assert.ok(!allowed.error);assert.equal(allowed.data,true);
+  const fakeId=randomUUID();
+  const marked=await legacy.rpc("rfqh3_mark_dispatch_result",{p_dispatch_id:lp.dispatch_id,p_success:true,p_provider_message_id:fakeId,p_error:null});
+  assert.ok(!marked.error);
+  assert.deepEqual(ledger({dispatch:lp.dispatch_id}),["sent",1,fakeId]);
+  console.log("SUPER_AI1_E1B2_LEGACY_BOUNDARY_PASS: scoped launch, preflight, mark, retry, reminder direct bypass denied; private core ACL and legacy private flow preserved; no real provider");
   console.log("SUPER_AI1_E1B2_TRUSTED_CONFIRMATION_PASS: private ACL, exact revision and recipient set, same session, expiry, stale material, atomic queue, one claim/post, uncertain and receipt CAS, replay/conflict, revocation after reservation; synthetic acknowledgement only, no provider calls");
 }catch(e){console.log("SUPER_AI1_E1B2_TRUSTED_FAILURE_PHASE",phase);throw e;}
 finally{for(const c of Object.values(sessions))await c.auth.signOut({scope:"local"});}
