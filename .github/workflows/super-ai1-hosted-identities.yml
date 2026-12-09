@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          supabase status -o env --workdir ../.. > "$RUNNER_TEMP/sss-identities-local.env"
+          (cd ../.. && supabase status -o env) > "$RUNNER_TEMP/sss-identities-local.env"
           source "$RUNNER_TEMP/sss-identities-local.env"
           test -n "$ANON_KEY"
           test -n "$SERVICE_ROLE_KEY"
