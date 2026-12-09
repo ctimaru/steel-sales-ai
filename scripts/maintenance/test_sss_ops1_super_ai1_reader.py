@@ -102,6 +102,7 @@ class LocalCLI(unittest.TestCase):
             root=Path(d);src=root/"src";src.mkdir();work=root/"workspace";work.mkdir()
             m.run(["supabase","init"],cli,cwd=src,label="Local CLI init")
             migrations=src/"supabase/migrations"
+            migrations.mkdir(parents=True,exist_ok=True)
             # Disposable synthetic anchors are real CLI-installed fixture
             # migrations. Never repair or insert hosted history.
             for version,name in release.ANCHORS.items():
