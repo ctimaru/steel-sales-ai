@@ -1,0 +1,132 @@
+name: SUPER-AI1.B.2.A.6.3.A - protected synthetic identity provisioning
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/super-ai1-hosted-identities.yml'
+      - 'scripts/maintenance/super_ai1_hosted_identity.py'
+      - 'scripts/maintenance/test_super_ai1_hosted_identity.py'
+      - 'apps/web/tests/super-ai1-hosted-identities.mjs'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Read-only credential preflight or disposable synthetic-only acceptance with cleanup'
+        type: choice
+        required: true
+        default: preflight
+        options: [preflight, accept]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_hosted_identity.py -v
+      - run: node --check apps/web/tests/super-ai1-hosted-identities.mjs
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Existing CI-only local Supabase baseline
+        run: |
+          set -euo pipefail
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+      - name: Install pinned existing JS SDK
+        working-directory: apps/web
+        run: npm ci --no-audit --no-fund
+      - name: Genuine local GoTrue with nonempty directory, collision, four sessions and exact cleanup
+        working-directory: apps/web
+        env:
+          CI: "true"
+          QA_TARGET: local
+          QA_MODE: local-test
+          QA_RUN_ID: ${{ github.run_id }}
+          PGHOST: 127.0.0.1
+          PGPORT: "54322"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+          PGSSLMODE: disable
+        run: |
+          set -euo pipefail
+          umask 077
+          (cd ../.. && supabase status -o env) > "$RUNNER_TEMP/sss-identities-local.env"
+          source "$RUNNER_TEMP/sss-identities-local.env"
+          test -n "$ANON_KEY"
+          test -n "$SERVICE_ROLE_KEY"
+          QA_AUTH_ADMIN_KEY="$SERVICE_ROLE_KEY" QA_PUBLISHABLE_KEY="$ANON_KEY" node tests/super-ai1-hosted-identities.mjs
+      - name: Destroy only disposable local Supabase
+        if: always()
+        run: |
+          supabase stop --no-backup
+          rm -f "$RUNNER_TEMP/sss-identities-local.env"
+
+  preflight:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'ctimaru/steel-sales-ai' &&
+      github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'ctimaru' &&
+      github.actor_id == '22219219' && github.triggering_actor == 'ctimaru' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_hosted_identity.py -v
+      - run: node --check apps/web/tests/super-ai1-hosted-identities.mjs
+      - name: Verify genuine live owner dispatch without secrets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/maintenance/super_ai1_hosted_identity.py --guard
+
+  hosted:
+    needs: preflight
+    if: needs.preflight.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: staging
+    concurrency:
+      group: sss-maintenance-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install pinned existing JS SDK without hosted credentials
+        working-directory: apps/web
+        run: npm ci --no-audit --no-fund
+      - name: Fixed staging target, credential preflight and optional disposable identity acceptance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPS1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          OPS1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
+          STAGING_READY2B_AUTH_SECRET_KEY: ${{ secrets.STAGING_READY2B_AUTH_SECRET_KEY }}
+          STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+        run: python3 scripts/maintenance/super_ai1_hosted_identity.py
