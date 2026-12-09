@@ -24,7 +24,7 @@ returns jsonb language sql volatile security invoker set search_path=''
 as $$ select private.super_ai1_e1b2_review_qa_impl(p_secret,p_action,p_args); $$;
 revoke all on function public.super_ai1_e1b2_review_qa(text,text,jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.super_ai1_e1b2_review_qa(text,text,jsonb) to authenticated;
-create function private.super_ai1_e1b2_receipt_qa_impl(p_secret text,p_args jsonb)
+create function rfqh_secure.super_ai1_e1b2_receipt_qa_impl(p_secret text,p_args jsonb)
 returns text language plpgsql volatile security definer set search_path='' set lock_timeout='1500ms' as $$
 begin
   if private.super_ai1_e1b2_hash(p_secret) is distinct from '@@RECEIPT@@'
@@ -33,11 +33,11 @@ begin
     p_args->>'correlation',p_args->>'sender_hash',p_args->>'recipient_hash',p_args->>'subject_hash',(p_args->>'occurred')::timestamptz);
 end;
 $$;
-revoke all on function private.super_ai1_e1b2_receipt_qa_impl(text,jsonb) from public,anon,authenticated,service_role;
-grant execute on function private.super_ai1_e1b2_receipt_qa_impl(text,jsonb) to anon;
+revoke all on function rfqh_secure.super_ai1_e1b2_receipt_qa_impl(text,jsonb) from public,anon,authenticated,service_role;
+grant execute on function rfqh_secure.super_ai1_e1b2_receipt_qa_impl(text,jsonb) to anon;
 create function public.super_ai1_e1b2_receipt_qa(p_secret text,p_args jsonb)
 returns text language sql volatile security invoker set search_path=''
-as $$ select private.super_ai1_e1b2_receipt_qa_impl(p_secret,p_args); $$;
+as $$ select rfqh_secure.super_ai1_e1b2_receipt_qa_impl(p_secret,p_args); $$;
 revoke all on function public.super_ai1_e1b2_receipt_qa(text,jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.super_ai1_e1b2_receipt_qa(text,jsonb) to anon;
 notify pgrst,'reload schema';
