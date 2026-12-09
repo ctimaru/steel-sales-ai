@@ -158,18 +158,22 @@ export async function runRfqPreview({open,bill,reviewTurn}){
       await page.setViewportSize({width,height:900});
       await capture(page,"picker-"+width);
     }
-    checkpoint="preview and cancellation";
+    checkpoint="preview navigation";
     await page.getByTestId("rfq-step2-continue").click();
     const step3=page.getByTestId("rfq-step3");await step3.waitFor({timeout:60000});
+    checkpoint="preview message";
     await step3.getByLabel("Messaggio ai fornitori",{exact:true}).fill("E1B synthetic preview only");
+    checkpoint="preview source rows";
     const details=step3.locator("details").filter({hasText:"La tua distinta"}).first();
     await details.locator("summary").click();
     const shown=await details.innerText();assert.match(shown,/EN 10219/);assert.match(shown,/S355J2H/);
-    assert.match(shown,/40 barre/);assert.match(shown,/120 m/);
+    assert.match(shown,/40 barre/);assert.match(shown,/120,00\s+m\b/);
+    checkpoint="preview open review";
     const openReview=step3.getByRole("button",{name:/Controlla 1 destinatario/});
     await openReview.click();
     const review=step3.getByRole("region",{name:"Conferma finale invio RFQ"});
     await review.waitFor();
+    checkpoint="preview exact recipient and confirmation";
     assert.match(await review.innerText(),/e1b-private-supplier@example\.test/);
     assert.doesNotMatch(await review.innerText(),/e1b-other-tenant@example\.test/);
     assert.match(await review.innerText(),/Il Marketplace non verrà pubblicato/);
@@ -177,8 +181,10 @@ export async function runRfqPreview({open,bill,reviewTurn}){
     assert.equal(await confirm.isEnabled(),false);
     for(const width of [1440,390,320,768]){
       await page.setViewportSize({width,height:900});
+      checkpoint="preview viewport "+width;
       await capture(page,"review-"+width);
     }
+    checkpoint="preview cancel and reopen";
     await review.getByRole("button",{name:"Annulla, modifica la RFQ",exact:true}).click();
     await noDispatch();
     await openReview.click();await review.waitFor();
@@ -186,6 +192,7 @@ export async function runRfqPreview({open,bill,reviewTurn}){
     // Deliberately never check the send confirmation or click its button.
     await review.getByRole("button",{name:"Annulla, modifica la RFQ",exact:true}).click();
     await noDispatch();
+    checkpoint="preview final persistence";
     assert.deepEqual(await loadLines(),lines,"Persisted source rows must remain unchanged");
     assert.equal((await suppliers()).length,1);
     const after=businessSnapshot();
