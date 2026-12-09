@@ -6,7 +6,8 @@ import {readFileSync} from "node:fs";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import {generateIntegratedCandidate} from "./super-ai1-e1b2-integrated-patch.mjs";
-const once=(s,a,b)=>{assert.equal(s.split(a).length,2,"Unexpected exact source anchor: "+a.slice(0,90));return s.replace(a,b);};
+const once=(s,a,b)=>{assert.equal(s.split(a).length,2,"Unexpected exact source anchor: "+a.slice(0,90));// A replacement string interprets $ as one dollar. SQL delimiters must survive verbatim.
+  return s.replace(a,()=>b);};
 function original(file,sha,name){
  const b=readFileSync(new URL("../../../supabase/migrations/"+file,import.meta.url));
  assert.equal(createHash("sha1").update("blob "+b.length+"\0").update(b).digest("hex"),sha);
@@ -101,5 +102,10 @@ export function generateSecurityCandidate(){
    gate+="if (select md5(prosrc) from pg_catalog.pg_proc where oid=to_regprocedure('"+sig+"')) is distinct from '"+digest+"' or not has_function_privilege('authenticated','"+sig+"','EXECUTE') or has_function_privilege('anon','"+sig+"','EXECUTE') then raise exception 'E1B2 delivery source/ACL drift: "+name+"' using errcode='55000'; end if;\n";
    patches.push(once(old,anchor,anchor+"\n  if not private.super_ai1_e1b2_delivery_allowed(p_dispatch_id) then raise exception 'RFQ recipient no longer eligible for delivery' using errcode='42501'; end if;"));
  }
- return [gate+"end;\n$delivery_gate$;\n",s,policy,...patches,"notify pgrst,'reload schema';"].join("\n");
+ const candidate=[gate+"end;\n$delivery_gate$;\n",s,policy,...patches,"notify pgrst,'reload schema';"].join("\n");
+ // Regress the actual generated wrapper delimiters (not merely function names).
+ for(const body of ["select private.super_ai1_e1b2_owner_scope_at(p_rfq_id,false);","select private.super_ai1_e1b2_producer_eligible_at(p_rfq_id,p_company_id,p_expected_contact_id,p_expected_email,false);"]){
+   assert.ok(candidate.includes("as $$ "+body+" $$;"),"Generated SQL dollar delimiters corrupted");
+ }
+ return candidate;
 }
