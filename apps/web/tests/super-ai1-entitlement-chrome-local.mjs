@@ -312,6 +312,11 @@ try{
   phase="no commercial persistence";
   assert.deepEqual(businessSnapshot(),before);
   console.log("SUPER_AI1_DISPOSABLE_ENTITLEMENT_CHROME_PASS: IT desktop and EU mobile, candidate-only source links, Free/expired/viewer/geography/revocation denial, zero commercial persistence");
+  if(process.env.SUPER_AI1_E1B_PREVIEW_TEST==="1"){
+    phase="E1B isolated commercial preview";
+    const {runRfqPreview}=await import("./super-ai1-e1b-rfq-preview-local.mjs");
+    await runRfqPreview({open,bill,reviewTurn});
+  }
 }catch{
   // Fixed phase names only, never raw page content, auth state or credentials.
   throw new Error("SUPER-AI1 disposable Chrome failed: "+phase+" / "+checkpoint);
