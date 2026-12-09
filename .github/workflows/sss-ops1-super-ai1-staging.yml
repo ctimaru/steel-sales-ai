@@ -8,6 +8,10 @@ on:
       - 'scripts/maintenance/sss_ops1_super_ai1_reader_adapter.py'
       - 'scripts/maintenance/sss_ops1_super_ai1_picker_adapter.py'
       - 'scripts/maintenance/test_sss_ops1_super_ai1_picker.py'
+      - 'scripts/maintenance/sss_ops1_super_ai1_ledger_adapter.py'
+      - 'scripts/maintenance/test_sss_ops1_super_ai1_ledger.py'
+      - 'scripts/maintenance/super_ai1_e1b2_ledger_contract.py'
+      - 'supabase/staging-only/migrations/20261209195316_super_ai1_e1b2c52_inert_ledger.sql'
       - 'supabase/migrations/20261118091500_distinta2_supplier_picker.sql'
       - 'scripts/maintenance/super_ai1_b2a[23]_*'
       - 'scripts/maintenance/fixtures/super_ai1_b2a1_*'
@@ -29,7 +33,7 @@ on:
         description: 'Exact registered SUPER-AI1 staging-only package'
         type: choice
         required: true
-        options: [super-ai1-pilot-1745, super-ai1-reader-recovery-1733, super-ai1-picker-recovery-1428]
+        options: [super-ai1-pilot-1745, super-ai1-reader-recovery-1733, super-ai1-picker-recovery-1428, super-ai1-ledger-1754]
       plan_run_id:
         description: 'APPLY only: numerical run ID of a successful PLAN for this batch'
         type: string
@@ -70,6 +74,7 @@ jobs:
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_runner.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_autofeed5_dispatch.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_ledger.py -v
 
   reader-offline:
     if: github.event_name == 'pull_request'
@@ -156,6 +161,7 @@ jobs:
       - run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_b2a3_adapter.py -v
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_reader.py -v
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_picker.py -v
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_ledger.py -v
       - id: validate
         name: Validate protected owner dispatch and immutable batch without database secrets
         env:
