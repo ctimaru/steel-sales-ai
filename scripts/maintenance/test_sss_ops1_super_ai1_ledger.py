@@ -120,4 +120,45 @@ class Ledger(unittest.TestCase):
         wrong=copy.deepcopy(after);wrong["catalog"]["tables"][next(iter(c.TABLES))]["constraints"]="changed"
         with self.assertRaises(RuntimeError):a.preserve(expected,wrong)
 
+    @unittest.skipUnless(os.environ.get("SUPER_AI1_LEDGER_OPS1_LOCAL_TEST")=="1","disposable PostgreSQL only")
+    def test_real_registered_rollback(self):
+        import json
+        import subprocess
+        env={"PATH":os.environ["PATH"],"HOME":os.environ["HOME"],"LC_ALL":"C",
+             "PGHOST":"127.0.0.1","PGPORT":"54322","PGDATABASE":"postgres",
+             "PGUSER":"postgres","PGPASSWORD":"postgres","PGSSLMODE":"disable",
+             "PGCONNECT_TIMEOUT":"5","PGOPTIONS":"-c lock_timeout=1500 -c statement_timeout=60000"}
+        def query(_,sql,label="read-only local"):
+            r=subprocess.run(["psql","-X","-qAt","-w","-v","ON_ERROR_STOP=1"],env=env,
+                             input=sql,text=True,capture_output=True,timeout=90)
+            self.assertEqual(r.returncode,0,r.stderr[:700])
+            return r.stdout
+        def read(_,sql):
+            rows=c.parse_rows(query(env,"BEGIN READ ONLY;\n"+sql+"\nROLLBACK;"))
+            self.assertEqual(len(rows),1)
+            return rows[0]
+        def ledger(_):
+            return read(env,"select jsonb_object_agg(version,name) from supabase_migrations.schema_migrations;")
+        history=ledger(env)
+        self.assertEqual(history[a.picker.VERSION],a.picker.NAME)
+        before=a.state(env,history,self.cmd,read)
+        self.assertFalse(before["installed"])
+        data=(m.ROOT/a.PATH).read_bytes()
+        expected=a.rehearse(env,history,{a.FILE:data},[a.FILE],before,self.cmd,query,read,ledger)
+        self.assertTrue(expected["installed"])
+        self.assertEqual(len(expected["catalog"]["tables"]),5)
+        self.assertEqual(a.state(env,history,self.cmd,read),before)
+        self.assertEqual(ledger(env),history)
+        # Compare actual postconditions under a second independent local
+        # transaction without writing migration history or hosted data.
+        out=query(env,"BEGIN;\nSET LOCAL search_path=public,pg_catalog;\n"+data.decode()
+                  +"\n"+c.catalog_sql(True)+"\n"+a.picker.catalog_sql()+"\nROLLBACK;")
+        rows=c.parse_rows(out);self.assertEqual(len(rows),2)
+        after={"installed":True,"catalog":c.validate(rows[0],True),
+               "picker":a.picker.snapshot(history,rows[1])}
+        a.preserve(expected,after)
+        self.assertEqual(a.state(env,history,self.cmd,read),before)
+        self.assertEqual(ledger(env),history)
+        print("SUPER_AI1_LEDGER_OPS1_REAL_PASS: exact batch rollback, picker and legacy catalog preserved; five-table postcondition matched")
+
 if __name__=="__main__":unittest.main()

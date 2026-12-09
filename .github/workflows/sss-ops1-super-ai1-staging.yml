@@ -131,6 +131,10 @@ jobs:
         env:
           SUPER_AI1_PICKER_LOCAL_TEST: "1"
         run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_picker.py -v
+      - name: Rehearse exact registered commercial ledger and independent readback
+        env:
+          SUPER_AI1_LEDGER_OPS1_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_ledger.py -v
       - name: Destroy disposable database
         if: always()
         run: supabase stop --no-backup
