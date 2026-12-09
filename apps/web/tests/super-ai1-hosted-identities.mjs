@@ -103,7 +103,7 @@ async function preflight(){
   // session the canonical protected reader must deny access.
   const anon=client(pub);
   const a=await anon.rpc("netpro1b_access_state",{p_organization_id:"00000000-0000-4000-8000-000000000001"});
-  check(a.error&&["42501","PGRST301"].includes(a.error.code));
+  check(a.error?.code==="42501");
   return before;
 }
 function makePlan(){
@@ -218,6 +218,7 @@ async function teardown(plan,before,sessions){
   check(same(before,after)&&same(after.ids,remaining.map(u=>u.id).sort())&&!remaining.some(reserved));
   // Even if a refresh-token signout failed, the removal of the exact
   // membership and identity has now been checked. Treat uncertainty as fail.
+  check(read("SELECT to_jsonb(NOT EXISTS(SELECT 1 FROM auth.sessions WHERE user_id IN ("+userIds+")));")===true);
   check(revoked);
   receipt.cleanup_verified=true;
 }
