@@ -42,12 +42,39 @@ const j=v=>q(JSON.stringify(v))+"::jsonb";
 const source=p=>"https://"+p.domain+p.sourcePath;
 const runId="00000000-0000-4000-8000-000000096321",candidateId="00000000-0000-4000-8000-000000096322";
 
-export function sql(statement){
+// Diagnostic labels are strictly fixed metadata from local synthetic SQL.
+const seedTables=new Set(["public.network_companies","public.network_data_assertions",
+  "public.network_company_role_assignments","public.network_company_products",
+  "private.network_producer_technical_claims","private.network_producer_catalog_links",
+  "public.network_company_discovery_runs","public.network_company_discovery_candidates",
+  "private.net_eu_tubifici1_d5_operator_sources","public.organization_product_entitlement_events"]);
+function instrument(statement,phase){
+  if(phase!=="seed")return {input:statement,steps:[]};
+  const lines=statement.split("\n").filter(l=>l.trim());
+  const steps=lines.map((l,i)=>{
+    const table=/^(?:INSERT INTO|UPDATE) ([a-z_.]+)/.exec(l)?.[1];
+    const label=seedTables.has(table)?table:l.startsWith("DO $g$")?"fixture_guard":
+      l.startsWith("DO $cron$")?"local_cron":l==="BEGIN;"?"begin":l==="COMMIT;"?"commit":"unknown";
+    assert.ok(label!=="unknown"&&l.endsWith(";"),"Unexpected fixture SQL statement");
+    return {marker:"SSS_SQL_STEP_"+String(i+1).padStart(2,"0"),label};
+  });
+  return {input:lines.map((l,i)=>"\\echo "+steps[i].marker+"\n"+l).join("\n")+"\n",steps};
+}
+export function sql(statement,phase="read"){
   // Do not inherit a single libpq connection variable from the caller.
   const env={PATH:process.env.PATH,HOME:process.env.HOME,LC_ALL:"C",PGHOST:"127.0.0.1",PGPORT:"54322",PGUSER:"postgres",PGPASSWORD:"postgres",PGDATABASE:"postgres",PGSSLMODE:"disable",PGCONNECT_TIMEOUT:"5",PGOPTIONS:"-c lock_timeout=1500ms -c statement_timeout=30000"};
-  const r=spawnSync("psql",["-X","-qAt","-w","-v","ON_ERROR_STOP=1"],{env,input:statement,encoding:"utf8",timeout:35000,maxBuffer:65536});
-  // Fixed error category only; never dump raw SQL/credentials.
-  assert.ok(!r.error&&r.status===0,"Disposable SQL failed");
+  const traced=instrument(statement,phase);
+  const r=spawnSync("psql",["-X","-qAt","-w","-v","ON_ERROR_STOP=1","-v","VERBOSITY=sqlstate","-v","SHOW_CONTEXT=never"],{env,input:traced.input,encoding:"utf8",timeout:35000,maxBuffer:65536});
+  if(r.error||r.status!==0){
+    // No raw SQL, error detail, row values or credentials. Only the last
+    // fixed statement label and a PostgreSQL SQLSTATE / fixed spawn category.
+    const completed=new Set((r.stdout??"").split(/\r?\n/));
+    const last=traced.steps.filter(x=>completed.has(x.marker)).at(-1);
+    const state=/(?:ERROR|FATAL|PANIC):\s+([0-9A-Z]{5})(?:\s|$)/.exec(r.stderr??"")?.[1]??"unknown";
+    const spawn=["ENOENT","ETIMEDOUT","EACCES","ENOBUFS"].includes(r.error?.code)?r.error.code:"none";
+    const label=phase==="seed"?"seed":phase==="revoke"?"revoke":"read";
+    throw new Error("Disposable SQL failed: "+label+"/"+(last?.marker??"before_statement")+"/"+(last?.label??"unknown")+" SQLSTATE="+state+" spawn="+spawn);
+  }
   return r.stdout.trim();
 }
 function read(statement){return JSON.parse(sql("BEGIN READ ONLY;\n"+statement+"\nROLLBACK;"));}
@@ -63,7 +90,7 @@ export function revokeItaly(){
   // Append, never edit or delete the event history. Only the exact fixture org.
   sql("BEGIN;\nDO $g$ BEGIN IF NOT EXISTS(SELECT 1 FROM public.organizations WHERE id="+id(people.buyer.org)+" AND slug='dt23-buyer') OR NOT EXISTS(SELECT 1 FROM public.organization_product_entitlement_events WHERE organization_id="+id(people.buyer.org)+" AND idempotency_key='super-ai1.qa.it.grant.v1') THEN RAISE EXCEPTION 'fixture mismatch'; END IF; END $g$;\n"+
       "INSERT INTO public.organization_product_entitlement_events(organization_id,product_key,event_type,source_kind,source_reference,idempotency_key,actor_authority_type,metadata) VALUES ("+
-      [id(people.buyer.org),"'network_pro_producers_it'","'revoked'","'pilot'","'super-ai1-disposable-qa'","'super-ai1.qa.it.revoke.v1'","'system'",j({synthetic:true,suite:"B2A63C"})].join(",")+"); COMMIT;");
+      [id(people.buyer.org),"'network_pro_producers_it'","'revoked'","'pilot'","'super-ai1-disposable-qa'","'super-ai1.qa.it.revoke.v1'","'system'",j({synthetic:true,suite:"B2A63C"})].join(",")+"); COMMIT;","revoke");
 }
 function seed(){
   const ids=Object.values(people).map(p=>id(p.userId)).join(",");
@@ -94,7 +121,7 @@ function seed(){
   s+="INSERT INTO private.net_eu_tubifici1_d5_operator_sources(candidate_id,operator_legal_name,legal_source_url,factory_source_url,process_code,source_kind,factual_note,company_id,published_at) VALUES ("+
     [id(candidateId),q(RO.name),q("https://"+RO.domain+"/identity"),q(source(RO)),"'cold_formed_tubes_profiles'","'first_party'","'Synthetic authored test operator observation only.'",id(RO.id),"now()"].join(",")+");\n";
   s+=grant(people.buyer,"it","super-ai1.qa.it.grant.v1")+grant(people.trader,"eu","super-ai1.qa.eu.grant.v1")+grant(people.producer,"eu","super-ai1.qa.expired.grant.v1",true);
-  s+="COMMIT;\n";sql(s);
+  s+="COMMIT;\n";sql(s,"seed");
   const x=read("SELECT jsonb_build_object('published',(SELECT count(*) FROM public.network_companies WHERE publication_status='published' AND archived_at IS NULL),'roles',(SELECT count(*) FROM public.network_company_role_assignments WHERE company_id IN ("+id(IT.id)+","+id(RO.id)+")),'claims',(SELECT count(*) FROM private.network_producer_technical_claims WHERE company_id IN ("+id(IT.id)+","+id(RO.id)+")),'catalogs',(SELECT count(*) FROM private.network_producer_catalog_links WHERE company_id="+id(IT.id)+"));");
   assert.deepEqual(x,{published:2,roles:2,claims:8,catalogs:1});
   appendFileSync(process.env.GITHUB_ENV,"SUPER_AI1_INDUSTRIAL_CHAT_ACTORS="+[people.buyer,people.trader,people.processor,people.producer].map(p=>p.org+":"+p.userId).join(",")+"\n");
@@ -108,7 +135,7 @@ export async function login(p){
   return c;
 }
 async function rpc(c,name,args={}){
-  const r=await c.rpc(name,args);assert.ok(!r.error,"Canonical RPC failed: "+name);return r.data;
+  const r=await c.rpc(name,args);if(r.error)throw new Error("Canonical RPC failed: "+name+" SQLSTATE="+(/^[A-Z0-9]{5,8}$/.test(r.error.code??"")?r.error.code:"unknown"));return r.data;
 }
 async function denied(c,name,args){
   const r=await c.rpc(name,args);assert.equal(r.error?.code,"42501","Expected canonical denial: "+name);
@@ -121,7 +148,7 @@ export async function access(c,p,it,eu){
   for(const m of x.modules){assert.equal(m.italy,m.module==="producers"&&it);assert.equal(m.europe,m.module==="producers"&&eu);}
 }
 const scoped=(p,country,module="producers")=>({p_organization_id:p.org,p_module:module,p_country:country,p_query:null,p_page:1,p_limit:18});
-const italy=p=>({p_organization_id:p.org,p_country:"IT",p_query:null,p_products:[],p_standards:["EN 10219"],p_grades:["S355J2H"],p_region:null,p_documented_only:true,p_include_mentions:false,p_sort:"documented",p_page:1,p_limit:18});
+const italy=p=>({p_organization_id:p.org,p_country:"IT",p_query:null,p_products:null,p_standards:["EN 10219"],p_grades:["S355J2H"],p_region:null,p_documented_only:true,p_include_mentions:false,p_sort:"documented",p_page:1,p_limit:18});
 const claimArgs=(p,ids)=>({p_organization_id:p.org,p_company_ids:ids});
 function verifyClaims(x,p){
   assert.equal(x.contract,"netproducers1-technical-claims-v1");

@@ -79,7 +79,9 @@ async function positive(page,p,country,width){
   const cards=result.getByRole("list",{name:"Evidenze industriali"});
   assert.equal(await cards.getByText(p.name,{exact:true}).count(),1);
   assert.equal(await cards.getByText(country==="IT"?RO.name:IT.name,{exact:true}).count(),0);
-  assert.match(await result.innerText(),/Indizi su tutte le righe/);
+  const candidate=result.getByText("Con indizi su tutte le righe",{exact:true});
+  assert.equal(await candidate.count(),1);
+  assert.match(await candidate.locator("..").innerText(),/^1\s+Con indizi su tutte le righe$/);
   const exact=result.getByText("Copertura esatta documentata",{exact:true});
   assert.equal(await exact.count(),1);
   assert.match(await exact.locator("..").innerText(),/^0\s+Copertura esatta documentata$/);
