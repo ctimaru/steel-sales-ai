@@ -1,0 +1,120 @@
+name: SUPER-AI1.B.2.A.6.3.C - disposable PRO evidence and real browser
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/super-ai1-disposable-entitlement-evidence.yml'
+      - 'apps/web/tests/super-ai1-entitlement-*.mjs'
+      - 'apps/web/tests/fixtures/super-ai1-disposable-evidence.json'
+      - 'apps/web/lib/super-ai1-*.ts'
+      - 'apps/web/components/super-ai1-*.tsx'
+      - 'apps/web/components/use-super-ai1-industrial-conversation.ts'
+      - 'apps/web/components/distinta-smart-box.tsx'
+      - 'apps/web/components/buyer-distinta-builder.tsx'
+      - 'apps/web/components/rfq-ai-intake-ux.tsx'
+      - 'apps/web/app/**/rfq-hub/distinta/**'
+permissions:
+  contents: read
+concurrency:
+  group: super-ai1-entitlement-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: "true"
+      SUPER_AI1_DISPOSABLE_ENTITLEMENT_TEST: "1"
+      DEMOTEST23_WEB_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NETWORK_FRONTEND_ENABLED: "true"
+      SUPER_AI1_INDUSTRIAL_CHAT_ENABLED: "1"
+      SUPER_AI1_GENERATIVE_PILOT: "0"
+      SUPER_AI1_PRIVATE_PDF_ENABLED: "0"
+      NEXT_PUBLIC_SUPER_AI1_PRIVATE_PDF_ENABLED: "0"
+      AI_GATEWAY_API_KEY: ""
+      VERCEL_OIDC_TOKEN: ""
+      OPENAI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      RESEND_API_KEY: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      RFQAI3_ENABLED: "false"
+      COMM_AI_NATIVE1C_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Start fresh disposable database using existing CI historical baselines
+        run: |
+          set -euo pipefail
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+          umask 077
+          supabase status -o env > "$RUNNER_TEMP/sss-entitlement-local.env"
+          source "$RUNNER_TEMP/sss-entitlement-local.env"
+          test -n "$ANON_KEY"
+          test -n "$SERVICE_ROLE_KEY"
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$ANON_KEY" >> "$GITHUB_ENV"
+      - name: Install existing pinned SDK, app and Chrome harness
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chrome
+      - name: Create genuine LOCAL GoTrue identities using the canonical fixture
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/sss-entitlement-local.env"
+          DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" SUPABASE_URL=http://127.0.0.1:54321 node tests/demotest23-seed-auth.mjs
+      - name: Seed only the disposable tenant/legal-state baseline
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f "$RUNNER_TEMP/demotest23-psql-vars.sql" -f supabase/tests/demotest2_3_chrome_seed.sql
+      - name: Temporary local PRO entitlement ledger, synthetic IT/RO provenance and real RPCs
+        working-directory: apps/web
+        run: node tests/super-ai1-entitlement-evidence-local.mjs seed-and-rpc
+      - name: Start real Next.js on the isolated API, no model or external provider
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          nohup npm run dev -- --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/sss-entitlement-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/sss-entitlement-next.pid"
+          for i in $(seq 1 60); do
+            if curl -fsS --location --max-time 8 http://127.0.0.1:3000/login >/dev/null 2>&1; then exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - name: Real Auth and real server actions, desktop/mobile, revocation and no commercial persistence
+        working-directory: apps/web
+        timeout-minutes: 12
+        run: node tests/super-ai1-entitlement-chrome-local.mjs browser
+      - name: Save synthetic-only visual evidence on success
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: super-ai1-disposable-entitlement-visual
+          path: ${{ runner.temp }}/super-ai1-entitlement-synthetic/*.png
+          if-no-files-found: error
+          retention-days: 7
+      - name: Destroy the disposable database, including immutable synthetic audit records
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/sss-entitlement-next.pid" ]; then kill "$(cat "$RUNNER_TEMP/sss-entitlement-next.pid")" || true; fi
+          supabase stop --no-backup
+          rm -f "$RUNNER_TEMP/sss-entitlement-local.env" "$RUNNER_TEMP/demotest23-personas.json" "$RUNNER_TEMP/demotest23-psql-vars.sql" "$RUNNER_TEMP/sss-entitlement-next.log"
