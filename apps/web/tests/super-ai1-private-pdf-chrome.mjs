@@ -10,6 +10,8 @@ assert.equal(process.env.NEXT_PUBLIC_SUPABASE_URL,"http://127.0.0.1:54321");
 assert.equal(process.env.SUPER_AI1_PRIVATE_PDF_WORKER_URL,"https://127.0.0.1:8443/");
 assert.equal(process.env.RESEND_API_KEY??"","");
 assert.equal(process.env.AI_GATEWAY_API_KEY??"","");
+assert.equal(process.env.SUPER_AI1_INDUSTRIAL_CHAT_ENABLED,"0");
+assert.equal(process.env.SUPER_AI1_GENERATIVE_PILOT,"0");
 const tmp=process.env.RUNNER_TEMP;
 assert.ok(tmp);
 const personas=JSON.parse(readFileSync(path.join(tmp,"demotest23-personas.json"),"utf8"));
@@ -47,6 +49,28 @@ async function openCommercialAssistant(page){
   await page.getByTestId("commercial-ai-native-shell").waitFor({state:"visible",timeout:90000});
 }
 const lineCount=page=>page.locator('[data-testid="distinta-sheet-lines"] > li').count();
+// This is the actual Next.js route with genuine local Auth, not a component
+// mock. Check the original production-facing layout with industrial pilot off.
+async function assertLegacyLayout(page,hasRows){
+  const screen=page.getByTestId("distinta-one-screen");
+  const box=screen.getByTestId("distinta-smart-box");
+  await box.waitFor({state:"visible",timeout:90000});
+  assert.equal(await screen.getAttribute("data-industrial-chat-layout"),null);
+  assert.equal(await screen.evaluate(el=>getComputedStyle(el).display),"block");
+  assert.equal(await box.count(),1);
+  assert.equal(await page.getByTestId("industrial-coverage-panel").count(),0);
+  assert.equal(await screen.getByTestId("distinta-sheet").count(),hasRows?1:0);
+  if(!hasRows){
+    assert.equal(await screen.getByTestId("distinta-empty-hint").count(),1);
+  }else{
+    const positions=await screen.evaluate(el=>{
+      const a=el.querySelector('[data-testid="distinta-smart-box"]').getBoundingClientRect();
+      const b=el.querySelector('[data-testid="distinta-sheet"]').getBoundingClientRect();
+      return {boxBottom:a.bottom,sheetTop:b.top};
+    });
+    assert.ok(positions.sheetTop>=positions.boxBottom-1,"Legacy sheet must remain below its only composer");
+  }
+}
 async function openBill(page){
   await goto(page,"/rfq-hub/distinta");
   await page.locator('[data-private-calculator-page][data-buyer-draft-ready="true"]').waitFor({state:"visible",timeout:90000});
@@ -92,6 +116,7 @@ try{
     await page.locator('[data-private-calculator-page][data-buyer-draft-ready="true"]').waitFor({state:"visible",timeout:90000});
     await acceptCookie(page);
     assert.equal(await lineCount(page),0,"private draft initially empty");
+    await assertLegacyLayout(page,false);
     const control=page.getByTestId("super-ai1-private-pdf");
     await control.waitFor({state:"visible",timeout:90000});
     await control.locator("summary").click();
@@ -112,12 +137,48 @@ try{
     const viewport=await page.evaluate(()=>({w:document.documentElement.clientWidth,s:document.documentElement.scrollWidth}));
     assert.ok(viewport.s<=viewport.w+12,"horizontal overflow "+width+" "+viewport.s+"/"+viewport.w);
     await review.screenshot({path:path.join(shots,"review-"+width+".png")});
-    await review.getByRole("checkbox",{name:/Ho verificato questo articolo/}).check();
+    const approval=review.getByRole("checkbox",{name:/Ho verificato questo articolo/});
+    if(width===1440){
+      const composer=page.getByTestId("distinta-smart-box").locator("textarea");
+      const messages=page.getByTestId("distinta-smart-thread").locator('[data-testid="commercial-rfq-user-message"],[data-testid="commercial-rfq-assistant-message"]');
+      const before=await messages.count();
+      assert.ok(before>=2&&before<=3,"Standard conversation window");
+      // A one-character answer cannot enter the ordinary correction path.
+      await composer.fill("2");
+      assert.equal(await page.getByRole("button",{name:"Correggi proposta AI"}).isDisabled(),true);
+      await composer.press("Enter");
+      assert.equal(await composer.inputValue(),"2");
+      assert.equal(await messages.count(),before);
+      assert.equal(await lineCount(page),0);
+      assert.equal(await insert.isEnabled(),false);
+      // The numbered correction must use the existing human review, reset a
+      // prior confirmation, retain PDF provenance and never insert a row.
+      await approval.check();
+      assert.equal(await insert.isEnabled(),true);
+      const summary=review.locator("[data-rfqai-commercial-summary]");
+      await composer.fill("riga 1: 41 barre");
+      await composer.press("Enter");
+      await summary.getByText(/^41\s+PZ$/).waitFor({state:"visible",timeout:15000});
+      assert.equal(await approval.isChecked(),false);
+      assert.equal(await insert.isEnabled(),false);
+      assert.equal(await lineCount(page),0);
+      assert.equal(await messages.count(),3,"Legacy thread shows only three recent turns");
+      // Restore the original benchmark quantity through the same review path.
+      await composer.fill("riga 1: 40 barre");
+      await composer.press("Enter");
+      await summary.getByText(/^40\s+PZ$/).waitFor({state:"visible",timeout:15000});
+      assert.match(await review.getByTestId("super-ai1-pdf-source-page").innerText(),/Pagina PDF 1/);
+      assert.equal(await lineCount(page),0);
+      assert.equal(await messages.count(),3);
+      console.log("SUPER_AI1_LEGACY_COMPOSER_REGRESSION_PASS");
+    }
+    await approval.check();
     assert.equal(await insert.isEnabled(),true,"explicit confirmation enables insert");
     await insert.click();
     await page.waitForFunction(()=>document.querySelectorAll('[data-testid="distinta-sheet-lines"] > li').length===1);
     const bill=page.getByTestId("distinta-sheet");
     assert.match(await bill.innerText(),/480(?:[,.]0+)? m/);
+    await assertLegacyLayout(page,true);
     await bill.screenshot({path:path.join(shots,"confirmed-"+width+".png")});
     // Offered/ambiguous documents fail closed and cannot modify the existing bill.
     if(width===1440){
