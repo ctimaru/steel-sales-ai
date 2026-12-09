@@ -1,0 +1,62 @@
+"""Owner-dispatch and inert-target negative coverage, without any secrets."""
+from datetime import datetime, timedelta, timezone
+import unittest
+
+import super_ai1_hosted_identity as h
+
+OWNER={"login":h.OWNER,"id":h.OWNER_ID}
+REPO={"full_name":h.REPO,"default_branch":"main","owner":OWNER}
+SHA="a"*40
+NOW=datetime.now(timezone.utc)
+ENV=dict(GITHUB_REPOSITORY=h.REPO,GITHUB_EVENT_NAME="workflow_dispatch",
+         GITHUB_REF="refs/heads/main",GITHUB_REF_PROTECTED="true",
+         GITHUB_ACTOR=h.OWNER,GITHUB_ACTOR_ID=str(h.OWNER_ID),
+         GITHUB_TRIGGERING_ACTOR=h.OWNER,GITHUB_RUN_ATTEMPT="1",
+         GITHUB_WORKFLOW_REF=f"{h.REPO}/{h.WORKFLOW}@refs/heads/main",
+         GITHUB_SHA=SHA,GITHUB_WORKFLOW_SHA=SHA,GITHUB_RUN_ID="12345")
+EVENT=dict(repository=REPO,sender=OWNER,ref="main",inputs={"mode":"preflight"})
+LIVE=dict(id=12345,event="workflow_dispatch",path=h.WORKFLOW,head_branch="main",
+          head_sha=SHA,run_attempt=1,status="in_progress",actor=OWNER,
+          triggering_actor=OWNER,repository=REPO,head_repository=REPO,
+          created_at=NOW.isoformat())
+BASE=dict(target_ok=True,readers_installed=True,ledger_installed=True,pilot_inert=True,
+          runtime_nologin=True,trials=0,attempts=0)
+
+class ProtectedIdentity(unittest.TestCase):
+    def test_exact_owner_modes(self):
+        for mode in ("preflight","accept"):
+            self.assertEqual(h.command(ENV,EVENT|{"inputs":{"mode":mode}}),
+                             dict(mode=mode,sha=SHA,run_id=12345))
+        for inputs in ({},{"mode":"cleanup"},{"mode":"accept","target":"production"},
+                       {"mode":"accept","user_id":"x"},{"mode":"accept","sha":"b"*40}):
+            with self.assertRaises(RuntimeError):h.command(ENV,EVENT|{"inputs":inputs})
+
+    def test_reject_pr_rerun_wrong_owner_unprotected_or_changed_ref(self):
+        for k,v in (("GITHUB_REF","refs/heads/feature"),("GITHUB_REF_PROTECTED","false"),
+                    ("GITHUB_RUN_ATTEMPT","2"),("GITHUB_EVENT_NAME","pull_request"),
+                    ("GITHUB_ACTOR","other"),("GITHUB_ACTOR_ID","42"),
+                    ("GITHUB_TRIGGERING_ACTOR","other"),("GITHUB_WORKFLOW_SHA","b"*40),
+                    ("GITHUB_WORKFLOW_REF","another"),("GITHUB_RUN_ID","bad")):
+            with self.subTest(k=k),self.assertRaises(RuntimeError):h.command(ENV|{k:v},EVENT)
+        for e in (EVENT|{"sender":{"login":"other","id":42}},EVENT|{"ref":"branch"}):
+            with self.assertRaises(RuntimeError):h.command(ENV,e)
+
+    def test_live_run_and_current_main(self):
+        cmd=h.command(ENV,EVENT)
+        h.verify_live(cmd,LIVE,SHA,NOW)
+        for k,v in (("run_attempt",2),("status","completed"),("event","push"),
+                    ("head_sha","b"*40),("head_branch","other"),("id",1),
+                    ("path","other.yml"),("triggering_actor",{"login":"other","id":42}),
+                    ("created_at",(NOW-timedelta(hours=3)).isoformat())):
+            with self.subTest(k=k),self.assertRaises(RuntimeError):
+                h.verify_live(cmd,LIVE|{k:v},SHA,NOW)
+        with self.assertRaises(RuntimeError):h.verify_live(cmd,LIVE,"b"*40,NOW)
+
+    def test_infrastructure_inert_and_both_installed_versions(self):
+        h.validate_baseline(BASE)
+        for k in ("target_ok","readers_installed","ledger_installed","pilot_inert","runtime_nologin"):
+            with self.subTest(k=k),self.assertRaises(RuntimeError):h.validate_baseline(BASE|{k:False})
+        for k in ("trials","attempts"):
+            with self.assertRaises(RuntimeError):h.validate_baseline(BASE|{k:1})
+
+if __name__=="__main__":unittest.main()
