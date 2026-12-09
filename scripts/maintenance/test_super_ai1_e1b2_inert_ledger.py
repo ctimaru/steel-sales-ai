@@ -41,6 +41,11 @@ class Ledger(unittest.TestCase):
         self.assertEqual(len(rows),1)
         installed=c.validate(rows[0],True)
         c.preserve(before,installed)
+        # Explicit column ACLs must still fail; NULL is no column grant,
+        # not a zero-dimensional array passed into aclexplode.
+        altered=sql("BEGIN;\n"+data+"\nGRANT SELECT (operation_id) ON private.super_ai1_e1b2_confirmations TO authenticated;\n"+c.catalog_sql(True)+"\nROLLBACK;")[0]
+        self.assertFalse(altered["tables"][c.PREFIX+"confirmations"]["safe"])
+        with self.assertRaises(RuntimeError):c.validate(altered,True)
         self.assertEqual(sql(c.catalog_sql(False))[0],before)
         self.assertEqual(sql(history),old_history)
         for role in ("anon","authenticated","service_role"):

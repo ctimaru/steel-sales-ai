@@ -82,7 +82,7 @@ def catalog_sql(present):
            and pg_get_userbyid(c.relowner)='postgres'
            and not exists(select 1 from pg_policy x where x.polrelid=c.oid)
            and not exists(select 1 from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) x where x.grantee<>c.relowner)
-           and not exists(select 1 from pg_attribute a cross join lateral aclexplode(coalesce(a.attacl,'{}'::aclitem[])) x
+           and not exists(select 1 from pg_attribute a cross join lateral aclexplode(a.attacl) x
              where a.attrelid=c.oid and a.attnum>0 and x.grantee<>c.relowner)
            and not exists(select 1 from unnest(array['anon','authenticated','service_role']) r
              where has_table_privilege(r,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
