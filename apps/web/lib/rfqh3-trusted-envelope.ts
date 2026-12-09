@@ -111,3 +111,24 @@ export function verifiedRfqh3AcceptanceFields(eventId:unknown,event:unknown,raw:
   return {event:eventId,event_hash:hash(raw),provider:d.email_id,correlation:d.tags[TAG],
     sender_hash:hash(d.from),recipient_hash:hash(d.to[0]),subject_hash:hash(d.subject),occurred:new Date(at).toISOString()};
 }
+
+
+/** Resend sends one recipient per tracked delivery event. Keep only the
+ * fields needed to correlate to the immutable intent. Called AFTER raw-body
+ * signature verification; never trust the event type or tag alone.
+ */
+const lifecycleKinds={
+  "email.sent":"accepted","email.delivery_delayed":"delayed",
+  "email.delivered":"delivered","email.bounced":"bounced",
+  "email.complained":"complained","email.failed":"failed",
+  "email.suppressed":"suppressed"
+} as const;
+export type Rfqh3ReceiptKind=(typeof lifecycleKinds)[keyof typeof lifecycleKinds];
+export function verifiedRfqh3LifecycleFields(eventId:unknown,event:unknown,raw:string){
+  if(!record(event)||typeof event.type!=="string"||!Object.prototype.hasOwnProperty.call(lifecycleKinds,event.type)||
+    !record(event.data)||!record(event.data.tags)||Object.prototype.hasOwnProperty.call(event.data.tags,"sss_negotiation_v1"))return null;
+  const kind=lifecycleKinds[event.type as keyof typeof lifecycleKinds];
+  const base=verifiedRfqh3AcceptanceFields(eventId,{...event,type:"email.sent"},raw);
+  if(!base||!Array.isArray(event.data.to)||typeof event.data.to[0]!=="string")return null;
+  return {...base,kind,recipient:event.data.to[0]};
+}
