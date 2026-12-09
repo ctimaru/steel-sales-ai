@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync, appendFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
+import {pathToFileURL} from "node:url";
 import { createClient } from "@supabase/supabase-js";
 
 export const origin="http://127.0.0.1:54321";
@@ -229,5 +230,9 @@ async function rpcSuite(){
     console.log("SUPER_AI1_LOCAL_PRO_EVIDENCE_PASS: five genuine sessions, IT/EU positive scope, Free/expired/wrong tenant/module/country denial, 8 atomic observations, one link-only catalogue");
   }finally{for(const c of Object.values(sessions)){const r=await c.auth.signOut({scope:"global"});assert.ok(!r.error,"Fixture sign-out failed");}}
 }
-if(process.argv[2]==="seed-and-rpc")await rpcSuite();
-else if(process.argv[2]!==undefined&&process.argv[2]!=="browser")throw new Error("Unsupported disposable test mode");
+// Imported helpers retain all the isolation checks above, but the entrypoint
+// must not interpret the importing test runner\'s arguments.
+if(process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url){
+  if(process.argv[2]==="seed-and-rpc")await rpcSuite();
+  else throw new Error("Unsupported disposable test mode");
+}

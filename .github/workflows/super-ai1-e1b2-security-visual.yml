@@ -5,6 +5,7 @@ on:
   push:
     branches: [feat/super-ai1-e1b2-security-visual]
     paths:
+      - 'apps/web/tests/super-ai1-entitlement-evidence-local.mjs'
       - 'apps/web/tests/super-ai1-e1b2-delivery-patch.mjs'
       - 'apps/web/tests/super-ai1-e1b2-security-visual-local.mjs'
       - 'apps/web/tests/super-ai1-e1b2-integrated-local.mjs'
