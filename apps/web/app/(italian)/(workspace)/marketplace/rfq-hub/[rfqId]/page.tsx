@@ -33,7 +33,8 @@ import { RfqSupplierPicker } from "@/components/rfq-supplier-picker";
 import { RequestSteps } from "@/components/request-steps";
 import { defaultSupplierMessage } from "@/lib/distinta-defaults";
 import { normalizeBuyerDocumentRequirements } from "@/lib/buyer-distinta-documents";
-import { getCommercialNetworkContext } from "@/lib/commercial-network-context";
+import { getCommercialNetworkContext, type CommercialNetworkContext } from "@/lib/commercial-network-context";
+import { searchBuyerRfqSuppliers } from "../actions";
 import { networkNameIt } from "@/lib/network-taxonomy-it";
 import {
   buildRfqh9SupplierUrl,
@@ -391,9 +392,25 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
   // later phases appear once the request has been sent.
   if (isPreparation && canExecuteCritical) {
     // The UUID in the link is untrusted: re-check Network access and publication.
-    const pinnedNetwork = typeof fromNetwork === "string"
+    let pinnedNetwork: CommercialNetworkContext | null = typeof fromNetwork === "string"
       ? await getCommercialNetworkContext(campaign.organization_id, fromNetwork).catch(() => null)
       : null;
+    // Scoped handoff: resolve only the exact authorized canonical RFQ candidate.
+    // Do not fetch a broader public profile or derive permission from the URL.
+    if (!pinnedNetwork && typeof fromNetwork === "string" &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(fromNetwork)) {
+      const match = await searchBuyerRfqSuppliers(campaign.id, fromNetwork).catch(() => null);
+      const row = match?.ok && match.networkEnabled === true
+        ? match.candidates?.find(c => c.supplier_network_company_id === fromNetwork.toLowerCase() &&
+            c.supplier_network_contact_id && c.email && c.company_name)
+        : null;
+      if (row) pinnedNetwork = {
+        id: row.supplier_network_company_id!,
+        name: row.company_name!,
+        country: /^[A-Z]{2}$/.test(row.country_code ?? "") ? row.country_code! : "—",
+        role: null, products: [], verifiedIdentity: false,
+      };
+    }
     const pickerSelected = supplierRows.map((supplier, index) => ({
       id: supplier.id,
       name: supplier.supplier_name || supplier.supplier_email_normalized || "Fornitore " + String(index + 1),

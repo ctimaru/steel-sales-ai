@@ -78,6 +78,8 @@ grant execute on function public.rfqh3_delivery_preflight(uuid,text,text,text) t
 `;
 export function generateSecurityCandidate(){
  let s=generateIntegratedCandidate();
+ // The pinned RFQ handoff searches the exact UUID through the same scoped reader.
+ s=once(s,"        or nc.legal_name ilike '%'||v_query||'%'","        or nc.id::text=lower(v_query)\n        or nc.legal_name ilike '%'||v_query||'%'");
  s=once(s,"create function private.super_ai1_e1b2_owner_scope(p_rfq_id uuid)","create function private.super_ai1_e1b2_owner_scope_at(p_rfq_id uuid,p_delivery boolean)");
  s=once(s,"  where r.id=p_rfq_id and r.owner_user_id=v_user and r.status in ('draft','ready')\n    and r.marketplace_request_id is null","  where r.id=p_rfq_id and r.owner_user_id=v_user\n    and ((p_delivery is false and r.status in ('draft','ready') and r.marketplace_request_id is null)\n      or (p_delivery is true and r.status in ('launched','collecting') and (r.due_at is null or r.due_at>now())))");
  const oldAcl="revoke all on function private.super_ai1_e1b2_owner_scope(uuid) from public,anon,authenticated,service_role;";

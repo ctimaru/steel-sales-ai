@@ -3,6 +3,7 @@
  */
 import assert from "node:assert/strict";
 import {generateIntegratedCandidate} from "./super-ai1-e1b2-integrated-patch.mjs";
+import {generateSecurityCandidate} from "./super-ai1-e1b2-delivery-patch.mjs";
 import {sql,login,people,IT,RO,access,businessSnapshot,revokeItaly,uuid} from "./super-ai1-entitlement-evidence-local.mjs";
 
 assert.equal(process.env.SUPER_AI1_E1B2_INTEGRATED_TEST,"1");
@@ -15,7 +16,10 @@ const before=businessSnapshot();
 const snapshot=()=>JSON.parse(sql("BEGIN READ ONLY; SELECT jsonb_build_object('suppliers',(select count(*) from public.buyer_rfq_suppliers),'messages',(select count(*) from public.buyer_rfq_dispatch_messages),'events',(select count(*) from public.buyer_rfq_events)); ROLLBACK;"));
 const ledger=snapshot();
 const guard="DO $guard$ BEGIN IF (SELECT count(*) FROM auth.users)<>5 OR (SELECT count(*) FROM public.organizations WHERE slug LIKE 'dt23-%')<>4 OR (SELECT count(*) FROM public.network_companies WHERE publication_status='published' AND archived_at IS NULL)<>2 OR NOT EXISTS(SELECT 1 FROM public.network_companies WHERE id="+id(IT.id)+" AND website_domain="+q(IT.domain)+") OR NOT EXISTS(SELECT 1 FROM public.network_companies WHERE id="+id(RO.id)+" AND website_domain="+q(RO.domain)+") OR EXISTS(SELECT 1 FROM cron.job WHERE active) THEN RAISE EXCEPTION 'Not exact disposable fixture'; END IF; END $guard$;";
-const ddl=generateIntegratedCandidate();
+const security=process.env.SUPER_AI1_E1B2_SECURITY_TEST==="1";
+const mode=process.argv[2]??"full";
+assert.ok(mode==="full"||security&&["prepare","installed"].includes(mode));
+const ddl=security?generateSecurityCandidate():generateIntegratedCandidate();
 const add=(company,contact,email)=>"INSERT INTO public.network_contacts(id,company_id,contact_type,display_name,email,publication_status,verification_status,privacy_classification,privacy_legal_basis,lia_status,art14_status,privacy_reviewed_at,privacy_reviewed_by,privacy_review_expires_at) VALUES ("+
 [id(contact),id(company.id),"'sales'","'Synthetic QA office'",q(email),"'published'","'verified'","'company_channel'","'not_applicable_company_data'","'not_required'","'not_required'","now()",id(people.buyer.userId),"now()+interval '1 hour'"].join(",")+");";
 
@@ -57,10 +61,16 @@ const actualRows=async(c,rfq)=>{
 try{
   // Saved synthetic candidates let the grouped picker exercise both countries
   // even where the pre-existing demo bill has no recognized product family.
+  if(mode!=="installed"){
   const saved=["buyer","trader","processor"].flatMap(k=>[IT,RO].map(p=>
     "("+id(people[k].org)+","+id(people[k].userId)+","+id(p.id)+")")).join(",");
   sql("BEGIN;\n"+guard+"\n"+ddl+"\n"+add(IT,itId,itMail)+"\n"+add(RO,roId,roMail)+
     "\nINSERT INTO public.network_saved_companies(organization_id,user_id,network_company_id) VALUES "+saved+";\nCOMMIT;");
+  }else{
+    sql("BEGIN READ ONLY; "+guard+" SELECT to_regprocedure('public.rfqh3_delivery_preflight(uuid,text,text,text)') IS NOT NULL; ROLLBACK;");
+    assert.equal(sql("BEGIN READ ONLY; SELECT to_regprocedure('public.rfqh3_delivery_preflight(uuid,text,text,text)') IS NOT NULL; ROLLBACK;"),"t");
+  }
+  if(mode==="prepare"){console.log("SUPER_AI1_E1B2_SECURITY_FIXTURE_READY");process.exit(0);}
   stage="new private ACL and existing RPC ACL";
   assert.deepEqual(JSON.parse(sql("BEGIN READ ONLY; SELECT jsonb_build_array(has_function_privilege('authenticated','private.super_ai1_e1b2_producer_eligible(uuid,uuid,uuid,text)','EXECUTE'),has_function_privilege('authenticated','private.super_ai1_e1b2_owner_scope(uuid)','EXECUTE'),has_function_privilege('anon','public.rfqh2_add_supplier(uuid,text,text,text,uuid,uuid,uuid,uuid,uuid)','EXECUTE'),has_function_privilege('authenticated','public.rfqh2_add_supplier(uuid,text,text,text,uuid,uuid,uuid,uuid,uuid)','EXECUTE')); ROLLBACK;")),[false,false,false,true]);
   stage="five genuine Auth sessions";
