@@ -70,6 +70,49 @@ async function turn(page,message,expected){
   await composer.fill(message);await composer.press("Enter");
   await page.getByTestId("commercial-rfq-assistant-message").last().filter({hasText:expected}).waitFor({state:"visible",timeout:60000});
 }
+// Keep the real browser and all normal navigation visible. Full-page captures
+// taken at a nonzero scroll offset can place fixed navigation in the middle
+// of the image; actual viewport captures also check it does not cover targets.
+async function visualLayout(page,width){
+  const dimensions=await page.evaluate(()=>({w:document.documentElement.clientWidth,s:document.documentElement.scrollWidth,
+    panel:document.querySelector('[data-testid="industrial-coverage-panel"]').getBoundingClientRect().toJSON(),
+    bill:document.querySelector('[data-testid="distinta-sheet"]').getBoundingClientRect().toJSON()}));
+  assert.ok(dimensions.s<=dimensions.w+12,"Unexpected horizontal overflow");
+  if(width===1440)assert.ok(dimensions.bill.x>dimensions.panel.x+dimensions.panel.width-1);
+  else assert.ok(dimensions.bill.y>=dimensions.panel.y+dimensions.panel.height-1);
+  for(const name of ["distinta-row-description","distinta-row-specification"]){
+    const labels=page.getByTestId(name);
+    assert.equal(await labels.count(),2);
+    for(const label of await labels.all()){
+      assert.ok(await label.evaluate(el=>el.clientWidth>0&&el.clientHeight>0&&
+        getComputedStyle(el).whiteSpace!=="nowrap"&&
+        el.scrollWidth<=el.clientWidth+2&&el.scrollHeight<=el.clientHeight+2),"Truncated technical row");
+    }
+  }
+}
+async function captureVisual(page,country,width){
+  await visualLayout(page,width);
+  const stem=country+"-"+width;
+  await page.evaluate(()=>window.scrollTo({top:0,left:0,behavior:"instant"}));
+  await page.waitForFunction(()=>window.scrollY===0);
+  await page.screenshot({path:path.join(shots,stem+"-top.png")});
+  await page.screenshot({path:path.join(shots,stem+".png"),fullPage:true});
+  const targets=[
+    ["evidence",page.getByTestId(resultId).getByRole("heading",{name:"Evidenze industriali",exact:true})],
+    ["bill",page.getByTestId("distinta-sheet").locator("header").first()]
+  ];
+  for(const [suffix,locator] of targets){
+    await locator.evaluate(el=>window.scrollTo({top:Math.max(0,window.scrollY+el.getBoundingClientRect().top-128),left:0,behavior:"instant"}));
+    assert.ok(await locator.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      if(r.width<=0||r.top<0||r.bottom>window.innerHeight)return false;
+      const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+      return hit!==null&&el.contains(hit);
+    }),"Viewport target hidden by navigation");
+    await page.screenshot({path:path.join(shots,stem+"-"+suffix+".png")});
+  }
+  console.log("SUPER_AI1_VISUAL_LAYOUT_PASS: "+stem+" complete technical rows, visible targets, real viewport");
+}
 async function positive(page,p,country,width){
   const initial=await bill(page),panel=page.getByTestId("industrial-coverage-panel");
   await turn(page,"cerca produttori in "+(country==="IT"?"Italia":"Romania"),/Consulta il pannello/);
@@ -94,13 +137,20 @@ async function positive(page,p,country,width){
   for(const link of await sources.all())assert.equal(await link.getAttribute("href"),"https://"+p.domain+p.sourcePath);
   if(country==="IT")assert.equal(await details.getByRole("link",{name:IT.catalogTitle,exact:true}).getAttribute("href"),"https://"+IT.domain+IT.catalogPath);
   assert.equal(await page.getByTestId("distinta-sheet").innerText(),initial);
-  const dimensions=await page.evaluate(()=>({w:document.documentElement.clientWidth,s:document.documentElement.scrollWidth,
-    panel:document.querySelector('[data-testid="industrial-coverage-panel"]').getBoundingClientRect().toJSON(),
-    bill:document.querySelector('[data-testid="distinta-sheet"]').getBoundingClientRect().toJSON()}));
-  assert.ok(dimensions.s<=dimensions.w+12,"Unexpected horizontal overflow");
-  if(width===1440)assert.ok(dimensions.bill.x>dimensions.panel.x+dimensions.panel.width-1);
-  else assert.ok(dimensions.bill.y>=dimensions.panel.y+dimensions.panel.height-1);
-  await page.screenshot({path:path.join(shots,country+"-"+width+".png"),fullPage:true});
+  await captureVisual(page,country,width);
+  if(width===390){
+    // Resize the same authenticated session/result: no extra searches,
+    // fabricated data, focus overrides, or entitlement changes.
+    for(const w of [320,768]){
+      await page.setViewportSize({width:w,height:w===320?800:900});
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.equal(await result.count(),1);
+      await captureVisual(page,country,w);
+    }
+    await page.setViewportSize({width,height:844});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await visualLayout(page,width);
+  }
   await turn(page,"prepara RFQ",/Nessuna RFQ/);
   assert.equal(await page.getByTestId("distinta-choose-suppliers").evaluate(el=>document.activeElement===el),true);
   assert.equal(await page.getByTestId("distinta-sheet").innerText(),initial);
