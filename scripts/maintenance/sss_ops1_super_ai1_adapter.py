@@ -203,11 +203,10 @@ def validate_catalog(history,c):
 def state(env,history,cmd,read_json):
     authorize(cmd)
     # Check absence/partial state first so absent relations are never queried.
-    baseline=validate_catalog(history if not installed(history) else {},
-                              read_json(env,catalog_sql(False))) if not installed(history) else None
-    if baseline is not None:
-        return baseline
+    present=installed(history)
     presence=read_json(env,catalog_sql(False))
+    if not present:
+        return validate_catalog(history,presence)
     require(all(presence.get(k) is True for k in ("target_ok","schema_present","role_present")),
             "SUPER-AI1 catalog/history mismatch")
     return validate_catalog(history,read_json(env,catalog_sql(True)))
