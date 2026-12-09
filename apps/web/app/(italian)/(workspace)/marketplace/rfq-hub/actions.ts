@@ -17,6 +17,8 @@ import { legalIdentityConfigured } from "@/lib/legal";
 import { trackServerProductEvent } from "@/lib/product-analytics-events.server";
 import { matchesConfirmedRecipients } from "@/lib/rfq-dispatch-recipient-check";
 import { officeWriteDenied } from "@/lib/office-profile-guard";
+import { parseNetworkProAccess } from "@/lib/network-pro-coverage";
+import { rfqNetworkScope, type RfqNetworkScope } from "@/lib/rfq-network-scope-display";
 import { createClient } from "@/lib/supabase/server";
 
 export type SupplierCandidate = {
@@ -301,6 +303,7 @@ export type SupplierPickerCandidate = SupplierCandidate & {
 export type SupplierPickerResult = {
   ok: boolean;
   networkEnabled?: boolean;
+  networkScope?: RfqNetworkScope;
   families?: string[];
   candidates?: SupplierPickerCandidate[];
   error?: string;
@@ -335,9 +338,29 @@ export async function getBuyerRfqSupplierPicker(rfqId: string): Promise<Supplier
         : null,
       preferred: item.group === "saved",
     }));
+  // Display only: the existing owner-bound picker is still the authority
+  // for candidate visibility. Never turn a module grant into full Network access.
+  const networkEnabled = payload.network_enabled === true;
+  let networkScope = rfqNetworkScope(networkEnabled, null);
+  if (!networkEnabled) {
+    try {
+      const owned = await supabase.from("buyer_rfq_campaigns")
+        .select("organization_id").eq("id", cleanRfqId)
+        .eq("owner_user_id", authData.user.id).in("status", ["draft", "ready"]).maybeSingle();
+      if (!owned.error && owned.data?.organization_id) {
+        const scope = await supabase.rpc("netpro1b_access_state", {
+          p_organization_id: owned.data.organization_id,
+        });
+        if (!scope.error && scope.data?.organization_id === owned.data.organization_id) {
+          networkScope = rfqNetworkScope(false, parseNetworkProAccess(scope.data));
+        }
+      }
+    } catch { /* Unknown is a display state, never an unlock or a billing claim. */ }
+  }
   return {
     ok: true,
-    networkEnabled: payload.network_enabled === true,
+    networkEnabled,
+    networkScope,
     families: Array.isArray(payload.families) ? payload.families.filter((f): f is string => typeof f === "string") : [],
     candidates,
   };

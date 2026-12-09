@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
+import { rfqNetworkScope, type RfqNetworkScope } from "@/lib/rfq-network-scope-display";
+import { NETWORK_PRO_MODULES } from "@/lib/network-pro-catalog";
 
 import {
   addSupplierToBuyerRfq,
@@ -77,7 +79,8 @@ export function RfqSupplierPicker({
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [networkEnabled, setNetworkEnabled] = useState(true);
+  const [networkEnabled, setNetworkEnabled] = useState(false);
+  const [networkScope, setNetworkScope] = useState<RfqNetworkScope>(() => rfqNetworkScope(false, null));
   const [families, setFamilies] = useState<string[]>([]);
   const [groups, setGroups] = useState<Row[]>([]);
   const [query, setQuery] = useState("");
@@ -100,6 +103,8 @@ export function RfqSupplierPicker({
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setNetworkEnabled(false);
+    setNetworkScope(rfqNetworkScope(false, null));
     getBuyerRfqSupplierPicker(rfqId).then((result) => {
       if (cancelled) return;
       setLoading(false);
@@ -108,7 +113,8 @@ export function RfqSupplierPicker({
         return;
       }
       setLoadError("");
-      setNetworkEnabled(result.networkEnabled !== false);
+      setNetworkEnabled(result.networkEnabled === true);
+      setNetworkScope(result.networkScope ?? rfqNetworkScope(result.networkEnabled === true, null));
       setFamilies(result.families ?? []);
       setGroups((result.candidates ?? []) as Row[]);
     });
@@ -295,6 +301,29 @@ export function RfqSupplierPicker({
           <p className="text-[11px] text-[#3f564a]">Spunta e aggiungi. Da qui non parte nulla.</p>
         </div>
 
+        {!loading && !loadError && !networkEnabled ? (
+          <section aria-label="Accesso Network" data-testid="rfq-picker-network-scope"
+            className="mt-3 rounded-xl border border-[#bfd0c5] bg-[#f6faf7] p-3 text-xs leading-5 text-[#3f564a]">
+            {networkScope.status === "scoped" ? (
+              <>
+                <p className="font-bold text-[#173f35]">Moduli PRO attivi</p>
+                <ul className="mt-1 flex flex-wrap gap-1.5">
+                  {networkScope.modules.map(({module,territory}) => (
+                    <li key={module} className="rounded-full border border-[#bfd0c5] bg-white px-2 py-0.5 text-[#173f35]">
+                      {NETWORK_PRO_MODULES.find(item => item.key === module)?.title} · {territory === "EU" ? "Europa" : "Italia"}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2">La ricerca industriale rispetta i tuoi moduli. La selezione commerciale dal Network non è ancora abilitata per questo accesso. Puoi usare i tuoi contatti privati.</p>
+              </>
+            ) : networkScope.status === "none" ? (
+              <p>La selezione dal Network non è abilitata per questa azienda. Puoi usare i tuoi contatti privati.</p>
+            ) : (
+              <p>Stato dei moduli PRO non verificabile. La selezione dal Network rimane limitata; i tuoi contatti privati restano disponibili.</p>
+            )}
+          </section>
+        ) : null}
+
         {pinned ? (
           <section aria-label="Da cui sei partito" data-testid="rfq-picker-pinned" className="mt-3">
             <h3 className="mb-1.5 px-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[#1a5144]">Da cui sei partito</h3>
@@ -371,7 +400,7 @@ export function RfqSupplierPicker({
             : loadError && !searchRows ? <p role="alert" className="px-1 py-3 text-sm font-semibold text-[#8c431e]">{loadError}</p>
             : !searchRows && activeTab === "recommended" && !networkEnabled ? (
               <p className="rounded-xl border border-dashed border-[#d4c58f] bg-[#fffaf0] p-3 text-xs leading-5 text-[#6b5520]">
-                <strong className="font-bold">Consigliati dal Network</strong> · disponibili con Network PRO: aziende che lavorano i prodotti della tua distinta.
+                <strong className="font-bold">Consigliati dal Network</strong> · la selezione dipende dalle autorizzazioni commerciali attive. I risultati tecnici non sono destinatari automaticamente.
               </p>
             ) : !activeRows.length ? (
               <p className="rounded-xl bg-[#f6f9f7] px-3 py-3 text-xs text-[#3f564a]">{emptyText()}</p>
