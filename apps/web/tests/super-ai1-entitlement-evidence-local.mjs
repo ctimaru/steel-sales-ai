@@ -65,10 +65,11 @@ function instrument(statement,phase){
 function verifySeedDiagnostics(){
   const allowed=[...seedTables];
   const sample=["BEGIN;",...allowed.map(t=>"INSERT INTO "+t+"(fixture) VALUES (1);"),
-    "UPDATE public.network_companies SET publication_status='suspended';","COMMIT;"].join("\n");
+    "UPDATE public.network_companies SET publication_status='suspended';","DO $cron$ BEGIN NULL; END $cron$;","COMMIT;"].join("\n");
   const result=instrument(sample,"seed");
-  assert.deepEqual(result.steps.map(s=>s.label),["begin",...allowed,"public.network_companies","commit"]);
-  assert.equal(result.steps.length,allowed.length+3);
+  assert.deepEqual(result.steps.map(s=>s.label),["begin",...allowed,"public.network_companies","local_cron","commit"]);
+  assert.equal(result.steps.length,allowed.length+4);
+  assert.throws(()=>instrument("UPDATE cron.job SET active=false;","seed"),/Unexpected fixture SQL statement/);
   assert.throws(()=>instrument("INSERT INTO private.net_eu_tubifici1_d5_operator_sources_extra(fixture) VALUES (1);","seed"),/Unexpected fixture SQL statement/);
   assert.throws(()=>instrument("DELETE FROM public.network_companies;","seed"),/Unexpected fixture SQL statement/);
   assert.equal(instrument("SELECT 1;","read").input,"SELECT 1;");
@@ -114,7 +115,10 @@ function seed(){
   // A local historical migration can contain real public seed names. Keep them
   // out of the acceptance pages. No such operation is permitted on hosted DBs.
   s+="UPDATE public.network_companies SET publication_status='suspended' WHERE publication_status='published';\n";
-  s+="DO $cron$ BEGIN IF to_regclass('cron.job') IS NOT NULL THEN EXECUTE 'UPDATE cron.job SET active=false WHERE active'; END IF; END $cron$;\n";
+  // Use the extension's supported API, not direct DML on the managed cron.job.
+  // This executes only after the disposable loopback/fresh-fixture guard.
+  // Refuse to continue if RLS hides jobs or the existing role lacks permission.
+  s+="DO $cron$ DECLARE v_job bigint; BEGIN IF to_regclass('cron.job') IS NULL OR row_security_active('cron.job'::regclass) OR NOT has_function_privilege(current_user,'cron.alter_job(bigint,text,text,text,text,boolean)','EXECUTE') THEN RAISE EXCEPTION 'fixture scheduler visibility or authority unavailable'; END IF; FOR v_job IN SELECT jobid FROM cron.job WHERE active ORDER BY jobid LOOP PERFORM cron.alter_job(job_id := v_job, active := false); END LOOP; IF EXISTS(SELECT 1 FROM cron.job WHERE active) THEN RAISE EXCEPTION 'fixture scheduler not isolated'; END IF; END $cron$;\n";
   for(const p of [IT,RO]){
     s+="INSERT INTO public.network_companies(id,legal_name,country_code,website_url,website_domain,description,publication_status,claimed_status,verification_status) VALUES ("+
       [id(p.id),q(p.name),q(p.country),q("https://"+p.domain),q(p.domain),"'Synthetic QA producer. Not a real supplier.'","'published'","'unclaimed'","'unverified'"].join(",")+");\n";
@@ -139,6 +143,10 @@ function seed(){
   s+="COMMIT;\n";sql(s,"seed");
   const x=read("SELECT jsonb_build_object('published',(SELECT count(*) FROM public.network_companies WHERE publication_status='published' AND archived_at IS NULL),'roles',(SELECT count(*) FROM public.network_company_role_assignments WHERE company_id IN ("+id(IT.id)+","+id(RO.id)+")),'claims',(SELECT count(*) FROM private.network_producer_technical_claims WHERE company_id IN ("+id(IT.id)+","+id(RO.id)+")),'catalogs',(SELECT count(*) FROM private.network_producer_catalog_links WHERE company_id="+id(IT.id)+"));");
   assert.deepEqual(x,{published:2,roles:2,claims:8,catalogs:1});
+  // Independent post-commit readback: no role grants, table writes or scheduler
+  // bypass; the actual extension must have deactivated all disposable jobs.
+  assert.deepEqual(read("SELECT jsonb_build_object('active',count(*),'filtered',row_security_active('cron.job'::regclass)) FROM cron.job WHERE active;"),{active:0,filtered:false});
+  console.log("SUPER_AI1_DISPOSABLE_CRON_PASS: official alter_job, zero active jobs, unfiltered readback");
   appendFileSync(process.env.GITHUB_ENV,"SUPER_AI1_INDUSTRIAL_CHAT_ACTORS="+[people.buyer,people.trader,people.processor,people.producer].map(p=>p.org+":"+p.userId).join(",")+"\n");
 }
 export async function login(p){
