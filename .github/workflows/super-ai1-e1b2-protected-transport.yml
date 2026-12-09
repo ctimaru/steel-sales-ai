@@ -1,0 +1,46 @@
+name: SUPER-AI1.E.1.B.2.C.5 - protected single-attempt transport
+# Actual loopback HTTP only. No hosted database, real provider or secrets.
+on:
+  push:
+    branches: [feat/super-ai1-e1b2-protected-provider]
+    paths:
+      - 'apps/web/lib/rfqh3-protected-transport.server.ts'
+      - 'apps/web/lib/rfqh3-trusted-envelope.ts'
+      - 'apps/web/tests/rfqh3-protected-transport.test.mjs'
+      - '.github/workflows/super-ai1-e1b2-protected-transport.yml'
+permissions:
+  contents: read
+concurrency:
+  group: super-ai1-e1b2-protected-transport
+  cancel-in-progress: true
+jobs:
+  transport:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && github.ref == 'refs/heads/feat/super-ai1-e1b2-protected-provider'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      RESEND_API_KEY: ""
+      SUPER_AI1_E1B2_RESEND_TEST_KEY: ""
+      SUPER_AI1_E1B2_HOSTED_PROVIDER_PILOT: "0"
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      AI_GATEWAY_API_KEY: ""
+      OPENAI_API_KEY: ""
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Install existing pinned application dependencies
+        working-directory: apps/web
+        run: npm ci --no-audit --no-fund
+      - name: Canonical bytes and actual loopback one-attempt transmission
+        working-directory: apps/web
+        run: node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/rfqh3-protected-transport.test.mjs tests/rfqh3-trusted-envelope.test.mjs
+      - name: Strict application TypeScript
+        working-directory: apps/web
+        run: npm run typecheck
