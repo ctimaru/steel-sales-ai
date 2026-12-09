@@ -29,6 +29,9 @@ import net_eu_engine1_integrated_stage as eu_release
 import sss_ops1_identity_adapter as identity
 import sss_ops1_autofeed5_adapter as autofeed5
 import sss_ops1_super_ai1_adapter as super_ai1
+import sss_ops1_super_ai1_reader_adapter as super_ai1_reader
+
+SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader}
 
 REPO = "ctimaru/steel-sales-ai"
 OWNER, OWNER_ID = "ctimaru", 22219219
@@ -37,7 +40,8 @@ REGISTRY = json.loads((HERE / "sss_ops1_batches.json").read_text())
 REGISTRY["batches"][eu_release.BATCH] = {**eu_release.REGISTRY, "targets":["staging"]}
 REGISTRY["batches"].update(identity.REGISTRY)
 REGISTRY["batches"].update(autofeed5.REGISTRY)
-REGISTRY["batches"].update(super_ai1.REGISTRY)
+for adapter in SUPER_AI1_ADAPTERS.values():
+    REGISTRY["batches"].update(adapter.REGISTRY)
 TARGETS = {"staging": "lwrrrphakpbjhbzljqhn", "production": "ecrafjdummcdfycznitx"}
 WORKFLOW = ".github/workflows/sss-ops1-maintenance.yml"
 DISPATCH_WORKFLOW = ".github/workflows/sss-ops1-autofeed5-staging.yml"
@@ -45,7 +49,7 @@ DISPATCH_AUTH = "autofeed5-owner-workflow-dispatch-v1"
 DISPATCH_BATCHES = frozenset((autofeed5.RECOVERY, autofeed5.PHASE1))
 DISPATCH_SCOPES = {
     DISPATCH_AUTH: (DISPATCH_WORKFLOW, DISPATCH_BATCHES),
-    super_ai1.DISPATCH_AUTH: (super_ai1.DISPATCH_WORKFLOW, frozenset((super_ai1.BATCH,))),
+    super_ai1.DISPATCH_AUTH: (super_ai1.DISPATCH_WORKFLOW, frozenset(SUPER_AI1_ADAPTERS)),
 }
 ARTIFACT = "sss-ops1-receipt"
 SHA = r"[a-f0-9]{40}"
@@ -56,8 +60,8 @@ NETWORK_C1 = "network-c1-1690"
 
 
 def versions_for(batch):
-    if batch==super_ai1.BATCH:
-        return (super_ai1.VERSION,)
+    if batch in SUPER_AI1_ADAPTERS:
+        return (SUPER_AI1_ADAPTERS[batch].VERSION,)
     if batch in autofeed5.REGISTRY:
         return autofeed5.versions_for(batch)
     if batch in identity.REGISTRY:
@@ -84,7 +88,7 @@ def parse_command(body):
             "Batch not authorized for this target")
     # The registry is executable approval scope, not a mutable PR comment.
     require(REGISTRY["batches"][batch]["accepted_sha"] == sha, "Release SHA not registered")
-    require(batch!=super_ai1.BATCH,"SUPER-AI1 requires dedicated workflow dispatch")
+    require(batch not in SUPER_AI1_ADAPTERS,"SUPER-AI1 requires dedicated workflow dispatch")
     apply = action == "SSS_OPS1_APPLY"
     if batch in identity.REGISTRY:
         identity.authorize(batch,target,"apply" if apply else "plan")
@@ -228,8 +232,8 @@ def candidate(cmd):
     require(cmd["target"] in batch.get("targets", tuple(TARGETS)), "Batch target not authorized")
     main_sha = api(f"repos/{REPO}/git/ref/heads/main")["object"]["sha"]
     require(os.environ.get("GITHUB_SHA") == main_sha, "Protected main changed: obtain a fresh PLAN")
-    if cmd["batch"]==super_ai1.BATCH:
-        return super_ai1.candidate(cmd,main_sha,api,pinned_file,verify_runs)
+    if cmd["batch"] in SUPER_AI1_ADAPTERS:
+        return SUPER_AI1_ADAPTERS[cmd["batch"]].candidate(cmd,main_sha,api,pinned_file,verify_runs)
     p = api(f"repos/{REPO}/pulls/{batch['pr']}")
     require(not p["draft"] and p["base"]["ref"] == "main"
             and p["base"]["repo"]["full_name"] == REPO
@@ -411,8 +415,8 @@ def c1_pending(history):
 
 
 def batch_state(env, history, cmd):
-    if cmd["batch"]==super_ai1.BATCH:
-        return super_ai1.state(env,history,cmd,read_json)
+    if cmd["batch"] in SUPER_AI1_ADAPTERS:
+        return SUPER_AI1_ADAPTERS[cmd["batch"]].state(env,history,cmd,read_json)
     if cmd["batch"] in autofeed5.REGISTRY:
         return autofeed5.state(env,history,cmd,read_json)
     if cmd["batch"] in identity.REGISTRY:
@@ -554,8 +558,8 @@ def execute():
         ca=configured_ca(root,os.environ.get("OPS1_DB_CA_PEM"))
         url,env=connection(cmd["target"],os.environ.get("OPS1_DB_URL"),ca)
         history=ledger(env);before=batch_state(env,history,cmd);pending=pending_files(files,history)
-        if cmd["batch"]==super_ai1.BATCH:
-            super_ai1.expected_pending(cmd,history,pending)
+        if cmd["batch"] in SUPER_AI1_ADAPTERS:
+            SUPER_AI1_ADAPTERS[cmd["batch"]].expected_pending(cmd,history,pending)
         if cmd["batch"] in autofeed5.REGISTRY:
             autofeed5.expected_pending(cmd,history,pending)
         if cmd["batch"] in identity.REGISTRY:
@@ -570,8 +574,8 @@ def execute():
             require(command_live()==cmd and candidate(cmd)==files and
                     ledger(env)==history and batch_state(env,history,cmd)==before, "State changed before APPLY")
             super_ai1_expected=None
-            if cmd["batch"]==super_ai1.BATCH:
-                super_ai1_expected=super_ai1.rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
+            if cmd["batch"] in SUPER_AI1_ADAPTERS:
+                super_ai1_expected=SUPER_AI1_ADAPTERS[cmd["batch"]].rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
             elif cmd["batch"] in autofeed5.REGISTRY:
                 autofeed5.rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
             elif cmd["batch"] in identity.REGISTRY:
@@ -581,7 +585,7 @@ def execute():
             else:
                 c1_rehearsal(env,history,files,cmd)
             if (cmd["batch"] in (NETWORK_C1,eu_release.BATCH) or cmd["batch"] in identity.REGISTRY
-                    or cmd["batch"] in autofeed5.REGISTRY or cmd["batch"]==super_ai1.BATCH):
+                    or cmd["batch"] in autofeed5.REGISTRY or cmd["batch"] in SUPER_AI1_ADAPTERS):
                 require(command_live()==cmd and candidate(cmd)==files and ledger(env)==history
                         and batch_state(env,history,cmd)==before, "C1 state changed after rehearsal")
             if pending:
@@ -596,8 +600,8 @@ def execute():
             final=ledger(env)
             require(final==expected,"Unexpected history after APPLY: stop and reconcile")
             after=batch_state(env,final,cmd)
-            if cmd["batch"]==super_ai1.BATCH:
-                super_ai1.preserve(super_ai1_expected,after)
+            if cmd["batch"] in SUPER_AI1_ADAPTERS:
+                SUPER_AI1_ADAPTERS[cmd["batch"]].preserve(super_ai1_expected,after)
             elif cmd["batch"] in autofeed5.REGISTRY:
                 autofeed5.preserve(before,after,cmd)
             elif cmd["batch"] in identity.REGISTRY:
