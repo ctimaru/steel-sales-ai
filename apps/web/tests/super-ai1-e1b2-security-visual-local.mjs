@@ -10,7 +10,7 @@ const mode=process.argv[2];assert.ok(["browser","benchmark","delivery"].includes
 const q=s=>"'"+String(s).replaceAll("'","''")+"'";
 const id=s=>{assert.match(s,uuid);return q(s)+"::uuid";};
 const itRfq="00000000-0000-0000-0000-000000023321",euRfq="00000000-0000-0000-0000-000000023323",freeRfq="00000000-0000-0000-0000-000000023324",expiredRfq="00000000-0000-0000-0000-000000023322";
-const qaRfq="00000000-0000-4000-8000-000000096351",dispatch="00000000-0000-4000-8000-000000096352";
+const qaRfq="00000000-0000-4000-8000-000000096351",dispatch="00000000-0000-4000-8000-000000096352",deliveryRfq="00000000-0000-4000-8000-000000096353";
 const email="sales@"+IT.domain,roEmail="sales@"+RO.domain;
 const actor=people.trader;
 const guard="DO $g$ BEGIN IF (SELECT count(*) FROM auth.users)<>5 OR (SELECT count(*) FROM public.organizations WHERE slug LIKE 'dt23-%')<>4 OR EXISTS(SELECT 1 FROM cron.job WHERE active) OR NOT EXISTS(SELECT 1 FROM public.network_companies WHERE id="+id(IT.id)+" AND website_domain="+q(IT.domain)+") OR NOT EXISTS(SELECT 1 FROM public.network_companies WHERE id="+id(RO.id)+" AND website_domain="+q(RO.domain)+") THEN RAISE EXCEPTION 'Not disposable fixture'; END IF; END $g$;";
@@ -83,6 +83,7 @@ async function visual(){
    await captures(eu.page,euScope,"EU-scope");
    // Exact real search, not just a pre-seeded checkbox.
    await eu.picker.getByLabel("Cerca un fornitore",{exact:true}).fill("SUPER-AI1 QA Italia");
+   await eu.picker.getByText(/Risultati della ricerca/).waitFor({timeout:60000});
    const found=choice(eu.picker,IT.name);await found.waitFor({timeout:60000});
    assert.equal(await found.isChecked(),false);await found.check();
    await eu.picker.getByRole("button",{name:"Aggiungi 1 alla RFQ",exact:true}).click();
@@ -163,18 +164,21 @@ async function delivery(){
  const pre=async(client,kind,k,expected,addr=email)=>assert.equal(await rpc(client,"rfqh3_delivery_preflight",{p_dispatch_id:dispatch,p_recipient_email:addr,p_idempotency_key:k,p_kind:kind}),expected);
  const retry={p_dispatch_id:dispatch,p_token_hash:tokenHash("retry"),p_idempotency_key:retryKey};
  const reminder={p_dispatch_id:dispatch,p_idempotency_key:reminderKey};
- const snap=()=>sql("BEGIN READ ONLY; SELECT md5(jsonb_build_array((select to_jsonb(d) from public.buyer_rfq_dispatches d where d.id="+id(dispatch)+"),(select jsonb_agg(to_jsonb(s) order by s.id) from public.buyer_rfq_suppliers s where s.rfq_id="+id(qaRfq)+"),(select jsonb_agg(to_jsonb(m) order by m.id) from public.buyer_rfq_dispatch_messages m where m.rfq_id="+id(qaRfq)+"),(select count(*) from public.buyer_rfq_events where rfq_id="+id(qaRfq)+"))::text); ROLLBACK;");
- const setState=(state)=>sql("BEGIN; UPDATE public.buyer_rfq_dispatches SET status="+q(state)+",sent_at=now()-interval '25 hours',attempt_count=2 WHERE id="+id(dispatch)+" AND rfq_id="+id(qaRfq)+"; UPDATE public.buyer_rfq_suppliers SET status="+q(state)+" WHERE rfq_id="+id(qaRfq)+"; COMMIT;");
+ const snap=()=>sql("BEGIN READ ONLY; SELECT md5(jsonb_build_array((select to_jsonb(d) from public.buyer_rfq_dispatches d where d.id="+id(dispatch)+"),(select jsonb_agg(to_jsonb(s) order by s.id) from public.buyer_rfq_suppliers s where s.rfq_id="+id(deliveryRfq)+"),(select jsonb_agg(to_jsonb(m) order by m.id) from public.buyer_rfq_dispatch_messages m where m.rfq_id="+id(deliveryRfq)+"),(select count(*) from public.buyer_rfq_events where rfq_id="+id(deliveryRfq)+"))::text); ROLLBACK;");
+ const setState=(state)=>sql("BEGIN; UPDATE public.buyer_rfq_dispatches SET status="+q(state)+",sent_at=now()-interval '25 hours',attempt_count=2 WHERE id="+id(dispatch)+" AND rfq_id="+id(deliveryRfq)+"; UPDATE public.buyer_rfq_suppliers SET status="+q(state)+" WHERE rfq_id="+id(deliveryRfq)+"; COMMIT;");
  async function blocked(kind,k,name,args){
    const before=snap();await pre(c,kind,k,false);await denied(c,name,args);assert.equal(snap(),before,"Denied preparation changed ledger");
  }
  try{
    phase="positive queue only in disposable ledger";
    await access(c,actor,true,true);
-   const s=await rows(c,qaRfq);assert.equal(s.length,1);assert.equal(s[0].supplier_email_normalized,email);
+   // Independent synthetic draft, even if the responsive test failed.
+   sql("BEGIN; "+guard+" INSERT INTO public.buyer_rfq_campaigns(id,owner_user_id,organization_id,source_distinta_id,title,status,due_at) SELECT "+id(deliveryRfq)+",owner_user_id,organization_id,source_distinta_id,'SUPER-AI1 Delivery QA','draft',now()+interval '14 days' FROM public.buyer_rfq_campaigns WHERE id="+id(euRfq)+" AND owner_user_id="+id(actor.userId)+" AND organization_id="+id(actor.org)+"; COMMIT;");
+   await rpc(c,"rfqh2_add_supplier",{p_rfq_id:deliveryRfq,p_identity_source:"network_contact",p_supplier_network_company_id:IT.id,p_supplier_network_contact_id:"00000000-0000-4000-8000-000000096341",p_supplier_email:email});
+   const s=await rows(c,deliveryRfq);assert.equal(s.length,1);assert.equal(s[0].supplier_email_normalized,email);
    // No application send action or provider call. The actual launch RPC only
    // creates a synthetic queue under the disabled-provider/zero-cron fixture.
-   await rpc(c,"rfqh3_launch_campaign",{p_rfq_id:qaRfq,p_due_at:null,p_buyer_message:"QA only",p_dispatches:[{dispatch_id:dispatch,supplier_id:s[0].id,token_hash:tokenHash("first"),idempotency_key:key}]});
+   await rpc(c,"rfqh3_launch_campaign",{p_rfq_id:deliveryRfq,p_due_at:null,p_buyer_message:"QA only",p_dispatches:[{dispatch_id:dispatch,supplier_id:s[0].id,token_hash:tokenHash("first"),idempotency_key:key}]});
    await pre(c,"invite",key,true);await pre(c,"invite",retryKey,false);await pre(c,"invite",key,false,"other@example.test");
    await pre(foreign,"invite",key,false);
    phase="positive retry preparation";
@@ -200,8 +204,8 @@ async function delivery(){
    sql("INSERT INTO public.buyer_rfq_email_suppressions(email_normalized,reason,provider) VALUES ("+q(email)+",'opt_out','recipient');");
    await blocked("reminder",reminderKey,"rfqh3_prepare_reminder",reminder);
    setState("failed");await blocked("invite",retryKey,"rfqh3_prepare_retry",retry);
-   assert.equal(sql("BEGIN READ ONLY; SELECT count(*) FROM public.buyer_rfq_dispatches WHERE rfq_id="+id(qaRfq)+" AND provider_message_id IS NOT NULL; ROLLBACK;"),"0");
-   assert.equal(sql("BEGIN READ ONLY; SELECT count(*) FROM public.buyer_rfq_dispatch_messages WHERE rfq_id="+id(qaRfq)+" AND provider_message_id IS NOT NULL; ROLLBACK;"),"0");
+   assert.equal(sql("BEGIN READ ONLY; SELECT count(*) FROM public.buyer_rfq_dispatches WHERE rfq_id="+id(deliveryRfq)+" AND provider_message_id IS NOT NULL; ROLLBACK;"),"0");
+   assert.equal(sql("BEGIN READ ONLY; SELECT count(*) FROM public.buyer_rfq_dispatch_messages WHERE rfq_id="+id(deliveryRfq)+" AND provider_message_id IS NOT NULL; ROLLBACK;"),"0");
    console.log("SUPER_AI1_E1B2_DELIVERY_PASS: exact queued attempt, retry/reminder positive setup, changed address, foreign actor, revocation and active-plan opt-out deny, unchanged denied ledger, zero provider IDs or calls");
  }finally{await c.auth.signOut({scope:"local"});await foreign.auth.signOut({scope:"local"});}
 }

@@ -35,6 +35,7 @@ import { defaultSupplierMessage } from "@/lib/distinta-defaults";
 import { normalizeBuyerDocumentRequirements } from "@/lib/buyer-distinta-documents";
 import { getCommercialNetworkContext, type CommercialNetworkContext } from "@/lib/commercial-network-context";
 import { searchBuyerRfqSuppliers } from "../actions";
+import { isNetworkFrontendEnabled } from "@/lib/network-flags";
 import { networkNameIt } from "@/lib/network-taxonomy-it";
 import {
   buildRfqh9SupplierUrl,
@@ -397,7 +398,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
       : null;
     // Scoped handoff: resolve only the exact authorized canonical RFQ candidate.
     // Do not fetch a broader public profile or derive permission from the URL.
-    if (!pinnedNetwork && typeof fromNetwork === "string" &&
+    if (!pinnedNetwork && isNetworkFrontendEnabled() && typeof fromNetwork === "string" &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(fromNetwork)) {
       const match = await searchBuyerRfqSuppliers(campaign.id, fromNetwork).catch(() => null);
       const row = match?.ok && match.networkEnabled === true
