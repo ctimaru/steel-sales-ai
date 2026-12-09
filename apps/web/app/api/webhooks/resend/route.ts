@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import {isRfqh3LocalReviewEnabled} from "@/lib/rfqh3-local-review.server";
+import {verifiedRfqh3AcceptanceFields} from "@/lib/rfqh3-trusted-envelope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -113,6 +115,21 @@ export async function POST(request: NextRequest) {
   const supabase = createSupabaseClient(supabaseUrl, publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
+  // Disposable-only C.4 acceptance path. Signature was verified over the
+  // raw body above. Tagged events never fall through to a legacy writer
+  // while the isolated review pilot is enabled. No send capability here.
+  const tags=(payload.data as {tags?:Record<string,unknown>}|undefined)?.tags;
+  if(isRfqh3LocalReviewEnabled()&&tags&&Object.prototype.hasOwnProperty.call(tags,"sss_rfq_invite_v1")){
+    if(eventType!=="email.sent")return NextResponse.json({ok:true,ignored:true});
+    const fields=verifiedRfqh3AcceptanceFields(eventId,payload,payloadText);
+    if(!fields)return NextResponse.json({ok:false},{status:400});
+    const {data,error}=await supabase.rpc("super_ai1_e1b2_receipt_qa",{p_secret:dbSecret,p_args:fields});
+    if(error)return NextResponse.json({ok:false},{status:500});
+    if(data==="unmatched"||data==="not_authorized")return NextResponse.json({ok:false,status:data},{status:409});
+    if(data!=="accepted"&&data!=="duplicate"&&data!=="conflict")return NextResponse.json({ok:false},{status:500});
+    return NextResponse.json({ok:true,status:data});
+  }
 
   const { error } = await supabase.rpc("rfqh3_ingest_resend_event", {
     p_db_secret: dbSecret,
