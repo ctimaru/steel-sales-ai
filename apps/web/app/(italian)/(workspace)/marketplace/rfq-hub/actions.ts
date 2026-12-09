@@ -225,6 +225,8 @@ export async function addSupplierToBuyerRfq(
       ok: false,
       error: error.message.includes("already added")
         ? "Questo fornitore è già presente nel RFQ."
+        : error.message.includes("Scoped Network recipient is no longer eligible")
+          ? "Il destinatario non rientra più nel modulo attivo o il suo recapito non è più verificato. Aggiorna la selezione."
         : error.message.includes("Network access required")
           ? "Il Network non è incluso nel piano attivo di questa azienda."
           : error.message.includes("no usable email")
@@ -323,7 +325,7 @@ export async function getBuyerRfqSupplierPicker(rfqId: string): Promise<Supplier
     console.error("DISTINTA2 supplier picker failed:", error?.message);
     return { ok: false, error: "Non è stato possibile caricare i fornitori." };
   }
-  const payload = data as { network_enabled?: unknown; families?: unknown; candidates?: unknown };
+  const payload = data as { network_enabled?: unknown; legacy_full_network?: unknown; families?: unknown; candidates?: unknown };
   const candidates = (Array.isArray(payload.candidates) ? payload.candidates : [])
     .filter((item): item is Record<string, unknown> =>
       Boolean(item && typeof item === "object" && !Array.isArray(item)
@@ -341,8 +343,9 @@ export async function getBuyerRfqSupplierPicker(rfqId: string): Promise<Supplier
   // Display only: the existing owner-bound picker is still the authority
   // for candidate visibility. Never turn a module grant into full Network access.
   const networkEnabled = payload.network_enabled === true;
-  let networkScope = rfqNetworkScope(networkEnabled, null);
-  if (!networkEnabled) {
+  const legacyNetworkEnabled = typeof payload.legacy_full_network === "boolean" ? payload.legacy_full_network : networkEnabled;
+  let networkScope = rfqNetworkScope(legacyNetworkEnabled, null);
+  if (!legacyNetworkEnabled) {
     try {
       const owned = await supabase.from("buyer_rfq_campaigns")
         .select("organization_id").eq("id", cleanRfqId)
@@ -615,7 +618,9 @@ export async function launchBuyerRfq(
     console.error("RFQH3 launch failed:", launchError.message);
     return {
       ok: false,
-      error: launchError.message.includes("suppressed")
+      error: launchError.message.includes("Scoped Network recipient is no longer eligible")
+        ? "Un destinatario non è più idoneo. Torna alla selezione e verifica i recapiti prima di confermare."
+        : launchError.message.includes("suppressed")
         ? "Uno o più indirizzi sono bloccati per bounce o complaint."
         : launchError.message.includes("limit reached")
           ? "Limite temporaneo di invio RFQ raggiunto. Riprova più tardi."

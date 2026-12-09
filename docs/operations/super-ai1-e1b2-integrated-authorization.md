@@ -22,3 +22,17 @@ No paid provider, new fixed cost, production merge, deployment or installation.
 Retry/reminder/provider boundaries and postqueue revocation still require
 review before any release. A positive eligibility test is not permission
 to send a real message. No workflow enabled by this initial commit.
+
+## First integrated free execution
+
+Added dedicated branch-only CI, source generation before DB setup and real
+RPC acceptance harness, preserving source and ACL checks. Existing 5 Auth
+users and synthetic IT/RO producers; saved candidates test grouped visibility.
+Actual explicit scoped add plus synthetic manual and legacy regression path.
+Negative launch calls deliberately carry an empty dispatch array, requiring
+exact eligibility SQLSTATE before validation; they cannot create a queue.
+The current UI distinguishes effective scope from full legacy access,
+prevents new scoped pinned precheck and provides a revalidation error.
+This remains a rehearsal, not a migration or runtime release. Browser,
+recent and pinned acceptance, actual deployment and provider/retry/reminder
+checks remain open. No hosted resources or paid services.

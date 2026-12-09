@@ -137,10 +137,10 @@ export function RfqSupplierPicker({
   }, [pinned, loading, groups, rfqId, pinnedAlreadySelected]);
 
   useEffect(() => {
-    if (!pinnedRow || pinnedRow === "unreachable" || pinnedPrechecked.current || !canEdit || !pinnedRow.reachable) return;
+    if (networkScope.status !== "full" || !pinnedRow || pinnedRow === "unreachable" || pinnedPrechecked.current || !canEdit || !pinnedRow.reachable) return;
     pinnedPrechecked.current = true;
     setChecked((current) => ({ ...current, [pinnedRow.identity_key]: pinnedRow }));
-  }, [pinnedRow, canEdit]);
+  }, [pinnedRow, canEdit, networkScope.status]);
 
   // Search by name, email, VAT or domain across contacts, history and Network.
   useEffect(() => {
@@ -301,7 +301,7 @@ export function RfqSupplierPicker({
           <p className="text-[11px] text-[#3f564a]">Spunta e aggiungi. Da qui non parte nulla.</p>
         </div>
 
-        {!loading && !loadError && !networkEnabled ? (
+        {!loading && !loadError && networkScope.status !== "full" ? (
           <section aria-label="Accesso Network" data-testid="rfq-picker-network-scope"
             className="mt-3 rounded-xl border border-[#bfd0c5] bg-[#f6faf7] p-3 text-xs leading-5 text-[#3f564a]">
             {networkScope.status === "scoped" ? (
@@ -314,7 +314,7 @@ export function RfqSupplierPicker({
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2">La ricerca industriale rispetta i tuoi moduli. La selezione commerciale dal Network non è ancora abilitata per questo accesso. Puoi usare i tuoi contatti privati.</p>
+                <p className="mt-2">{networkEnabled ? "Puoi selezionare produttori idonei nei territori inclusi nel modulo, con recapito aziendale verificato. Controlla ogni destinatario prima di aggiungerlo." : "La ricerca industriale rispetta i tuoi moduli. La selezione commerciale dal Network non è ancora abilitata per questo accesso. Puoi usare i tuoi contatti privati."}</p>
               </>
             ) : networkScope.status === "none" ? (
               <p>La selezione dal Network non è abilitata per questa azienda. Puoi usare i tuoi contatti privati.</p>
