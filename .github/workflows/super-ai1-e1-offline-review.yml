@@ -1,0 +1,38 @@
+name: SUPER-AI1.E.1 - offline bill review
+on:
+  push:
+    branches: [feat/super-ai1-e1-bill-review]
+    paths:
+      - 'apps/web/lib/super-ai1-industrial-dialog.ts'
+      - 'apps/web/tests/super-ai1-industrial-dialog.test.mjs'
+      - '.github/workflows/super-ai1-e1-offline-review.yml'
+permissions:
+  contents: read
+concurrency:
+  group: super-ai1-e1-offline-review
+  cancel-in-progress: true
+jobs:
+  review:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && github.ref == 'refs/heads/feat/super-ai1-e1-bill-review'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/web
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - name: Existing reasoning, authority, canonical math and dialogue regressions
+        run: |
+          set -euo pipefail
+          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-hosted-pilot.test.mjs tests/super-ai1-controlled-gateway.test.mjs tests/super-ai1-generative-orchestration.test.mjs tests/super-ai1-industrial-dialog.test.mjs tests/super-ai1-industrial-chat.test.mjs tests/comm-desk-ai1-coexistence.test.mjs tests/super-ai1-integrated-coverage.test.mjs tests/super-ai1-multi-item-reasoning.test.mjs tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
+      - run: npm run typecheck
+      - run: echo SUPER_AI1_E1_BILL_REVIEW_PASS

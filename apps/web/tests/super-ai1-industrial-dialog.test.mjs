@@ -110,3 +110,39 @@ test("canonical integration uses same transcript, gated panel, and no new commer
  assert.match(panel,/analyze\(projectCoverageDraft\(lines,requestedCountry,locale\)\)/);
  assert.match(panel,/current!==requestId\.current/);assert.match(panel,/response\?\.key===key/);
 });
+
+test("bill review calculates original theoretical totals locally in both languages",()=>{
+ const c=ctx({lines:[row("A",{description:"Tubo quadro 100x100x5",quantity:"40",barLengthM:"12",weightKgM:"999",targetEurT:"98765"}),row("B",{quantity:"10",barLengthM:"12",weightKgM:"888"})]});
+ const before=JSON.stringify(c);
+ for(const command of ["riepiloga distinta","Riepilogo della distinta.","controlla i dati della distinta"]){
+  const r=plan(command,c);assert.equal(r.kind,"reply");assert.equal(r.pending,null);
+  assert.match(r.message,/2 righe · 600 m · 10[,.]0\d+ t/);
+  assert.match(r.message,/pesi manuali non sono utilizzati/);assert.match(r.message,/Nessuna modifica o RFQ creata/);
+  assert.doesNotMatch(r.message,/98765|private note|999|888/);
+ }
+ const en=plan("bill summary",{...c,locale:"en"});assert.equal(en.kind,"reply");assert.match(en.message,/2 rows · 600 m/);assert.match(en.message,/No conformity, availability or supplier confirmation/);
+ assert.equal(JSON.stringify(c),before);
+});
+test("bill review preserves mixed metres and tonnes without rounding row totals",()=>{
+ const c=ctx({lines:[row("A",{quantityMode:"meters",quantity:"100",barLengthM:""}),row("B",{quantityMode:"tonnes",quantity:"5",barLengthM:""})]});
+ const r=plan("summarize the bill",{...c,locale:"en"});assert.equal(r.kind,"reply");assert.match(r.message,/2 rows · [\d,.]+ m · [\d,.]+ t/);
+ assert.doesNotMatch(r.message,/100 m · 5 t/);
+});
+test("bill review refuses partial totals for invalid, duplicate, incomplete or oversized rows",()=>{
+ for(const patch of [{lines:[row(),row("B",{grade:"S355"})]},{lines:[row(),row("A")]},{lines:[row("A",{quantity:"1.000"})]},{lines:[row("A",{description:"RHS 100x50x30"})]}]){
+  const r=plan("riepiloga distinta",ctx(patch));assert.equal(r.kind,"reply");assert.match(r.message,/totali parziali/);assert.doesNotMatch(r.message,/ · \d/);
+ }
+ assert.match(plan("riepiloga distinta",ctx({allComplete:false})).message,/campi da completare/);
+ assert.match(plan("riepiloga distinta",ctx({lines:[]})).message,/almeno un articolo/);
+ assert.match(plan("riepiloga distinta",ctx({lines:Array.from({length:13},(_,i)=>row("R"+i))})).message,/12 articoli/);
+});
+test("summary is explicit, clears stale clarification and cannot initiate search or dispatch",()=>{
+ const c=ctx(),q=plan("alternativa",c);
+ assert.equal(plan("riepiloga distinta",{...c,pending:q.pending}).pending,null);
+ assert.equal(matches("riepiloga 40 tubi 100x100x5",null),false);
+ assert.equal(matches("riepiloga distinta e invia rfq",null),false);
+ assert.equal(matches("100x100x5",null),false);
+ assert.equal(plan("analizza la distinta in Francia",c).kind,"search");
+ assert.equal(plan("prepara RFQ",c).kind,"rfq");
+ assert.match(plan("aiuto",c).message,/riepiloga distinta/);
+});

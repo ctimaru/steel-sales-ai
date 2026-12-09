@@ -23,7 +23,7 @@ type Command =
   | {kind:"row_reply";row:number}
   | {kind:"compare";row:number;thickness:string}
   | {kind:"thickness_reply";thickness:string}
-  | {kind:"help"|"cancel"|"sources"|"rfq"|"send"};
+  | {kind:"help"|"cancel"|"sources"|"rfq"|"send"|"bill_review"};
 
 const fold=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[’‘]/g,"'").trim();
 const countries=new Map<string,string>();
@@ -47,6 +47,8 @@ function command(message:string,pending:IndustrialPending|null):Command|null {
   if(/^(?:(?:mostra|consulta|show|view)\s+)?(?:(?:le|the)\s+)?(?:fonti|cataloghi|sources|catalogues|catalogs)$/.test(s))return {kind:"sources"};
   if(/^(?:prepara(?: la)? rfq|prepara(?: la| una)? richiesta di offerta|scegli(?: i)? fornitori|prepare(?: the)? rfq|choose(?: the)? suppliers|select(?: the)? suppliers)$/.test(s))return {kind:"rfq"};
   if(/^(?:invia|manda|spedisci|send|dispatch)(?: la| una| the)? (?:rfq|richiesta di offerta|offerta|request)$/.test(s))return {kind:"send"};
+  // Explicit read-only summary, separate from the existing evidence search.
+  if(/^(?:riepiloga(?: la)? distinta|riepilogo(?: della)? distinta|controlla(?: i)? dati(?: della)? distinta|summari[sz]e(?: the)? bill(?: of materials)?|bill summary|review(?: the)? bill data)$/.test(s))return {kind:"bill_review"};
   const search=/^(?:(?:cerca|cerco|cerchiamo|cercami|trova|trovami|individua|ricerca|mostra|confronta|find|search(?: for)?|show|compare)(?: i| gli| the)? (?:produttori|fornitori|producers|suppliers)(?: (?:per (?:tutta |l'intera )?(?:la |questa )?distinta|for (?:the |this )?(?:entire )?bill(?: of materials)?))?|(?:analizza|verifica)(?: la| questa)? distinta|(?:analyse|analyze|check)(?: the| this)? bill(?: of materials)?|chi puo (?:fornire|soddisfare) (?:tutta |l'intera )?(?:la )?distinta|who can supply (?:the )?(?:entire )?bill(?: of materials)?)(?: in (.+))?$/.exec(s);
   if(search)return {kind:"search",territory:search[1]??""};
   const compare=/^(?:confronta|valuta|compare|evaluate)(?: la| the)? (?:riga|line) (\d{1,3}) (?:con(?: uno)?(?: spessore)?|with(?: a)?(?: wall)?(?: thickness)?) ([+-]?[0-9]+(?:[.,][0-9]+)?)(?:\s*mm)?$/.exec(s);
@@ -88,8 +90,8 @@ export function planIndustrialTurn(message:string,ctx:IndustrialContext):Industr
     "Which bill item should I compare? Enter its row number, for example “line 2”.",{kind:"row",revision:rev});
   const continuation=cmd.kind==="country_reply"||cmd.kind==="row_reply"||cmd.kind==="thickness_reply";
   if(continuation&&ctx.pending?.revision!==rev)return say("La Distinta o la lingua è cambiata. Ripeti la richiesta per evitare di usare un contesto precedente.","The bill or language has changed. Repeat the request to avoid using stale context.");
-  if(cmd.kind==="help")return say("Posso cercare produttori per la Distinta («cerca produttori in Italia»), confrontare uno spessore («confronta riga 1 con spessore 8 mm»), mostrarti le fonti e guidarti nella preparazione RFQ. Per nuovi articoli continua a usare lo stesso campo. Nessun invio automatico.",
-    "I can search producers for your bill (“find producers in Italy”), compare a wall thickness (“compare line 1 with thickness 8 mm”), show sources and guide RFQ preparation. Use this same field for new items. Nothing is sent automatically.");
+  if(cmd.kind==="help")return say("Posso cercare produttori per la Distinta («cerca produttori in Italia»), confrontare uno spessore («confronta riga 1 con spessore 8 mm»), riepilogare la Distinta («riepiloga distinta»), mostrarti le fonti e guidarti nella preparazione RFQ. Per nuovi articoli continua a usare lo stesso campo. Nessun invio automatico.",
+    "I can search producers for your bill (“find producers in Italy”), compare a wall thickness (“compare line 1 with thickness 8 mm”), summarise the bill (“bill summary”), show sources and guide RFQ preparation. Use this same field for new items. Nothing is sent automatically.");
   if(cmd.kind==="cancel")return say("Chiarimento annullato. La Distinta e le analisi non sono state modificate.","Clarification cancelled. Your bill and analyses have not changed.");
   if(cmd.kind==="sources")return {kind:"sources",pending:null,message:it?"Consulta le evidenze e apri il singolo produttore per vedere fonti, date e cataloghi ufficiali.":"Open an individual producer in the evidence panel to see sources, dates and official catalogue links."};
   if(cmd.kind==="send")return say("Non invio richieste dalla chat. Verifica gli articoli, scegli i destinatari nel percorso RFQ e conferma l'invio nella schermata dedicata.","I do not send requests from chat. Review the items, choose recipients in the RFQ workflow and confirm dispatch on the dedicated screen.");
@@ -97,6 +99,30 @@ export function planIndustrialTurn(message:string,ctx:IndustrialContext):Industr
     {kind:"rfq",pending:null,message:it?"La Distinta è compilata. Usa «Scegli i fornitori» per creare una bozza privata e verificare i destinatari. Nessuna RFQ è stata creata o inviata dalla chat.":"The bill is complete. Use “Choose suppliers” to create a private draft and review recipients. No RFQ was created or sent by chat."}:
     say("Completa prima tutte le righe della Distinta, poi scegli i fornitori. Non ho creato alcuna RFQ.","Complete all bill rows before choosing suppliers. No RFQ has been created.");
   if(!ctx.lines.length)return say("Aggiungi e conferma almeno un articolo nella Distinta prima di procedere.","Add and review at least one item in the bill before continuing.");
+  if(cmd.kind==="bill_review"){
+    if(ctx.lines.length>MAX_REASONING_ITEMS)return say("Il riepilogo analizza al massimo 12 articoli. Nessuna riga sarà esclusa in automatico.","The summary analyses at most 12 items. No row will be silently excluded.");
+    // Geography-independent theoretical calculations, using the existing
+    // canonical projection and parser. IT is a parser key, not a search.
+    const normalized=normalizeCoverageDraft(projectCoverageDraft(ctx.lines,"IT",ctx.locale));
+    if(!normalized.ok)return say(
+      "Rivedi "+(normalized.rows.length?"le righe "+normalized.rows.join(", "):"i dati della Distinta")+": misura, norma EN 10219/10210, grado completo, quantità e lunghezza quando necessaria. Non mostro totali parziali.",
+      "Review "+(normalized.rows.length?"rows "+normalized.rows.join(", "):"the bill data")+": dimensions, EN 10219/10210, full grade, quantity and length where required. No partial totals are shown.");
+    if(!ctx.allComplete)return say("La Distinta contiene campi da completare nell'editor. Verificali prima del riepilogo; nessuna modifica applicata.","The bill has incomplete editor fields. Review them before requesting a summary; no changes applied.");
+    let meters=0,tonnes=0;
+    const invalid:number[]=[];
+    for(const [index,item] of normalized.batch.items.entries()){
+      const e=estimateRequest({country:"IT",spec:item.spec,quantity:item.quantity,barLengthM:item.barLengthM,targetEurT:null});
+      if(!e){invalid.push(index+1);continue;}
+      meters+=e.meters;tonnes+=e.tonnes;
+    }
+    if(invalid.length||![meters,tonnes].every(n=>Number.isFinite(n)&&n>0))return say(
+      "Verifica tecnica necessaria"+(invalid.length?" per le righe "+invalid.join(", "):"")+". Non mostro totali parziali.",
+      "Technical review required"+(invalid.length?" for rows "+invalid.join(", "):"")+". No partial totals are shown.");
+    const amount=(n:number)=>n<0.001?(it?"meno di 0,001":"less than 0.001"):fmt(n);
+    const count=normalized.batch.items.length;
+    return say("Riepilogo teorico della Distinta: "+count+" righe · "+amount(meters)+" m · "+amount(tonnes)+" t. Calcolo dalle geometrie nominali; eventuali pesi manuali non sono utilizzati. Non conferma conformità, disponibilità o fornitori. Nessuna modifica o RFQ creata.",
+      "Theoretical bill summary: "+count+" rows · "+amount(meters)+" m · "+amount(tonnes)+" t. Calculated from nominal geometry; manual weight overrides are not used. No conformity, availability or supplier confirmation. No changes or RFQ created.");
+  }
   if(cmd.kind==="search"||cmd.kind==="country_reply"){
     if(ctx.lines.length>MAX_REASONING_ITEMS)return say("Il pilot analizza al massimo 12 articoli. Nessuna riga sarà esclusa in automatico.","The pilot analyses at most 12 items. No row will be silently excluded.");
     const country=cmd.territory?countryCode(cmd.territory):validCountry(ctx.country)?ctx.country:null;
