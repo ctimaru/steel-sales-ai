@@ -7,6 +7,9 @@ on:
     paths:
       - 'supabase/tests/super_ai1_e1b2_durable_claim_candidate.sql'
       - 'apps/web/tests/super-ai1-e1b2-durable-claim-patch.mjs'
+      - 'apps/web/tests/super-ai1-e1b2-delivery-patch.mjs'
+      - 'apps/web/tests/super-ai1-e1b2-integrated-patch.mjs'
+      - 'apps/web/tests/super-ai1-entitlement-evidence-local.mjs'
       - 'apps/web/tests/super-ai1-e1b2-durable-claim-local.mjs'
       - '.github/workflows/super-ai1-e1b2-durable-claim.yml'
 permissions:
