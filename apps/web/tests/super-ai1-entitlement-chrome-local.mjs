@@ -14,6 +14,7 @@ const shots=path.join(process.env.RUNNER_TEMP,"super-ai1-entitlement-synthetic")
 mkdirSync(shots,{recursive:true});
 const browser=await chromium.launch({channel:"chrome",headless:true});
 let phase="startup";
+let checkpoint="startup";
 const resultId="industrial-coverage-result";
 async function open(person,width){
   const context=await browser.newContext({locale:"it-IT",viewport:{width,height:width===390?844:900},reducedMotion:"reduce"});
@@ -113,10 +114,12 @@ async function reviewBill(page,country,width,initial){
   if(country==="IT"){
     const value=await quantity.inputValue();
     assert.equal(value,"10");
+    checkpoint="empty quantity";
     await quantity.fill("");
     const incomplete=await reviewTurn(page,"riepiloga distinta",/Rivedi le righe 2/);
     assert.match(await incomplete.innerText(),/Non mostro totali parziali/);
     assert.doesNotMatch(await incomplete.innerText(),/ · \d/);
+    checkpoint="incomplete RFQ guidance";
     await reviewTurn(page,"prepara RFQ",/Completa prima tutte le righe/);
     await checkNoResult();
     await quantity.fill(value);
@@ -124,14 +127,19 @@ async function reviewBill(page,country,width,initial){
     const grade=row.getByLabel("Grado della riga 2",{exact:true});
     const oldGrade=await grade.inputValue();
     assert.equal(oldGrade,"S355J2H");
+    checkpoint="partial grade";
     await grade.fill("S355");
     await reviewTurn(page,"controlla i dati della distinta",/Rivedi le righe 2/);
     await grade.fill(oldGrade);
-    const unit=row.getByLabel("Unità",{exact:true});
+    const unit=row.getByRole("combobox",{name:"Unità",exact:true});
+    checkpoint="unit combobox";
+    assert.equal(await unit.count(),1);
     assert.equal(await unit.inputValue(),"bars");
+    checkpoint="metres";
     await unit.selectOption("meters");
     await quantity.fill("120");
     await reviewTurn(page,"riepiloga distinta",/2 righe · 600 m · 10[,.]0\d+ t/);
+    checkpoint="tonnes";
     await unit.selectOption("tonnes");
     await quantity.fill("1");
     const mixed=await reviewTurn(page,"bill summary",/Riepilogo teorico della Distinta: 2 righe/);
@@ -142,11 +150,13 @@ async function reviewBill(page,country,width,initial){
     const decimal=s=>Number(s.replace(/\./g,"").replace(",","."));
     assert.ok(decimal(m[1])>517&&decimal(m[1])<519,"Unexpected mixed-unit metres");
     assert.ok(decimal(m[2])>7.90&&decimal(m[2])<7.93,"Unexpected mixed-unit tonnes");
+    checkpoint="restore original quantities";
     await unit.selectOption("bars");await quantity.fill(value);
     if(await toggle.getAttribute("aria-expanded")==="true")await toggle.click();
     assert.equal(await sheet.innerText(),initial);
     console.log("SUPER_AI1_E1_INCOMPLETE_MIXED_PASS: incomplete quantity, missing grade, bars/metres/tonnes, restoration");
   }
+  checkpoint="complete bill summary";
   await reviewTurn(page,country==="IT"?"riepiloga distinta":"bill summary",/2 righe · 600 m · 10[,.]0\d+ t/);
   await checkNoResult();
   await captureReview(page,country,width);
@@ -207,8 +217,10 @@ async function captureVisual(page,country,width){
   console.log("SUPER_AI1_VISUAL_LAYOUT_PASS: "+stem+" complete technical rows, visible targets, real viewport");
 }
 async function positive(page,p,country,width){
+  checkpoint="canonical quick add";
   const initial=await bill(page),panel=page.getByTestId("industrial-coverage-panel");
   await reviewBill(page,country,width,initial);
+  checkpoint="scoped evidence";
   await turn(page,"cerca produttori in "+(country==="IT"?"Italia":"Romania"),/Consulta il pannello/);
   const result=page.getByTestId(resultId);
   await result.waitFor({state:"visible",timeout:60000});
@@ -302,7 +314,7 @@ try{
   console.log("SUPER_AI1_DISPOSABLE_ENTITLEMENT_CHROME_PASS: IT desktop and EU mobile, candidate-only source links, Free/expired/viewer/geography/revocation denial, zero commercial persistence");
 }catch{
   // Fixed phase names only, never raw page content, auth state or credentials.
-  throw new Error("SUPER-AI1 disposable Chrome failed: "+phase);
+  throw new Error("SUPER-AI1 disposable Chrome failed: "+phase+" / "+checkpoint);
 }finally{
   await browser.close();
 }
