@@ -474,6 +474,19 @@ async function loadRfqh3EmailContext(
   };
 }
 
+// Last check against current authenticated DB state, not the earlier UI
+// preview or cached recipient list. Fail closed on RPC error or absence.
+async function requireRfqh3DeliveryPreflight(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  dispatchId: string, recipient: string, key: string, kind: "invite" | "reminder",
+) {
+  const {data,error} = await supabase.rpc("rfqh3_delivery_preflight", {
+    p_dispatch_id: dispatchId, p_recipient_email: recipient,
+    p_idempotency_key: key, p_kind: kind,
+  });
+  if (error || data !== true) throw new Error("Destinatario non più idoneo all'invio RFQ.");
+}
+
 async function sendRfqh3Email(input: {
   apiKey: string;
   from: string;
@@ -647,6 +660,7 @@ export async function launchBuyerRfq(
     });
 
     try {
+      await requireRfqh3DeliveryPreflight(supabase, dispatch.dispatchId, dispatch.supplier.supplier_email_normalized!, dispatch.idempotencyKey, "invite");
       const providerMessageId = await sendRfqh3Email({
         apiKey,
         from,
@@ -771,6 +785,7 @@ export async function retryFailedBuyerRfq(
     });
 
     try {
+      await requireRfqh3DeliveryPreflight(supabase, dispatch.id, supplier.supplier_email_normalized, security.idempotencyKey, "invite");
       const providerMessageId = await sendRfqh3Email({
         apiKey,
         from,
@@ -927,6 +942,7 @@ export async function sendBuyerRfqReminders(
     });
 
     try {
+      await requireRfqh3DeliveryPreflight(supabase, dispatch.id, supplier.supplier_email_normalized, idempotencyKey, "reminder");
       const providerMessageId = await sendRfqh3Email({
         apiKey,
         from,
