@@ -93,3 +93,21 @@ export function matchRfqh3VerifiedAcceptance(intent:Rfqh3TrustedEvidence,eventId
     return {kind:"rejected",reason:"identity"};
   return {kind:"matched",eventId,providerId:d.email_id,outcome:"accepted",occurredAt:at};
 }
+
+
+/** Call only AFTER verifying the raw provider signature. The DB matches the
+ * hashes to its private committed intent; no raw recipient/body is stored in
+ * the verified-event ledger. This is not a signature verifier or send grant.
+ */
+export function verifiedRfqh3AcceptanceFields(eventId:unknown,event:unknown,raw:string){
+  if(!bounded(eventId,200)||!record(event)||event.type!=="email.sent"||
+    !record(event.data)||typeof event.created_at!=="string"||typeof raw!=="string"||
+    Buffer.byteLength(raw)>65536)return null;
+  const d=event.data,at=Date.parse(event.created_at);
+  if(!Number.isFinite(at)||typeof d.email_id!=="string"||!UUID.test(d.email_id)||
+    !Array.isArray(d.to)||d.to.length!==1||typeof d.to[0]!=="string"||!mail(d.to[0])||
+    !bounded(d.from,320)||!bounded(d.subject,512)||!record(d.tags)||
+    typeof d.tags[TAG]!=="string"||!HEX.test(d.tags[TAG]))return null;
+  return {event:eventId,event_hash:hash(raw),provider:d.email_id,correlation:d.tags[TAG],
+    sender_hash:hash(d.from),recipient_hash:hash(d.to[0]),subject_hash:hash(d.subject),occurred:new Date(at).toISOString()};
+}
