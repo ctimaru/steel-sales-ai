@@ -4,6 +4,18 @@
 -- Rendered payload digests must originate from the trusted server renderer.
 -- No provider requests, no delivery claims based on browser input, no auto retry.
 
+-- Source/ACL guard also covers the existing message-ledger mark-result
+-- implementation (the reminder migration replaces the original function).
+do $result_gate$
+begin
+  if (select md5(prosrc) from pg_catalog.pg_proc where oid=to_regprocedure('private.rfqh3_mark_dispatch_result_impl(uuid,boolean,text,text)'))
+    is distinct from 'cfd0bfb98e5b4a29434aed279d57873e'
+    or not has_function_privilege('authenticated','private.rfqh3_mark_dispatch_result_impl(uuid,boolean,text,text)','EXECUTE')
+    or has_function_privilege('anon','private.rfqh3_mark_dispatch_result_impl(uuid,boolean,text,text)','EXECUTE')
+  then raise exception 'E1B2_RESULT_SOURCE_ACL_DRIFT' using errcode='55000'; end if;
+end;
+$result_gate$;
+
 create table private.super_ai1_e1b2_confirmations (
   operation_id uuid primary key default gen_random_uuid(),
   rfq_id uuid not null,
@@ -267,14 +279,23 @@ begin
     then return 'duplicate'; end if;
     raise exception 'E1B2_RESULT_EVENT_CONFLICT' using errcode='22023';
   end if;
-  if c.execution_state='conflict' then return 'conflict'; end if;
+  -- Preserve matched contradictory observations too; quarantine is sticky.
+  if c.execution_state='conflict' then
+    insert into private.super_ai1_e1b2_result_receipts(event_id,attempt_key,payload_sha256,outcome,provider_id)
+      values(p_event,p_key,p_payload,p_outcome,p_provider);
+    return 'conflict';
+  end if;
   if p_outcome='accepted' and c.provider_id is not null and c.provider_id<>p_provider then
+    insert into private.super_ai1_e1b2_result_receipts(event_id,attempt_key,payload_sha256,outcome,provider_id)
+      values(p_event,p_key,p_payload,p_outcome,p_provider);
     update private.super_ai1_e1b2_delivery_claims set execution_state='conflict' where idempotency_key=p_key;
     return 'conflict';
   end if;
   if p_provider is not null and exists(select 1 from private.super_ai1_e1b2_delivery_claims x
       where x.provider_id=p_provider and x.idempotency_key<>p_key)
   then
+    insert into private.super_ai1_e1b2_result_receipts(event_id,attempt_key,payload_sha256,outcome,provider_id)
+      values(p_event,p_key,p_payload,p_outcome,p_provider);
     update private.super_ai1_e1b2_delivery_claims set execution_state='conflict' where idempotency_key=p_key;
     return 'conflict';
   end if;
