@@ -1,6 +1,7 @@
 "use server";
 
 import { selectRfqc1ReplyToFromServer } from "@/lib/rfqc1-inbound-email";
+import { serializeRfqh3Envelope } from "@/lib/rfqh3-trusted-envelope";
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
@@ -523,16 +524,8 @@ async function sendRfqh3Email(input: {
       "Content-Type": "application/json",
       "Idempotency-Key": input.idempotencyKey,
     },
-    body: JSON.stringify({
-      from: input.from,
-      to: [input.recipient],
-      subject: input.subject,
-      html: input.html,
-      text: input.text,
-      reply_to: input.replyTo ? [input.replyTo] : undefined,
-      // RFQ-MAIL1: RFC 8058 one-click unsubscribe.
-      headers: input.headers,
-    }),
+    // Canonical bytes shared with the trusted first-invite preparation.
+    body: serializeRfqh3Envelope(input),
     cache: "no-store",
   });
 
