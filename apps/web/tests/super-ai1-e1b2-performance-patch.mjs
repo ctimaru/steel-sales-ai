@@ -14,6 +14,7 @@ const signatures=[
 // Compute the identical owner scope once per read, and one entitlement
 // decision per distinct published country. Keep per-row role, linkage,
 // canonical contact, review and suppression. All write/delivery guards remain.
+const narrow="private.super_ai1_e1b2_selective_candidates_core";
 function optimize(s,grouped){
  s=once(s,"  v_scoped_allowed boolean := false;","  v_scoped_allowed boolean := false;\n  v_scoped_countries text[] := '{}'::text[];");
  const scope="    and private.netpro1b_allowed_for(v_rfq.organization_id,'producers','IT');";
@@ -49,6 +50,22 @@ function optimize(s,grouped){
  "      and nc.archived_at is null"
  ].join("\n");
  s=once(s,prior,next);
+ if(!grouped){
+   // Select strategy by a bounded sample of name/domain/VAT matches. This
+   // is ONLY a planner hint, never a filter: narrow retains full canonical
+   // contact-only, exact UUID and private/legacy matching semantics.
+   const anchor="  if v_scoped_allowed then\n    select coalesce(array_agg(c.country_code::text)";
+   s=once(s,anchor,[
+     "  if v_scoped_allowed and v_query is not null and (select count(*) from (",
+     "    select 1 from public.network_companies n where n.publication_status='published' and n.archived_at is null",
+     "      and (n.legal_name ilike '%'||v_query||'%' or coalesce(n.trading_name,'') ilike '%'||v_query||'%'",
+     "        or coalesce(n.vat_id,'') ilike '%'||v_query||'%' or coalesce(n.website_domain,'') ilike '%'||lower(v_query)||'%')",
+     "    limit 65) hints)<=64 then",
+     "    return "+narrow+"(p_rfq_id,p_query,p_limit);",
+     "  end if;",
+     anchor
+   ].join("\n"));
+ }
  if(grouped){
    // network_base is consumed ONLY by saved and recommended. Exclude rows
    // neither group can display before evaluating expensive contacts.
@@ -75,5 +92,10 @@ export function generatePerformanceSwitch(target){
    const sig=n+"("+a+")";
    gate+="if (select md5(prosrc) from pg_catalog.pg_proc where oid=to_regprocedure('"+sig+"')) is distinct from '"+digest(from[i])+"' or not has_function_privilege('authenticated','"+sig+"','EXECUTE') or has_function_privilege('anon','"+sig+"','EXECUTE') then raise exception 'E1B2_PERF_SOURCE_ACL_DRIFT' using errcode='55000'; end if;\n";
  });
- return [gate+"END; $perf_gate$;",...to].join("\n");
+ const privateCopy=once(before[1],"create or replace function "+signatures[1][0]+"(","create or replace function "+narrow+"(");
+ // The baseline reader clone is unexposed and retains its exact owner check.
+ // Drop when restoring baseline; recreate only for the optimized candidate.
+ const extra=target==="optimized"?[privateCopy,"revoke all on function "+narrow+"(uuid,text,integer) from public,anon,authenticated,service_role;"]:[];
+ const cleanup=target==="baseline"?["drop function "+narrow+"(uuid,text,integer);"]:[];
+ return [gate+"END; $perf_gate$;",...extra,...to,...cleanup].join("\n");
 }
