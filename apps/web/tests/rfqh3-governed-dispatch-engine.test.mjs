@@ -55,7 +55,9 @@ test("RFQH3 launch is atomic, rate limited and suppression aware", () => {
 
 test("RFQH3 sends one email per supplier with deterministic idempotency", () => {
   assert.match(actions, /for \(const dispatch of dispatches\)/);
-  assert.match(actions, /to: \[input\.recipient\]/);
+  const envelope = fs.readFileSync(new URL("../lib/rfqh3-trusted-envelope.ts", import.meta.url), "utf8");
+  assert.match(actions, /body: serializeRfqh3Envelope\(input\)/);
+  assert.match(envelope, /to:\[input\.recipient\]/);
   assert.match(actions, /"Idempotency-Key": input\.idempotencyKey/);
   assert.match(dispatchLib, /createHmac\("sha256", secret\)/);
   assert.match(dispatchLib, /attemptVersion/);
