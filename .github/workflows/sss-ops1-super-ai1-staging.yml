@@ -10,6 +10,10 @@ on:
       - 'scripts/maintenance/test_sss_ops1_super_ai1_picker.py'
       - 'scripts/maintenance/sss_ops1_super_ai1_ledger_adapter.py'
       - 'scripts/maintenance/test_sss_ops1_super_ai1_ledger.py'
+      - 'scripts/maintenance/sss_ops1_super_ai1_runtime_adapter.py'
+      - 'scripts/maintenance/test_sss_ops1_super_ai1_runtime.py'
+      - 'scripts/maintenance/super_ai1_e1b2_runtime_contract.py'
+      - 'supabase/staging-only/migrations/20261210153524_super_ai1_e1b2c52_private_runtime.sql'
       - 'scripts/maintenance/super_ai1_e1b2_ledger_contract.py'
       - 'supabase/staging-only/migrations/20261209195316_super_ai1_e1b2c52_inert_ledger.sql'
       - 'supabase/migrations/20261118091500_distinta2_supplier_picker.sql'
@@ -33,7 +37,7 @@ on:
         description: 'Exact registered SUPER-AI1 staging-only package'
         type: choice
         required: true
-        options: [super-ai1-pilot-1745, super-ai1-reader-recovery-1733, super-ai1-picker-recovery-1428, super-ai1-ledger-1754]
+        options: [super-ai1-pilot-1745, super-ai1-reader-recovery-1733, super-ai1-picker-recovery-1428, super-ai1-ledger-1754, super-ai1-runtime-1758]
       plan_run_id:
         description: 'APPLY only: numerical run ID of a successful PLAN for this batch'
         type: string
@@ -59,6 +63,10 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -66,6 +74,19 @@ jobs:
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
         with:
           version: 2.118.0
+      - name: Validate merged source and immutable accepted evidence through read-only GitHub API
+        if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/super-ai1-e1b2-runtime-registration'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PYTHONPATH=scripts/maintenance python3 - <<'PY'
+          import sss_ops1_runner as m
+          import sss_ops1_super_ai1_runtime_adapter as a
+          cmd=dict(batch=a.BATCH,target="staging",sha=a.SOURCE_SHA,_authorization=a.DISPATCH_AUTH)
+          main=m.api(f"repos/{a.REPO}/git/ref/heads/main")["object"]["sha"]
+          assert set(a.candidate(cmd,main,m.api,m.pinned_file,m.verify_runs))=={a.FILE}
+          print("E1B2_RUNTIME_REGISTERED_SOURCE_PASS: actual merged source, exact CI and immutable bytes")
+          PY
       - name: Test dispatch scope, exact package, real rollback and selective CLI on disposable PostgreSQL
         env:
           SUPER_AI1_OPS1_LOCAL_TEST: "1"
@@ -75,6 +96,7 @@ jobs:
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_autofeed5_dispatch.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_ledger.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_runtime.py -v
 
   reader-offline:
     if: github.event_name == 'pull_request'
@@ -135,6 +157,17 @@ jobs:
         env:
           SUPER_AI1_LEDGER_OPS1_LOCAL_TEST: "1"
         run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_ledger.py -v
+      - name: Install only prerequisite commercial ledger through disposable local CLI
+        run: |
+          set -euo pipefail
+          supabase db push --help >/dev/null
+          cp supabase/staging-only/migrations/20261209195316_super_ai1_e1b2c52_inert_ledger.sql supabase/migrations/
+          supabase db push --local --include-all --yes
+          rm supabase/migrations/20261209195316_super_ai1_e1b2c52_inert_ledger.sql
+      - name: Rehearse exact registered private runtime and verify rollback
+        env:
+          SUPER_AI1_RUNTIME_OPS1_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_runtime.py -v
       - name: Destroy disposable database
         if: always()
         run: supabase stop --no-backup
@@ -166,6 +199,7 @@ jobs:
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_reader.py -v
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_picker.py -v
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_ledger.py -v
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_runtime.py -v
       - id: validate
         name: Validate protected owner dispatch and immutable batch without database secrets
         env:

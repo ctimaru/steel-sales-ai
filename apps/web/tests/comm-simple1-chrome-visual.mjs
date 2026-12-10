@@ -151,6 +151,21 @@ try {
       await activeTab.focus();
       assert.ok(await activeTab.evaluate(el=>el.matches(":focus-visible") && parseFloat(getComputedStyle(el).outlineWidth)>=2),"Keyboard focus ring");
       await activeTab.blur();
+      if (width === 1440) {
+        // Check real hover behavior with normal motion, then restore the
+        // reduced-motion context used for the remainder of acceptance.
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        assert.ok(await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches));
+        const primary = page.getByTestId("rfq-hub-simple-workspace").locator('header [data-commercial-action="primary"]');
+        await primary.hover();
+        await primary.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))));
+        assert.equal(await primary.evaluate(el => getComputedStyle(el).transform), "matrix(1, 0, 0, 1, 0, -1)");
+        await activeTab.hover();
+        await activeTab.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))));
+        assert.equal(await activeTab.evaluate(el => getComputedStyle(el).transform), "none", "Filters stay anchored");
+        await page.mouse.move(0, 0);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+      }
       await page.screenshot({
         path: path.join(output, `rfq-hub-${width}.png`),
         fullPage: false, animations: "disabled", caret: "initial",

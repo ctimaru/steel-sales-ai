@@ -136,10 +136,9 @@
     box-shadow: 0 2px 5px rgb(18 59 52 / 10%), 0 5px 12px rgb(18 59 52 / 9%);
     transform: translateY(-1px);
   }
-  .action[data-commercial-action="ghost"]:hover,
-  .action[data-commercial-action="filter"]:hover,
-  .action[data-commercial-action="chip"]:hover,
-  .action[data-commercial-action="disclosure"]:hover {
+  /* Match the enabled-hover specificity above: filters and disclosures
+   * remain anchored, even when the general floating rule applies. */
+  .action[data-commercial-action]:is([data-commercial-action="ghost"], [data-commercial-action="filter"], [data-commercial-action="chip"], [data-commercial-action="disclosure"]):hover:not(:disabled):not([aria-disabled="true"]) {
     transform: none;
     box-shadow: var(--action-shadow);
   }
@@ -178,7 +177,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .action[data-commercial-action] {
-    transition: none;
+    /* Override the global reduced-motion duration of 0.01ms locally. */
+    transition: none !important;
     transform: none !important;
   }
 }

@@ -47,6 +47,8 @@ test("A8: explicit selected, pressed, disabled and reduced-motion states, with n
   assert.match(css,/min-height: 44px/);
   assert.match(css,/width: 44px/);
   assert.match(css,/prefers-reduced-motion: reduce/);
+  assert.match(css,/transition: none !important/);
+  assert.match(css,/\[data-commercial-action\]:is\(\[data-commercial-action="ghost"\].*\):hover:not\(:disabled\)/);
   assert.match(css,/forced-colors: active/);
   assert.doesNotMatch(css,/position:\s*(fixed|sticky)|backdrop-filter|z-index/);
   assert.doesNotMatch(css,/opacity:\s*0\./);
