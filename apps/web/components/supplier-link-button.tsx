@@ -1,5 +1,7 @@
 "use client";
 
+import actionStyles from "@/components/commercial-action.module.css";
+
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
@@ -32,7 +34,7 @@ export function SupplierLinkButton({
             router.refresh();
           });
         }}
-        className="inline-flex min-h-9 items-center rounded-lg border border-[#d6e5db] bg-white px-2.5 text-xs font-bold text-[#2f5a45] hover:bg-[#f2f8f4] disabled:opacity-50">
+        data-commercial-action="secondary" className={actionStyles.action + " text-xs"}>
         {pending ? "Collegamento…" : "Collega a " + companyName}
       </button>
       {error ? <span role="alert" className="text-[11px] font-semibold text-[#8c431e]">{error}</span> : null}

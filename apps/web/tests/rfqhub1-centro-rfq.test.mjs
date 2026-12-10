@@ -42,7 +42,7 @@ test("RFQHUB1 row state tells where each Distinta stands and where it opens", ()
   assert.equal(rows.rfqHubRowState(facts({ campaign: campaign("weird") })).label, "Stato da verificare");
 });
 
-test("RFQHUB1 views and old addresses map to one canonical Centro RFQ URL", () => {
+test("RFQHUB1 views and old addresses map to one canonical Approvvigionamento URL", () => {
   assert.equal(rows.rfqHubView("da-gestire"), "da-gestire");
   assert.equal(rows.rfqHubView("archiviate"), "archiviate");
   assert.equal(rows.rfqHubView("<script>"), "attive");
@@ -82,9 +82,9 @@ test("RFQHUB1 attention keeps one open action per RFQ, in Italian, without repea
   assert.match(hub, /facts\.attention\?\.label \?/);
 });
 
-test("RFQHUB1 menu: Centro RFQ with counter and Fornitori RFQ, no Inbox or Distinte", () => {
-  assert.match(nav, /\{ label: "Centro RFQ", href: appRoutes\.rfqHub\.home, counter: "purchasing_attention" \}/);
-  assert.match(nav, /\{ label: "Fornitori RFQ", href: appRoutes\.rfqHub\.suppliers \}/);
+test("RFQHUB1 menu: Approvvigionamento with counter and Fornitori, no Inbox or Distinte", () => {
+  assert.match(nav, /\{ label: "Approvvigionamento", href: appRoutes\.rfqHub\.home, counter: "purchasing_attention" \}/);
+  assert.match(nav, /\{ label: "Fornitori", href: appRoutes\.rfqHub\.suppliers \}/);
   assert.doesNotMatch(nav, /label: "Inbox e risposte"|label: "Distinte"/);
   assert.match(shell, /item\.counter === "purchasing_attention" \? <PurchasingAttentionCount onDark=\{current\} \/> : null/);
   assert.match(badge, /data-testid="purchasing-attention-count"/);
@@ -121,4 +121,24 @@ test("RFQHUB1D rows: archived state, recipients, first articles and automatic na
   assert.match(hub, /archived: Boolean\(distinta\.archived_at\)/);
   const distintaActions = read("../app/(italian)/(public)/distinta/actions.ts");
   assert.match(distintaActions, /title: distintaAutoTitle\(input\.title, calculated\.map\(\(line\) => line\.description\)\)/);
+});
+
+// COMMERCIAL-VISION1.A1/A2: the purchasing vocabulary changes, not its routes or permissions.
+test("Procurement title, metadata, supplier book and direction links share the approved naming", () => {
+  const suppliers = read("../app/(italian)/(workspace)/marketplace/suppliers/page.tsx");
+  const supplier = read("../app/(italian)/(workspace)/marketplace/suppliers/[profileId]/page.tsx");
+  const direction = read("../app/(italian)/(workspace)/commercial/direzione/page.tsx");
+  assert.match(hub, /metadata = \{ title: "Approvvigionamento"/);
+  assert.match(hub, />Approvvigionamento<\/h1>/);
+  assert.match(suppliers, /metadata = \{ title: "Fornitori"/);
+  assert.match(supplier, /metadata = \{ title: "Fornitore · Fornitori"/);
+  assert.match(direction, /linkLabel="Approvvigionamento"/);
+  assert.match(hub, /canWrite \? \(/);
+  assert.match(hub, /action="\/rfq-hub"/);
+  assert.match(hub, /name="vista"/);
+  assert.match(hub, /name="q"/);
+  assert.match(hub, /RfqNetworkSupplierReceiver userId=\{context.userId\} organizationId=\{organizationId\}/);
+  assert.match(hub, /grid-cols-1 items-center/);
+  assert.match(hub, /tabular-nums/);
+  assert.match(hub, /focus-visible:outline-2/);
 });

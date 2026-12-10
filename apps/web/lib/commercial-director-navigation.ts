@@ -59,8 +59,8 @@ export const commercialDirectorGroups: readonly CommercialDirectorGroup[] = [
         label: "Ufficio acquisti",
         items: [
           // RFQHUB1 (18 Nov 2026): Distinte and «Da gestire» live inside Centro RFQ.
-          { label: "Centro RFQ", href: appRoutes.rfqHub.home, counter: "purchasing_attention" },
-          { label: "Fornitori RFQ", href: appRoutes.rfqHub.suppliers },
+          { label: "Approvvigionamento", href: appRoutes.rfqHub.home, counter: "purchasing_attention" },
+          { label: "Fornitori", href: appRoutes.rfqHub.suppliers },
         ],
       },
     ],

@@ -1,5 +1,7 @@
 "use client";
 
+import actionStyles from "@/components/commercial-action.module.css";
+
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
@@ -67,11 +69,11 @@ export function DeskApprovalButtons({ rfqId, approvalId, ownRequest }: {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" onClick={() => decide("approved")} disabled={pending}
-        className="inline-flex min-h-10 items-center rounded-lg bg-[#175640] px-4 text-xs font-bold text-white hover:bg-[#104632] disabled:opacity-60">
+        data-commercial-action="primary" className={actionStyles.action + " text-xs"}>
         {pending ? "…" : "Approva"}
       </button>
       <button type="button" onClick={() => decide("rejected")} disabled={pending}
-        className="inline-flex min-h-10 items-center rounded-lg border border-[#bfd0c5] bg-white px-3.5 text-xs font-semibold text-[#9a3412] hover:bg-[#fff6f1] disabled:opacity-60">
+        data-commercial-action="destructive" className={actionStyles.action + " text-xs"}>
         Rifiuta
       </button>
       {error ? <p role="alert" className="w-full text-[11px] font-semibold text-[#9a3412]">{error}</p> : null}

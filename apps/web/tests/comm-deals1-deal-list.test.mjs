@@ -37,7 +37,9 @@ const campaignWithQuotes = {
   distinta: { line_count: 3, total_tonnes: 18 },
 };
 
-test("richiesta, offerta e ordine dello stesso cliente sono una sola trattativa", () => {
+test("richiesta, offerta e ordine dello stesso cliente sono una sola trattativa", (t) => {
+  // COMM-REVIEW1 depends on the clock; use the fixture date instead of the CI date.
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const deals = salesDealsFromRows([rfqWithOfferAndOrder], [], [], routes);
   assert.equal(deals.length, 1);
   const [deal] = deals;
