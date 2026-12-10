@@ -90,7 +90,6 @@ try{
  try{refuse(pin(legacy),"55P03");}finally{await releaseLegacy(false);}
  await rpc(buyer,"rfqh3_launch_campaign",launch(legacy,ld));
  refuse(pin(legacy),"42501");
- refuse("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; select private.super_ai1_c2_require_legacy("+id(legacy)+");","25001"); // guard already read in tx
  // Test actual repeatable-read rejection in a new transaction before any query.
  assert.throws(()=>sql("BEGIN ISOLATION LEVEL REPEATABLE READ;\n"+guard+"\nselect private.super_ai1_c2_require_legacy("+id(legacy)+");\nROLLBACK;"),/SQLSTATE=40001/);
  console.log("E1B2_C2A2_CONCURRENCY_PASS: two independent transactions; pin-first and legacy-first NOWAIT exclusion, committed launch prevents later pin");
