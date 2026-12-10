@@ -16,7 +16,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace-context";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Fornitore · Fornitori RFQ", robots: privateNoIndexRobots };
+export const metadata = { title: "Fornitore · Fornitori", robots: privateNoIndexRobots };
 
 const PRICES_SHOWN = 8;
 
