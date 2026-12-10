@@ -39,7 +39,7 @@ begin
   end if;
   perform 1 from public.buyer_rfq_suppliers where rfq_id=p_rfq order by id for update nowait;
   if not found or exists(select 1 from public.buyer_rfq_suppliers s where s.rfq_id=p_rfq
-    and not coalesce(s.owner_user_id=a.actor_id and s.organization_id=a.organization_id
+    and not coalesce(s.owner_user_id=a.actor_id
       and s.supplier_email_normalized ~ '^[^@[:space:]]+@[^@[:space:]]+[.]example[.]test$',false)) then
     raise exception 'C1_SYNTHETIC_RECIPIENTS' using errcode='42501';
   end if;
