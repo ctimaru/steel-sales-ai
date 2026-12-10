@@ -42,7 +42,7 @@ function setup({ owner = true, status = active, result = updated, accessError = 
       calls.push(["rpc", name, args]);
       if (name === "platform_access_context") return { data: { is_platform_owner: owner }, error: accessError };
       if (name === "net_it_seed1_status") return { data: status, error: statusError };
-      if (name === "net_it_seed1_set_policy") return { data: result, error: writeError };
+      if (name === "net_it_seed1_renew_policy") return { data: result, error: writeError };
       throw new Error(`Unexpected RPC: ${name}`);
     } }) },
     "@/lib/user-facing-error": {},
@@ -54,19 +54,19 @@ function setup({ owner = true, status = active, result = updated, accessError = 
   } });
   return { calls, renew: exports.renewSeed1Policy };
 }
-const writeCalls = (calls) => calls.filter((entry) => entry[1] === "net_it_seed1_set_policy");
+const writeCalls = (calls) => calls.filter((entry) => entry[1] === "net_it_seed1_renew_policy");
 const redirects = (field) => (error) => typeof error.url === "string" && error.url.startsWith(`${root}?${field}=`);
 
-test("active owner renewal invokes the existing owner RPC once, at 90 days and the server cap", async () => {
+test("active owner renewal sends the reviewed snapshot once to the atomic owner RPC", async () => {
   const { calls, renew } = setup();
   await assert.rejects(renew(form({ daily_crawl_cap: "1", valid_days: "999" })), redirects("message"));
   assert.deepEqual(calls.map((entry) => entry.slice(0, 2)), [
     ["permission", "platform.settings.manage"], ["permission", "discovery.run"],
     ["rpc", "platform_access_context"], ["rpc", "net_it_seed1_status"],
-    ["rpc", "net_it_seed1_set_policy"], ["revalidate", root],
+    ["rpc", "net_it_seed1_renew_policy"], ["revalidate", root],
   ]);
   assert.deepEqual({ ...writeCalls(calls)[0][2] }, {
-    p_enabled: true, p_daily_crawl_cap: 5000, p_valid_days: 90, p_attested: true, p_note: note,
+    p_expected_expires_at: expiry, p_expected_daily_crawl_cap: 5000, p_attested: true, p_note: note,
   });
 });
 
@@ -169,4 +169,11 @@ test("the rendered Platform entry point never exposes renewal to non-owners or f
     assert.equal(setForms.length, owner ? 1 : 0);
     if (owner) assert.equal(findElements(setForms[0], (el) => el.type === "input" && el.props.name === "enabled")[0].props.value, "true");
   }
+});
+
+test("a database-side stale snapshot is reported without succeeding or revalidating", async () => {
+  const { calls, renew } = setup({ writeError: { code: "P0001" } });
+  await assert.rejects(renew(form()), (e) => redirects("error")(e) && decodeURIComponent(e.url).includes("cambiata o scaduta"));
+  assert.equal(writeCalls(calls).length, 1);
+  assert.equal(calls.some(([kind]) => kind === "revalidate"), false);
 });

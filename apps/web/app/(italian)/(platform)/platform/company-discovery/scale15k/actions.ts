@@ -242,9 +242,14 @@ export async function renewSeed1Policy(formData: FormData) {
     redirect(resultPath("error", "Rinnovo non richiesto: l'autorizzazione è cambiata o scaduta. Ricarica la pagina e ricontrolla i limiti."));
   }
 
-  const { data, error } = await supabase.rpc("net_it_seed1_set_policy", {
-    p_enabled: true, p_daily_crawl_cap: cap, p_valid_days: 90, p_attested: true, p_note: note,
+  // The database compares this snapshot again while holding the policy-row lock.
+  const { data, error } = await supabase.rpc("net_it_seed1_renew_policy", {
+    p_expected_expires_at: policy.expires_at, p_expected_daily_crawl_cap: cap,
+    p_attested: true, p_note: note,
   });
+  if (error?.code === "P0001") {
+    redirect(resultPath("error", "Rinnovo non richiesto: l'autorizzazione è cambiata o scaduta. Ricarica la pagina e ricontrolla i limiti."));
+  }
   const result = data as {
     contract?: string; enabled?: boolean; daily_crawl_cap?: number; expires_at?: string; publication_authorized?: boolean;
   } | null;
