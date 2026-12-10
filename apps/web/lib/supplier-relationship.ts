@@ -18,6 +18,7 @@ export function supplierRelationship(events: readonly RelationshipEvent[], compl
   if (!complete) return unknown;
   const sent = new Set<string>();
   const responseByRfq = new Map<string, { at: number; hours: number }>();
+  let lastResponse: number | null = null;
   for (const event of events) {
     if (!event.rfq_id) return unknown;
     const start = stamp(event.sent_at);
@@ -27,6 +28,7 @@ export function supplierRelationship(events: readonly RelationshipEvent[], compl
     sent.add(event.rfq_id);
     if (end === null) continue;
     if (end < start) return unknown;
+    lastResponse = lastResponse === null ? end : Math.max(lastResponse, end);
     const previous = responseByRfq.get(event.rfq_id);
     if (!previous || end < previous.at || (end === previous.at && end - start < previous.hours * 3600000)) {
       responseByRfq.set(event.rfq_id, { at: end, hours: (end - start) / 3600000 });
@@ -38,7 +40,7 @@ export function supplierRelationship(events: readonly RelationshipEvent[], compl
     responded: responses.length,
     ratePct: sent.size ? Math.round(1000 * responses.length / sent.size) / 10 : null,
     meanHours: responses.length ? responses.reduce((sum, r) => sum + r.hours, 0) / responses.length : null,
-    lastResponseAt: responses.length ? new Date(Math.max(...responses.map(r => r.at))).toISOString() : null,
+    lastResponseAt: lastResponse === null ? null : new Date(lastResponse).toISOString(),
   };
 }
 
