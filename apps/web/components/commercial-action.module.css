@@ -53,6 +53,7 @@
   font-size: 0.75rem;
   --action-shadow: 0 1px 2px rgb(18 59 52 / 6%);
 }
+.action.technicalUnit[data-sss-action="selector"] { min-width: 44px; }
 .action[data-sss-action="selector"][aria-pressed="true"] {
   --action-bg: #175640;
   --action-fg: #ffffff;

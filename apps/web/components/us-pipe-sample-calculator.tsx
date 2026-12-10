@@ -221,9 +221,9 @@ export function UsPipeSampleCalculator({ locale,initialValues={},onAddToDistinta
         <div className="flex flex-wrap items-center gap-2">
           <span className={ui.smallTitle}>{copy.units}</span>
           <button type="button" aria-pressed={units==="mm"} onClick={()=>setMeasurementUnit("mm")}
-            data-sss-action="selector" className={actionStyles.action + " min-w-0"}>mm</button>
+            data-sss-action="selector" className={actionStyles.action + " " + actionStyles.technicalUnit}>mm</button>
           <button type="button" aria-pressed={units==="in"} onClick={()=>setMeasurementUnit("in")}
-            data-sss-action="selector" className={actionStyles.action + " min-w-0"}>in</button>
+            data-sss-action="selector" className={actionStyles.action + " " + actionStyles.technicalUnit}>in</button>
         </div>
         <div className={ui.fieldGrid}>
           <label className={ui.label}>{copy.diameter} ({units})

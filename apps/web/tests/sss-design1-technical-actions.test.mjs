@@ -25,6 +25,10 @@ test("DESIGN1.B technical selectors and dark CTA meet contrast in normal, select
  assert.match(css,/\[data-sss-action="selector"\]\[aria-pressed="true"\]/);
  assert.match(css,/\[data-sss-action="on-dark-selector"\]\[aria-pressed="true"\]/);
  assert.match(css,/\[data-sss-action="on-dark-emphasis"\]/);
+ assert.match(css,/\.action\.technicalUnit\[data-sss-action="selector"\] \{ min-width: 44px; \}/);
+ for(const source of [pipe,hss]){
+  assert.equal((source.match(/actionStyles\.technicalUnit/g)||[]).length,2,"Both compact US unit buttons retain the touch width");
+ }
  assert.match(css,/\[data-sss-action="on-dark-selector"\]\):hover:not\(:disabled\)/);
  assert.match(cine,/\[data-cockpit-add\]:not\(\[data-sss-action\]\)/);
  assert.match(regionCss,/\.option\[aria-pressed="true"\] \{ color: #ffffff !important/);
@@ -41,10 +45,11 @@ test("DESIGN1.B opts into one premium module; theoretical mass, quantity, privat
  assert.match(eu,/calculatorRfqFromValues\(currentSnapshot,/);
  assert.match(eu,/resolveCommercialBarQuantity\(commercialQuantity.mode, commercialQuantity.raw, kgM, l\)/);
  assert.match(eu,/calculateTubeSection/);
- for(const source of [pipe,hss]){
+ for(const [source,handler] of [[pipe,"addToRfqBill"],[hss,"addRfq"]]){
   assert.match(source,/estimatePublicTubeMass/);
-  assert.match(source,/data-us-add-to-inline-bill/);
-  assert.match(source,/onClick=\{addToRfqBill\}/);
+  const cta=(source.match(/<button(?=[^>]*data-us-add-to-inline-bill)[^>]*>/)||[])[0];
+  assert.ok(cta,"The USA calculator must expose its existing bill CTA");
+  assert.ok(cta.includes("onClick={"+handler+"}"),"The bill CTA retains its concrete handler");
   assert.match(source,/data-sss-result="total"/);
  }
  assert.match(pricing,/convertCommercialRate\(source.raw, source.basis, weightKgM, locale\)/);

@@ -1282,7 +1282,7 @@ export function PublicTubeWeightCalculator({
 
                     <div className="text-xs font-bold text-[#52615b]">
                       <label htmlFor="tube-calculator-quantity">{t("Numero barre")}</label>
-                      <div className="mt-1 grid w-fit grid-cols-[44px_52px_44px] sm:grid-cols-[36px_52px_36px] gap-1 rounded-xl border border-[#dce7e1] bg-[#f3f7f5] p-1">
+                      <div data-calc-quantity-stepper className="mt-1 grid w-fit grid-cols-[44px_52px_44px] sm:grid-cols-[36px_52px_36px] gap-1 rounded-xl border border-[#dce7e1] bg-[#f3f7f5] p-1">
                         <button
                           type="button"
                           aria-label={t("Riduci di una barra")}

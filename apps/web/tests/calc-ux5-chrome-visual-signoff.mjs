@@ -141,6 +141,9 @@ try {
    await us.click();
    const pipe=region.locator("[data-us-calculator]");
    await pipe.waitFor({state:"visible"});
+   // A mounted shell does not establish that the active controls are ready.
+   await pipe.locator('button[data-sss-action="selector"][aria-pressed="true"]').first().waitFor({state:"visible"});
+   await pipe.locator('[data-us-add-to-inline-bill]').filter({visible:true}).waitFor({state:"visible"});
    assert.equal(await us.getAttribute("aria-pressed"),"true");
    assert.equal(await calc.isVisible(),false);
    assert.equal(await us.evaluate(el=>getComputedStyle(el).webkitTextFillColor),"rgb(255, 255, 255)");
@@ -149,6 +152,8 @@ try {
    await pipe.locator('button[data-sss-action="selector"]').filter({hasText:/HSS/}).first().click();
    const hss=region.locator("[data-us-hss-calculator]");
    await hss.waitFor({state:"visible"});
+   await hss.locator('button[data-sss-action="selector"][aria-pressed="true"]').waitFor({state:"visible"});
+   await hss.locator('[data-us-add-to-inline-bill]').waitFor({state:"visible"});
    await premiumActions(hss,locale+" HSS "+width);
    await hss.screenshot({path:OUT+"/"+locale+"-"+width+"-hss.png",animations:"disabled",timeout:30000});
    await eu.click();

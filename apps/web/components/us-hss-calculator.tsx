@@ -235,9 +235,9 @@ export function UsHssCalculator({locale,initialReferenceId,initialValues={},onAd
         </label>
         <div className="flex flex-wrap items-end gap-2" role="group" aria-label={t.unit}>
           <button type="button" aria-pressed={units==="mm"} onClick={()=>setUnit("mm")}
-            data-sss-action="selector" className={actionStyles.action + " min-w-0"}>mm</button>
+            data-sss-action="selector" className={actionStyles.action + " " + actionStyles.technicalUnit}>mm</button>
           <button type="button" aria-pressed={units==="in"} onClick={()=>setUnit("in")}
-            data-sss-action="selector" className={actionStyles.action + " min-w-0"}>in</button>
+            data-sss-action="selector" className={actionStyles.action + " " + actionStyles.technicalUnit}>in</button>
         </div>
         {(shape==="round"?[[t.od,diameter,setDiameter]]:shape==="square"
           ?[[t.width,width,setWidth]]:[[t.width,width,setWidth],[t.height,height,setHeight]]).map(([label,value,update])=>(

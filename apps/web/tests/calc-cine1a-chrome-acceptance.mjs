@@ -80,8 +80,51 @@ try {
    assert.ok(add.height>=44&&add.height<=46,'Mobile primary button is compact with a usable touch target');
    const copy=await root.locator('[data-cinematic-copy]').boundingBox();
    assert.ok(copy.height>=44&&copy.height<=46,'Mobile copy control keeps a small visual surface within a 44px target');
-   const control=await root.locator('[data-cockpit-length-quantity] button').first().evaluate(e=>({height:e.getBoundingClientRect().height,border:parseFloat(getComputedStyle(e).borderTopWidth)}));
-   assert.ok(control.height>=44&&control.border>=5,'Quantity controls retain a touch area around the smaller painted button');
+   const controls=root.locator('[data-cockpit-length-quantity]');
+   const preset=controls.locator('[role="group"] button').first();
+   const stepper=controls.locator('[data-calc-quantity-stepper]');
+   const [minus,plus]=await stepper.getByRole('button').all();
+   const quantity=stepper.locator('#tube-calculator-quantity');
+   const [m,p]=await Promise.all([minus.boundingBox(),plus.boundingBox()]);
+   assert.ok(m&&p&&m.width>=44&&p.width>=44&&m.height>=44&&p.height>=44&&m.x+m.width<=p.x,
+    'Mobile quantity controls retain separate 44 × 44 px hit targets');
+   const presetBox=await preset.boundingBox();
+   assert.ok(presetBox&&presetBox.height>=44&&presetBox.width>=24,'Length presets retain a 44 px row and a usable hit target');
+   async function clickNearEdge(button,right=false){
+    await button.scrollIntoViewIfNeeded();
+    const point=await button.evaluate((el,right)=>{
+     const r=el.getBoundingClientRect(),x=right?r.right-2:r.left+2,y=r.top+r.height/2;
+     const hit=document.elementFromPoint(x,y);
+     return {x,y,owns:hit===el||el.contains(hit)};
+    },right);
+    assert.ok(point.owns,'The intended control owns the hit near its edge');
+    await page.mouse.click(point.x,point.y);
+   }
+   const lengthPresets=controls.locator('[role="group"] button');
+   const standard=preset.locator('xpath=..').getByRole('button',{name:'12 m',exact:true});
+   const savedQty=await quantity.inputValue();
+   await clickNearEdge(preset);
+   assert.equal(await preset.getAttribute('aria-pressed'),'true');
+   assert.equal(await quantity.inputValue(),savedQty,'A length preset does not step quantity');
+   if(await standard.count()===1)await standard.click();
+   else {
+    const longest=await lengthPresets.allTextContents();
+    throw Error('12m preset missing: '+longest.join('/'));
+   }
+   await quantity.fill('1');
+   await clickNearEdge(minus);
+   assert.equal(await quantity.inputValue(),'1','Minimum quantity never drops below one');
+   await clickNearEdge(plus,true);
+   assert.equal(await quantity.inputValue(),'2','Quantity increments once at the outer edge');
+   await clickNearEdge(minus);
+   assert.equal(await quantity.inputValue(),'1','Quantity decrements once at the outer edge');
+   await quantity.focus();
+   await page.keyboard.press('Tab');
+   assert.ok(await plus.evaluate(el=>document.activeElement===el&&el.matches(':focus-visible')));
+   await page.keyboard.press('Space');
+   assert.equal(await quantity.inputValue(),'2','Keyboard can operate the same quantity button');
+   assert.equal(await standard.getAttribute('aria-pressed'),'true','Quantity controls do not change length');
+   await quantity.fill(savedQty);
   }
   await root.screenshot({path:`${output}/${locale}-${width}-round.png`});
   if([390,1440].includes(width)) {
