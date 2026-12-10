@@ -70,7 +70,7 @@ try {
       });
 
       await page.goto(origin + "/rfq-hub", { waitUntil: "domcontentloaded", timeout: 90000 });
-      await page.getByRole("heading", { name: "Centro RFQ", exact: true }).waitFor({ state: "visible", timeout: 60000 });
+      await page.getByRole("heading", { name: "Approvvigionamento", exact: true }).waitFor({ state: "visible", timeout: 60000 });
       if (width < 1000) {
         const header = await page.locator('[data-testid="rfq-hub-simple-workspace"] > header').boundingBox();
         assert.ok(header && header.height <= 155,
@@ -83,7 +83,7 @@ try {
         assert.equal(await page.getByTestId("rfq-hub-tab-" + tab).count(), 1, "Missing tab " + tab);
       }
       const listBox = await list.boundingBox();
-      assert.ok(listBox && listBox.y < height, "Centro RFQ list must start in the first viewport: " + listBox?.y);
+      assert.ok(listBox && listBox.y < height, "Approvvigionamento list must start in the first viewport: " + listBox?.y);
       assert.equal(await page.getByTestId("rfq-hub-compact-summary").count(), 0);
       await noOverflow(page, "RFQ Hub " + width);
       await page.screenshot({
