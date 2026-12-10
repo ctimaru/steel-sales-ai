@@ -1,0 +1,106 @@
+name: SUPER-AI1.B2.C2.A1 - unified commercial execution boundary
+on:
+  push:
+    branches: [docs/super-ai1-e1b2-unified-boundary]
+    paths:
+      - 'scripts/maintenance/super-ai1-e1b2-unified-local.mjs'
+      - 'supabase/tests/super_ai1_c2_unified_boundary_candidate.sql'
+      - 'docs/operations/super-ai1-e1b2-unified-boundary.md'
+      - '.github/workflows/super-ai1-e1b2-unified-boundary.yml'
+permissions:
+  contents: read
+concurrency:
+  group: super-ai1-e1b2-unified-boundary
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: candidate
+jobs:
+  isolated:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && github.ref == 'refs/heads/docs/super-ai1-e1b2-unified-boundary'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      SUPER_AI1_DISPOSABLE_ENTITLEMENT_TEST: "1"
+      DEMOTEST23_WEB_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      SUPER_AI1_GENERATIVE_PILOT: "0"
+      SUPER_AI1_PRIVATE_PDF_ENABLED: "0"
+      AI_GATEWAY_API_KEY: ""
+      VERCEL_OIDC_TOKEN: ""
+      OPENAI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      RESEND_API_KEY: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          path: candidate
+          persist-credentials: false
+      - name: Confirm exact application, assisted delivery and routing fence source
+        run: |
+          set -euo pipefail
+          test "$(git -C .. rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f"
+          test "$(git hash-object supabase/migrations/20261204100919_rfqh6_assisted_delivery.sql)" = "31023c14bafa72fd67287d3ff7d7d81aa0749197"
+          test "$(git hash-object ../supabase/tests/super_ai1_c2_unified_boundary_candidate.sql)" = "7f4409ae3942c4c1979026e6820b1efa458bd1cf"
+          cp ../scripts/maintenance/super-ai1-e1b2-unified-local.mjs apps/web/tests/
+          node --check apps/web/tests/super-ai1-e1b2-unified-local.mjs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Start fresh disposable database using existing CI historical baselines
+        run: |
+          set -euo pipefail
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+          umask 077
+          supabase status -o env > "$RUNNER_TEMP/sss-entitlement-local.env"
+          source "$RUNNER_TEMP/sss-entitlement-local.env"
+          test -n "$ANON_KEY"
+          test -n "$SERVICE_ROLE_KEY"
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$ANON_KEY" >> "$GITHUB_ENV"
+      - name: Install existing pinned SDK
+        working-directory: candidate/apps/web
+        run: npm ci --no-audit --no-fund
+      - name: Create genuine LOCAL GoTrue identities using the canonical fixture
+        working-directory: candidate/apps/web
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/sss-entitlement-local.env"
+          DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" SUPABASE_URL=http://127.0.0.1:54321 node tests/demotest23-seed-auth.mjs
+      - name: Seed only the disposable tenant/legal-state baseline
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f "$RUNNER_TEMP/demotest23-psql-vars.sql" -f supabase/tests/demotest2_3_chrome_seed.sql
+      - name: Temporary local PRO entitlement ledger, synthetic IT/RO provenance and real RPCs
+        working-directory: candidate/apps/web
+        run: node tests/super-ai1-entitlement-evidence-local.mjs seed-and-rpc
+      - name: Install exact frozen core and verify sixteen-function routing fence with genuine local sessions
+        run: |
+          set -euo pipefail
+          node apps/web/tests/super-ai1-e1b2-unified-local.mjs \
+            ../supabase/staging-only/migrations/20261209195316_super_ai1_e1b2c52_inert_ledger.sql \
+            ../supabase/staging-only/migrations/20261210153524_super_ai1_e1b2c52_private_runtime.sql \
+            ../supabase/tests/super_ai1_c2_unified_boundary_candidate.sql
+      - name: Destroy disposable database including synthetic audit records
+        if: always()
+        run: |
+          supabase stop --no-backup
+          rm -f "$RUNNER_TEMP/sss-entitlement-local.env" "$RUNNER_TEMP/demotest23-personas.json" "$RUNNER_TEMP/demotest23-psql-vars.sql"
