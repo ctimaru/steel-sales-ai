@@ -128,6 +128,40 @@ def installed(history):
     require(all(name!=NAME or v==VERSION for v,name in history.items()),"Runtime migration name collision")
     return VERSION in history
 
+# Exact dependency tuples are independently read during PLAN, not only
+# during APPLY's rollback rehearsal. These are the immutable B2 package gates.
+DEPENDENCIES={
+ "private.netpro1b_allowed_for(uuid,text,text)":("6cb56d82f27e3164fffc4e23a96dc6b9",True,"s",True,False,False),
+ "private.netpro1b_europe_country(text)":("50683aba38557125f6b3d8dd92f60608",False,"i",True,False,False),
+ "private.netpro1b_module_role(text)":("38885f6a2f29f379f9aca6467b23733c",False,"i",True,False,False),
+ "private.office_write_denied(uuid,text)":("b1bd73878784111df6a852ae9b184cc6",True,"s",True,False,True),
+ "private.pa1_3_network_access_allowed_for(uuid)":("55a1fb7056ee7f36826fdb9b2fb4ed03",True,"s",True,False,True),
+ "private.rfqh2_best_network_contact(uuid)":("d1f644a79c396f4899cd9b81cd371a32",True,"s",False,False,False),
+ "private.rfqh3_launch_campaign_impl(uuid,timestamptz,text,jsonb)":("3319a96ccd636d3e0000eee3e1096bf8",True,"v",True,False,False),
+ "private.rfqh3_log_event(uuid,uuid,uuid,uuid,text,jsonb,uuid)":("287ce33850138bb94a49f5145849f215",True,"v",False,False,False),
+ "private.rfqh3_mark_dispatch_result_impl(uuid,boolean,text,text)":("cfd0bfb98e5b4a29434aed279d57873e",True,"v",True,False,False),
+ "public.lr5_account_lifecycle_state()":("c532788949af08c2dc32a42a4bb3f609",False,"s",True,False,True),
+ "public.lr5_current_legal_acceptance_state()":("ddc188b0d8efce1a0e4545e628c5599c",False,"s",True,False,True),
+}
+def dependency_sql():
+    sigs=",".join("'"+s+"'" for s in DEPENDENCIES)
+    return """SELECT jsonb_object_agg(v.sig,case when p.oid is null then null else
+      jsonb_build_array(md5(p.prosrc),p.prosecdef,p.provolatile::text,
+        has_function_privilege('authenticated',p.oid,'EXECUTE'),
+        has_function_privilege('anon',p.oid,'EXECUTE'),
+        has_function_privilege('service_role',p.oid,'EXECUTE'),
+        pg_get_userbyid(p.proowner),p.proconfig) end)
+      FROM unnest(array["""+sigs+"""]) v(sig)
+      LEFT JOIN pg_proc p ON p.oid=to_regprocedure(v.sig);"""
+
+def validate_dependencies(actual):
+    expected={s:list(v)+["postgres",['search_path=""']] for s,v in DEPENDENCIES.items()}
+    require(isinstance(actual,dict) and set(actual)==set(expected),
+            "Private runtime missing canonical dependency inventory")
+    for s,v in expected.items():
+        require(actual[s]==v,"Private runtime canonical dependency drift: "+s)
+    return actual
+
 def state(env,history,cmd,read_json):
     authorize(cmd)
     present=installed(history)
@@ -135,7 +169,7 @@ def state(env,history,cmd,read_json):
     dependency=picker.snapshot(history,read_json(env,picker.catalog_sql()))
     require(dependency["installed"] is True,"Picker recovery not verified")
     return dict(installed=present,catalog=contract.validate(read_json(env,contract.catalog_sql()),expected,present),
-                picker=dependency)
+                picker=dependency,canonical=validate_dependencies(read_json(env,dependency_sql())))
 
 def expected_pending(cmd,history,pending):
     authorize(cmd)
@@ -154,7 +188,7 @@ def rehearse(env,history,files,pending,before,cmd,query,read_json,ledger):
     contract.preserve(before["catalog"],c)
     require(ledger(env)==history and state(env,history,cmd,read_json)==before,
             "Private runtime rollback failed to restore baseline")
-    return {"installed":True,"catalog":c,"picker":before["picker"]}
+    return {"installed":True,"catalog":c,"picker":before["picker"],"canonical":before["canonical"]}
 
 def preserve(expected,after):
     require(expected is not None and after.get("installed") is True and after==expected,
