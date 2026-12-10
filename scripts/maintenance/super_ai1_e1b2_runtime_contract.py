@@ -82,6 +82,15 @@ def expected_routines(data,digest):
         ret=re.search(r"\breturns\s+(boolean|uuid|text|jsonb|void)\s+language\s+(plpgsql|sql)\b",header)
         mode=re.search(r"\bsecurity (invoker|definer)\b",header)
         require(ret is not None and mode is not None,"Unexpected private function header")
+        args=re.search(r"\((.*?)\)\s*returns\b",header,re.S)
+        require(args is not None,"Missing private function arguments")
+        actual_args=[]
+        if args[1].strip():
+            for arg in args[1].split(","):
+                a=re.fullmatch(r"\s*[a-z_]\w*\s+(uuid|boolean|text\[\]|text|jsonb|timestamptz)(?:\s+default\s+null)?\s*",arg)
+                require(a is not None,"Unexpected private argument declaration")
+                actual_args.append("timestamp with time zone" if a[1]=="timestamptz" else a[1])
+        require(", ".join(actual_args)==SIGNATURES[m[1]],"Private function signature drift")
         config={}
         for k,v in re.findall(r"\bset\s+(\w+)\s*=\s*'([^']*)'",s[m.start():opening],re.I):
             k=k.lower()
