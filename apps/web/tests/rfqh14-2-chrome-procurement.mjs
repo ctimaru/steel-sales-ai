@@ -157,6 +157,36 @@ try {
     assert.ok(body.includes("735"),"Normalized submitted supplier quote not shown");
     assert.ok(body.includes("DEMO Steel Manufacturing"),"Supplier missing");
   });
+  // COMMERCIAL-VISION1.A6: the submitted local quote must also reach the
+  // new worklist and the same supplier's private address book. No dispatch.
+  let buyerSupplierPath;
+  await step("buyer offer shortcut and supplier history reconcile the submitted local quote",async()=>{
+    await visit(buyerPage,"/rfq-hub?stato=offerte");
+    await buyerPage.getByTestId("rfq-hub-list").waitFor({state:"visible",timeout:60000});
+    assert.equal(await buyerPage.getByTestId("rfq-hub-search-unavailable").count(),0);
+    const request = buyerPage.getByTestId("rfq-hub-row").filter({hasText:buyer.rfqTitle});
+    await request.waitFor({state:"visible",timeout:60000});
+    assert.ok(await request.getByRole("link",{name:"Confronta offerte",exact:true}).isVisible());
+    await visit(buyerPage,"/rfq-hub/suppliers");
+    const supplier = buyerPage.getByTestId("supplier-book-row").filter({hasText:"DEMO Steel Manufacturing"}).first();
+    await supplier.waitFor({state:"visible",timeout:60000});
+    buyerSupplierPath = await supplier.getByRole("link",{name:"Scheda",exact:true}).getAttribute("href");
+    assert.match(buyerSupplierPath ?? "", /^\/rfq-hub\/suppliers\/[0-9a-f-]{36}$/);
+    await visit(buyerPage,buyerSupplierPath);
+    await buyerPage.getByTestId("supplier-card-reactivity").waitFor({state:"visible",timeout:60000});
+    const history=buyerPage.getByTestId("supplier-card-requests");
+    await history.waitFor({state:"visible",timeout:60000});
+    assert.match(await history.innerText(),/offerta ricevuta/);
+    const price=buyerPage.getByTestId("supplier-card-prices");
+    await price.waitFor({state:"visible",timeout:60000});
+    assert.match(await price.innerText(),/735/);
+    assert.match(await price.innerText(),/755/);
+    const link=history.locator('a[href="'+rfqPath+'"]');
+    assert.equal(await link.count(),1,"One canonical request per supplier history");
+    await link.click();
+    await buyerPage.waitForURL(u=>u.pathname===rfqPath,{timeout:60000});
+    await buyerPage.getByRole("heading",{name:buyer.rfqTitle,exact:true}).waitFor({state:"visible",timeout:60000});
+  });
   // RFQHUB1: the old Inbox address lands on Centro RFQ «Da gestire».
   await step("buyer old inbox address redirects to Centro RFQ",async()=>{
     await visit(buyerPage,"/rfq-hub/inbox");
@@ -186,6 +216,10 @@ try {
       const body=await page.locator("body").innerText();
       assert.ok(!body.includes(buyer.rfqTitle),"Cross-tenant RFQ exposed");
       assert.ok(!body.includes("735"),"Cross-tenant supplier price exposed");
+      assert.ok(buyerSupplierPath,"Buyer supplier fixture required");
+      await visit(page,buyerSupplierPath);
+      await page.getByRole("heading",{name:"Fornitore non disponibile",exact:true}).waitFor({state:"visible",timeout:60000});
+      assert.equal(await page.getByTestId("supplier-card-prices").count(),0,"Cross-tenant private price history must not render");
     });
     await ctx.close();
   }
