@@ -14,7 +14,7 @@ const articleDetail = read("../app/(public)/knowledge/articoli/[slug]/page.tsx")
 test("SCHOOL-UX3 keeps photographic editorial heroes on the three learning hubs", () => {
   assert.match(ui, /editorial\?: boolean/);
   assert.match(ui, /home-cine1a-steel\.webp/);
-  assert.match(ui, /!text-\[#153f30\]/);
+  assert.match(ui, /data-sss-action="on-dark-inverse"/);
   for (const page of [standards, grades, articles]) {
     assert.match(page, /<SchoolHero/);
     assert.match(page, /\s+editorial\s+/);
