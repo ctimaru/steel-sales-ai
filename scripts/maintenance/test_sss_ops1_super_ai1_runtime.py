@@ -80,12 +80,25 @@ class RuntimeRegistration(unittest.TestCase):
         b2_jobs["jobs"][0]["steps"][-1]["conclusion"]="failure"
         with self.assertRaises(RuntimeError):a.candidate(self.cmd,main,evidence.__getitem__,pinned,m.verify_runs)
 
+    def test_plan_canonical_dependency_gate(self):
+        actual={sig:list(v)+["postgres",['search_path=""']] for sig,v in a.DEPENDENCIES.items()}
+        self.assertEqual(len(actual),11)
+        self.assertEqual(a.validate_dependencies(actual),actual)
+        self.assertTrue(a.dependency_sql().startswith("SELECT jsonb_object_agg"))
+        key=next(iter(actual))
+        for bad in (actual|{key:None},actual|{key:["0"*32]+actual[key][1:]},
+                    actual|{key:actual[key][:5]+[True]+actual[key][6:]}):
+            with self.assertRaises(RuntimeError):a.validate_dependencies(bad)
+        missing=dict(actual);del missing[key]
+        with self.assertRaises(RuntimeError):a.validate_dependencies(missing)
+
     def test_rollback_and_apply_comparison(self):
         exp=c.expected_routines(self.data,a.DIGEST)
         # Reuse the contract's pure snapshot builder for transition tests.
         from test_super_ai1_e1b2_runtime_contract import snapshot
-        before={"installed":False,"catalog":snapshot(exp),"picker":{"installed":True}}
-        after={"installed":True,"catalog":snapshot(exp,True),"picker":before["picker"]}
+        canonical={sig:list(v)+["postgres",['search_path=""']] for sig,v in a.DEPENDENCIES.items()}
+        before={"installed":False,"catalog":snapshot(exp),"picker":{"installed":True},"canonical":canonical}
+        after={"installed":True,"catalog":snapshot(exp,True),"picker":before["picker"],"canonical":canonical}
         # Snapshot fixture represents all routines; restore exact config tuples.
         for sig,meta in exp.items():
             after["catalog"]["runtime"][sig]["config"]=[k+"="+v for k,v in meta["config"].items()]
