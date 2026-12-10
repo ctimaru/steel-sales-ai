@@ -11,6 +11,7 @@ import { resolveCommercialBarQuantity } from "@/lib/calculator-commercial-quanti
 import { CalculatorDimensionDiscovery } from "@/components/calculator-dimension-discovery";
 import styles from "./calculator-dense-cockpit.module.css";
 import cinematic from "./calculator-cinematic.module.css";
+import actionStyles from "./commercial-action.module.css";
 import { calculatorCinematicCopy } from "@/lib/calculator-cinematic-copy";
 import {
   dimensionNumber, dimensionsFromPublicReferences, type CalculatorDimension,
@@ -924,7 +925,7 @@ export function PublicTubeWeightCalculator({
   const currentFamily = familyOptions.find((option) => option.value === family) ?? familyOptions[0];
   const currentStandard = standardOptions.find((option) => option.value === standard) ?? standardOptions[0];
   const inputClass =
-    "mt-1 min-h-11 w-full rounded-lg border border-[#cfd9d5] bg-white px-2.5 py-1.5 text-sm font-semibold tabular-nums text-[#1d2824] outline-none transition-colors hover:border-[#8eb5a6] focus-visible:border-[#24745d] focus-visible:ring-2 focus-visible:ring-[#b5ddcd] sm:min-h-10";
+    "mt-1 min-h-11 w-full rounded-xl border border-[#788c82] bg-white px-2.5 py-1.5 text-sm font-semibold tabular-nums text-[#1d2824] outline-none transition-colors hover:border-[#8eb5a6] focus-visible:border-[#24745d] focus-visible:ring-2 focus-visible:ring-[#b5ddcd] sm:min-h-10";
   // Preserve all reference/source HTML and device conveniences for people and
   // crawlers, but make them opt-in on the Italian public inline-bill experience.
   // Native <details> is not SEO cloaking: the content is equally available to
@@ -1136,7 +1137,7 @@ export function PublicTubeWeightCalculator({
             {!inEmbeddedBuilder ? <p className={cinematic.description}>{cine.description}</p> : null}
           </div>
           {inlinePublicDistinta && inlineBillCount > 0 ? (
-            <button type="button" className={styles.cartShortcut} onClick={onOpenInlineBill} aria-haspopup="dialog">
+            <button type="button" data-sss-action={inEmbeddedBuilder ? "secondary" : "on-dark-secondary"} className={actionStyles.action + " shrink-0"} onClick={onOpenInlineBill} aria-haspopup="dialog">
               {inlineCopy.seeBill} · {inlineBillCount} ↗
             </button>
           ) : null}
@@ -1157,7 +1158,7 @@ export function PublicTubeWeightCalculator({
                     {familyOptions.map((option) => (
                       <button key={option.value} type="button" aria-pressed={family === option.value}
                         onClick={() => setFamily(option.value as TubeFamily)}
-                        className="flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-lg border border-[#356b53] bg-[#0b3023] px-1.5 py-2 text-[11px] font-semibold text-[#d8f9e8] transition-colors hover:bg-[#18503a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#75f4bd] aria-pressed:border-[#65f0b4] aria-pressed:bg-[#216c4b] aria-pressed:text-white">
+                        data-sss-action={inEmbeddedBuilder ? "selector" : "on-dark-selector"} className={actionStyles.action + " min-w-0"}>
                         <svg aria-hidden="true" viewBox="0 0 28 28" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.8">
                           {option.value === "round_tube" ? <circle cx="14" cy="14" r="10" /> :
                             option.value === "square_tube" ? <rect x="4" y="4" width="20" height="20" rx="1" /> :
@@ -1263,12 +1264,12 @@ export function PublicTubeWeightCalculator({
                           {lengthPresets.map((preset) => (
                             <button type="button" key={preset} aria-pressed={!customLengthOpen && length === preset}
                               onClick={() => { setCustomLengthOpen(false); setLength(preset); }}
-                              className="min-h-11 sm:min-h-9 rounded-lg border border-[#38644f] px-2 text-xs font-semibold aria-pressed:border-[#65f0b4] aria-pressed:bg-[#216c4b] aria-pressed:text-white">{preset} m</button>
+                              data-sss-action={inEmbeddedBuilder ? "selector" : "on-dark-selector"} className={actionStyles.action}>{preset} m</button>
                           ))}
                           {inEmbeddedBuilder ? null : <button type="button" data-calc-length-other aria-pressed={customLengthOpen || !(lengthPresets as readonly string[]).includes(length)}
                             aria-expanded={customLengthOpen || !(lengthPresets as readonly string[]).includes(length)}
                             onClick={() => setCustomLengthOpen(true)}
-                            className="min-h-11 sm:min-h-9 rounded-lg border border-[#38644f] px-2 text-xs font-semibold aria-pressed:border-[#65f0b4] aria-pressed:bg-[#216c4b] aria-pressed:text-white">{t("Altro")}</button>}
+                            data-sss-action={inEmbeddedBuilder ? "selector" : "on-dark-selector"} className={actionStyles.action}>{t("Altro")}</button>}
                         </div>
                         {inEmbeddedBuilder || customLengthOpen || !(lengthPresets as readonly string[]).includes(length) ? (
                           <input value={length} onChange={(event) => setLength(event.target.value)}
@@ -1290,7 +1291,7 @@ export function PublicTubeWeightCalculator({
                             setCommercialQuantity(null);
                             setQuantity(String(Math.max(1, current - 1)));
                           }}
-                          className="min-h-11 rounded-lg text-base font-semibold text-[#31594c] transition-colors hover:bg-white hover:text-[#123d34] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#15815a] active:scale-[0.97] sm:min-h-9"
+                          data-sss-action={inEmbeddedBuilder ? "selector" : "on-dark-selector"} className={actionStyles.action + " min-w-0"}
                         >
                           −
                         </button>
@@ -1310,7 +1311,7 @@ export function PublicTubeWeightCalculator({
                             setCommercialQuantity(null);
                             setQuantity(String(current + 1));
                           }}
-                          className="min-h-11 rounded-lg text-base font-semibold text-[#31594c] transition-colors hover:bg-white hover:text-[#123d34] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#15815a] active:scale-[0.97] sm:min-h-9"
+                          data-sss-action={inEmbeddedBuilder ? "selector" : "on-dark-selector"} className={actionStyles.action + " min-w-0"}
                         >
                           +
                         </button>
@@ -1396,7 +1397,7 @@ export function PublicTubeWeightCalculator({
                       if (commercialWeight == null || commercialParsedPrice == null || commercialParsedPrice <= 0 || commercialTotal == null) return;
                       onChooseBuyerTarget({ basis: commercialPriceUnit === "tonnes" ? "tonne" : "metre", raw: commercialPrice, weightKgM: commercialWeight });
                     }}
-                    className="mt-2 min-h-11 w-full rounded-lg border border-[#62c59a] px-2 py-2 text-xs font-bold text-white disabled:opacity-50">
+                    data-sss-action="on-dark-secondary" className={actionStyles.action + " mt-2 w-full"}>
                     {({it:"Usa come target interno → scegli la riga",en:"Use as private target → select a line",de:"Als privaten Zielpreis nutzen → Position wählen",fr:"Utiliser comme prix cible privé → choisir la ligne",es:"Usar como objetivo privado → elegir línea"} as const)[locale]}
                   </button>
                 ) : null}
@@ -1458,7 +1459,7 @@ export function PublicTubeWeightCalculator({
                     <span className="ml-1 text-[10px] text-white/85">m</span>
                   </p>
                 </div>
-                <div className="min-w-0 rounded-lg border border-[#56b88f]/60 bg-[#15533b] px-2 py-1.5" data-calc-total-weight>
+                <div data-sss-result="total" className={actionStyles.resultTotal + " min-w-0 px-2 py-1.5"} data-calc-total-weight>
                   <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#d6ffe9]">{t("Peso totale")}</p>
                   <p className="metric-number mt-1 break-words text-lg font-bold tabular-nums text-white">
                     {values.totalTonnes == null ? "—" : formatTonnes(values.totalTonnes)}
@@ -1495,7 +1496,7 @@ export function PublicTubeWeightCalculator({
                   window.location.assign(locale === "it" ? "/distinta" : `/${locale}/distinta`);
                 }}
                 data-cockpit-add
-                className="tube-calculator-rfq-link mt-1.5 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[#c3e5d5] bg-[#e3f4eb] px-3 py-2 text-center text-sm font-bold leading-snug text-[#123b34] transition-colors hover:border-[#98d6b6] hover:bg-[#ccebdc] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-50"
+                data-sss-action="on-dark-emphasis" className={actionStyles.action + " mt-1.5 w-full"}
               >
                 {!inEmbeddedBuilder ? <svg aria-hidden="true" className={cinematic.actionIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M3 4h2l2 12h12l2-9H6M9 20h.01M18 20h.01" strokeLinecap="round" strokeLinejoin="round" /></svg> : null}
                 {t(onAddToDistinta ? "＋ Aggiungi alla distinta" : "Aggiungi questa misura alla distinta →")}{values.qty != null && values.totalMeters != null ? <span className="hidden sm:inline">{` · ${formatOutput(values.qty,0)} ${barsWord(values.qty)} / ${formatOutput(values.totalMeters,3)} m`}</span> : null}
@@ -1516,7 +1517,7 @@ export function PublicTubeWeightCalculator({
               {!inEmbeddedBuilder ? (
                 <div data-calc-copy-actions className="mt-2 flex flex-wrap gap-2">
                   <button type="button" onClick={copyCurrentResult}
-                    disabled={!currentSnapshot} className={cinematic.copy} data-cinematic-copy>
+                    disabled={!currentSnapshot} data-sss-action="on-dark-secondary" className={actionStyles.action + " min-w-0 flex-1 basis-[148px]"} data-cinematic-copy>
                     <svg aria-hidden="true" className={cinematic.actionIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V3H4v13h4" strokeLinejoin="round" /></svg>
                     {cine.copy}
                   </button>
@@ -1530,7 +1531,7 @@ export function PublicTubeWeightCalculator({
                         setActionFeedback(t("Copia non riuscita: controlla i permessi degli appunti."));
                       }
                     }}
-                    className="inline-flex min-h-11 flex-1 basis-[112px] items-center justify-center gap-2 rounded-lg border border-[#427a60] bg-[#0d3528] px-3 py-2 text-xs font-bold text-[#e0f9eb] hover:bg-[#164733] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#75f4bd] disabled:opacity-50">
+                    data-sss-action="on-dark-secondary" className={actionStyles.action + " min-w-0 flex-1 basis-[112px]"}>
                     {utilityCopy.link}
                   </button>
                 </div>

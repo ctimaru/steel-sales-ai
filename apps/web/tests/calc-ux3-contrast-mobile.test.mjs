@@ -30,7 +30,7 @@ test("CALC-UX3 selected, muted and result text pass WCAG AA at 4.5:1", () => {
   assert.ok(ratio("#52615b", "#ffffff") >= 4.5, "Muted labels on white");
   assert.ok(ratio("#52615b", "#f6f8f7") >= 4.5, "Muted labels on subtle surface");
   assert.ok(ratio("#ffffff", "#173f35") >= 4.5, "Selected tabs");
-  assert.ok(ratio("#123b34", "#e3f4eb") >= 4.5, "RFQ bridge button");
+  assert.ok(ratio("#123b34", "#dcf3e5") >= 4.5, "RFQ bridge button");
   const tile = tintWhite(0.08, "#123d34");
   const tileText = tintWhite(0.85, tile);
   assert.ok(ratio(tileText, tile) >= 4.5, "Small white text on result tile");
@@ -49,7 +49,8 @@ test("CALC-UX3 mobile targets, text and result grid are responsive", () => {
   assert.match(calculator, /min-w-0 rounded-lg bg-white\/8 px-2 py-1\.5/);
   assert.match(calculator, /data-calc-save-favorite/);
   assert.match(calculator, /min-h-11 shrink-0 items-center/);
-  assert.match(calculator, /tube-calculator-rfq-link mt-1\.5 inline-flex min-h-11/);
+  assert.match(calculator, /data-cockpit-add\s+data-sss-action="on-dark-emphasis"/);
+  assert.match(calculator, /actionStyles\.action \+ " mt-1\.5 w-full"/);
   assert.match(calculator, /data-cockpit-header/);
   assert.doesNotMatch(calculator, /mt-1 truncate text-lg/);
   assert.match(calculator, /aria-label=\{t\("Lunghezza barra personalizzata"\)\}/);

@@ -1,5 +1,7 @@
 "use client";
 
+import actionStyles from "./commercial-action.module.css";
+
 import { useState } from "react";
 import { trackInternationalRfq } from "@/lib/international-rfq-analytics.client";
 import { CALCULATOR_PUBLIC_ROUTES } from "@/lib/calculator-international-contract";
@@ -131,9 +133,9 @@ export function InternationalSteelCalculator({locale,seed={}}:{
     <p className="text-xs leading-6 text-[#4d6257]">{t.disclaimer}</p>
     <div className="flex flex-wrap gap-3">
       <button type="button" disabled={!calculated} onClick={copy}
-        className="min-h-12 rounded-xl border border-[#16664c] px-4 text-sm font-semibold text-[#16664c] disabled:opacity-50">{t.copy}</button>
+        data-sss-action="secondary" className={actionStyles.action}>{t.copy}</button>
       <button type="button" disabled={!calculated} onClick={addToBill}
-        className="min-h-12 rounded-xl bg-[#155943] px-4 text-sm font-semibold text-white disabled:opacity-50">{t.addBill} →</button>
+        data-sss-action="primary" className={actionStyles.action}>{t.addBill} →</button>
     </div>
     <p role="status" aria-live="polite" className="text-xs text-[#3c6654]">{status}</p>
     <p className="text-xs leading-6 text-[#52615b]">{t.noLogin} {t.rfqEnglish}</p>

@@ -1,5 +1,7 @@
 "use client";
 
+import actionStyles from "./commercial-action.module.css";
+
 import Link from "next/link";
 import { UsHssCalculator } from "@/components/us-hss-calculator";
 import { CalculatorCommercialPricing } from "@/components/calculator-commercial-pricing";
@@ -200,15 +202,15 @@ export function UsPipeSampleCalculator({ locale,initialValues={},onAddToDistinta
       <div role="group" aria-label={locale==="it"?"Modalità dimensionale USA":locale==="en"?"US dimensional mode":US_PIPE_I18N[locale].dimensionalMode}
         className={ui.selector + " mx-3 mt-3 sm:mx-4"}>
         <button type="button" aria-pressed={inputMode==="catalog"} onClick={()=>setInputMode("catalog")}
-          className={ui.selectorButton + " " + (inputMode==="catalog" ? ui.selectorActive : ui.selectorIdle)}>
+          data-sss-action="selector" className={actionStyles.action + " min-w-0"}>
           {copy.catalogTab}
         </button>
         <button type="button" aria-pressed={inputMode==="custom"} onClick={()=>setInputMode("custom")}
-          className={ui.selectorButton + " " + (inputMode==="custom" ? ui.selectorActive : ui.selectorIdle)}>
+          data-sss-action="selector" className={actionStyles.action + " min-w-0"}>
           {copy.customTab}
         </button>
         <button type="button" aria-pressed={inputMode==="hss"} onClick={()=>setInputMode("hss")}
-          className={ui.selectorButton + " " + (inputMode==="hss" ? ui.selectorActive : ui.selectorIdle)}>
+          data-sss-action="selector" className={actionStyles.action + " min-w-0"}>
           {copy.hssTab}
         </button>
       </div>
@@ -219,9 +221,9 @@ export function UsPipeSampleCalculator({ locale,initialValues={},onAddToDistinta
         <div className="flex flex-wrap items-center gap-2">
           <span className={ui.smallTitle}>{copy.units}</span>
           <button type="button" aria-pressed={units==="mm"} onClick={()=>setMeasurementUnit("mm")}
-            className={ui.miniButton + " " + (units==="mm" ? ui.selectorActive : ui.selectorIdle)}>mm</button>
+            data-sss-action="selector" className={actionStyles.action + " min-w-0"}>mm</button>
           <button type="button" aria-pressed={units==="in"} onClick={()=>setMeasurementUnit("in")}
-            className={ui.miniButton + " " + (units==="in" ? ui.selectorActive : ui.selectorIdle)}>in</button>
+            data-sss-action="selector" className={actionStyles.action + " min-w-0"}>in</button>
         </div>
         <div className={ui.fieldGrid}>
           <label className={ui.label}>{copy.diameter} ({units})
@@ -289,7 +291,7 @@ export function UsPipeSampleCalculator({ locale,initialValues={},onAddToDistinta
               <p className={ui.resultHint}>{numberFormatter(row.publishedWeightLbFt,locale,2)} lb/ft</p>
             </> : <p className={ui.resultHint}>{copy.noPublished}</p>}
           </div>
-          <div className={ui.resultCard + " sm:col-span-2"}><p className={ui.resultTitle}>{copy.total}</p>
+          <div data-sss-result="total" className={ui.resultCard + " sm:col-span-2 " + actionStyles.resultTotal}><p className={ui.resultTitle}>{copy.total}</p>
             <p className={ui.resultValue}>{numberFormatter(result.totalKg,locale)} kg</p>
             <p className={ui.resultHint}>{numberFormatter(result.totalTonnes,locale)} t</p>
           </div>
@@ -311,20 +313,20 @@ export function UsPipeSampleCalculator({ locale,initialValues={},onAddToDistinta
       <div className="mt-3 flex flex-col gap-2">
         <button type="button" disabled={!result}
           onClick={async()=>{try{await navigator.clipboard.writeText(copiedText());setCopyState("copied");}catch{setCopyState("failed");}}}
-          className={ui.secondaryAction + " order-2"}>
+          data-sss-action="on-dark-secondary" className={actionStyles.action + " order-2 w-full"}>
           {copy.copy}
         </button>
         <button data-us-add-to-inline-bill={onAddToDistinta ? "" : undefined} type="button"
           disabled={!result || (Boolean(onAddToDistinta) && !canAddToDistinta)} onClick={addToRfqBill}
-          className={ui.primaryAction + " order-1"}>
+          data-sss-action="on-dark-emphasis" className={actionStyles.action + " order-1 w-full"}>
           {copy.addRfq} →
         </button>
-        <Link href={calculatorUrl} className={ui.secondaryAction + " order-3"}>
+        <Link href={calculatorUrl} data-sss-action="on-dark-secondary" className={actionStyles.action + " order-3 w-full"}>
           {copy.proceed} →
         </Link>
       </div>
       {onAddToDistinta && inlineBillCount > 0 ? (
-        <a href="#distinta-inline" className={ui.secondaryAction + " mt-2"}>
+        <a href="#distinta-inline" data-sss-action="on-dark-secondary" className={actionStyles.action + " mt-2 w-full"}>
           {billCopy.seeBill} · {inlineBillCount} {inlineBillCount===1 ? billCopy.row : billCopy.lines} ↓
         </a>
       ) : null}
