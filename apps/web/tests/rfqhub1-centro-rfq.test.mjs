@@ -42,7 +42,7 @@ test("RFQHUB1 row state tells where each Distinta stands and where it opens", ()
   assert.equal(rows.rfqHubRowState(facts({ campaign: campaign("weird") })).label, "Stato da verificare");
 });
 
-test("RFQHUB1 views and old addresses map to one canonical Centro RFQ URL", () => {
+test("RFQHUB1 views and old addresses map to one canonical Approvvigionamento URL", () => {
   assert.equal(rows.rfqHubView("da-gestire"), "da-gestire");
   assert.equal(rows.rfqHubView("archiviate"), "archiviate");
   assert.equal(rows.rfqHubView("<script>"), "attive");
@@ -82,9 +82,9 @@ test("RFQHUB1 attention keeps one open action per RFQ, in Italian, without repea
   assert.match(hub, /facts\.attention\?\.label \?/);
 });
 
-test("RFQHUB1 menu: Centro RFQ with counter and Fornitori RFQ, no Inbox or Distinte", () => {
-  assert.match(nav, /\{ label: "Centro RFQ", href: appRoutes\.rfqHub\.home, counter: "purchasing_attention" \}/);
-  assert.match(nav, /\{ label: "Fornitori RFQ", href: appRoutes\.rfqHub\.suppliers \}/);
+test("RFQHUB1 menu: Approvvigionamento with counter and Fornitori, no Inbox or Distinte", () => {
+  assert.match(nav, /\{ label: "Approvvigionamento", href: appRoutes\.rfqHub\.home, counter: "purchasing_attention" \}/);
+  assert.match(nav, /\{ label: "Fornitori", href: appRoutes\.rfqHub\.suppliers \}/);
   assert.doesNotMatch(nav, /label: "Inbox e risposte"|label: "Distinte"/);
   assert.match(shell, /item\.counter === "purchasing_attention" \? <PurchasingAttentionCount onDark=\{current\} \/> : null/);
   assert.match(badge, /data-testid="purchasing-attention-count"/);
