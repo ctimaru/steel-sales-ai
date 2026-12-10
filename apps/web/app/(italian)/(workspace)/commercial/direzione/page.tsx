@@ -222,7 +222,7 @@ export default async function DirectorDeskPage() {
           }} />
         <OfficeCard office={desk.offices.purchasing} title="Ufficio acquisti"
           members={desk.members.filter((m) => m.office === "purchasing")}
-          valueCaption="ordini ai fornitori emessi" href={appRoutes.rfqHub.home} linkLabel="Centro RFQ"
+          valueCaption="ordini ai fornitori emessi" href={appRoutes.rfqHub.home} linkLabel="Approvvigionamento"
           links={{
             todo: appRoutes.rfqHub.attention, waiting: appRoutes.rfqHub.home, due: appRoutes.rfqHub.home,
             review: appRoutes.rfqHub.home, rest: appRoutes.rfqHub.home,
