@@ -94,6 +94,31 @@ try {
         worklistY: dealBox.y,
         rfqListY: listBox.y,
       });
+      // A4: the existing synthetic buyer must be able to operate the actual
+      // search controls; use an existing visible reference, never a real RFQ.
+      const controls = page.getByTestId("rfq-hub-search-controls");
+      await controls.waitFor({ state: "visible", timeout: 60000 });
+      assert.equal(await controls.locator('input[name="q"]').count(), 1);
+      assert.equal(await controls.getByTestId("rfq-hub-advanced-filters").count(), 1);
+      if (width === 1440) {
+        const first = page.getByTestId("rfq-hub-row").first();
+        await first.waitFor({ state: "visible", timeout: 60000 });
+        const title = (await first.locator("a").first().locator("span").first().innerText()).trim();
+        assert.ok(title, "Synthetic request reference required");
+        const query = title.slice(0, 80);
+        await controls.locator('input[name="q"]').fill(query);
+        await controls.getByRole("button", { name: "Cerca", exact: true }).click();
+        await page.waitForURL(url => url.searchParams.get("q") === query, { timeout: 60000 });
+        await page.getByTestId("rfq-hub-list").waitFor({ state: "visible", timeout: 60000 });
+        assert.equal(await page.getByTestId("rfq-hub-search-unavailable").count(), 0, "Complete synthetic index required");
+        assert.ok(await page.getByTestId("rfq-hub-row").count() > 0, "Reference search must retrieve the synthetic request");
+        await page.getByTestId("rfq-hub-offers-shortcut").click();
+        await page.waitForURL(url => url.searchParams.get("stato") === "offerte", { timeout: 60000 });
+        assert.equal(new URL(page.url()).searchParams.get("q"), query);
+        await page.getByTestId("rfq-hub-list").waitFor({ state: "visible", timeout: 60000 });
+        assert.equal(await page.getByTestId("rfq-hub-search-unavailable").count(), 0, "Offer filter must use the complete synthetic index");
+        await noOverflow(page, "Procurement search and offer filters");
+      }
     } finally {
       await context.close();
     }
