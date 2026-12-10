@@ -63,9 +63,15 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
   const historyComplete = detail?.contract === "RFQH11-supplier-detail-v1" &&
     Array.isArray(detail.rfq_history) && supplierHistoryCoverage(historyRows, summary.rfq_count);
   const relationship = supplierRelationship(historyRows, historyComplete);
-  const history = [...new Map(historyRows.map(item => [item.rfq_id, item])).values()];
-  const submitted = history.filter(item => item.sent_at && item.quote?.submitted_at &&
-    ["submitted", "superseded"].includes(item.quote.status)).length;
+  // Prefer evidence of dispatch when multiple recipient records share a request.
+  const historyByRfq = new Map<string, typeof historyRows[number]>();
+  for (const item of historyRows) {
+    const previous = historyByRfq.get(item.rfq_id);
+    if (!previous || (!previous.sent_at && item.sent_at)) historyByRfq.set(item.rfq_id, item);
+  }
+  const history = [...historyByRfq.values()];
+  const submitted = new Set(historyRows.filter(item => item.sent_at && item.quote?.submitted_at &&
+    ["submitted", "superseded"].includes(item.quote.status)).map(item => item.rfq_id)).size;
   const drafts = history.filter(item => !item.sent_at && item.supplier_status === "draft").length;
   const priceHistory = Array.isArray(detail?.price_history) ? detail.price_history : [];
   const prices = priceHistory.slice(0, PRICES_SHOWN);
