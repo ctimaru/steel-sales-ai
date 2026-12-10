@@ -4,7 +4,8 @@
  */
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {readFileSync,writeFileSync} from "node:fs";
+import {readFileSync,writeFileSync,mkdtempSync,readdirSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {execFileSync} from "node:child_process";
 import path from "node:path";
 
@@ -72,6 +73,11 @@ const dependencies=[
  ["public.lr5_current_legal_acceptance_state()","ddc188b0d8efce1a0e4545e628c5599c",false,"s",true,false,true]
 ];
 const q=s=>"'"+s.replaceAll("'","''")+"'";
+// Compare fixed catalog metadata before attempting the positive install.
+// This is diagnostic only: a mismatch never modifies the expected values.
+const dependencyProbe="SELECT jsonb_agg(jsonb_build_object('signature',v.sig,'actual',"+
+ "CASE WHEN p.oid IS NULL THEN NULL ELSE jsonb_build_array(md5(p.prosrc),p.prosecdef,p.provolatile::text,has_function_privilege('authenticated',p.oid,'EXECUTE'),has_function_privilege('anon',p.oid,'EXECUTE'),has_function_privilege('service_role',p.oid,'EXECUTE'),pg_get_userbyid(p.proowner),p.proconfig) END,'expected',v.expected) order by v.sig) "+
+ "FROM (VALUES "+dependencies.map(([sig,md5,definer,volatility,auth,anon,service])=>"("+q(sig)+","+q(JSON.stringify([md5,definer,volatility,auth,anon,service,"postgres",['search_path=""']]))+"::jsonb)").join(",")+") v(sig,expected) LEFT JOIN pg_proc p ON p.oid=to_regprocedure(v.sig);";
 const ledger=["confirmations","delivery_claims","result_receipts","verified_intents","verified_events"];
 const gate=["DO $b2_private_gate$ BEGIN",
  "IF current_database()<>'postgres' OR session_user<>'postgres' OR current_user<>'postgres' OR pg_is_in_recovery() THEN RAISE EXCEPTION 'E1B2_RUNTIME_TARGET' USING ERRCODE='55000'; END IF;",
@@ -96,6 +102,18 @@ assert.throws(()=>once("xx","x",""),/duplicate exact anchor/);
 const packagePath=path.join(tests,".super-ai1-private-runtime-review.sql");
 writeFileSync(packagePath,pack,{flag:"wx"});
 writeFileSync(splitPath,remainder);
+// Use the CLI to allocate a provisional exact migration identity. Do not
+// place the file in the canonical migrations directory or commit from CI.
+const cliRoot=mkdtempSync(path.join(tmpdir(),"sss-b2-runtime-"));
+try {
+  execFileSync("supabase",["migration","new","--help"],{cwd:cliRoot,stdio:"ignore"});
+  execFileSync("supabase",["migration","new","super_ai1_e1b2c52_private_runtime"],{cwd:cliRoot,stdio:"ignore",timeout:30000});
+  const names=readdirSync(path.join(cliRoot,"supabase/migrations"));
+  assert.equal(names.length,1);
+  assert.match(names[0],/^\d{14}_super_ai1_e1b2c52_private_runtime\.sql$/);
+  console.log("E1B2_PRIVATE_RUNTIME_CLI_IDENTITY="+names[0]+" blob="+createHash("sha1").update("blob "+Buffer.byteLength(pack)+"\0").update(pack).digest("hex")+" sha256="+sha(pack));
+} finally {rmSync(cliRoot,{recursive:true,force:true});}
+
 
 // Reuse the B1 real Auth/browser harness, but install and prove the private
 // package in a distinct transaction BEFORE the disposable legacy/QA bridges.
@@ -111,6 +129,12 @@ harness=once(harness,marker,marker+"\n"+[
  " const runtimeInventory=()=>db("+JSON.stringify(inventorySQL)+");",
  " const baselineRuntime=runtimeInventory();",
  " assert.equal(baselineRuntime.core.length,1);",
+ " const observedDependencies=db("+JSON.stringify(dependencyProbe)+");",
+ " assert.equal(observedDependencies.length,11);",
+ " const mismatch=observedDependencies.filter(x=>JSON.stringify(x.actual)!==JSON.stringify(x.expected));",
+ " if(mismatch.length)console.log('E1B2_PRIVATE_RUNTIME_DEPENDENCY_MISMATCH '+JSON.stringify(mismatch));",
+ " assert.equal(mismatch.length,0,'Exact staged dependency catalog differs from disposable catalog');",
+ " console.log('E1B2_PRIVATE_RUNTIME_DEPENDENCIES_PASS: eleven exact fingerprints and permissions');",
  " const wrappedPackage='BEGIN;\\n'+guard+'\\n'+runtimePackage;",
  " assert.throws(()=>sql('BEGIN;\\n'+guard+'\\nALTER FUNCTION private.netpro1b_module_role(text) SECURITY DEFINER;\\n'+runtimePackage+'\\nROLLBACK;'),/SQLSTATE=55000/);",
  " assert.deepEqual(runtimeInventory(),baselineRuntime,'Dependency drift rollback');",
@@ -130,4 +154,16 @@ harness=once(harness,marker,marker+"\n"+[
  " console.log('E1B2_PRIVATE_RUNTIME_INSTALL_PASS: 24 exact functions, 11 canonical fingerprints, owner-only ACL, dependency drift, rollback, replay, unchanged legacy and ledger; no operational admission');"
 ].join("\n"));
 writeFileSync(harnessPath,harness);
+// Improve only redacted diagnostics in the disposable checkout. Preserve the
+// existing SQLSTATE parser and all assertions, never print raw stderr.
+const fixturePath=path.join(tests,"super-ai1-entitlement-evidence-local.mjs");
+let fixture=readFileSync(fixturePath,"utf8");
+fixture=once(fixture,'"VERBOSITY=sqlstate"','"VERBOSITY=verbose"');
+fixture=once(fixture,'(?:\\s|$)/.exec(r.stderr','(?::|\\s|$)/.exec(r.stderr');
+fixture=once(fixture,'    throw new Error("Disposable SQL failed:',[
+ '    const fixedGate=(r.stderr??"").match(/(?:ERROR|FATAL|PANIC):\\s+[0-9A-Z]{5}:\\s+(E1B2_RUNTIME_(?:TARGET|ALREADY_OR_PARTIAL|DEPENDENCY|ACL|UNEXPECTED_FUNCTION|STORAGE_PREREQUISITE)|E1B2_LEDGER_NOT_EMPTY)\\b/)?.[1];',
+ '    if(fixedGate)console.log("E1B2_PRIVATE_RUNTIME_FIXED_GATE "+fixedGate);',
+ '    throw new Error("Disposable SQL failed:'
+].join("\n"));
+writeFileSync(fixturePath,fixture);
 console.log("E1B2_PRIVATE_RUNTIME_SOURCE_PASS: functions="+defs.length+" dependency_fingerprints="+dependencies.length+" sha256="+sha(pack)+" bytes="+Buffer.byteLength(pack));
