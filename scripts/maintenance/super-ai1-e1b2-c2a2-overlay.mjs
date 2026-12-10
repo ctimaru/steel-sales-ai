@@ -22,10 +22,11 @@ const directive='"use server";';
 const imported=directive+'\n\nimport { postCommercialEmail } from "@/lib/super-ai1-e1b2-commercial-egress";';
 function fetchBlock(s,start,end,endpoint){
  const a=s.indexOf(start),b=s.indexOf(end,a);assert.ok(a>=0&&b>a);
- const old=s.slice(a,b),i=old.indexOf("    body: JSON.stringify("),j=old.indexOf("\n    cache:",i);
+ const old=s.slice(a,b),i=old.indexOf("    body: "),j=old.indexOf("\n    cache:",i);
  assert.ok(i>=0&&j>i);
  const body=old.slice(i,j);
- assert.ok(body.endsWith("}),"));
+ if(endpoint==="endpoint")assert.equal(body,"    body: serializeRfqh3Envelope(input),");
+ else assert.ok(body.startsWith("    body: JSON.stringify({")&&body.endsWith("}),"));
  const replacement='  const response = await postCommercialEmail({\n    endpoint: '+endpoint+',\n    apiKey: input.apiKey,\n    recipient: input.recipient,\n    idempotencyKey: input.idempotencyKey,\n'+body+'\n  }, input.authorize);\n';
  return once(s,old,replacement);
 }
