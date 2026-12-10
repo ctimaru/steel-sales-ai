@@ -8,12 +8,12 @@ import { canWriteWorkspace } from "@/lib/access-policy";
 import { appRoutes } from "@/lib/routes";
 import { canWriteOffice } from "@/lib/office-profiles";
 import { rfqHubOperationalRow, rfqHubOperationalSummary, rfqHubReadComplete } from "@/lib/rfq-hub-operational";
+import { parseProcurementCriteria, procurementNeedsIndex, procurementHref, procurementMatchesText, procurementMatchesStage, procurementSortRows, procurementPage, PROCUREMENT_FILTERS, PROCUREMENT_SORTS, RFQ_HUB_SEARCH_LIMIT, RFQ_HUB_SEARCH_BATCH } from "@/lib/rfq-hub-search";
 import { loadPurchasingAttention } from "@/lib/rfq-hub-attention";
 import { formatHubDate } from "@/lib/rfq-hub-overview";
 import {
   rfqHubArticlesLabel,
   rfqHubRecipientsLabel,
-  rfqHubHref,
   rfqHubRowState,
   rfqHubToneClass,
   rfqHubView,
@@ -28,6 +28,18 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Approvvigionamento", robots: privateNoIndexRobots };
 
 const PAGE_SIZE = 25;
+
+// Bound both the URL length and the amount of related data read in one query.
+// Each batch must be complete before a cross-page search can be advertised.
+async function readBatches<T>(ids: readonly string[], read: (batch: string[]) => PromiseLike<{ data: T[] | null; count: number | null; error: unknown }>) {
+  const data: T[] = [];
+  for (let i = 0; i < ids.length; i += RFQ_HUB_SEARCH_BATCH) {
+    const result = await read(ids.slice(i, i + RFQ_HUB_SEARCH_BATCH));
+    if (!rfqHubReadComplete(result)) return { data: [] as T[], count: null, error: result.error ?? new Error("Incomplete read") };
+    data.push(...(result.data ?? []));
+  }
+  return { data, count: data.length, error: null };
+}
 
 function pageNumber(raw: unknown): number {
   if (typeof raw !== "string" || !/^[1-9]\d{0,3}$/.test(raw)) return 1;
@@ -59,12 +71,15 @@ type DistintaRow = {
 export default async function BuyerRfqHubPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ vista?: string; q?: string; page?: string }>;
+  searchParams?: Promise<{ vista?: string; q?: string; page?: string; stato?: string; ordine?: string; campo?: string }>;
 }) {
   const params = (await searchParams) ?? {};
   const view: RfqHubView = rfqHubView(params.vista);
-  const query = typeof params.q === "string" ? params.q.trim().slice(0, 80) : "";
-  const page = pageNumber(params.page);
+  const criteria = parseProcurementCriteria(params, view);
+  const query = criteria.query;
+  const indexed = procurementNeedsIndex(criteria);
+  const requestedPage = pageNumber(params.page);
+  let page = requestedPage;
 
   const context = await getWorkspaceContext();
   const canWrite = canWriteWorkspace(context.role);
@@ -86,25 +101,32 @@ export default async function BuyerRfqHubPage({
   if (view === "archiviate") request = request.not("archived_at", "is", null);
   else request = request.is("archived_at", null);
   if (todoDistintaIds) request = request.in("id", todoDistintaIds.length ? todoDistintaIds : ["00000000-0000-0000-0000-000000000000"]);
-  if (query) request = request.ilike("title", "%" + query.replace(/[%_]/g, "") + "%");
-  const { data: distinteData, error, count } = await request
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
-  const distinte = (distinteData ?? []) as DistintaRow[];
-  const pages = count === null ? 1 : Math.max(1, Math.ceil(count / PAGE_SIZE));
+  if (query && criteria.field === "nome") {
+    const literal = query.replace(/[%_*\\]/g, "").trim();
+    request = literal ? request.ilike("title", "%" + literal + "%")
+      : request.eq("id", "00000000-0000-0000-0000-000000000000");
+  }
+  request = request.order("created_at", { ascending: false }).order("id", { ascending: false });
+  const result = indexed ? await request.range(0, RFQ_HUB_SEARCH_LIMIT - 1)
+    : await request.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
+  const { data: distinteData, error } = result;
+  let count = result.count;
+  let pages = count === null ? 1 : Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const indexTooLarge = indexed && count !== null && count > RFQ_HUB_SEARCH_LIMIT;
+  const indexBaseComplete = !indexed || (!indexTooLarge && rfqHubReadComplete(result));
+  const distinte = (indexBaseComplete ? distinteData ?? [] : []) as DistintaRow[];
+  const fullText = indexed && Boolean(query) && criteria.field === "all";
 
   // Requests of the visible rows, their recipients, answers and orders.
   const distintaIds = distinte.map((row) => row.id);
-  const campaignResult = distintaIds.length
-    ? await supabase.from("buyer_rfq_campaigns")
-      .select("id,status,due_at,created_at,source_distinta_id", { count: "exact" })
+  const campaignResult = await readBatches<RfqHubRowCampaign & { source_distinta_id: string; title: string | null }>(distintaIds, ids =>
+    supabase.from("buyer_rfq_campaigns")
+      .select("id,title,status,due_at,created_at,source_distinta_id", { count: "exact" })
       .eq("organization_id", organizationId)
-      .in("source_distinta_id", distintaIds)
-      .order("created_at", { ascending: false })
-    : { data: [] as Array<RfqHubRowCampaign & { source_distinta_id: string }>, error: null, count: 0 };
+      .in("source_distinta_id", ids)
+      .order("created_at", { ascending: false }).order("id", { ascending: false }));
   const campaignData = campaignResult.data;
-  const campaignsByDistinta = new Map<string, Array<RfqHubRowCampaign>>();
+  const campaignsByDistinta = new Map<string, Array<RfqHubRowCampaign & { title: string | null }>>();
   for (const campaign of campaignData ?? []) {
     const list = campaignsByDistinta.get(campaign.source_distinta_id) ?? [];
     list.push(campaign);
@@ -112,16 +134,22 @@ export default async function BuyerRfqHubPage({
   }
   const latestIds = [...campaignsByDistinta.values()].map((list) => list[0].id);
   const [suppliersResult, quotesResult, ordersResult, linesResult] = await Promise.all([
-    latestIds.length ? supabase.from("buyer_rfq_suppliers").select("rfq_id,supplier_name,supplier_email_normalized", { count: "exact" })
-      .in("rfq_id", latestIds).order("created_at", { ascending: true }) : Promise.resolve({ data: [], error: null, count: 0 }),
-    latestIds.length ? supabase.from("buyer_rfq_quotes").select("rfq_id,supplier_id", { count: "exact" })
-      .eq("organization_id", organizationId).in("rfq_id", latestIds).eq("status", "submitted") : Promise.resolve({ data: [], error: null, count: 0 }),
-    latestIds.length ? supabase.from("buyer_purchase_order_drafts").select("rfq_id,status,created_at", { count: "exact" })
-      .eq("organization_id", organizationId).in("rfq_id", latestIds)
-      .order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null, count: 0 }),
-    // RFQHUB1D: the first articles tell rows with the same name apart.
-    distintaIds.length ? supabase.from("buyer_distinta_lines").select("distinta_id,description,line_position")
-      .in("distinta_id", distintaIds).lte("line_position", 2).order("line_position", { ascending: true }) : Promise.resolve({ data: [], error: null, count: 0 }),
+    readBatches<{ rfq_id: string; supplier_name: string | null; supplier_email_normalized: string | null }>(latestIds, ids =>
+      supabase.from("buyer_rfq_suppliers").select("rfq_id,supplier_name,supplier_email_normalized", { count: "exact" })
+        .in("rfq_id", ids).order("created_at", { ascending: true })),
+    readBatches<{ rfq_id: string; supplier_id: string }>(latestIds, ids =>
+      supabase.from("buyer_rfq_quotes").select("rfq_id,supplier_id", { count: "exact" })
+        .eq("organization_id", organizationId).in("rfq_id", ids).eq("status", "submitted")),
+    readBatches<{ rfq_id: string; status: string; created_at: string }>(latestIds, ids =>
+      supabase.from("buyer_purchase_order_drafts").select("rfq_id,status,created_at", { count: "exact" })
+        .eq("organization_id", organizationId).in("rfq_id", ids)
+        .order("created_at", { ascending: false }).order("id", { ascending: false })),
+    readBatches<{ distinta_id: string; description: string | null; line_position: number; standard_code: string | null; grade_code: string | null }>(distintaIds, ids => {
+      let lines = supabase.from("buyer_distinta_lines").select("distinta_id,description,line_position,standard_code,grade_code", { count: "exact" })
+        .in("distinta_id", ids);
+      if (!fullText) lines = lines.lte("line_position", 2);
+      return lines.order("line_position", { ascending: true });
+    }),
   ]);
   const supplierCount = new Map<string, number>();
   const supplierNames = new Map<string, string[]>();
@@ -132,10 +160,16 @@ export default async function BuyerRfqHubPage({
     supplierNames.set(row.rfq_id, names);
   }
   const articlesByDistinta = new Map<string, string[]>();
-  for (const row of (linesResult.data ?? []) as Array<{ distinta_id: string; description: string | null }>) {
+  const searchLines = new Map<string, string[]>();
+  for (const row of linesResult.data) {
     const list = articlesByDistinta.get(row.distinta_id) ?? [];
-    if (row.description) list.push(row.description);
+    if (row.description && row.line_position <= 2) list.push(row.description);
     articlesByDistinta.set(row.distinta_id, list);
+    if (fullText) {
+      const fields = searchLines.get(row.distinta_id) ?? [];
+      fields.push([row.description, row.standard_code, row.grade_code].filter(Boolean).join(" "));
+      searchLines.set(row.distinta_id, fields);
+    }
   }
   const responded = new Map<string, Set<string>>();
   for (const row of (quotesResult.data ?? []) as Array<{ rfq_id: string; supplier_id: string }>) {
@@ -146,11 +180,11 @@ export default async function BuyerRfqHubPage({
   const orderStatus = new Map<string, string>();
   for (const row of (ordersResult.data ?? []) as Array<{ rfq_id: string; status: string }>) if (!orderStatus.has(row.rfq_id)) orderStatus.set(row.rfq_id, row.status);
 
-  const listAvailable = !error && !attentionViewUnavailable && Array.isArray(distinteData) && count !== null;
+  let listAvailable = !error && !attentionViewUnavailable && indexBaseComplete && Array.isArray(distinteData) && count !== null;
   const campaignsComplete = rfqHubReadComplete(campaignResult);
   const relatedComplete = campaignsComplete && [suppliersResult, quotesResult, ordersResult].every(rfqHubReadComplete);
   const now = Date.now();
-  const worklistRows = distinte.map((distinta) => {
+  const candidateRows = distinte.map((distinta) => {
     const campaigns = campaignsByDistinta.get(distinta.id) ?? [];
     const campaign = campaigns[0] ?? null;
     const facts = {
@@ -168,6 +202,35 @@ export default async function BuyerRfqHubPage({
     const operational = rfqHubOperationalRow(facts, state, complete, canOperate, now);
     return { distinta, campaign, facts, state, complete, operational };
   });
+  const searchDataComplete = !fullText || (rfqHubReadComplete(linesResult) &&
+    distinte.every(row => (searchLines.get(row.id)?.length ?? 0) === row.line_count));
+  const indexUnavailable = indexed && (!listAvailable || !relatedComplete || !searchDataComplete ||
+    !candidateRows.every(row => row.complete) ||
+    ((criteria.sort === "scadenza" || criteria.sort === "priorita" || criteria.filter === "scadenze" || criteria.filter === "scadute") &&
+      candidateRows.some(row => row.operational.deadline === "unknown")) ||
+    (criteria.sort === "priorita" && !loadedAttention));
+  let worklistRows = candidateRows;
+  if (indexed) {
+    if (indexUnavailable) {
+      worklistRows = [];
+      listAvailable = false;
+      count = null;
+      pages = 1;
+    } else {
+      const matches = candidateRows.filter(row => procurementMatchesStage(row, criteria.filter) &&
+        (!fullText || procurementMatchesText([
+          row.distinta.title || "",
+          row.campaign?.title || "",
+          ...(searchLines.get(row.distinta.id) ?? []),
+          ...(row.campaign ? supplierNames.get(row.campaign.id) ?? [] : []),
+        ], query)));
+      const selected = procurementPage(procurementSortRows(matches, criteria.sort), requestedPage, PAGE_SIZE);
+      worklistRows = selected.rows;
+      count = selected.total;
+      pages = selected.pages;
+      page = selected.page;
+    }
+  }
   const operationalAvailable = listAvailable && relatedComplete && worklistRows.every(row => row.complete);
   const summary = rfqHubOperationalSummary(worklistRows.map(row => row.operational), operationalAvailable);
   const metrics = [
@@ -187,16 +250,16 @@ export default async function BuyerRfqHubPage({
   return (
     <div className="min-w-0 max-w-full space-y-4 pb-8" data-testid="rfq-hub-simple-workspace">
       <PilotEvent eventName="rfq_hub_viewed" metadata={{ surface: "rfq_hub_dashboard" }} />
-      <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b border-[var(--border)] pb-4">
+      <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-[var(--border)] pb-2 sm:gap-y-3 sm:pb-4">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--brand-primary)]">Ufficio acquisti</p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--brand-deep)] sm:text-3xl">Approvvigionamento</h1>
-          <p className="mt-1 text-sm leading-5 text-[var(--text-secondary)]">Gestisci le richieste ai fornitori, le offerte e gli ordini.</p>
+          <h1 className="mt-0.5 text-xl font-bold leading-tight tracking-tight text-[var(--brand-deep)] sm:mt-1 sm:text-3xl">Approvvigionamento</h1>
+          <p className="mt-0.5 text-xs leading-4 text-[var(--text-secondary)] sm:mt-1 sm:text-sm sm:leading-5">Richieste ai fornitori, offerte e ordini.</p>
           <p className="sr-only">Distinte, richieste ai fornitori, offerte e ordini.</p>
         </div>
         {canWrite ? (
           <Link href={appRoutes.rfqHub.createDistinta}
-            className="platform-primary inline-flex min-h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">
+            className="platform-primary inline-flex min-h-9 items-center sm:min-h-10 justify-center rounded-lg px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">
             + Nuova richiesta
           </Link>
         ) : <span className="text-xs font-semibold text-[var(--text-secondary)]">Consultazione</span>}
@@ -210,7 +273,7 @@ export default async function BuyerRfqHubPage({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
           <nav aria-label="Filtra richieste" className="flex flex-wrap gap-1">
             {tabs.map((tab) => (
-              <Link key={tab.view} href={rfqHubHref(tab.view, query)} aria-current={view === tab.view ? "page" : undefined}
+              <Link key={tab.view} href={procurementHref(tab.view, criteria)} aria-current={view === tab.view ? "page" : undefined}
                 data-testid={"rfq-hub-tab-" + tab.view}
                 className={"inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] " +
                   (view === tab.view ? "border-[#175640] bg-[#175640] text-white" : "border-[#d6e5db] bg-white text-[#2f5a45] hover:bg-[#f2f8f4]")}>
@@ -221,11 +284,44 @@ export default async function BuyerRfqHubPage({
               </Link>
             ))}
           </nav>
-          <form method="get" action="/rfq-hub" role="search" className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto">
+          <form method="get" action="/rfq-hub" role="search" data-testid="rfq-hub-search-controls" className="flex w-full min-w-0 flex-col gap-2">
             {view !== "attive" ? <input type="hidden" name="vista" value={view} /> : null}
-            <label className="sr-only" htmlFor="rfq-hub-search">Cerca per nome</label>
-            <input id="rfq-hub-search" name="q" type="search" defaultValue={query} maxLength={80} placeholder="Cerca per nome"
-              className="h-10 w-full min-w-0 rounded-lg border border-[#d6e5db] bg-white px-3 text-sm text-[var(--brand-deep)] focus-visible:outline-2 focus-visible:outline-[#175640] sm:w-56" />
+            <div className="flex min-w-0 flex-wrap gap-2">
+              <label className="sr-only" htmlFor="rfq-hub-search">Cerca riferimento, materiale, dimensione o fornitore</label>
+              <input id="rfq-hub-search" name="q" type="search" defaultValue={query} maxLength={80}
+                placeholder="Cerca richieste, materiali, fornitori"
+                className="h-10 min-w-0 flex-1 basis-44 rounded-lg border border-[#d6e5db] bg-white px-3 text-sm text-[var(--brand-deep)] focus-visible:outline-2 focus-visible:outline-[#175640]" />
+              <button type="submit" className="platform-primary inline-flex min-h-10 items-center justify-center rounded-lg px-3 text-xs font-semibold">Cerca</button>
+            </div>
+            <div className="flex min-w-0 flex-wrap items-end gap-2">
+              <label className="flex min-w-0 flex-1 basis-28 flex-col gap-0.5 text-xs text-[var(--text-secondary)]">
+                Cerca in
+                <select name="campo" defaultValue={criteria.field} className="min-w-0 rounded-lg border border-[#d6e5db] bg-white p-2 text-xs text-[var(--brand-deep)]">
+                  <option value="all">Tutti i campi</option><option value="nome">Solo nome distinta</option>
+                </select>
+              </label>
+              {view !== "archiviate" ? <>
+                <label className="flex min-w-0 flex-1 basis-28 flex-col gap-0.5 text-xs text-[var(--text-secondary)]">
+                  Stato
+                  <select name="stato" defaultValue={criteria.filter} className="min-w-0 rounded-lg border border-[#d6e5db] bg-white p-2 text-xs text-[var(--brand-deep)]">
+                    {PROCUREMENT_FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
+                <label className="flex min-w-0 flex-1 basis-28 flex-col gap-0.5 text-xs text-[var(--text-secondary)]">
+                  Ordina per
+                  <select name="ordine" defaultValue={criteria.sort} className="min-w-0 rounded-lg border border-[#d6e5db] bg-white p-2 text-xs text-[var(--brand-deep)]">
+                    {PROCUREMENT_SORTS.filter(([value]) => value !== "priorita" || Boolean(loadedAttention) || criteria.sort === "priorita").map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
+              </> : null}
+              {view !== "archiviate" ? <Link data-testid="rfq-hub-offers-shortcut" href={procurementHref(view, { ...criteria, filter: criteria.filter === "offerte" ? "" : "offerte" })}
+                aria-current={criteria.filter === "offerte" ? "page" : undefined} className="inline-flex min-h-9 items-center rounded-lg border border-[var(--border)] px-2.5 text-xs font-semibold text-[var(--brand-deep)]">
+                {criteria.filter === "offerte" ? "Tutte le richieste" : "Con offerte"}
+              </Link> : null}
+              {query || criteria.filter || criteria.sort !== "data" ? <Link href={procurementHref(view, { query: "", field: "all", filter: "", sort: "data" })}
+                className="inline-flex min-h-9 items-center px-2 text-xs font-semibold text-[var(--brand-deep)] underline">Azzera filtri</Link> : null}
+            </div>
+            {criteria.sort === "priorita" ? <p className="text-[11px] text-[var(--text-secondary)]">Priorità dalla coda operativa disponibile, poi scadenze e prossime attività.</p> : null}
           </form>
         </div>
 
@@ -237,7 +333,7 @@ export default async function BuyerRfqHubPage({
                 {listAvailable ? count : "—"} {count === 1 && listAvailable ? "distinta nella vista" : "distinte nella vista"}
               </h2>
               <p className="text-xs text-[var(--text-secondary)]">
-                {listAvailable ? distinte.length + " in questa pagina" : "Conteggio non disponibile"}
+                {listAvailable ? worklistRows.length + " in questa pagina" : "Conteggio non disponibile"}
               </p>
             </div>
             <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -263,9 +359,15 @@ export default async function BuyerRfqHubPage({
           <p role="status" className="py-4 text-sm text-[var(--text-secondary)]">Elenco temporaneamente non disponibile. Riprova più tardi.</p>
         ) : attentionViewUnavailable ? (
           <p role="status" className="py-4 text-sm text-[var(--text-secondary)]">{canWrite ? "Coda delle attività non disponibile." : "Vista disponibile ai profili operativi."}</p>
-        ) : !distinte.length ? (
+        ) : indexUnavailable ? (
+          <div role="status" data-testid="rfq-hub-search-unavailable" className="space-y-2 py-4 text-sm text-[var(--text-secondary)]">
+            <p>{indexTooLarge ? "La ricerca avanzata supera il limite di " + RFQ_HUB_SEARCH_LIMIT + " distinte della vista. Cerca nel nome o seleziona una vista più ristretta."
+              : "Ricerca avanzata non disponibile: non tutti i dati necessari sono verificabili."}</p>
+            <Link href={procurementHref(view, { query, field: "nome", filter: "", sort: "data" })} className="font-semibold text-[var(--brand-deep)] underline">Cerca solo nel nome / torna all’elenco per data</Link>
+          </div>
+        ) : !worklistRows.length ? (
           <p className="py-6 text-center text-sm text-[var(--text-secondary)]">
-            {query ? "Nessuna distinta corrisponde alla ricerca."
+            {query || criteria.filter ? "Nessuna distinta corrisponde ai criteri selezionati."
               : view === "da-gestire" ? "Niente da gestire adesso."
               : view === "archiviate" ? "Nessuna distinta archiviata."
               : canWrite ? "Ancora nessuna richiesta. Inizia con «+ Nuova richiesta»." : "Le richieste condivise compariranno qui."}
@@ -331,8 +433,8 @@ export default async function BuyerRfqHubPage({
           <nav aria-label="Pagine" className="mt-3 flex items-center justify-between gap-3 border-t border-[var(--border)] pt-3">
             <span className="text-[11px] text-[var(--text-secondary)]">Pagina {page} di {pages} · {count ?? "—"} distinte</span>
             <span className="flex items-center gap-2">
-              {page > 1 ? <Link href={rfqHubHref(view, query, page - 1)} className="app-secondary inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-bold">← Precedente</Link> : null}
-              {page < pages ? <Link href={rfqHubHref(view, query, page + 1)} className="app-secondary inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-bold">Successiva →</Link> : null}
+              {page > 1 ? <Link href={procurementHref(view, criteria, page - 1)} className="app-secondary inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-bold">← Precedente</Link> : null}
+              {page < pages ? <Link href={procurementHref(view, criteria, page + 1)} className="app-secondary inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-bold">Successiva →</Link> : null}
             </span>
           </nav>
         ) : null}
