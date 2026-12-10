@@ -122,7 +122,7 @@ def catalog_sql():
         '{}'::jsonb) from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_language l on l.oid=p.prolang
         where left(p.proname,15)='super_ai1_e1b2_'),
       'legacy_all',(select md5(coalesce(string_agg(n.nspname||'.'||p.proname||':'||pg_get_functiondef(p.oid)||':'||coalesce(p.proacl::text,''),'|' order by n.nspname,p.proname,oidvectortypes(p.proargtypes)),'')) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind='f' and n.nspname in ('private','public','rfqh_secure','rfqh_assisted_private') and left(p.proname,15)<>'super_ai1_e1b2_'),
-      'buyer_triggers',(select md5(coalesce(string_agg(pg_get_triggerdef(t.oid)||':'||t.tgenabled,'|' order by t.oid),'')) from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and left(c.relname,6)='buyer_' and not t.tgisinternal),
+      'buyer_triggers',(select md5(coalesce(string_agg(pg_get_triggerdef(t.oid)||':'||t.tgenabled::text,'|' order by t.oid),'')) from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and left(c.relname,6)='buyer_' and not t.tgisinternal),
       'storage_version',(select count(*) from supabase_migrations.schema_migrations where version='20261209195316' and name='super_ai1_e1b2c52_inert_ledger'));"""
 
 def validate(c,expected,present):
