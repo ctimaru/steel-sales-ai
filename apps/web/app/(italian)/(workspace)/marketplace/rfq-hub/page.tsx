@@ -293,33 +293,40 @@ export default async function BuyerRfqHubPage({
                 className="h-10 min-w-0 flex-1 basis-44 rounded-lg border border-[#d6e5db] bg-white px-3 text-sm text-[var(--brand-deep)] focus-visible:outline-2 focus-visible:outline-[#175640]" />
               <button type="submit" className="platform-primary inline-flex min-h-10 items-center justify-center rounded-lg px-3 text-xs font-semibold">Cerca</button>
             </div>
-            <div className="flex min-w-0 flex-wrap items-end gap-2">
-              <label className="flex min-w-0 flex-1 basis-28 flex-col gap-0.5 text-xs text-[var(--text-secondary)]">
-                Cerca in
-                <select name="campo" defaultValue={criteria.field} className="min-w-0 rounded-lg border border-[#d6e5db] bg-white p-2 text-xs text-[var(--brand-deep)]">
-                  <option value="all">Tutti i campi</option><option value="nome">Solo nome distinta</option>
-                </select>
-              </label>
-              {view !== "archiviate" ? <>
-                <label className="flex min-w-0 flex-1 basis-28 flex-col gap-0.5 text-xs text-[var(--text-secondary)]">
-                  Stato
-                  <select name="stato" defaultValue={criteria.filter} className="min-w-0 rounded-lg border border-[#d6e5db] bg-white p-2 text-xs text-[var(--brand-deep)]">
-                    {PROCUREMENT_FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
-                </label>
-                <label className="flex min-w-0 flex-1 basis-28 flex-col gap-0.5 text-xs text-[var(--text-secondary)]">
-                  Ordina per
-                  <select name="ordine" defaultValue={criteria.sort} className="min-w-0 rounded-lg border border-[#d6e5db] bg-white p-2 text-xs text-[var(--brand-deep)]">
-                    {PROCUREMENT_SORTS.filter(([value]) => value !== "priorita" || Boolean(loadedAttention) || criteria.sort === "priorita").map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
-                </label>
-              </> : null}
+            <div className="flex flex-wrap items-center gap-2">
               {view !== "archiviate" ? <Link data-testid="rfq-hub-offers-shortcut" href={procurementHref(view, { ...criteria, filter: criteria.filter === "offerte" ? "" : "offerte" })}
                 aria-current={criteria.filter === "offerte" ? "page" : undefined} className="inline-flex min-h-9 items-center rounded-lg border border-[var(--border)] px-2.5 text-xs font-semibold text-[var(--brand-deep)]">
                 {criteria.filter === "offerte" ? "Tutte le richieste" : "Con offerte"}
               </Link> : null}
               {query || criteria.filter || criteria.sort !== "data" ? <Link href={procurementHref(view, { query: "", field: "all", filter: "", sort: "data" })}
                 className="inline-flex min-h-9 items-center px-2 text-xs font-semibold text-[var(--brand-deep)] underline">Azzera filtri</Link> : null}
+              <details data-testid="rfq-hub-advanced-filters" open={Boolean(criteria.filter || criteria.sort !== "data" || criteria.field === "nome") || undefined}
+                className="min-w-0 flex-1 basis-36 open:basis-full">
+                <summary className="cursor-pointer rounded-lg px-2 py-2 text-xs font-semibold text-[var(--brand-deep)] focus-visible:outline-2 focus-visible:outline-[#175640]">Filtri e ordinamento</summary>
+                <div className="mt-1 flex min-w-0 flex-wrap items-end gap-2 rounded-lg border border-[var(--border)] p-2">
+                  <label className="flex min-w-0 flex-1 basis-28 flex-col gap-0.5 text-xs text-[var(--text-secondary)]">
+                    Cerca in
+                    <select name="campo" defaultValue={criteria.field} className="min-w-0 rounded-lg border border-[#d6e5db] bg-white p-2 text-xs text-[var(--brand-deep)]">
+                      <option value="all">Tutti i campi</option><option value="nome">Solo nome distinta</option>
+                    </select>
+                  </label>
+                  {view !== "archiviate" ? <>
+                    <label className="flex min-w-0 flex-1 basis-28 flex-col gap-0.5 text-xs text-[var(--text-secondary)]">
+                      Stato
+                      <select name="stato" defaultValue={criteria.filter} className="min-w-0 rounded-lg border border-[#d6e5db] bg-white p-2 text-xs text-[var(--brand-deep)]">
+                        {PROCUREMENT_FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                      </select>
+                    </label>
+                    <label className="flex min-w-0 flex-1 basis-28 flex-col gap-0.5 text-xs text-[var(--text-secondary)]">
+                      Ordina per
+                      <select name="ordine" defaultValue={criteria.sort} className="min-w-0 rounded-lg border border-[#d6e5db] bg-white p-2 text-xs text-[var(--brand-deep)]">
+                        {PROCUREMENT_SORTS.filter(([value]) => value !== "priorita" || Boolean(loadedAttention) || criteria.sort === "priorita").map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                      </select>
+                    </label>
+                  </> : null}
+                  <button type="submit" className="app-secondary inline-flex min-h-9 items-center justify-center rounded-lg px-3 text-xs font-semibold">Applica</button>
+                </div>
+              </details>
             </div>
             {criteria.sort === "priorita" ? <p className="text-[11px] text-[var(--text-secondary)]">Priorità dalla coda operativa disponibile, poi scadenze e prossime attività.</p> : null}
           </form>
