@@ -76,8 +76,28 @@ try {
   }
   await assertProductPhoto('round');
   if(containerWidth<680) {
-   const add=await root.locator('[data-cockpit-add]').boundingBox();
-   assert.ok(add.height>=44&&add.height<=46,'Mobile primary button is compact with a usable touch target');
+   const addButton=root.locator('[data-cockpit-add]');
+   async function assertMobileAdd(context) {
+    const metrics=await addButton.evaluate(e=>{
+     const {width,height}=e.getBoundingClientRect();
+     const {fontFamily,fontSize,lineHeight}=getComputedStyle(e);
+     return {label:e.innerText.trim(),width,height,fontFamily,fontSize,lineHeight,overflow:e.scrollWidth-e.clientWidth};
+    });
+    assert.ok(metrics.height>=44&&metrics.height<=46&&metrics.overflow<=1,
+     `Mobile primary action must stay compact and unclipped (${context}): ${JSON.stringify(metrics)}`);
+   }
+   await assertMobileAdd(`${locale} viewport ${width}, container ${containerWidth}`);
+   if(locale==='de'&&width===320&&containerWidth>264) {
+    // Preserve breathing room even when a narrow host reserves extra inline space.
+    const host=root.locator('xpath=..');
+    const original=await host.getAttribute('style');
+    try {
+     await host.evaluate(e=>{e.style.width='264px';e.style.maxWidth='100%';});
+     await assertMobileAdd('de viewport 320, constrained container 264');
+    } finally {
+     await host.evaluate((e,style)=>style===null?e.removeAttribute('style'):e.setAttribute('style',style),original);
+    }
+   }
    const copy=await root.locator('[data-cinematic-copy]').boundingBox();
    assert.ok(copy.height>=44&&copy.height<=46,'Mobile copy control keeps a small visual surface within a 44px target');
    const controls=root.locator('[data-cockpit-length-quantity]');

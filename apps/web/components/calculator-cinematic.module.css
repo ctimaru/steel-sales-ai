@@ -188,6 +188,11 @@
   .root [data-cockpit-length-quantity] button:not([data-sss-action]) { border:5px solid transparent; background-clip:padding-box; font-size:15px; }
   .root [data-cockpit-results] > div:first-child { padding:10px; }
   .root [data-cockpit-add] { min-height:44px; margin-top:8px; padding:7px 10px; font-size:12px; }
+  /* Opt-in action styles otherwise win the mobile cascade. Give translated
+     labels more inline space without fixing height or clipping at zoom. */
+  .root [data-cockpit-add][data-sss-action="on-dark-emphasis"] {
+    gap:5px; padding:6px 8px; font-size:.8125rem;
+  }
   .copy { min-height:44px; margin-top:6px; padding:6px 10px; font-size:11px; border:4px solid transparent; background-clip:padding-box; }
   .resultTitle { font-size:17px; margin-bottom:8px; }
   .stage { padding:10px; min-height:0; }
