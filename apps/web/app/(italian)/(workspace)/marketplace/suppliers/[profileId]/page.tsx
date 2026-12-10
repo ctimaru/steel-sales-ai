@@ -3,6 +3,9 @@ import Link from "next/link";
 import { Rfqh11SupplierProfileEditor } from "@/components/rfqh11-supplier-profile-editor";
 import { SupplierContactForm } from "@/components/supplier-contact-form";
 import { canWriteWorkspace } from "@/lib/access-policy";
+import { canWriteOffice } from "@/lib/office-profiles";
+import { supplierRelationship, supplierResponseDuration, supplierHistoryCoverage } from "@/lib/supplier-relationship";
+import { rfqHubReadComplete } from "@/lib/rfq-hub-operational";
 import { formatHubDate, rfqOrderStatusLabel } from "@/lib/rfq-hub-overview";
 import type { SupplierDetailData } from "@/lib/rfqh11-supplier";
 import {
@@ -20,21 +23,10 @@ export const metadata = { title: "Fornitore · Fornitori", robots: privateNoInde
 
 const PRICES_SHOWN = 8;
 
-function num(value: unknown): number {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
 function euro(value: unknown, digits = 0): string {
-  return num(value).toLocaleString("it-IT", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-}
-
-function responseTime(value: unknown): string | null {
-  const hours = num(value);
-  if (!hours) return null;
-  if (hours < 24) return Math.round(hours) + " ore";
-  const days = Math.round(hours / 24);
-  return days + (days === 1 ? " giorno" : " giorni");
+  if (value === null || value === undefined || value === "") return "—";
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed.toLocaleString("it-IT", { minimumFractionDigits: digits, maximumFractionDigits: digits }) : "—";
 }
 
 /**
@@ -47,13 +39,13 @@ function responseTime(value: unknown): string | null {
 export default async function SupplierDetailPage({ params }: { params: Promise<{ profileId: string }> }) {
   const { profileId } = await params;
   const context = await getWorkspaceContext();
-  const canWrite = canWriteWorkspace(context.role);
+  const canWrite = canWriteWorkspace(context.role) && canWriteOffice(context.role, context.businessRole, "purchasing");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("rfqh11_supplier_detail", { p_profile_id: profileId });
   const detail = data && typeof data === "object" && !Array.isArray(data) ? (data as SupplierDetailData) : null;
   const profile = detail?.profile;
 
-  if (error || !profile) {
+  if (error || !profile || profile.organization_id !== context.organizationId) {
     return (
       <div className="mx-auto w-full max-w-[880px] space-y-3 pb-8">
         <Link href={appRoutes.rfqHub.suppliers} className="text-xs font-semibold text-[#2f5a45] hover:underline">← Fornitori</Link>
@@ -67,10 +59,16 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
 
   const name = profile.display_name || profile.email || "Fornitore";
   const summary = detail?.summary ?? {};
-  const history = detail?.rfq_history ?? [];
-  const sent = history.filter((item) => item.sent_at);
-  const drafts = history.length - sent.length;
-  const prices = (detail?.price_history ?? []).slice(0, PRICES_SHOWN);
+  const historyRows = Array.isArray(detail?.rfq_history) ? detail.rfq_history : [];
+  const historyComplete = detail?.contract === "RFQH11-supplier-detail-v1" &&
+    Array.isArray(detail.rfq_history) && supplierHistoryCoverage(historyRows, summary.rfq_count);
+  const relationship = supplierRelationship(historyRows, historyComplete);
+  const history = [...new Map(historyRows.map(item => [item.rfq_id, item])).values()];
+  const submitted = history.filter(item => item.sent_at && item.quote?.submitted_at &&
+    ["submitted", "superseded"].includes(item.quote.status)).length;
+  const drafts = history.filter(item => !item.sent_at && item.supplier_status === "draft").length;
+  const priceHistory = Array.isArray(detail?.price_history) ? detail.price_history : [];
+  const prices = priceHistory.slice(0, PRICES_SHOWN);
 
   // Contacts: the organization's Commerciale company for this supplier.
   const companyFilter = [
@@ -79,53 +77,58 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
   ].filter(Boolean).join(",");
   let companyId: string | null = profile.supplier_company_id;
   let contacts: SupplierBookContact[] = [];
+  let contactsComplete = true;
   if (companyFilter) {
-    const { data: companies } = await supabase.from("companies")
-      .select("id")
+    const companyResult = await supabase.from("companies")
+      .select("id", { count: "exact" })
       .eq("organization_id", context.organizationId)
       .or(companyFilter)
       .limit(5);
-    const ids = (companies ?? []).map((row) => row.id as string);
+    contactsComplete = rfqHubReadComplete(companyResult);
+    const ids = (companyResult.data ?? []).map((row) => row.id as string);
     companyId = companyId ?? ids[0] ?? null;
     if (ids.length) {
-      const { data: contactRows } = await supabase.from("contacts")
-        .select("id,company_id,full_name,email,phone,role")
+      const contactResult = await supabase.from("contacts")
+        .select("id,company_id,full_name,email,phone,role", { count: "exact" })
         .eq("organization_id", context.organizationId)
         .in("company_id", ids)
         .order("full_name", { ascending: true })
         .limit(100);
-      contacts = (contactRows ?? []) as SupplierBookContact[];
+      contactsComplete &&= rfqHubReadComplete(contactResult);
+      contacts = (contactResult.data ?? []) as SupplierBookContact[];
     }
   }
 
-  const facts = [
-    sent.length ? sent.length + (sent.length === 1 ? " richiesta inviata" : " richieste inviate") : "Nessuna richiesta inviata",
-    sent.length ? "ha risposto a " + num(summary.responded_rfq_count) : null,
-    responseTime(summary.avg_response_hours) ? "risponde in media in " + responseTime(summary.avg_response_hours) : null,
-    num(summary.award_count) ? num(summary.award_count) + (num(summary.award_count) === 1 ? " aggiudicazione" : " aggiudicazioni") : null,
-    num(summary.po_count) ? num(summary.po_count) + (num(summary.po_count) === 1 ? " ordine" : " ordini") : null,
-  ].filter(Boolean).join(" · ");
+  const facts = profile.supplier_network_company_id
+    ? "Relazione privata collegata al Network"
+    : "Relazione privata nella rubrica acquisti";
+  const metrics = [
+    { label: "Richieste inviate", value: relationship.sent ?? "—" },
+    { label: "Risposte registrate", value: relationship.responded ?? "—" },
+    { label: "Tempo medio osservato", value: supplierResponseDuration(relationship.meanHours) },
+    { label: "Richieste con offerte nello storico", value: submitted },
+  ];
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-[880px] space-y-3 pb-8" data-testid="supplier-card">
+    <div className="mx-auto w-full min-w-0 max-w-[1180px] space-y-4 pb-8" data-testid="supplier-card">
       <Link href={appRoutes.rfqHub.suppliers} className="text-xs font-semibold text-[#2f5a45] hover:underline">← Fornitori</Link>
 
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex flex-wrap items-start justify-between gap-x-5 gap-y-2 border-b border-[var(--border)] pb-3">
         <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--brand-primary)]">Fornitore</p>
-          <h1 className="mt-0.5 flex flex-wrap items-center gap-2 text-xl font-extrabold text-[var(--brand-deep)]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--brand-primary)]">Fornitore</p>
+          <h1 className="mt-0.5 flex flex-wrap items-center gap-2 text-xl font-bold tracking-tight sm:text-3xl text-[var(--brand-deep)]">
             <span className="min-w-0 break-words">{name}</span>
             {profile.preferred ? <span className="rounded-full bg-[#fff6dc] px-2 py-0.5 text-[11px] font-bold text-[#7a4d0e]">★ Preferito</span> : null}
           </h1>
           <p className="mt-0.5 text-xs text-[var(--text-secondary)]" data-testid="supplier-card-facts">{facts}</p>
           {drafts > 0 ? (
-            <p className="text-[11px] text-[var(--text-secondary)]">Anche in {drafts} {drafts === 1 ? "bozza" : "bozze"} non ancora {drafts === 1 ? "inviata" : "inviate"}.</p>
+            <p className="text-[11px] text-[var(--text-secondary)]">Nello storico visualizzato: {drafts} {drafts === 1 ? "bozza non inviata" : "bozze non inviate"}.</p>
           ) : null}
         </div>
         <span className="flex flex-wrap items-center gap-1.5">
           {canWrite && profile.supplier_network_company_id ? (
             <Link href={supplierRequestHref(profile.supplier_network_company_id)}
-              className="inline-flex min-h-10 items-center rounded-lg bg-[#175640] px-3 text-xs font-bold text-white hover:bg-[#104632]">
+              className="inline-flex min-h-11 items-center rounded-lg bg-[#175640] px-3 text-sm font-semibold text-white hover:bg-[#104632] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">
               Chiedi un&apos;offerta
             </Link>
           ) : null}
@@ -138,8 +141,22 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
         </span>
       </header>
 
+      <section aria-labelledby="supplier-relationship" data-testid="supplier-card-reactivity" className="min-w-0 rounded-xl border border-[var(--border)] bg-white p-3 sm:p-5">
+        <h2 id="supplier-relationship" className="text-sm font-semibold text-[var(--brand-deep)]">Relazione commerciale</h2>
+        <dl className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {metrics.map(metric => <div key={metric.label} className="min-w-0">
+            <dt className="text-xs leading-4 text-[var(--text-secondary)]">{metric.label}</dt>
+            <dd className="mt-1 text-xl font-semibold tabular-nums text-[var(--brand-deep)]">{metric.value}</dd>
+          </div>)}
+        </dl>
+        <p className="mt-2 text-xs leading-5 text-[var(--text-secondary)]">Richieste effettivamente inviate da te per questa azienda. Le risposte e i tempi sono osservazioni storiche, non un giudizio di affidabilità.</p>
+        {relationship.sent === null ? <p role="status" className="mt-1 text-xs text-[var(--text-secondary)]">Storico completo non verificabile: indicatori globali non disponibili. Sono mostrate fino a 50 righe di richieste.</p> : null}
+        {relationship.lastResponseAt ? <p className="mt-1 text-xs text-[var(--text-secondary)]">Ultima risposta osservata: {formatHubDate(relationship.lastResponseAt)}</p> : null}
+      </section>
+
       <section aria-labelledby="supplier-contacts" className="rounded-xl border border-[var(--border)] bg-white p-3 sm:p-4" data-testid="supplier-card-contacts">
-        <h2 id="supplier-contacts" className="text-sm font-bold text-[var(--brand-deep)]">Contatti</h2>
+        <h2 id="supplier-contacts" className="text-sm font-bold text-[var(--brand-deep)]">Referenti commerciali</h2>
+        {!contactsComplete ? <p role="status" className="mt-1 text-xs text-[var(--text-secondary)]">I contatti potrebbero essere incompleti.</p> : null}
         {contacts.length ? (
           <ul className="mt-1.5 space-y-1">
             {contacts.map((contact) => (
@@ -153,7 +170,7 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
           </ul>
         ) : (
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            {profile.email ? "Nessun contatto salvato. Email usata nelle richieste: " + profile.email : "Nessun contatto salvato."}
+            {profile.email ? "Email usata nelle richieste: " + profile.email : contactsComplete ? "Nessun contatto salvato." : "Contatti non verificabili."}
           </p>
         )}
         {canWrite && (companyId || profile.supplier_network_company_id) ? (
@@ -166,17 +183,19 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
       </section>
 
       <section aria-labelledby="supplier-requests" className="rounded-xl border border-[var(--border)] bg-white p-3 sm:p-4" data-testid="supplier-card-requests">
-        <h2 id="supplier-requests" className="text-sm font-bold text-[var(--brand-deep)]">Richieste</h2>
+        <h2 id="supplier-requests" className="text-sm font-bold text-[var(--brand-deep)]">Storico richieste e offerte</h2>
+        <p className="mt-1 text-xs text-[var(--text-secondary)]">Ultime richieste disponibili, fino a 50 righe. Le bozze e le risposte negative restano distinte dalle offerte.</p>
         {history.length ? (
           <ul className="mt-1 divide-y divide-[var(--border)]">
             {history.map((item) => (
               <li key={item.rfq_id} className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
                 <Link href={appRoutes.rfqHub.campaign(item.rfq_id)} className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-bold text-[var(--brand-deep)] hover:underline">{item.rfq_title || "Richiesta"}</span>
+                  <span className="block break-words text-sm font-semibold text-[var(--brand-deep)] hover:underline">{item.rfq_title || "Richiesta"}</span>
                   <span className="text-[11px] text-[var(--text-secondary)]">
                     {item.sent_at ? "inviata il " + formatHubDate(item.sent_at) : "creata il " + formatHubDate(item.rfq_created_at)}
-                    {item.quote ? " · offerta" + (item.quote.revision_no > 1 ? " rev. " + item.quote.revision_no : "")
-                      + (item.quote.lead_time_days ? " · consegna in " + item.quote.lead_time_days + " gg" : "") : ""}
+                    {item.quote?.status === "declined" ? " · offerta declinata" : item.quote?.submitted_at && ["submitted", "superseded"].includes(item.quote.status)
+                      ? " · offerta ricevuta" + (item.quote.revision_no > 1 ? " rev. " + item.quote.revision_no : "")
+                        + (item.quote.lead_time_days !== null ? " · consegna proposta in " + item.quote.lead_time_days + " gg" : "") : ""}
                     {item.purchase_order ? " · ordine " + item.purchase_order.ref + " (" + rfqOrderStatusLabel(item.purchase_order.status).toLowerCase() + ")"
                       + " · € " + euro(item.purchase_order.total_eur) : ""}
                   </span>
@@ -186,12 +205,13 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
             ))}
           </ul>
         ) : (
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">Nessuna richiesta finora.</p>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">{historyComplete ? "Nessuna richiesta finora." : "Storico non verificabile."}</p>
         )}
       </section>
 
       <section aria-labelledby="supplier-prices" className="rounded-xl border border-[var(--border)] bg-white p-3 sm:p-4" data-testid="supplier-card-prices">
         <h2 id="supplier-prices" className="text-sm font-bold text-[var(--brand-deep)]">Prezzi ricevuti</h2>
+        <p className="mt-1 text-xs text-[var(--text-secondary)]">Prezzi storici documentati, non quotazioni attuali. Ultime {PRICES_SHOWN} righe disponibili.</p>
         {prices.length ? (
           <ul className="mt-1 divide-y divide-[var(--border)]">
             {prices.map((price) => (
@@ -203,7 +223,7 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
                     {" · " + formatHubDate(price.submitted_at)}
                   </span>
                 </span>
-                <span className="font-bold text-[#175640]">{price.eur_t !== null ? "€ " + euro(price.eur_t) + "/t" : "—"}</span>
+                <span className="font-bold text-[#175640]">{price.eur_t !== null ? "€ " + euro(price.eur_t) + "/t" : "—"}{price.eur_m !== null ? <span className="ml-2 font-normal text-[var(--text-secondary)]">€ {euro(price.eur_m, 2)}/m</span> : null}</span>
               </li>
             ))}
           </ul>
@@ -217,7 +237,7 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
       ) : null}
 
       <p className="px-1 text-[11px] text-[var(--text-secondary)]">
-        Collegata al profilo nel Network. La rubrica conserva il link, non duplica il profilo Network.
+        {profile.supplier_network_company_id ? "Collegata al profilo nel Network. La rubrica conserva il link, non duplica il profilo Network." : "Fornitore non collegato al Network. I contatti e lo storico restano nella tua rubrica privata."}
       </p>
     </div>
   );
