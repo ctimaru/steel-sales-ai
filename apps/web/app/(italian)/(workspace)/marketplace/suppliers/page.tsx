@@ -1,4 +1,5 @@
 import Link from "next/link";
+import actionStyles from "@/components/commercial-action.module.css";
 
 import { SupplierContactForm } from "@/components/supplier-contact-form";
 import { SupplierLinkButton } from "@/components/supplier-link-button";
@@ -181,7 +182,7 @@ export default async function SupplierDirectoryPage({
           <p className="mt-0.5 text-xs leading-4 text-[var(--text-secondary)] sm:text-sm sm:leading-5">La tua rubrica fornitori: relazioni, contatti e storico degli acquisti.</p>
         </div>
         <Link href={appRoutes.network.directory}
-          className="app-secondary inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">
+          data-commercial-action="secondary" className={actionStyles.action + " text-sm"}>
           Cerca nel Network →
         </Link>
       </header>
@@ -193,10 +194,9 @@ export default async function SupplierDirectoryPage({
             {tabs.map((tab) => (
               <Link key={tab.view} href={supplierBookHref(tab.view, query)} aria-current={view === tab.view ? "page" : undefined}
                 data-testid={"supplier-book-tab-" + tab.view}
-                className={"inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] " +
-                  (view === tab.view ? "border-[#175640] bg-[#175640] text-white" : "border-[#d6e5db] bg-white text-[#2f5a45] hover:bg-[#f2f8f4]")}>
+                data-commercial-action="filter" className={actionStyles.action + " text-xs sm:text-sm"}>
                 {tab.label}
-                {tab.count ? <span className={"rounded-full px-1.5 text-[10px] font-bold " + (view === tab.view ? "bg-white/20" : "bg-[#eef2f0] text-[#3f544a]")}>{tab.count}</span> : null}
+                {tab.count ? <span className={actionStyles.count}>{tab.count}</span> : null}
               </Link>
             ))}
           </nav>
@@ -205,7 +205,7 @@ export default async function SupplierDirectoryPage({
             <label className="sr-only" htmlFor="supplier-book-search">Cerca fornitore, referente o gruppo</label>
             <input id="supplier-book-search" name="q" type="search" defaultValue={query} maxLength={80} placeholder="Cerca fornitore o referente"
               className="h-10 w-full min-w-0 rounded-lg border border-[#d6e5db] bg-white px-3 text-sm text-[var(--brand-deep)] focus-visible:outline-2 focus-visible:outline-[#175640] sm:w-56" />
-            <button type="submit" className="app-secondary inline-flex min-h-10 shrink-0 items-center rounded-lg px-3 text-xs font-semibold">Cerca</button>
+            <button type="submit" data-commercial-action="secondary" className={actionStyles.action + " shrink-0 text-xs"}>Cerca</button>
           </form>
         </div>
 
@@ -261,16 +261,16 @@ export default async function SupplierDirectoryPage({
                       ) : null}
                       {canWrite && supplier.networkCompanyId ? (
                         <Link href={supplierRequestHref(supplier.networkCompanyId)} data-testid="supplier-book-request"
-                          className="inline-flex min-h-11 items-center rounded-lg bg-[#175640] px-3 text-xs font-semibold text-white hover:bg-[#104632] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">
+                          data-commercial-action="primary" className={actionStyles.action + " text-xs"}>
                           Chiedi un&apos;offerta
                         </Link>
                       ) : null}
                       {supplier.profileId ? (
                         <Link href={appRoutes.rfqHub.supplier(supplier.profileId)}
-                          className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border)] px-3 text-xs font-semibold text-[var(--brand-deep)]">Scheda</Link>
+                          data-commercial-action="secondary" className={actionStyles.action + " text-xs"}>Scheda</Link>
                       ) : supplier.networkCompanyId ? (
                         <Link href={appRoutes.network.company(supplier.networkCompanyId)}
-                          className="inline-flex min-h-9 items-center rounded-lg bg-[var(--brand-primary-soft)] px-2.5 text-xs font-bold text-[var(--brand-deep)]">Profilo</Link>
+                          data-commercial-action="secondary" className={actionStyles.action + " text-xs"}>Profilo</Link>
                       ) : null}
                     </span>
                   </div>

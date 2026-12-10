@@ -1,5 +1,7 @@
 "use client";
 
+import actionStyles from "@/components/commercial-action.module.css";
+
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
@@ -29,7 +31,7 @@ export function SupplierContactForm({
   if (!open) {
     return (
       <button type="button" data-testid="supplier-contact-add" onClick={() => { setOpen(true); setError(""); }}
-        className="inline-flex min-h-9 items-center rounded-lg border border-[#d6e5db] bg-white px-2.5 text-xs font-bold text-[#2f5a45] hover:bg-[#f2f8f4]">
+        data-commercial-action="secondary" className={actionStyles.action + " text-xs"}>
         + Contatto
       </button>
     );
@@ -75,11 +77,11 @@ export function SupplierContactForm({
       {error ? <p role="alert" className="text-xs font-semibold text-[#8c431e] sm:col-span-2">{error}</p> : null}
       <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
         <button type="submit" disabled={pending}
-          className="inline-flex min-h-9 items-center rounded-lg bg-[#175640] px-3 text-xs font-bold text-white hover:bg-[#104632] disabled:opacity-50">
+          data-commercial-action="primary" className={actionStyles.action + " text-xs"}>
           {pending ? "Salvataggio…" : "Salva contatto"}
         </button>
         <button type="button" disabled={pending} onClick={() => setOpen(false)}
-          className="inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:underline">
+          data-commercial-action="ghost" className={actionStyles.action + " text-xs"}>
           Annulla
         </button>
         <span className="text-[10px] text-[var(--text-secondary)]">Visibile solo alla tua azienda.</span>

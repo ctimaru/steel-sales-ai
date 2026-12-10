@@ -1,5 +1,7 @@
 "use client";
 
+import actionStyles from "@/components/commercial-action.module.css";
+
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 
@@ -47,8 +49,7 @@ export function SupplierPreferredToggle({
             }
           });
         }}
-        className={"inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border text-base leading-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] disabled:opacity-50 " +
-          (value ? "border-[#e2b54a] bg-[#fff6dc] text-[#7a4d0e]" : "border-[#d6e5db] bg-white text-[#5c7063] hover:text-[#7a4d0e]")}>
+        data-commercial-action="favorite" className={actionStyles.action}>
         <span aria-hidden="true">{value ? "★" : "☆"}</span>
       </button>
       {error ? <span role="alert" className="ml-1 text-[10px] font-semibold text-[#8c431e]">{error}</span> : null}

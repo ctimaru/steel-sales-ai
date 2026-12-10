@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import actionStyles from "@/components/commercial-action.module.css";
 
 import { DeskApprovalButtons, DeskAssignSelect, type DeskAssignee } from "@/components/director-desk-controls";
 import { dealDeskHref } from "@/lib/commercial-deal-model";
@@ -50,13 +51,10 @@ function Avatar({ email, size = "md" }: { email: string; size?: "sm" | "md" }) {
 function Chip({ href, label, value, swatch, tone = "plain" }: {
   href: string; label: string; value: number; swatch?: string; tone?: "plain" | "urgent" | "due" | "review";
 }) {
-  const look = tone === "urgent" && value ? "border-[#e2c27a] bg-[#fff4d6] !text-[#6b4a07] hover:bg-[#ffedc0]"
-    : tone === "due" && value ? "border-transparent bg-[#fdeee6] !text-[#9a3412] hover:bg-[#fbe2d5]"
-    : tone === "review" && value ? "border-dashed border-[#c9a85a] bg-white !text-[#6b4a07] hover:bg-[#fffaf0]"
-    : "border-[#d6e5db] bg-white !text-[#3f5c4c] hover:bg-[#f2f8f4]";
+  const visualTone = value ? tone : "plain";
   return (
     <Link href={href} data-testid="director-desk-chip"
-      className={"inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] " + look}>
+      data-commercial-action="chip" data-tone={visualTone} className={actionStyles.action + " text-xs"}>
       {swatch ? <span aria-hidden="true" className={"h-2 w-2 rounded-[2px] " + swatch} /> : null}
       {label} <span className="font-bold tabular-nums">{value}</span>
     </Link>
@@ -102,7 +100,7 @@ function OfficeCard({ office, title, valueCaption, members, href, linkLabel, lin
         <Chip href={links.rest} label="Altre" value={seg.rest} swatch={SEG.rest} />
         <Chip href={links.due} label="In scadenza 7 gg" value={office.due} tone="due" />
       </div>
-      <Link href={href} className="mt-auto border-t border-[#e4ece7] pt-3 text-sm font-semibold !text-[#175640] hover:underline">{linkLabel} →</Link>
+      <Link href={href} data-commercial-action="secondary" className={actionStyles.action + " mt-auto self-start text-sm"}>{linkLabel} →</Link>
     </section>
   );
 }

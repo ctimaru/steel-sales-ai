@@ -1,4 +1,5 @@
 import Link from "next/link";
+import actionStyles from "@/components/commercial-action.module.css";
 
 import { PilotEvent } from "@/components/pilot-event";
 import { RfqHubStartButton } from "@/components/rfq-hub-start-button";
@@ -277,7 +278,7 @@ export default async function BuyerRfqHubPage({
         </div>
         {canWrite ? (
           <Link href={appRoutes.rfqHub.createDistinta}
-            className="platform-primary inline-flex min-h-9 items-center sm:min-h-10 justify-center rounded-lg px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">
+            data-commercial-action="primary" className={actionStyles.action + " text-sm"}>
             + Nuova richiesta
           </Link>
         ) : <span className="text-xs font-semibold text-[var(--text-secondary)]">Consultazione</span>}
@@ -293,11 +294,10 @@ export default async function BuyerRfqHubPage({
             {tabs.map((tab) => (
               <Link key={tab.view} href={procurementHref(tab.view, criteria)} aria-current={view === tab.view ? "page" : undefined}
                 data-testid={"rfq-hub-tab-" + tab.view}
-                className={"inline-flex min-h-9 items-center gap-1 rounded-lg border px-2 text-xs font-semibold sm:gap-1.5 sm:px-3 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] " +
-                  (view === tab.view ? "border-[#175640] bg-[#175640] text-white" : "border-[#d6e5db] bg-white text-[#2f5a45] hover:bg-[#f2f8f4]")}>
+                data-commercial-action="filter" className={actionStyles.action + " text-xs sm:text-sm"}>
                 {tab.label}
                 {typeof tab.count === "number" && tab.count > 0 ? (
-                  <span className={"rounded-full px-1.5 text-[10px] font-bold " + (view === tab.view ? "bg-white/20" : "bg-[#fff1d6] text-[#7a4d0e]")}>{tab.count}</span>
+                  <span className={actionStyles.count}>{tab.count}</span>
                 ) : null}
               </Link>
             ))}
@@ -309,18 +309,18 @@ export default async function BuyerRfqHubPage({
               <input id="rfq-hub-search" name="q" type="search" defaultValue={query} maxLength={80}
                 placeholder="Cerca richieste, materiali, fornitori"
                 className="h-10 min-w-0 flex-1 basis-0 rounded-lg border border-[#d6e5db] bg-white px-3 text-sm text-[var(--brand-deep)] focus-visible:outline-2 focus-visible:outline-[#175640]" />
-              <button type="submit" className="platform-primary inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg px-3 text-xs font-semibold">Cerca</button>
+              <button type="submit" data-commercial-action="secondary" className={actionStyles.action + " shrink-0 text-xs"}>Cerca</button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {view !== "archiviate" ? <Link data-testid="rfq-hub-offers-shortcut" href={procurementHref(view, { ...criteria, filter: criteria.filter === "offerte" ? "" : "offerte" })}
-                aria-current={criteria.filter === "offerte" ? "page" : undefined} className="inline-flex min-h-9 items-center rounded-lg border border-[var(--border)] px-2.5 text-xs font-semibold text-[var(--brand-deep)]">
+                aria-current={criteria.filter === "offerte" ? "page" : undefined} data-commercial-action="filter" className={actionStyles.action + " text-xs"}>
                 {criteria.filter === "offerte" ? "Tutte le richieste" : "Con offerte"}
               </Link> : null}
               {query || criteria.filter || criteria.sort !== "data" ? <Link href={procurementHref(view, { query: "", field: "all", filter: "", sort: "data" })}
-                className="inline-flex min-h-9 items-center px-2 text-xs font-semibold text-[var(--brand-deep)] underline">Azzera filtri</Link> : null}
+                data-commercial-action="ghost" className={actionStyles.action + " text-xs"}>Azzera filtri</Link> : null}
               <details data-testid="rfq-hub-advanced-filters" open={Boolean(criteria.filter || criteria.sort !== "data" || criteria.field === "nome") || undefined}
                 className="min-w-0 flex-1 basis-28 open:basis-full">
-                <summary className="cursor-pointer rounded-lg px-2 py-2 text-xs font-semibold text-[var(--brand-deep)] focus-visible:outline-2 focus-visible:outline-[#175640]">Filtri e ordinamento</summary>
+                <summary data-commercial-action="disclosure" className={actionStyles.action + " text-xs"}>Filtri e ordinamento</summary>
                 <div className="mt-1 flex min-w-0 flex-wrap items-end gap-2 rounded-lg border border-[var(--border)] p-2">
                   <label className="flex min-w-0 flex-1 basis-28 flex-col gap-0.5 text-xs text-[var(--text-secondary)]">
                     Cerca in
@@ -342,7 +342,7 @@ export default async function BuyerRfqHubPage({
                       </select>
                     </label>
                   </> : null}
-                  <button type="submit" className="app-secondary inline-flex min-h-9 items-center justify-center rounded-lg px-3 text-xs font-semibold">Applica</button>
+                  <button type="submit" data-commercial-action="secondary" className={actionStyles.action + " text-xs"}>Applica</button>
                 </div>
               </details>
             </div>
@@ -363,7 +363,7 @@ export default async function BuyerRfqHubPage({
             </div>
             <div className="hidden sm:block">{operationalMetrics}</div>
             <details className="mt-1 sm:hidden" data-testid="rfq-hub-mobile-indicators">
-              <summary className="cursor-pointer rounded-md py-2 text-xs font-semibold text-[var(--brand-deep)] focus-visible:outline-2 focus-visible:outline-[#175640]">Indicatori operativi</summary>
+              <summary data-commercial-action="disclosure" className={actionStyles.action + " text-xs"}>Indicatori operativi</summary>
               {operationalMetrics}
             </details>
             {!operationalAvailable ? <p role="status" className="mt-1 text-xs text-[var(--text-secondary)]">Stati incompleti: alcuni indicatori non sono disponibili.</p> : null}
@@ -427,13 +427,13 @@ export default async function BuyerRfqHubPage({
                   </Link>
                   <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">
                     {!campaign && complete && owner && canOperate && !distinta.archived_at ? <RfqHubStartButton distintaId={distinta.id} /> : (
-                      <Link href={href} className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border)] bg-white px-3 text-sm font-semibold text-[var(--brand-deep)] hover:bg-[var(--brand-primary-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">{operational.action}</Link>
+                      <Link href={href} data-commercial-action="secondary" className={actionStyles.action + " text-sm"}>{operational.action}</Link>
                     )}
                     {owner ? (
                       // Rename, duplicate and archive stay one click away, so the row shows one action.
                       <details data-testid="rfq-hub-row-more" className="relative">
                         <summary aria-label={"Altre azioni per " + (distinta.title || "la distinta")}
-                          className="inline-flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-lg border border-[#d6e5db] bg-white px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] text-[#2f5a45] hover:bg-[#f2f8f4] [&::-webkit-details-marker]:hidden">
+                          data-commercial-action="icon" className={actionStyles.action}>
                           ⋯
                         </summary>
                         <div className="absolute left-0 top-full z-20 sm:left-auto sm:right-0 mt-1 w-max max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--border)] bg-white p-2 shadow-lg">
@@ -452,8 +452,8 @@ export default async function BuyerRfqHubPage({
           <nav aria-label="Pagine" className="mt-3 flex items-center justify-between gap-3 border-t border-[var(--border)] pt-3">
             <span className="text-[11px] text-[var(--text-secondary)]">Pagina {page} di {pages} · {count ?? "—"} distinte</span>
             <span className="flex items-center gap-2">
-              {page > 1 ? <Link href={procurementHref(view, criteria, page - 1)} className="app-secondary inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-bold">← Precedente</Link> : null}
-              {page < pages ? <Link href={procurementHref(view, criteria, page + 1)} className="app-secondary inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-bold">Successiva →</Link> : null}
+              {page > 1 ? <Link href={procurementHref(view, criteria, page - 1)} data-commercial-action="secondary" className={actionStyles.action + " text-xs"}>← Precedente</Link> : null}
+              {page < pages ? <Link href={procurementHref(view, criteria, page + 1)} data-commercial-action="secondary" className={actionStyles.action + " text-xs"}>Successiva →</Link> : null}
             </span>
           </nav>
         ) : null}

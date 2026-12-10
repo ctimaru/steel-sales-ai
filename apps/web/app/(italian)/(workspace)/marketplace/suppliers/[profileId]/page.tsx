@@ -1,4 +1,5 @@
 import Link from "next/link";
+import actionStyles from "@/components/commercial-action.module.css";
 
 import { Rfqh11SupplierProfileEditor } from "@/components/rfqh11-supplier-profile-editor";
 import { SupplierContactForm } from "@/components/supplier-contact-form";
@@ -48,7 +49,7 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
   if (error || !profile || profile.organization_id !== context.organizationId) {
     return (
       <div className="mx-auto w-full max-w-[880px] space-y-3 pb-8">
-        <Link href={appRoutes.rfqHub.suppliers} className="text-xs font-semibold text-[#2f5a45] hover:underline">← Fornitori</Link>
+        <Link href={appRoutes.rfqHub.suppliers} data-commercial-action="ghost" className={actionStyles.action + " text-xs"}>← Fornitori</Link>
         <section className="rounded-xl border border-[#ead0cb] bg-[#fff7f5] p-5">
           <h1 className="text-lg font-bold text-[#5a2a24]">Fornitore non disponibile</h1>
           <p className="mt-1 text-sm text-[#66736e]">La scheda non esiste oppure non è nella tua rubrica.</p>
@@ -117,7 +118,7 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-[1180px] space-y-4 pb-8" data-testid="supplier-card">
-      <Link href={appRoutes.rfqHub.suppliers} className="text-xs font-semibold text-[#2f5a45] hover:underline">← Fornitori</Link>
+      <Link href={appRoutes.rfqHub.suppliers} data-commercial-action="ghost" className={actionStyles.action + " text-xs"}>← Fornitori</Link>
 
       <header className="flex flex-wrap items-start justify-between gap-x-5 gap-y-2 border-b border-[var(--border)] pb-3">
         <div className="min-w-0">
@@ -134,13 +135,13 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
         <span className="flex flex-wrap items-center gap-1.5">
           {canWrite && profile.supplier_network_company_id ? (
             <Link href={supplierRequestHref(profile.supplier_network_company_id)}
-              className="inline-flex min-h-11 items-center rounded-lg bg-[#175640] px-3 text-sm font-semibold text-white hover:bg-[#104632] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">
+              data-commercial-action="primary" className={actionStyles.action + " text-sm"}>
               Chiedi un&apos;offerta
             </Link>
           ) : null}
           {profile.supplier_network_company_id ? (
             <Link href={appRoutes.network.company(profile.supplier_network_company_id)}
-              className="app-secondary inline-flex min-h-10 items-center rounded-lg px-3 text-xs font-bold">
+              data-commercial-action="secondary" className={actionStyles.action + " text-xs"}>
               Profilo nel Network
             </Link>
           ) : null}

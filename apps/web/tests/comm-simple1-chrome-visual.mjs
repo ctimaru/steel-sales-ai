@@ -34,6 +34,59 @@ async function noOverflow(page, label) {
   }));
   assert.ok(sizes.document <= sizes.view + 12, label + " overflow " + JSON.stringify(sizes));
 }
+// A8: measure computed text-fill (including legacy cascade overrides), not
+// a class-name proxy. The page and all fixtures are disposable and local.
+async function assertCommercialActions(scope, label) {
+  const values = await scope.locator("[data-commercial-action]").evaluateAll(elements => {
+    function rgba(value) {
+      const n = value.match(/[\d.]+/g)?.map(Number);
+      if (!n || n.length < 3) throw Error("Unsupported computed colour: " + value);
+      return [n[0], n[1], n[2], n[3] ?? 1];
+    }
+    function blend(top, bottom) {
+      return [0,1,2].map(i => top[i]*top[3]+bottom[i]*(1-top[3])).concat(1);
+    }
+    function bg(el) {
+      const stack = [];
+      for (let node=el; node; node=node.parentElement) stack.push(rgba(getComputedStyle(node).backgroundColor));
+      return stack.reverse().reduce((base, top)=>blend(top,base), [255,255,255,1]);
+    }
+    function lum(rgb) {
+      return rgb.slice(0,3).map(v=>v/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4)
+        .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+    }
+    function contrast(a,b) {const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
+    return elements.filter(el=>el.getClientRects().length && getComputedStyle(el).visibility==="visible").map(el=>{
+      const css=getComputedStyle(el), rect=el.getBoundingClientRect();
+      const textNodes=[el,...el.querySelectorAll("span,strong,small")].filter(node=>Array.from(node.childNodes).some(n=>n.nodeType===3 && n.textContent.trim()));
+      const ratios=textNodes.map(node=>{const s=getComputedStyle(node), background=bg(node);
+        return contrast(blend(rgba(s.webkitTextFillColor||s.color),background),background);});
+      const minHeight=["filter","chip","ghost","disclosure"].includes(el.dataset.commercialAction)?36:44;
+      const background=bg(el), border=rgba(css.borderTopColor);
+      return {variant:el.dataset.commercialAction, label:el.textContent.trim().slice(0,60),
+        ratios, height:rect.height,width:rect.width,minHeight,
+        radius:parseFloat(css.borderTopLeftRadius),
+        disabled:el.matches(":disabled"), opacity:Number(css.opacity),
+        selected:el.getAttribute("aria-current")==="page",
+        color:css.webkitTextFillColor||css.color, background:css.backgroundColor,
+        borderContrast:contrast(blend(border,background),bg(el.parentElement)),
+        shadow:css.boxShadow, transition:css.transitionDuration};
+    });
+  });
+  assert.ok(values.length, label + ": scoped action controls required");
+  for (const v of values) {
+    const hint=label+" "+JSON.stringify(v);
+    assert.ok(v.ratios.length && v.ratios.every(r=>r>=4.5), "Text contrast "+hint);
+    assert.ok(v.height>=v.minHeight-.5 && v.width>=24, "Target size "+hint);
+    assert.ok(v.radius>=18,"Capsule radius "+hint);
+    assert.equal(v.opacity,1,"Do not fade enabled or disabled text "+hint);
+    assert.ok(v.transition.split(",").every(s=>parseFloat(s)===0),"Reduced motion "+hint);
+    if(v.selected && v.variant==="filter") assert.equal(v.color,"rgb(255, 255, 255)","Selected foreground "+hint);
+    if(v.variant==="primary" && !v.disabled) assert.notEqual(v.shadow,"none","Primary elevation "+hint);
+    if(!v.disabled && v.variant!=="ghost") assert.ok(v.borderContrast>=3,"Control boundary "+hint);
+  }
+  console.log("A8 ACTION CONTRAST PASS",label,values.length,Math.min(...values.flatMap(v=>v.ratios)));
+}
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
   for (const width of [1440, 768, 390, 320]) {
@@ -92,6 +145,12 @@ try {
       assert.ok(listBox && listBox.y < height, "Approvvigionamento list must start in the first viewport: " + listBox?.y);
       assert.equal(await page.getByTestId("rfq-hub-compact-summary").count(), 0);
       await noOverflow(page, "RFQ Hub " + width);
+      await assertCommercialActions(page.getByTestId("rfq-hub-simple-workspace"), "Approvvigionamento "+width);
+      await page.keyboard.press("Tab");
+      const activeTab=page.getByTestId("rfq-hub-tab-attive");
+      await activeTab.focus();
+      assert.ok(await activeTab.evaluate(el=>el.matches(":focus-visible") && parseFloat(getComputedStyle(el).outlineWidth)>=2),"Keyboard focus ring");
+      await activeTab.blur();
       await page.screenshot({
         path: path.join(output, `rfq-hub-${width}.png`),
         fullPage: false, animations: "disabled", caret: "initial",
@@ -144,6 +203,7 @@ try {
       assert.ok(supplierRowBox && supplierRowBox.y < height, "Supplier must begin in first viewport at "+width+": "+supplierRowBox?.y);
       const supplierReadyMs = Math.round(performance.now()-supplierStarted);
       await noOverflow(page,"Supplier book "+width);
+      await assertCommercialActions(page.getByTestId("supplier-book"),"Fornitori "+width);
       await page.screenshot({path:path.join(output,"suppliers-"+width+".png"),animations:"disabled",caret:"initial"});
       const profile = supplierRow.getByRole("link",{name:"Scheda",exact:true});
       const href = await profile.getAttribute("href");
@@ -178,8 +238,15 @@ try {
       assert.equal(await page.getByTestId("supplier-card-requests").locator('a[href="/rfq-hub/'+buyer.rfq+'"]').count(),1,
         "Supplier history must contain exactly one canonical request link");
       await noOverflow(page,"Supplier detail "+width);
+      await assertCommercialActions(page.getByTestId("supplier-card"),"Scheda fornitore "+width);
       console.log("A6 LOCAL SYNTHETIC PROCUREMENT VIEWPORT",width,{supplierRowY:supplierRowBox.y, supplierReadyMs, detailReadyMs:Math.round(performance.now()-detailStarted)});
       await page.screenshot({path:path.join(output,"supplier-card-"+width+".png"),animations:"disabled",caret:"initial"});
+      await page.goto(origin+"/commercial/direzione",{waitUntil:"domcontentloaded",timeout:90000});
+      const director=page.getByTestId("director-desk");
+      await director.waitFor({state:"visible",timeout:60000});
+      await assertCommercialActions(director,"Direzione "+width);
+      await noOverflow(page,"Direzione "+width);
+      await page.screenshot({path:path.join(output,"direzione-"+width+".png"),animations:"disabled",caret:"initial"});
       if (width===1440) {
         const readOnly = await browser.newContext({viewport:{width,height},locale:"it-IT"});
         try {
