@@ -1,0 +1,13 @@
+# SUPER-AI1 C.5.2.B2 — Private runtime function package
+
+Status: candidate review package only; no hosted installation/admission.
+
+Accepted prerequisites: B1 a0af7a2 / run 48576122631, 324/324 regressions, actual local Auth, compiled production-mode browser at 1440/768/390/320 and signed loopback receipts. Protected staging storage APPLY 48577311517: verified exact 20261209195316, history 492→493, five empty private tables, no queue, no external ACL.
+
+The generator uses B1 exact accepted application d1fffe3 and separates the 24 private functions needed for the confirmation/claim/receipt closure from the existing already-installed storage and disposable legacy/QA integration. It preserves exact bodies and dependency order. It retains four source-defined definer functions only as owner-only private code; no caller grant or public RPC, no changes to legacy routes, tables, triggers, policy, service role, credentials, workers or provider activation. It requires the five storage tables, empty ledger, stamp-only initial routine inventory and exact 11 staged canonical dependency signatures/body fingerprints/security/ACL. A mismatched dependency, partial/replayed runtime or unexpected caller privilege fails closed. B2 SQL is a review candidate, not an official migration identity or OPS1 registration.
+
+The B1 acceptance harness installs this private package separately in a disposable DB, simulates dependency drift and rollback, proves 25 private routines including stamp with owner-only ACL, verifies legacy function fingerprints, public buyer trigger fingerprints, business counts and storage OIDs/definitions/history unchanged, tests actual role-denied execution, missing session and receipt outcome reduction. Only after these checks does it install the remaining accepted disposable QA/legacy patch and repeat the original real Auth/browser suite. That remainder must NEVER be applied to hosted staging.
+
+CI on a public standard runner; zero external provider, no hosted secrets, no scheduled run, no artifacts with data. Do not equate private installation or signed synthetic event acceptance with real provider delivery. No new hosted cost or production release requested.
+
+Next: read exact CI acceptance; inspect and pin generated review SQL digest and CLI-generated staging-only migration identity, prepare separate OPS1 registry with exact catalog and dependency postconditions, then protected PLAN/APPLY, independent readback. Legacy interception, dedicated authenticated synthetic admission and receipt trust boundary remain separately reviewed before any transport can be enabled. Preserve #1676, #1750, shared runner and Niki.
