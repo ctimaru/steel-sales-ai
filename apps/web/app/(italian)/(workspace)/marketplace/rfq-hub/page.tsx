@@ -6,6 +6,8 @@ import { RfqNetworkSupplierReceiver } from "@/components/rfq-network-supplier-re
 import { SavedDistintaActions } from "@/components/saved-distinta-actions";
 import { canWriteWorkspace } from "@/lib/access-policy";
 import { appRoutes } from "@/lib/routes";
+import { canWriteOffice } from "@/lib/office-profiles";
+import { rfqHubOperationalRow, rfqHubOperationalSummary, rfqHubReadComplete } from "@/lib/rfq-hub-operational";
 import { loadPurchasingAttention } from "@/lib/rfq-hub-attention";
 import { formatHubDate } from "@/lib/rfq-hub-overview";
 import {
@@ -66,6 +68,7 @@ export default async function BuyerRfqHubPage({
 
   const context = await getWorkspaceContext();
   const canWrite = canWriteWorkspace(context.role);
+  const canOperate = canWriteOffice(context.role, context.businessRole, "purchasing");
   const supabase = await createClient();
   const organizationId = context.organizationId;
 
@@ -74,6 +77,7 @@ export default async function BuyerRfqHubPage({
   const loadedAttention = canWrite ? await loadPurchasingAttention(supabase, organizationId) : null;
   const attentionUnavailable = canWrite && !loadedAttention;
   const attention = loadedAttention?.byRfq ?? null;
+  const attentionViewUnavailable = view === "da-gestire" && !loadedAttention;
   const todoDistintaIds: string[] | null = view === "da-gestire" ? loadedAttention?.distintaIds ?? [] : null;
 
   let request = supabase.from("buyer_distintas")
@@ -92,13 +96,14 @@ export default async function BuyerRfqHubPage({
 
   // Requests of the visible rows, their recipients, answers and orders.
   const distintaIds = distinte.map((row) => row.id);
-  const { data: campaignData } = distintaIds.length
+  const campaignResult = distintaIds.length
     ? await supabase.from("buyer_rfq_campaigns")
-      .select("id,status,due_at,created_at,source_distinta_id")
+      .select("id,status,due_at,created_at,source_distinta_id", { count: "exact" })
       .eq("organization_id", organizationId)
       .in("source_distinta_id", distintaIds)
       .order("created_at", { ascending: false })
-    : { data: [] as Array<RfqHubRowCampaign & { source_distinta_id: string }> };
+    : { data: [] as Array<RfqHubRowCampaign & { source_distinta_id: string }>, error: null, count: 0 };
+  const campaignData = campaignResult.data;
   const campaignsByDistinta = new Map<string, Array<RfqHubRowCampaign>>();
   for (const campaign of campaignData ?? []) {
     const list = campaignsByDistinta.get(campaign.source_distinta_id) ?? [];
@@ -107,16 +112,16 @@ export default async function BuyerRfqHubPage({
   }
   const latestIds = [...campaignsByDistinta.values()].map((list) => list[0].id);
   const [suppliersResult, quotesResult, ordersResult, linesResult] = await Promise.all([
-    latestIds.length ? supabase.from("buyer_rfq_suppliers").select("rfq_id,supplier_name,supplier_email_normalized")
-      .in("rfq_id", latestIds).order("created_at", { ascending: true }) : Promise.resolve({ data: [] }),
-    latestIds.length ? supabase.from("buyer_rfq_quotes").select("rfq_id,supplier_id")
-      .eq("organization_id", organizationId).in("rfq_id", latestIds).eq("status", "submitted") : Promise.resolve({ data: [] }),
-    latestIds.length ? supabase.from("buyer_purchase_order_drafts").select("rfq_id,status,created_at")
+    latestIds.length ? supabase.from("buyer_rfq_suppliers").select("rfq_id,supplier_name,supplier_email_normalized", { count: "exact" })
+      .in("rfq_id", latestIds).order("created_at", { ascending: true }) : Promise.resolve({ data: [], error: null, count: 0 }),
+    latestIds.length ? supabase.from("buyer_rfq_quotes").select("rfq_id,supplier_id", { count: "exact" })
+      .eq("organization_id", organizationId).in("rfq_id", latestIds).eq("status", "submitted") : Promise.resolve({ data: [], error: null, count: 0 }),
+    latestIds.length ? supabase.from("buyer_purchase_order_drafts").select("rfq_id,status,created_at", { count: "exact" })
       .eq("organization_id", organizationId).in("rfq_id", latestIds)
-      .order("created_at", { ascending: false }) : Promise.resolve({ data: [] }),
+      .order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null, count: 0 }),
     // RFQHUB1D: the first articles tell rows with the same name apart.
     distintaIds.length ? supabase.from("buyer_distinta_lines").select("distinta_id,description,line_position")
-      .in("distinta_id", distintaIds).lte("line_position", 2).order("line_position", { ascending: true }) : Promise.resolve({ data: [] }),
+      .in("distinta_id", distintaIds).lte("line_position", 2).order("line_position", { ascending: true }) : Promise.resolve({ data: [], error: null, count: 0 }),
   ]);
   const supplierCount = new Map<string, number>();
   const supplierNames = new Map<string, string[]>();
@@ -141,9 +146,41 @@ export default async function BuyerRfqHubPage({
   const orderStatus = new Map<string, string>();
   for (const row of (ordersResult.data ?? []) as Array<{ rfq_id: string; status: string }>) if (!orderStatus.has(row.rfq_id)) orderStatus.set(row.rfq_id, row.status);
 
+  const listAvailable = !error && !attentionViewUnavailable && Array.isArray(distinteData) && count !== null;
+  const campaignsComplete = rfqHubReadComplete(campaignResult);
+  const relatedComplete = campaignsComplete && [suppliersResult, quotesResult, ordersResult].every(rfqHubReadComplete);
+  const now = Date.now();
+  const worklistRows = distinte.map((distinta) => {
+    const campaigns = campaignsByDistinta.get(distinta.id) ?? [];
+    const campaign = campaigns[0] ?? null;
+    const facts = {
+      campaign,
+      previousCount: Math.max(0, campaigns.length - 1),
+      supplierCount: campaign ? supplierCount.get(campaign.id) ?? 0 : 0,
+      respondedCount: campaign ? responded.get(campaign.id)?.size ?? 0 : 0,
+      orderStatus: campaign ? orderStatus.get(campaign.id) ?? null : null,
+      attention: campaign && !distinta.archived_at ? attention?.get(campaign.id) ?? null : null,
+      archived: Boolean(distinta.archived_at),
+    };
+    const state = rfqHubRowState(facts);
+    const complete = listAvailable && relatedComplete && facts.respondedCount <= facts.supplierCount &&
+      (!campaign || ["draft", "ready", "launched", "collecting", "awarded", "closed", "cancelled"].includes(campaign.status));
+    const operational = rfqHubOperationalRow(facts, state, complete, canOperate, now);
+    return { distinta, campaign, facts, state, complete, operational };
+  });
+  const operationalAvailable = listAvailable && relatedComplete && worklistRows.every(row => row.complete);
+  const summary = rfqHubOperationalSummary(worklistRows.map(row => row.operational), operationalAvailable);
+  const metrics = [
+    { label: "Fornitori da scegliere", value: summary.needsSuppliers },
+    { label: "Da inviare", value: summary.toSend },
+    { label: "Con offerte", value: summary.withOffers },
+    { label: "Scadenze entro 7 giorni", value: summary.upcoming },
+    { label: "Termini superati", value: summary.overdue },
+  ];
+
   const tabs: Array<{ view: RfqHubView; label: string; count?: number }> = [
     { view: "attive", label: "Attive" },
-    ...(canWrite ? [{ view: "da-gestire" as const, label: "Da gestire", count: loadedAttention?.distintaIds.length ?? 0 }] : []),
+    ...(canWrite ? [{ view: "da-gestire" as const, label: "Da gestire", count: loadedAttention?.distintaIds.length }] : []),
     { view: "archiviate", label: "Archiviate" },
   ];
 
@@ -192,12 +229,40 @@ export default async function BuyerRfqHubPage({
           </form>
         </div>
 
+        {view !== "archiviate" ? (
+          <section aria-label="Indicatori di approvvigionamento" data-testid="rfq-hub-operational-summary"
+            className="border-b border-[var(--border)] py-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <h2 className="text-sm font-semibold text-[var(--brand-deep)]">
+                {listAvailable ? count : "—"} {count === 1 && listAvailable ? "distinta nella vista" : "distinte nella vista"}
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                {listAvailable ? distinte.length + " in questa pagina" : "Conteggio non disponibile"}
+              </p>
+            </div>
+            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 lg:grid-cols-5">
+              {metrics.map((metric) => (
+                <div key={metric.label} className="min-w-0">
+                  <dt className="text-[11px] leading-4 text-[var(--text-secondary)]">{metric.label}</dt>
+                  <dd className="text-lg font-semibold tabular-nums text-[var(--brand-deep)]">{metric.value ?? "—"}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-2 text-[11px] leading-4 text-[var(--text-secondary)]">
+              Indicatori riferiti alle distinte della pagina e alla loro ultima richiesta. Le offerte sono quelle presentate; le scadenze riguardano le richieste in raccolta.
+            </p>
+            {!operationalAvailable ? <p role="status" className="mt-1 text-xs text-[var(--text-secondary)]">Stati incompleti: alcuni indicatori non sono disponibili.</p> : null}
+          </section>
+        ) : null}
+
         {attentionUnavailable ? (
           <p role="status" className="mt-2 text-[11px] text-[var(--text-secondary)]">Le attività da gestire non sono disponibili in questo momento.</p>
         ) : null}
 
         {error ? (
           <p role="status" className="py-4 text-sm text-[var(--text-secondary)]">Elenco temporaneamente non disponibile. Riprova più tardi.</p>
+        ) : attentionViewUnavailable ? (
+          <p role="status" className="py-4 text-sm text-[var(--text-secondary)]">{canWrite ? "Coda delle attività non disponibile." : "Vista disponibile ai profili operativi."}</p>
         ) : !distinte.length ? (
           <p className="py-6 text-center text-sm text-[var(--text-secondary)]">
             {query ? "Nessuna distinta corrisponde alla ricerca."
@@ -207,24 +272,12 @@ export default async function BuyerRfqHubPage({
           </p>
         ) : (
           <ul className="divide-y divide-[var(--border)]">
-            {distinte.map((distinta) => {
-              const campaigns = campaignsByDistinta.get(distinta.id) ?? [];
-              const campaign = campaigns[0] ?? null;
-              const facts = {
-                campaign,
-                previousCount: Math.max(0, campaigns.length - 1),
-                supplierCount: campaign ? supplierCount.get(campaign.id) ?? 0 : 0,
-                respondedCount: campaign ? responded.get(campaign.id)?.size ?? 0 : 0,
-                orderStatus: campaign ? orderStatus.get(campaign.id) ?? null : null,
-                attention: campaign && !distinta.archived_at ? attention?.get(campaign.id) ?? null : null,
-                archived: Boolean(distinta.archived_at),
-              };
+            {worklistRows.map(({ distinta, campaign, facts, state, complete, operational }) => {
               const articles = rfqHubArticlesLabel(articlesByDistinta.get(distinta.id) ?? [], distinta.line_count);
-              const recipients = campaign && !distinta.archived_at ? rfqHubRecipientsLabel(supplierNames.get(campaign.id) ?? []) : null;
-              const state = rfqHubRowState(facts);
+              const recipients = complete && campaign && !distinta.archived_at ? rfqHubRecipientsLabel(supplierNames.get(campaign.id) ?? []) : null;
               const owner = canWrite && distinta.owner_user_id === context.userId;
-              const href = !campaign ? appRoutes.rfqHub.savedDistinta(distinta.id)
-                : state.target === "step3" ? appRoutes.rfqHub.campaign(campaign.id) + "?passo=invia"
+              const href = !campaign || !campaignsComplete ? appRoutes.rfqHub.savedDistinta(distinta.id)
+                : complete && state.target === "step3" ? appRoutes.rfqHub.campaign(campaign.id) + "?passo=invia"
                 : appRoutes.rfqHub.campaign(campaign.id);
               return (
                 <li key={distinta.id} data-testid="rfq-hub-row" className="grid min-w-0 grid-cols-1 items-center gap-x-4 gap-y-2 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:py-3">
@@ -234,19 +287,26 @@ export default async function BuyerRfqHubPage({
                       <span data-testid="rfq-hub-row-articles" className="mt-0.5 block break-words text-xs leading-5 text-[var(--brand-deep)]/80">{articles}</span>
                     ) : null}
                     <span className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs leading-5 text-[var(--text-secondary)]">
-                      <span className={"rounded-md px-2 py-0.5 font-semibold " + rfqHubToneClass[state.tone]}>{state.label}</span>
+                      <span className={"rounded-md px-2 py-0.5 font-semibold " + rfqHubToneClass[complete || facts.archived ? state.tone : "draft"]}>{complete || facts.archived ? state.label : "Stato da verificare"}</span>
                       {recipients ? <span data-testid="rfq-hub-row-recipients" className="font-semibold text-[var(--brand-deep)]">{recipients}</span> : null}
-                      {facts.attention?.label ? (
+                      {operational.priority ? <span data-testid="rfq-hub-row-priority" className="font-semibold text-[#8c431e]">Priorità alta</span> : null}
+                      {complete && facts.attention?.label ? (
                         <span className={"font-semibold " + (facts.attention.urgent ? "text-[#8c431e]" : "text-[#7a4d0e]")}>→ {facts.attention.label}</span>
                       ) : null}
                       <span className="tabular-nums">{distinta.line_count} {distinta.line_count === 1 ? "articolo" : "articoli"} · {tonnes(distinta.total_tonnes)} t · {formatHubDate(campaign?.created_at ?? distinta.created_at)}</span>
-                      {campaign?.due_at ? <span>· scadenza {formatHubDate(campaign.due_at)}</span> : null}
-                      {facts.previousCount ? <span>· +{facts.previousCount} {facts.previousCount === 1 ? "richiesta precedente" : "richieste precedenti"}</span> : null}
+                      {campaign?.due_at && complete && operational.deadline !== "unknown" ? (
+                        <span data-testid="rfq-hub-row-deadline"
+                          className={operational.deadline === "overdue" ? "font-semibold text-[#8c431e]" : operational.deadline === "upcoming" ? "font-semibold text-[#7a4d0e]" : undefined}>
+                          · {operational.deadline === "overdue" ? "Termine superato" : operational.deadline === "upcoming" ? "In scadenza" : "Scadenza"} {formatHubDate(campaign.due_at)}
+                        </span>
+                      ) : null}
+                      {complete && operational.deadline === "unknown" ? <span>Scadenza non verificabile</span> : null}
+                      {campaignsComplete && facts.previousCount ? <span>· +{facts.previousCount} {facts.previousCount === 1 ? "richiesta precedente" : "richieste precedenti"}</span> : null}
                     </span>
                   </Link>
                   <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">
-                    {!campaign && owner && !distinta.archived_at ? <RfqHubStartButton distintaId={distinta.id} /> : (
-                      <Link href={href} className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border)] bg-white px-3 text-sm font-semibold text-[var(--brand-deep)] hover:bg-[var(--brand-primary-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">Apri</Link>
+                    {!campaign && complete && owner && canOperate && !distinta.archived_at ? <RfqHubStartButton distintaId={distinta.id} /> : (
+                      <Link href={href} className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border)] bg-white px-3 text-sm font-semibold text-[var(--brand-deep)] hover:bg-[var(--brand-primary-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">{operational.action}</Link>
                     )}
                     {owner ? (
                       // Rename, duplicate and archive stay one click away, so the row shows one action.
