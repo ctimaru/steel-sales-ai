@@ -247,8 +247,26 @@ export default async function BuyerRfqHubPage({
     { view: "archiviate", label: "Archiviate" },
   ];
 
+  // One projection shared by desktop and the mobile disclosure. Only one
+  // presentation is visible/accessibility-exposed at each breakpoint.
+  const operationalMetrics = (
+    <>
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 lg:grid-cols-5">
+              {metrics.map((metric) => (
+                <div key={metric.label} className="min-w-0">
+                  <dt className="text-[11px] leading-4 text-[var(--text-secondary)]">{metric.label}</dt>
+                  <dd className="text-lg font-semibold tabular-nums text-[var(--brand-deep)]">{metric.value ?? "—"}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-2 text-[11px] leading-4 text-[var(--text-secondary)]">
+              Indicatori riferiti alle distinte della pagina e alla loro ultima richiesta. Le offerte sono quelle presentate; le scadenze riguardano le richieste in raccolta.
+            </p>
+    </>
+  );
+
   return (
-    <div className="min-w-0 max-w-full space-y-4 pb-8" data-testid="rfq-hub-simple-workspace">
+    <div className="min-w-0 max-w-full space-y-3 pb-8 sm:space-y-4" data-testid="rfq-hub-simple-workspace">
       <PilotEvent eventName="rfq_hub_viewed" metadata={{ surface: "rfq_hub_dashboard" }} />
       <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-[var(--border)] pb-2 sm:gap-y-3 sm:pb-4">
         <div className="min-w-0">
@@ -270,12 +288,12 @@ export default async function BuyerRfqHubPage({
 
       <section aria-label="Distinte e richieste" data-testid="rfq-hub-list"
         className="min-w-0 rounded-xl border border-[var(--border)] bg-white p-3 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2 sm:gap-3 sm:pb-3">
           <nav aria-label="Filtra richieste" className="flex flex-wrap gap-1">
             {tabs.map((tab) => (
               <Link key={tab.view} href={procurementHref(tab.view, criteria)} aria-current={view === tab.view ? "page" : undefined}
                 data-testid={"rfq-hub-tab-" + tab.view}
-                className={"inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] " +
+                className={"inline-flex min-h-9 items-center gap-1 rounded-lg border px-2 text-xs font-semibold sm:gap-1.5 sm:px-3 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] " +
                   (view === tab.view ? "border-[#175640] bg-[#175640] text-white" : "border-[#d6e5db] bg-white text-[#2f5a45] hover:bg-[#f2f8f4]")}>
                 {tab.label}
                 {typeof tab.count === "number" && tab.count > 0 ? (
@@ -286,12 +304,12 @@ export default async function BuyerRfqHubPage({
           </nav>
           <form method="get" action="/rfq-hub" role="search" data-testid="rfq-hub-search-controls" className="flex w-full min-w-0 flex-col gap-2">
             {view !== "attive" ? <input type="hidden" name="vista" value={view} /> : null}
-            <div className="flex min-w-0 flex-wrap gap-2">
+            <div className="flex min-w-0 flex-nowrap gap-2">
               <label className="sr-only" htmlFor="rfq-hub-search">Cerca riferimento, materiale, dimensione o fornitore</label>
               <input id="rfq-hub-search" name="q" type="search" defaultValue={query} maxLength={80}
                 placeholder="Cerca richieste, materiali, fornitori"
-                className="h-10 min-w-0 flex-1 basis-44 rounded-lg border border-[#d6e5db] bg-white px-3 text-sm text-[var(--brand-deep)] focus-visible:outline-2 focus-visible:outline-[#175640]" />
-              <button type="submit" className="platform-primary inline-flex min-h-10 items-center justify-center rounded-lg px-3 text-xs font-semibold">Cerca</button>
+                className="h-10 min-w-0 flex-1 basis-0 rounded-lg border border-[#d6e5db] bg-white px-3 text-sm text-[var(--brand-deep)] focus-visible:outline-2 focus-visible:outline-[#175640]" />
+              <button type="submit" className="platform-primary inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg px-3 text-xs font-semibold">Cerca</button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {view !== "archiviate" ? <Link data-testid="rfq-hub-offers-shortcut" href={procurementHref(view, { ...criteria, filter: criteria.filter === "offerte" ? "" : "offerte" })}
@@ -301,7 +319,7 @@ export default async function BuyerRfqHubPage({
               {query || criteria.filter || criteria.sort !== "data" ? <Link href={procurementHref(view, { query: "", field: "all", filter: "", sort: "data" })}
                 className="inline-flex min-h-9 items-center px-2 text-xs font-semibold text-[var(--brand-deep)] underline">Azzera filtri</Link> : null}
               <details data-testid="rfq-hub-advanced-filters" open={Boolean(criteria.filter || criteria.sort !== "data" || criteria.field === "nome") || undefined}
-                className="min-w-0 flex-1 basis-36 open:basis-full">
+                className="min-w-0 flex-1 basis-28 open:basis-full">
                 <summary className="cursor-pointer rounded-lg px-2 py-2 text-xs font-semibold text-[var(--brand-deep)] focus-visible:outline-2 focus-visible:outline-[#175640]">Filtri e ordinamento</summary>
                 <div className="mt-1 flex min-w-0 flex-wrap items-end gap-2 rounded-lg border border-[var(--border)] p-2">
                   <label className="flex min-w-0 flex-1 basis-28 flex-col gap-0.5 text-xs text-[var(--text-secondary)]">
@@ -334,7 +352,7 @@ export default async function BuyerRfqHubPage({
 
         {view !== "archiviate" ? (
           <section aria-label="Indicatori di approvvigionamento" data-testid="rfq-hub-operational-summary"
-            className="border-b border-[var(--border)] py-3">
+            className="border-b border-[var(--border)] py-2 sm:py-3">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <h2 className="text-sm font-semibold text-[var(--brand-deep)]">
                 {listAvailable ? count : "—"} {count === 1 && listAvailable ? "distinta nella vista" : "distinte nella vista"}
@@ -343,17 +361,11 @@ export default async function BuyerRfqHubPage({
                 {listAvailable ? worklistRows.length + " in questa pagina" : "Conteggio non disponibile"}
               </p>
             </div>
-            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 lg:grid-cols-5">
-              {metrics.map((metric) => (
-                <div key={metric.label} className="min-w-0">
-                  <dt className="text-[11px] leading-4 text-[var(--text-secondary)]">{metric.label}</dt>
-                  <dd className="text-lg font-semibold tabular-nums text-[var(--brand-deep)]">{metric.value ?? "—"}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="mt-2 text-[11px] leading-4 text-[var(--text-secondary)]">
-              Indicatori riferiti alle distinte della pagina e alla loro ultima richiesta. Le offerte sono quelle presentate; le scadenze riguardano le richieste in raccolta.
-            </p>
+            <div className="hidden sm:block">{operationalMetrics}</div>
+            <details className="mt-1 sm:hidden" data-testid="rfq-hub-mobile-indicators">
+              <summary className="cursor-pointer rounded-md py-2 text-xs font-semibold text-[var(--brand-deep)] focus-visible:outline-2 focus-visible:outline-[#175640]">Indicatori operativi</summary>
+              {operationalMetrics}
+            </details>
             {!operationalAvailable ? <p role="status" className="mt-1 text-xs text-[var(--text-secondary)]">Stati incompleti: alcuni indicatori non sono disponibili.</p> : null}
           </section>
         ) : null}
