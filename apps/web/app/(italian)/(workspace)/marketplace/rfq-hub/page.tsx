@@ -23,7 +23,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace-context";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Centro RFQ", robots: privateNoIndexRobots };
+export const metadata = { title: "Approvvigionamento", robots: privateNoIndexRobots };
 
 const PAGE_SIZE = 25;
 
@@ -148,18 +148,18 @@ export default async function BuyerRfqHubPage({
   ];
 
   return (
-    <div className="min-w-0 max-w-full space-y-3 pb-8" data-testid="rfq-hub-simple-workspace">
+    <div className="min-w-0 max-w-full space-y-4 pb-8" data-testid="rfq-hub-simple-workspace">
       <PilotEvent eventName="rfq_hub_viewed" metadata={{ surface: "rfq_hub_dashboard" }} />
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b border-[var(--border)] pb-4">
         <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--brand-primary)]">Ufficio acquisti</p>
-          <h1 className="mt-0.5 text-xl font-extrabold text-[var(--brand-deep)]">Centro RFQ</h1>
-          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">Ogni distinta con la sua richiesta: a che punto è e cosa fare.</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--brand-primary)]">Ufficio acquisti</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--brand-deep)] sm:text-3xl">Approvvigionamento</h1>
+          <p className="mt-1 text-sm leading-5 text-[var(--text-secondary)]">Gestisci le richieste ai fornitori, le offerte e gli ordini.</p>
           <p className="sr-only">Distinte, richieste ai fornitori, offerte e ordini.</p>
         </div>
         {canWrite ? (
           <Link href={appRoutes.rfqHub.createDistinta}
-            className="platform-primary inline-flex min-h-10 items-center justify-center rounded-lg px-3 text-xs font-bold">
+            className="platform-primary inline-flex min-h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">
             + Nuova richiesta
           </Link>
         ) : <span className="text-xs font-semibold text-[var(--text-secondary)]">Consultazione</span>}
@@ -169,13 +169,13 @@ export default async function BuyerRfqHubPage({
       <RfqNetworkSupplierReceiver userId={context.userId} organizationId={organizationId} />
 
       <section aria-label="Distinte e richieste" data-testid="rfq-hub-list"
-        className="min-w-0 rounded-xl border border-[var(--border)] bg-white p-3 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <nav aria-label="Filtra richieste" className="flex flex-wrap gap-1.5">
+        className="min-w-0 rounded-xl border border-[var(--border)] bg-white p-3 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+          <nav aria-label="Filtra richieste" className="flex flex-wrap gap-1">
             {tabs.map((tab) => (
               <Link key={tab.view} href={rfqHubHref(tab.view, query)} aria-current={view === tab.view ? "page" : undefined}
                 data-testid={"rfq-hub-tab-" + tab.view}
-                className={"inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold " +
+                className={"inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] " +
                   (view === tab.view ? "border-[#175640] bg-[#175640] text-white" : "border-[#d6e5db] bg-white text-[#2f5a45] hover:bg-[#f2f8f4]")}>
                 {tab.label}
                 {typeof tab.count === "number" && tab.count > 0 ? (
@@ -184,11 +184,11 @@ export default async function BuyerRfqHubPage({
               </Link>
             ))}
           </nav>
-          <form method="get" action="/rfq-hub" role="search" className="flex min-w-0 items-center gap-1.5">
+          <form method="get" action="/rfq-hub" role="search" className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto">
             {view !== "attive" ? <input type="hidden" name="vista" value={view} /> : null}
             <label className="sr-only" htmlFor="rfq-hub-search">Cerca per nome</label>
             <input id="rfq-hub-search" name="q" type="search" defaultValue={query} maxLength={80} placeholder="Cerca per nome"
-              className="h-9 w-44 min-w-0 rounded-lg border border-[#d6e5db] bg-white px-2.5 text-xs text-[var(--brand-deep)] sm:w-56" />
+              className="h-10 w-full min-w-0 rounded-lg border border-[#d6e5db] bg-white px-3 text-sm text-[var(--brand-deep)] focus-visible:outline-2 focus-visible:outline-[#175640] sm:w-56" />
           </form>
         </div>
 
@@ -206,7 +206,7 @@ export default async function BuyerRfqHubPage({
               : canWrite ? "Ancora nessuna richiesta. Inizia con «+ Nuova richiesta»." : "Le richieste condivise compariranno qui."}
           </p>
         ) : (
-          <ul className="mt-2 divide-y divide-[var(--border)]">
+          <ul className="divide-y divide-[var(--border)]">
             {distinte.map((distinta) => {
               const campaigns = campaignsByDistinta.get(distinta.id) ?? [];
               const campaign = campaigns[0] ?? null;
@@ -227,35 +227,35 @@ export default async function BuyerRfqHubPage({
                 : state.target === "step3" ? appRoutes.rfqHub.campaign(campaign.id) + "?passo=invia"
                 : appRoutes.rfqHub.campaign(campaign.id);
               return (
-                <li key={distinta.id} data-testid="rfq-hub-row" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
-                  <Link href={href} className="group min-w-0 flex-1">
-                    <span className="block truncate text-sm font-bold text-[var(--brand-deep)] group-hover:underline">{distinta.title || "Distinta"}</span>
+                <li key={distinta.id} data-testid="rfq-hub-row" className="grid min-w-0 grid-cols-1 items-center gap-x-4 gap-y-2 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:py-3">
+                  <Link href={href} className="group min-w-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">
+                    <span className="block break-words text-sm font-semibold text-[var(--brand-deep)] group-hover:underline">{distinta.title || "Distinta"}</span>
                     {articles && articles !== distinta.title ? (
-                      <span data-testid="rfq-hub-row-articles" className="block truncate text-[11px] text-[var(--brand-deep)]/80">{articles}</span>
+                      <span data-testid="rfq-hub-row-articles" className="mt-0.5 block break-words text-xs leading-5 text-[var(--brand-deep)]/80">{articles}</span>
                     ) : null}
-                    <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[var(--text-secondary)]">
-                      <span className={"rounded-full px-2 py-0.5 font-semibold " + rfqHubToneClass[state.tone]}>{state.label}</span>
+                    <span className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs leading-5 text-[var(--text-secondary)]">
+                      <span className={"rounded-md px-2 py-0.5 font-semibold " + rfqHubToneClass[state.tone]}>{state.label}</span>
                       {recipients ? <span data-testid="rfq-hub-row-recipients" className="font-semibold text-[var(--brand-deep)]">{recipients}</span> : null}
                       {facts.attention?.label ? (
                         <span className={"font-semibold " + (facts.attention.urgent ? "text-[#8c431e]" : "text-[#7a4d0e]")}>→ {facts.attention.label}</span>
                       ) : null}
-                      <span>{distinta.line_count} {distinta.line_count === 1 ? "articolo" : "articoli"} · {tonnes(distinta.total_tonnes)} t · {formatHubDate(campaign?.created_at ?? distinta.created_at)}</span>
+                      <span className="tabular-nums">{distinta.line_count} {distinta.line_count === 1 ? "articolo" : "articoli"} · {tonnes(distinta.total_tonnes)} t · {formatHubDate(campaign?.created_at ?? distinta.created_at)}</span>
                       {campaign?.due_at ? <span>· scadenza {formatHubDate(campaign.due_at)}</span> : null}
                       {facts.previousCount ? <span>· +{facts.previousCount} {facts.previousCount === 1 ? "richiesta precedente" : "richieste precedenti"}</span> : null}
                     </span>
                   </Link>
-                  <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                  <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">
                     {!campaign && owner && !distinta.archived_at ? <RfqHubStartButton distintaId={distinta.id} /> : (
-                      <Link href={href} className="inline-flex min-h-9 items-center rounded-lg bg-[var(--brand-primary-soft)] px-2.5 text-xs font-bold text-[var(--brand-deep)]">Apri</Link>
+                      <Link href={href} className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border)] bg-white px-3 text-sm font-semibold text-[var(--brand-deep)] hover:bg-[var(--brand-primary-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">Apri</Link>
                     )}
                     {owner ? (
                       // Rename, duplicate and archive stay one click away, so the row shows one action.
                       <details data-testid="rfq-hub-row-more" className="relative">
                         <summary aria-label={"Altre azioni per " + (distinta.title || "la distinta")}
-                          className="inline-flex min-h-9 cursor-pointer list-none items-center rounded-lg border border-[#d6e5db] bg-white px-2.5 text-xs font-bold text-[#2f5a45] hover:bg-[#f2f8f4] [&::-webkit-details-marker]:hidden">
+                          className="inline-flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-lg border border-[#d6e5db] bg-white px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] text-[#2f5a45] hover:bg-[#f2f8f4] [&::-webkit-details-marker]:hidden">
                           ⋯
                         </summary>
-                        <div className="absolute right-0 top-full z-20 mt-1 w-max max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--border)] bg-white p-2 shadow-lg">
+                        <div className="absolute left-0 top-full z-20 sm:left-auto sm:right-0 mt-1 w-max max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--border)] bg-white p-2 shadow-lg">
                           <SavedDistintaActions id={distinta.id} title={distinta.title} archived={Boolean(distinta.archived_at)} compact />
                         </div>
                       </details>
