@@ -1,6 +1,8 @@
 """Exact private runtime registration candidate; no hosted connection."""
 import copy
 import json
+import os
+import subprocess
 import unittest
 from unittest.mock import patch
 import sss_ops1_runner as m
@@ -111,5 +113,48 @@ class RuntimeRegistration(unittest.TestCase):
         self.assertEqual(expected,after);a.preserve(expected,after)
         wrong=copy.deepcopy(after);wrong["catalog"]["legacy_all"]="changed"
         with self.assertRaises(RuntimeError):a.preserve(expected,wrong)
+
+    @unittest.skipUnless(os.environ.get("SUPER_AI1_RUNTIME_OPS1_LOCAL_TEST")=="1","disposable PostgreSQL only")
+    def test_real_registered_runtime_rollback(self):
+        # Never inherit connection settings or access a hosted target.
+        env={"PATH":os.environ["PATH"],"HOME":os.environ["HOME"],"LC_ALL":"C",
+             "PGHOST":"127.0.0.1","PGPORT":"54322","PGDATABASE":"postgres",
+             "PGUSER":"postgres","PGPASSWORD":"postgres","PGSSLMODE":"disable",
+             "PGCONNECT_TIMEOUT":"5","PGOPTIONS":"-c lock_timeout=1500 -c statement_timeout=60000"}
+        def query(_,sql,label="read-only local"):
+            r=subprocess.run(["psql","-X","-qAt","-w","-v","ON_ERROR_STOP=1"],env=env,
+                             input=sql,text=True,capture_output=True,timeout=90)
+            self.assertEqual(r.returncode,0,r.stderr[:700])
+            return r.stdout
+        def read(_,sql):
+            return json.loads(query(env,"BEGIN READ ONLY;\n"+sql+"\nROLLBACK;").strip())
+        def ledger(_):
+            return read(env,"select jsonb_object_agg(version,name) from supabase_migrations.schema_migrations;")
+        # Same exact three local-only grants identified and verified in B2.
+        observed=read(env,a.dependency_sql())
+        expected={sig:list(v)+["postgres",['search_path=""']] for sig,v in a.DEPENDENCIES.items()}
+        diffs=sorted(k for k in expected if observed.get(k)!=expected[k])
+        if diffs:
+            self.assertEqual(diffs,["private.netpro1b_allowed_for(uuid,text,text)",
+                "private.netpro1b_europe_country(text)","private.netpro1b_module_role(text)"])
+            for k in diffs:
+                v=observed[k][:]
+                self.assertIs(v[5],True);v[5]=False
+                self.assertEqual(v,expected[k])
+            query(env,"BEGIN;\nREVOKE EXECUTE ON FUNCTION "+",".join(diffs)+" FROM service_role;\nCOMMIT;")
+        self.assertEqual(a.validate_dependencies(read(env,a.dependency_sql())),expected)
+        history=ledger(env)
+        self.assertEqual(history[a.storage.VERSION],a.storage.NAME)
+        before=a.state(env,history,self.cmd,read)
+        self.assertFalse(before["installed"])
+        first=a.rehearse(env,history,{a.FILE:self.data},[a.FILE],before,self.cmd,query,read,ledger)
+        self.assertEqual(len(first["catalog"]["runtime"]),25)
+        self.assertEqual(a.state(env,history,self.cmd,read),before)
+        self.assertEqual(ledger(env),history)
+        second=a.rehearse(env,history,{a.FILE:self.data},[a.FILE],before,self.cmd,query,read,ledger)
+        a.preserve(first,second)
+        self.assertEqual(a.state(env,history,self.cmd,read),before)
+        self.assertEqual(ledger(env),history)
+        print("E1B2_RUNTIME_OPS1_REAL_PASS: exact registered 24+stamp rollback, canonical dependencies, picker and ledger preserved")
 
 if __name__=="__main__":unittest.main()
