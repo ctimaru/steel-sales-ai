@@ -32,8 +32,9 @@ import sss_ops1_super_ai1_adapter as super_ai1
 import sss_ops1_super_ai1_reader_adapter as super_ai1_reader
 import sss_ops1_super_ai1_picker_adapter as super_ai1_picker
 import sss_ops1_super_ai1_ledger_adapter as super_ai1_ledger
+import sss_ops1_super_ai1_runtime_adapter as super_ai1_runtime
 
-SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger}
+SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime}
 
 REPO = "ctimaru/steel-sales-ai"
 OWNER, OWNER_ID = "ctimaru", 22219219
