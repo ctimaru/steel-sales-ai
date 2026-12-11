@@ -105,10 +105,62 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          test "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:54321"
+          test ! -e supabase/.temp/project-ref
           cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
           cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
-          supabase start > "$RUNNER_TEMP/network-visual-supabase-start.log" 2>&1
-          supabase db reset --local > "$RUNNER_TEMP/network-visual-supabase-reset.log" 2>&1
+          start_log="$RUNNER_TEMP/network-visual-supabase-start.log"
+          reset_log="$RUNNER_TEMP/network-visual-supabase-reset.log"
+          # Emit only fixed diagnostic categories; never print raw CLI logs or keys.
+          bootstrap_category() {
+            local log="$1"
+            if grep -Eiq 'SQLSTATE|failed to apply migration|permission denied|does not exist|syntax error' "$log"; then
+              printf '%s' sql_or_permission_failure
+            elif grep -Eiq 'port is already allocated|address already in use|port already in use' "$log"; then
+              printf '%s' local_port_conflict
+            elif grep -Eiq 'failed to pull|failed to download|TLS handshake timeout|i/o timeout' "$log"; then
+              printf '%s' local_download_failure
+            elif grep -Eiq 'unhealthy|health check failed|failed to start' "$log"; then
+              printf '%s' local_start_failure
+            else
+              printf '%s' unclassified_failure
+            fi
+          }
+          echo "Starting disposable local Supabase"
+          if supabase start > "$start_log" 2>&1; then
+            echo "Local Supabase start succeeded"
+          else
+            rc=$?
+            category=$(bootstrap_category "$start_log")
+            # Only recover a recognizable local port conflict, once. Never retry SQL/reset.
+            if [ "$category" != local_port_conflict ]; then
+              echo "::error::Local Supabase start failed (exit $rc; $category)"
+              exit "$rc"
+            fi
+            echo "::warning::Local Supabase start failed (exit $rc; $category); one local cleanup/retry"
+            if ! supabase stop --no-backup > /dev/null 2>&1; then
+              echo "::error::Local Supabase cleanup failed; refusing retry"
+              exit 1
+            fi
+            sleep 5
+            if supabase start > "$start_log" 2>&1; then
+              echo "Local Supabase start recovered"
+            else
+              rc=$?
+              category=$(bootstrap_category "$start_log")
+              echo "::error::Local Supabase retry failed (exit $rc; $category)"
+              exit "$rc"
+            fi
+          fi
+          echo "Resetting disposable local Supabase"
+          if supabase db reset --local > "$reset_log" 2>&1; then
+            echo "Disposable local Supabase ready"
+          else
+            rc=$?
+            category=$(bootstrap_category "$reset_log")
+            echo "::error::Local Supabase reset failed (exit $rc; $category)"
+            exit "$rc"
+          fi
       - name: Verify Company review, claim, catalogue and stock import authorization contracts
         env:
           PGPASSWORD: postgres
