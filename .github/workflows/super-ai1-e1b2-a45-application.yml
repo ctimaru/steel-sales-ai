@@ -1,0 +1,168 @@
+name: SUPER-AI1.B2.C2.A4.5 - actual integrated application qualification
+on:
+  push:
+    branches: [docs/super-ai1-e1b2-hosted-application]
+    paths:
+      - 'apps/web/**'
+      - '.github/workflows/super-ai1-e1b2-a45-application.yml'
+permissions:
+  contents: read
+concurrency:
+  group: super-ai1-e1b2-a45-application
+  cancel-in-progress: true
+env:
+  CI: "true"
+  NEXT_TELEMETRY_DISABLED: "1"
+  SUPER_AI1_DISPOSABLE_ENTITLEMENT_TEST: "1"
+  SUPER_AI1_INDUSTRIAL_CHAT_ENABLED: "1"
+  SUPER_AI1_GENERATIVE_PILOT: "0"
+  SUPER_AI1_PRIVATE_PDF_ENABLED: "0"
+  NEXT_PUBLIC_SUPER_AI1_PRIVATE_PDF_ENABLED: "0"
+  NETWORK_FRONTEND_ENABLED: "true"
+  RFQAI3_ENABLED: "false"
+  COMM_AI_NATIVE1C_ENABLED: "false"
+  DEMOTEST23_WEB_URL: http://127.0.0.1:3000
+  NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+  NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+  AI_GATEWAY_API_KEY: ""
+  VERCEL_OIDC_TOKEN: ""
+  OPENAI_API_KEY: ""
+  ANTHROPIC_API_KEY: ""
+  RESEND_API_KEY: ""
+  SUPABASE_SERVICE_ROLE_KEY: ""
+jobs:
+  source:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact candidate and preserved installed migration
+        working-directory: .
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object supabase/staging-only/migrations/20261211092222_super_ai1_e1b2c2_protected_boundary.sql)" = 9c29bc4f9526009791d0f5f664fd2d294a01d672
+          test "$(git hash-object supabase/migrations/20261204100919_rfqh6_assisted_delivery.sql)" = 31023c14bafa72fd67287d3ff7d7d81aa0749197
+          ! git grep -n -E 'super_ai1_e1b2_(review|claim|receipt)_qa' -- apps/web/app apps/web/lib apps/web/components
+          echo E1B2_A45_SOURCE_PASS
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - name: Actual typed review and signed receipt routes
+        run: node --test tests/super-ai1-a45-staging-review.test.mjs tests/super-ai1-a42-webhook-boundary.test.mjs
+      - name: Industrial core and canonical commercial regression tests
+        run: node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-*.test.mjs tests/commercial-negotiation-*.test.mjs tests/commercial-offer-*.test.mjs tests/commercial-supplier-negotiation-view.test.mjs tests/nc3-3-notification-freshness-realtime.test.mjs tests/comm-desk-ai1-coexistence.test.mjs tests/comm-rfq-ux2a-conversational-preview.test.mjs tests/comm-rfq-ux2b-real-conversation.test.mjs tests/comm-rfq-ux3a-multiline-corrections.test.mjs
+      - name: Integrated application TypeScript
+        run: npm run typecheck
+  browser:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          path: candidate
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Exact historical disposable baseline
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f"
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+          umask 077
+          supabase status -o env > "$RUNNER_TEMP/sss-entitlement-local.env"
+          source "$RUNNER_TEMP/sss-entitlement-local.env"
+          test -n "$ANON_KEY"
+          test -n "$SERVICE_ROLE_KEY"
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$ANON_KEY" >> "$GITHUB_ENV"
+      - name: Install exact frozen boundary via previously accepted selective CLI rehearsal
+        env:
+          SUPER_AI1_CUTOVER_SOURCE_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_e1b2_cutover_source.py -v
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Actual application dependencies and browser
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chrome
+      - name: Five genuine disposable GoTrue identities, no hosted Auth access
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/sss-entitlement-local.env"
+          DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" SUPABASE_URL=http://127.0.0.1:54321 node tests/demotest23-seed-auth.mjs
+      - name: Canonical disposable tenant fixture
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/demotest23-psql-vars.sql" -f candidate/supabase/tests/demotest2_3_chrome_seed.sql
+      - name: Actual PRO Italy EU Free expired and evidence readers
+        working-directory: apps/web
+        run: node tests/super-ai1-entitlement-evidence-local.mjs seed-and-rpc
+      - name: Ephemeral local review credentials only
+        run: |
+          set -euo pipefail
+          for name in SUPER_AI1_E1B2_REVIEW_SECRET RFQ_INVITE_SECRET; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$name" "$value" >> "$GITHUB_ENV"
+          done
+          echo "SUPER_AI1_E1B2_STAGING_REVIEW=1" >> "$GITHUB_ENV"
+      - name: Synthetic permanent RFQ pin, genuine Auth and typed denial checks
+        working-directory: apps/web
+        run: node tests/super-ai1-a45-actual-browser.mjs prepare
+      - name: Compile exact integrated app with no provider credentials
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          test "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:54321"
+          test -z "$AI_GATEWAY_API_KEY$VERCEL_OIDC_TOKEN$OPENAI_API_KEY$ANTHROPIC_API_KEY$RESEND_API_KEY$SUPABASE_SERVICE_ROLE_KEY"
+          npm run build
+          test -s .next/BUILD_ID
+      - name: Start exact compiled application on loopback
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          nohup npm run start -- --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/sss-entitlement-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/sss-entitlement-next.pid"
+          for i in $(seq 1 60); do
+            if curl -fsS --location --max-time 8 http://127.0.0.1:3000/login >/dev/null 2>&1; then exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - name: Actual browser review and explicit synthetic queue without QA bridge
+        working-directory: apps/web
+        run: node tests/super-ai1-a45-actual-browser.mjs browser
+      - name: Actual industrial chat and Distinta responsive regression
+        working-directory: apps/web
+        run: node tests/super-ai1-entitlement-chrome-local.mjs browser
+      - name: Destroy disposable DB and remove temporary credentials
+        if: always()
+        working-directory: candidate
+        run: |
+          if [ -f "$RUNNER_TEMP/sss-entitlement-next.pid" ]; then kill "$(cat "$RUNNER_TEMP/sss-entitlement-next.pid")" || true; fi
+          if command -v supabase >/dev/null 2>&1; then supabase stop --no-backup; fi
+          rm -rf "$RUNNER_TEMP/super-ai1-entitlement-synthetic"
+          rm -f "$RUNNER_TEMP/sss-entitlement-next.log" "$RUNNER_TEMP/sss-entitlement-local.env" "$RUNNER_TEMP/demotest23-personas.json" "$RUNNER_TEMP/demotest23-psql-vars.sql"
