@@ -107,17 +107,7 @@ class LocalProductionShape(unittest.TestCase):
         self.assertTrue(commercial["c3_closed"] and commercial["d4_closed"])
         self.assertEqual(read(q),readers)
         print("V1_PRODUCTION_SHAPE_COMMERCIAL_PASS: exact C3/D4 selective CLI, closed admissions, legacy guards")
-        # Inert storage is byte-for-byte identical; retain its accepted
-        # historical identity in this disposable rehearsal.
-        ledger_name=a.SOURCES[3][0];ledger_bytes=sources[ledger_name]
-        lb=a.ledger.validate(read(a.ledger.catalog_sql(False)),False)
-        dest=directory/ledger_name;self.assertFalse(dest.exists());dest.write_bytes(ledger_bytes)
-        cli(["db","push","--local","--include-all","--yes"])
-        h={**commercial_history,ledger_name[:14]:ledger_name[15:-4]}
-        self.assertEqual(history(),h)
-        la=a.ledger.validate(read(a.ledger.catalog_sql(True)),True)
-        a.ledger.preserve(lb,la)
-        self.assertEqual(read(q),readers)
+        release=os.environ.get("SUPER_AI1_V1_RELEASE_PACKAGE")=="1"
         def new_local_file(name,data):
             before=set(directory.iterdir())
             cli(["migration","new",name])
@@ -127,6 +117,21 @@ class LocalProductionShape(unittest.TestCase):
             self.assertTrue(p.is_file() and not p.is_symlink())
             self.assertNotIn(p.name[:14],history())
             p.write_bytes(data);return p.name
+        # Inert storage is byte-for-byte identical; retain its accepted
+        # historical identity in this disposable rehearsal.
+        ledger_name=a.SOURCES[3][0];ledger_bytes=sources[ledger_name]
+        lb=a.ledger.validate(read(a.ledger.catalog_sql(False)),False)
+        if release:
+            ln=new_local_file("v1_production_inert_ledger",ledger_bytes)
+        else:
+            dest=directory/ledger_name;self.assertFalse(dest.exists());dest.write_bytes(ledger_bytes)
+            ln=ledger_name
+        cli(["db","push","--local","--include-all","--yes"])
+        h={**commercial_history,ln[:14]:ln[15:-4]}
+        self.assertEqual(history(),h)
+        la=a.ledger.validate(read(a.ledger.catalog_sql(True)),True)
+        a.ledger.preserve(lb,la)
+        self.assertEqual(read(q),readers)
         def rehearsal(data,catalog_sql,validate,preserve,prior):
             # Also prove failure on an incorrect pre-existing service grant.
             denial=query("BEGIN;\nREVOKE EXECUTE ON FUNCTION "+a.READERS[0]+" FROM service_role;\n"
@@ -146,7 +151,7 @@ class LocalProductionShape(unittest.TestCase):
         rv=lambda x:a.runtime.validate(x,want,True)
         expected=rehearsal(runtime_sql,runtime_catalog,rv,a.runtime.preserve,rb)
         self.assertEqual(read(runtime_catalog),rb);self.assertEqual(history(),h)
-        rn=new_local_file("v1_production_rehearsal_runtime",runtime_sql)
+        rn=new_local_file("v1_production_private_runtime" if release else "v1_production_rehearsal_runtime",runtime_sql)
         cli(["db","push","--local","--include-all","--yes"])
         h={**h,rn[:14]:rn[15:-4]}
         self.assertEqual(history(),h)
@@ -159,7 +164,7 @@ class LocalProductionShape(unittest.TestCase):
         bv=lambda x:a.cut.validate(x,bd,True)
         expected=rehearsal(bs,a.cut.catalog_sql(True),bv,a.cut.preserve,bc)
         self.assertEqual(read(a.cut.catalog_sql(False)),bc);self.assertEqual(history(),h)
-        bn=new_local_file("v1_production_rehearsal_boundary",bs)
+        bn=new_local_file("v1_production_protected_boundary" if release else "v1_production_rehearsal_boundary",bs)
         cli(["db","push","--local","--include-all","--yes"])
         h={**h,bn[:14]:bn[15:-4]}
         self.assertEqual(history(),h)
@@ -175,3 +180,24 @@ class LocalProductionShape(unittest.TestCase):
             history_delta=6,replay_denied=True,
             runtime_sha256=hashlib.sha256(runtime_sql).hexdigest(),
             boundary_sha256=hashlib.sha256(bs).hexdigest()),sort_keys=True))
+
+        if release:
+            names=[ln,rn,bn]
+            self.assertEqual(len(set(n[:14] for n in names)),3)
+            self.assertEqual(names,sorted(names))
+            self.assertGreater(names[0][:14],a.SOURCES[2][0][:14])
+            out=Path(os.environ["RUNNER_TEMP"])/"sss-v1-production-candidate"
+            out.mkdir(mode=0o700)
+            rows=[]
+            for n,data in zip(names,(ledger_bytes,runtime_sql,bs)):
+                self.assertEqual((directory/n).read_bytes(),data)
+                (out/n).write_bytes(data)
+                rows.append(dict(name=n,git_blob=a.ledger.git_blob(data),sha256=hashlib.sha256(data).hexdigest()))
+            receipt=dict(schema=1,contract="v1-production-candidate-v1",local_only=True,
+                         apply_authorized=False,registered_batch=False,source=a.QUALIFIED,
+                         qualification=a.QUALIFICATION_HEAD,head=os.environ["GITHUB_SHA"],
+                         original_sources=[dict(name=n,git_blob=b) for n,b in a.SOURCES],
+                         candidate_migrations=rows,exact_functions=49,core=25,triggers=11,
+                         replay_denied=True)
+            (out/"manifest.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+            print("V1_PRODUCTION_CANDIDATE",json.dumps(receipt,sort_keys=True))

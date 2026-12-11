@@ -65,9 +65,19 @@ DIGEST = r"[a-f0-9]{64}"
 RUNID = r"[1-9][0-9]{0,15}"
 VERSIONS = ("20261202124930", "20261202130838", "20261204100919")
 NETWORK_C1 = "network-c1-1690"
+# Explicitly read-only scope. This is not a production APPLY registration.
+V1_READBACK = "super-ai1-v1-production-readback"
+V1_QUALIFICATION_SHA = "46b6d8d1c7f890d91f7be53c298581b8a8155d2a"
+V1_READBACK_VERSIONS = (*VERSIONS, "20261209195316", "20261210153524", "20261211092222")
+REGISTRY["batches"][V1_READBACK] = {
+    "pr": 1779, "branch": "ops/super-ai1-v1-production-cutover",
+    "accepted_sha": V1_QUALIFICATION_SHA, "targets": ["staging"], "modes": ["readback"],
+}
 
 
 def versions_for(batch):
+    if batch == V1_READBACK:
+        return V1_READBACK_VERSIONS
     if batch == stock.BATCH:
         return stock.VERSIONS
     if batch in SUPER_AI1_ADAPTERS:
@@ -89,13 +99,15 @@ def parse_command(body):
     require(isinstance(body, str) and len(body) <= 400 and body == body.strip(),
             "Invalid OPS1 command")
     p = body.split(" ")
-    require(len(p) >= 4 and all(p) and p[0] in ("SSS_OPS1_PLAN", "SSS_OPS1_APPLY"),
+    require(len(p) >= 4 and all(p) and p[0] in ("SSS_OPS1_PLAN", "SSS_OPS1_APPLY", "SSS_OPS1_READBACK"),
             "Invalid OPS1 command")
     action, target, batch, sha = p[:4]
     require(target in TARGETS and batch in REGISTRY["batches"] and re.fullmatch(SHA, sha),
             "Unknown target or unregistered batch")
     require(target in REGISTRY["batches"][batch].get("targets", tuple(TARGETS)),
             "Batch not authorized for this target")
+    require((action == "SSS_OPS1_READBACK") == (batch == V1_READBACK),
+            "V1 installed-state evidence is readback-only")
     # The registry is executable approval scope, not a mutable PR comment.
     require(REGISTRY["batches"][batch]["accepted_sha"] == sha, "Release SHA not registered")
     require(batch not in SUPER_AI1_ADAPTERS,"SUPER-AI1 requires dedicated workflow dispatch")
@@ -111,7 +123,7 @@ def parse_command(body):
         owner_acceptance_id = int(p[-1])
     else:
         require(len(p) == base_length, "Invalid approval arguments")
-    cmd = dict(mode="apply" if apply else "plan", target=target, batch=batch, sha=sha,
+    cmd = dict(mode="readback" if batch == V1_READBACK else ("apply" if apply else "plan"), target=target, batch=batch, sha=sha,
                plan_run=None, manifest=None, staging_run=None)
     if owner_acceptance_id is not None:
         cmd["owner_acceptance_id"] = owner_acceptance_id
@@ -139,7 +151,7 @@ def owner_event(env=None, event=None, now=None):
             and owner(repo["owner"]) and owner(event["sender"]) and owner(c["user"])
             and c["author_association"] == "OWNER" and c["created_at"] == c["updated_at"]
             and type(c["id"]) is int and c["id"] > 0
-            and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"] in (NETWORK_C1,autofeed5.RECOVERY) else ("open",)))
+            and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"] in (NETWORK_C1,autofeed5.RECOVERY,V1_READBACK) else ("open",)))
             and bool(issue.get("pull_request"))
             and issue["number"] == REGISTRY["batches"][cmd["batch"]]["pr"],
             "Unexpected or edited owner command")
@@ -243,6 +255,9 @@ def candidate(cmd):
     require(cmd["target"] in batch.get("targets", tuple(TARGETS)), "Batch target not authorized")
     main_sha = api(f"repos/{REPO}/git/ref/heads/main")["object"]["sha"]
     require(os.environ.get("GITHUB_SHA") == main_sha, "Protected main changed: obtain a fresh PLAN")
+    if cmd["batch"] == V1_READBACK:
+        import sss_ops1_v1_production_adapter as v1
+        return v1.readback_candidate(cmd, main_sha, api, pinned_file)
     if cmd["batch"] in STAGING_ADAPTERS:
         return STAGING_ADAPTERS[cmd["batch"]].candidate(cmd,main_sha,api,pinned_file,verify_runs)
     p = api(f"repos/{REPO}/pulls/{batch['pr']}")
@@ -553,6 +568,27 @@ def execute():
     require(os.environ.get("OPS1_TARGET")==cmd["target"], "Workflow target mismatch")
     with tempfile.TemporaryDirectory(prefix="sss-ops1-") as tmp:
         root=Path(tmp); os.chmod(root,0o700)
+        if cmd["batch"] == V1_READBACK:
+            import sss_ops1_v1_production_adapter as v1
+            require(cmd["mode"] == "readback" and cmd["target"] == "staging",
+                    "V1 readback target/mode mismatch")
+            ca=configured_ca(root,os.environ.get("OPS1_DB_CA_PEM"))
+            _,env=connection("staging",os.environ.get("OPS1_DB_URL"),ca)
+            evidence=v1.installed_readback(env,files)
+            require(command_live()==cmd and candidate(cmd)==files and
+                    v1.installed_readback(env,files)==evidence, "V1 readback changed")
+            receipt=dict(schema=1,run_id=int(os.environ["GITHUB_RUN_ID"]),tooling=tooling,
+                mode="readback",target="staging",batch=V1_READBACK,sha=cmd["sha"],
+                manifest=digest(dict(evidence=evidence,tooling=tooling,ca_sha256=hashlib.sha256(ca.read_bytes()).hexdigest())),
+                result="installed_verified",pending=[],versions=list(versions),
+                history_count=evidence["history_count"],created_at=datetime.now(timezone.utc).isoformat(),
+                authorization="v1-staging-installed-readback-v1",apply_authorized=False,
+                source=v1.QUALIFIED,evidence=evidence)
+            out=Path(os.environ["RUNNER_TEMP"])/"sss-ops1-receipt"
+            out.mkdir(mode=0o700)
+            (out/"receipt.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+            print("SSS_OPS1 "+json.dumps(receipt,sort_keys=True))
+            return
         stage_receipt=None
         if cmd["target"]=="production":
             p=receipt_from(cmd["staging_run"],tooling,"apply","staging",cmd,root)
