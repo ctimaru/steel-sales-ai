@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {requestDecision,transportRequestDecision,navigationCode} from "./super-ai1-a45-browser-transport.mjs";
-import {PREVIEW} from "../../apps/web/tests/super-ai1-a45-hosted-preview.mjs";
+import {PREVIEW,interactiveRequestDecision} from "../../apps/web/tests/super-ai1-a45-hosted-preview.mjs";
 const event=(url=PREVIEW+"/login",extra={})=>({frameId:"main",resourceType:"Document",request:{url,method:"GET",headers:{}},...extra});
 test("credential only on initial exact login main-frame GET",()=>{
  assert.equal(requestDecision(event(),"main",true),"bootstrap");
@@ -174,6 +174,63 @@ test("real Chrome: scoped Distinta denial reaches canonical recovery and blocks 
    }finally{await context.close();}
   }
   assert.deepEqual(seen,["denied","recovery","denied"]);
+ }finally{
+  try{if(browser)await browser.close();}finally{await new Promise(resolve=>server.close(resolve));}
+ }
+});
+
+test("real interactive Chrome: fixture login only, cookie preserved and legal POST blocked",{skip:process.env.QA_TRANSPORT_CHROME_TEST!=="1",timeout:60000},async()=>{
+ const {createServer}=await import("node:http");
+ const {createRequire}=await import("node:module");
+ const {chromium}=createRequire(new URL("../../apps/web/package.json",import.meta.url))("playwright");
+ const login="/login?next=%2Frfq-hub%2Fdistinta",legal="/legal/accept?next=%2Frfq-hub%2Fdistinta";
+ const seen=[];
+ const server=createServer((req,res)=>{
+  if(req.url===login&&req.method==="GET"){
+   res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Set-Cookie":"sss_fixture_edge=ok; Path=/; HttpOnly; SameSite=Lax"});
+   res.end('<html><form id="login"><input name="email"><input name="password" type="password"><button>Accedi</button></form><script>document.getElementById("login").addEventListener("submit",async e=>{e.preventDefault();const r=await fetch(location.href,{method:"POST",body:new FormData(e.target)});if(r.ok)location.assign("/legal/accept?next=%2Frfq-hub%2Fdistinta")})</script></html>');
+  }else if(req.url===login&&req.method==="POST"){
+   seen.push({path:"login",cookie:(req.headers.cookie??"").includes("sss_fixture_edge=ok")});
+   req.resume();req.on("end",()=>{res.writeHead(200,{"Set-Cookie":"sss_fixture_session=ok; Path=/; HttpOnly; SameSite=Lax"});res.end("ok");});
+  }else if(req.url===legal&&req.method==="GET"){
+   seen.push({path:"legal",cookie:(req.headers.cookie??"").includes("sss_fixture_session=ok")});
+   res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});res.end('<html><h1>Due conferme, tenute separate</h1><form method="post"><button>Conferma</button></form></html>');
+  }else{seen.push({path:"unexpected"});res.writeHead(404);res.end();}
+ });
+ await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
+ let browser;
+ try{
+  const origin="http://127.0.0.1:"+server.address().port;
+  browser=await chromium.launch({channel:"chrome",headless:true});
+  const context=await browser.newContext({javaScriptEnabled:true,serviceWorkers:"block"});
+  try{
+   const page=await context.newPage(),cdp=await context.newCDPSession(page);
+   const {frameTree}=await cdp.send("Page.getFrameTree");
+   const state={loginArmed:false,loginPosts:0,blocked:false,documents:0};
+   cdp.on("Fetch.requestPaused",async e=>{
+    let allow=false;
+    const u=new URL(e.request.url);
+    if(u.origin===origin){
+     const mapped={...e,request:{...e.request,url:PREVIEW+u.pathname+u.search+u.hash}};
+     allow=interactiveRequestDecision(mapped,frameTree.frame.id,state);
+    }
+    if(allow)await cdp.send("Fetch.continueRequest",{requestId:e.requestId});
+    else await cdp.send("Fetch.failRequest",{requestId:e.requestId,errorReason:"BlockedByClient"});
+   });
+   await cdp.send("Fetch.enable",{patterns:[{urlPattern:"*",requestStage:"Request"}]});
+   await page.goto(origin+login,{waitUntil:"domcontentloaded"});
+   await page.locator('input[name="email"]').fill("fixture@invalid.test");
+   await page.locator('input[name="password"]').fill("dummy-not-a-secret");
+   state.loginArmed=true;
+   await page.getByRole("button",{name:"Accedi",exact:true}).click();
+   await page.waitForURL(origin+legal,{timeout:15000});
+   state.loginArmed=false;
+   assert.equal(state.loginPosts,1);
+   await page.getByRole("heading",{name:"Due conferme, tenute separate"}).waitFor({state:"visible"});
+   assert.equal(await page.evaluate(async()=>{try{await fetch(location.href,{method:"POST"});return false;}catch{return true;}}),true);
+   assert.equal(await page.evaluate(async path=>{try{await fetch(path,{method:"POST"});return false;}catch{return true;}},login),true);
+   assert.deepEqual(seen,[{path:"login",cookie:true},{path:"legal",cookie:true}]);
+  }finally{await context.close();}
  }finally{
   try{if(browser)await browser.close();}finally{await new Promise(resolve=>server.close(resolve));}
  }
