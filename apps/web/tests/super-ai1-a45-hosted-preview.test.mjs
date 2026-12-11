@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {PREVIEW,DEPLOYMENT,allowedRequest,exactDocument,validCookieRedirect,bootstrapProtectedLogin,publicFailureCode,interactiveRequestDecision} from "./super-ai1-a45-hosted-preview.mjs";
+import {PREVIEW,DEPLOYMENT,allowedRequest,exactDocument,validCookieRedirect,bootstrapProtectedLogin,publicFailureCode,interactiveRequestDecision,verifyDocumentResponse} from "./super-ai1-a45-hosted-preview.mjs";
 test("exact protected origin and login-only mutation",()=>{
  for(const method of ["GET","HEAD"])assert.equal(allowedRequest(PREVIEW+"/rfq-hub/distinta",method),true);
  assert.equal(allowedRequest(PREVIEW+"/login","POST"),true);
@@ -84,4 +84,57 @@ test("interactive cookie-only transport permits exactly one armed fixture login 
  assert.equal(interactiveRequestDecision(e(PREVIEW+"/legal/accept?next=%2Frfq-hub%2Fdistinta","GET",{resourceType:"Document"}),"main",state),true);
  assert.equal(interactiveRequestDecision(e(PREVIEW+"/legal/accept"),"main",state),false);
  assert.equal(interactiveRequestDecision(e(PREVIEW+"/rfq-hub/distinta","GET",{resourceType:"Document",frameId:"nested"}),"main",state),false);
+});
+
+test("opening HTML tag must carry one exact deployment marker, not a body string",()=>{
+ const marker='data-dpl-id="'+DEPLOYMENT+'"';
+ for(const good of [
+  '<!DOCTYPE html><html lang="it" '+marker+'><head></head><body></body></html>',
+  "<html lang='it' data-dpl-id='"+DEPLOYMENT+"'>",
+  '<html lang=it data-dpl-id='+DEPLOYMENT+'>',
+  '<html title="a > b" '+marker+'>'
+ ])assert.equal(exactDocument(good),true);
+ for(const bad of [
+  '<html><body '+marker+'></body></html>',
+  '<html><script>const text='+JSON.stringify(marker)+'</script></html>',
+  '<!-- <html '+marker+'> --><html>',
+  '<html title=\''+marker+'\'>',
+  '<html data-other-'+marker+'>',
+  '<html '+marker+' '+marker+'>',
+  '<html '+marker+' DATA-DPL-ID="dpl_other">',
+  '<html data-dpl-id="dpl_other">',
+  '<html data-dpl-id>',
+  '<html '+marker,
+  '<htmlnot '+marker+'>'
+ ])assert.equal(exactDocument(bad),false,bad);
+});
+test("verify the actual main-frame HTML response, not a cached or hydrated DOM marker",async()=>{
+ const url=PREVIEW+"/login?next=%2Frfq-hub%2Fdistinta";
+ const frame={};
+ function sample(overrides={}){
+  const o={status:200,method:"GET",navigation:true,frame,url,current:url,
+   type:"text/html; charset=utf-8",body:'<!DOCTYPE html><html lang="it" data-dpl-id="'+DEPLOYMENT+'">',language:"it",...overrides};
+  const page={url:()=>o.current,mainFrame:()=>frame,locator:()=>({getAttribute:async k=>{
+   assert.equal(k,"lang");return o.language;
+  }})};
+  const response={status:()=>o.status,url:()=>o.url,headers:()=>({"content-type":o.type}),
+   request:()=>({method:()=>o.method,isNavigationRequest:()=>o.navigation,frame:()=>o.frame}),
+   text:async()=>o.body};
+  return [response,page,"/login",{search:new URL(url).search}];
+ }
+ await verifyDocumentResponse(...sample());
+ for(const [changes,code] of [
+  [{status:403},"browser-document-status"],
+  [{method:"POST"},"browser-document-status"],
+  [{navigation:false},"browser-document-status"],
+  [{frame:{}},"browser-document-status"],
+  [{type:"text/x-component"},"browser-document-status"],
+  [{url:"https://other.example/login"},"browser-document-origin"],
+  [{url:PREVIEW+"/legal/accept"},"browser-document-origin"],
+  [{current:PREVIEW+"/login"},"browser-document-origin"],
+  [{url:PREVIEW+"/login",current:PREVIEW+"/login"},"browser-document-origin"],
+  [{body:'<html lang="it"><div data-dpl-id="'+DEPLOYMENT+'"></div>'},"browser-document-marker"],
+  [{body:'<html lang="it" data-dpl-id="dpl_other">'},"browser-document-marker"],
+  [{language:"en"},"browser-document-language"]
+ ])await assert.rejects(verifyDocumentResponse(...sample(changes)),e=>publicFailureCode(e)===code);
 });
