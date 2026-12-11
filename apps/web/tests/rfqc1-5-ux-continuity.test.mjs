@@ -7,12 +7,20 @@ import { join } from "node:path";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const chat = readFileSync(join(root, "components/rfqc1-chat-workspace.tsx"), "utf8");
 const route = readFileSync(join(root, "app/(italian)/(workspace)/marketplace/rfq-hub/[rfqId]/page.tsx"), "utf8");
+const decision = readFileSync(join(root, "components/commercial-offer-comparison.tsx"), "utf8");
+const view = readFileSync(join(root, "lib/commercial-offer-view.ts"), "utf8");
 
 test("RFQC1.5 shows a real line-by-line RFQH5 comparison alongside chat", () => {
-  assert.match(chat, /Confronto offerte<\/h2>/);
-  assert.match(chat, /quote\.normalized_eur_t/);
-  assert.match(chat, /quote\.supplier_name/);
-  assert.match(chat, /props\.comparison\.lines/);
+  assert.match(chat, /<CommercialOfferDecisionSummary view=\{props\.offerDecisionView\}/);
+  assert.match(decision, /Confronto offerte<\/h2>/);
+  assert.match(decision, /numeric\(p\.eurT\)/);
+  assert.match(decision, /p\.name/);
+  assert.match(view, /summaryLinePrices/);
+  assert.match(view, /o\.lines\.find/);
+  assert.match(view, /l\.normalizedEurT/);
+  assert.match(route, /offerDecisionView=\{offerDecisionView\}/);
+  assert.match(route, /<RfqQuoteComparison decisionView=\{offerDecisionView\}/);
+  assert.doesNotMatch(chat, /is_best_full_price|is_best_lead_time/);
   assert.doesNotMatch(chat, /showComparison \? "block" : "hidden"/);
 });
 test("RFQC1.5 keeps governed actions visible when PO requires attention", () => {

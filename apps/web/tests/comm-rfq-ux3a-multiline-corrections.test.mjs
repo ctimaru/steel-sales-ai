@@ -56,7 +56,13 @@ test("UX3.A routes each chat correction to review, not model memory or dispatch"
   assert.ok(intake.includes("correction={pendingCorrection}"));
   assert.ok(intake.includes("setTextResult((current) => current ? { ...current, candidates: updated } : null)"));
   // DISTINTA-SMART1: while proposals are pending the box sends corrections, not searches.
-  assert.ok(box.includes('const intent = ai.hasProposals ? "correction" : smartBoxIntent(value, aiEnabled);'));
+  // The original correction/search choice is unchanged unless a gated
+  // industrial command is recognized. Pending proposals remain human-owned.
+  assert.match(box, /const industrialIntent = ai\.isIndustrialTurn\?\.\(value\) === true;/);
+  assert.ok(box.includes('const intent = industrialIntent ? "ai" : ai.hasProposals ? "correction" : smartBoxIntent(value, aiEnabled);'));
+  assert.match(intake, /if \(industrial && industrialDialog\) \{/);
+  assert.match(intake, /industrialDialog\.turn\(submitted,Boolean\(textResult\)\)/);
+  assert.match(read("../components/use-super-ai1-industrial-conversation.ts"), /if\(hasProposals\)\{clear\(\);return text\(/);
   assert.ok(box.includes('if (intent === "ai" || intent === "correction") { analyze(); return; }'));
   assert.ok(box.includes("disabled={disabled || ai.pending}"));
   assert.ok(reviewer.includes('lastCorrectionSerial.current = correction.serial'));

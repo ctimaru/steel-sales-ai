@@ -399,6 +399,14 @@ try {
           await prices.nth(0).fill(index === 0 ? "735" : "760");
           await prices.nth(1).fill(index === 0 ? "755" : "780");
           assert.equal(await prices.nth(0).inputValue(), index === 0 ? "735" : "760", "First supplier price survives editing the second row");
+          // Positive C.5 fixture: enter actual supplier-declared commercial terms
+          // through the normal capability portal, not by patching a submitted quote.
+          const validity=new Date(Date.now()+30*86400000).toISOString().slice(0,10);
+          await portal.getByLabel("Validità offerta",{exact:true}).fill(validity);
+          await portal.getByLabel("Incoterm",{exact:true}).fill("EXW");
+          await portal.getByLabel("Pagamento",{exact:true}).fill("30 gg");
+          await portal.getByLabel("Lead time generale",{exact:true}).fill(index===0?"8":"3");
+          assert.equal(await portal.getByLabel("Validità offerta",{exact:true}).inputValue(),validity);
           portalStage = "save-draft";
           await portal.getByRole("button", { name: "Salva bozza", exact: true }).click();
           await portal.getByText("Bozza salvata.", { exact: true }).waitFor({ timeout: 45000 });
@@ -419,8 +427,18 @@ try {
       const body = await page.locator("body").innerText();
       assert.ok(body.includes(producer.name) && body.includes(trader.name), "Both suppliers must appear in comparison");
       assert.ok(body.includes("735") && body.includes("780"), "Both submitted supplier prices must appear");
+      // C.4.D regression: values must be visible in the Buyer comparison itself,
+      // not merely present in a supplier thread or hidden in a closed details element.
+      const pricePreview = page.getByTestId("commercial-offer-line-prices");
+      await pricePreview.waitFor({ state: "visible", timeout: 60000 });
+      assert.equal(await pricePreview.evaluate(el => el.open), true, "Article price preview must be open by default");
+      for (const price of ["735", "755", "760", "780"]) {
+        assert.ok(await pricePreview.getByText(price + " EUR/t", { exact: true }).isVisible(),
+          "All four submitted unit prices must remain visible in the shared comparison");
+      }
       const comparison = await rows(buyerApi.rpc("rfqh5_quote_comparison", { p_rfq_id: campaign.id }));
       assert.equal(comparison.summary.complete_offer_count, 2, "Both quotes must cover the full bill");
+      assert.ok(comparison.suppliers.every(s=>typeof s.validity_until==="string"&&s.validity_until>=new Date().toISOString().slice(0,10)), "Submitted fixture validity must be documented and current");
       assert.equal(comparison.summary.comparable_supplier_count, 2, "Both quotes must be comparable");
       assert.equal(comparison.lines.length, 2, "Comparison must retain both source lines");
       for (const [index, line] of comparison.lines.entries()) {
