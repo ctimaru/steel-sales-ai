@@ -1,6 +1,9 @@
 """Owner-dispatch and inert-target negative coverage, without any secrets."""
 from datetime import datetime, timedelta, timezone
 import unittest
+from unittest.mock import patch
+import json
+from types import SimpleNamespace
 
 import super_ai1_hosted_identity as h
 
@@ -24,7 +27,7 @@ BASE=dict(target_ok=True,readers_installed=True,ledger_installed=True,pilot_iner
 
 class ProtectedIdentity(unittest.TestCase):
     def test_exact_owner_modes(self):
-        for mode in ("preflight","accept","preview"):
+        for mode in ("preflight","accept","preview","transport"):
             self.assertEqual(h.command(ENV,EVENT|{"inputs":{"mode":mode}}),
                              dict(mode=mode,sha=SHA,run_id=12345))
         for inputs in ({},{"mode":"cleanup"},{"mode":"accept","target":"production"},
@@ -78,6 +81,32 @@ class ProtectedIdentity(unittest.TestCase):
             with self.assertRaises(RuntimeError):h.validate_browser_failure(r|{"reason":"cleanup"},"preview")
         with self.assertRaises(RuntimeError):
             h.validate_browser_failure(dict(status="blocked",reason="preview",browser_failure="https://private.example"),"preview")
+
+    def test_transport_receipt_requires_verified_login_and_denial(self):
+        r=dict(contract="super-ai1-browser-transport-v1",status="pass",path="cookie",
+               cookie_login="pass",cookie_denial="pass",chrome_login="not-run",chrome_denial="not-run")
+        h.validate_transport_receipt(r)
+        fallback=r|dict(path="chrome-header",cookie_login="http-401",cookie_denial="not-run",
+                        chrome_login="pass",chrome_denial="pass")
+        h.validate_transport_receipt(fallback)
+        for bad in (r|{"cookie_denial":"not-run"},r|{"chrome_login":"pass"},
+                    r|{"path":"none"},r|{"cookie_login":"https://private.example"},
+                    r|{"status":"blocked"},r|{"extra":"secret"},
+                    fallback|{"cookie_login":"pass","cookie_denial":"pass"},
+                    fallback|{"chrome_denial":"document-marker"}):
+            with self.subTest(bad=bad),self.assertRaises(RuntimeError):h.validate_transport_receipt(bad)
+
+    def test_transport_never_passes_database_auth_or_github_credentials_to_child(self):
+        cmd=dict(mode="transport",sha=SHA,run_id=12345)
+        r=dict(contract="super-ai1-browser-transport-v1",status="pass",path="cookie",
+               cookie_login="pass",cookie_denial="pass",chrome_login="not-run",chrome_denial="not-run")
+        fake=dict(PATH="/usr/bin",QA_PREVIEW_BYPASS="local-dummy-not-a-secret",
+                  OPS1_DB_URL="never",STAGING_READY2B_AUTH_SECRET_KEY="never",
+                  STAGING_SUPABASE_PUBLISHABLE_KEY="never",GH_TOKEN="never")
+        with patch.dict(h.os.environ,fake,clear=True),patch.object(h.subprocess,"run",return_value=SimpleNamespace(stdout=json.dumps(r),returncode=0)) as run,patch("builtins.print"):
+            h.execute_transport(cmd)
+            self.assertEqual(run.call_args.kwargs["env"],dict(PATH="/usr/bin",CI="true",QA_MODE="transport",QA_PREVIEW_BYPASS=fake["QA_PREVIEW_BYPASS"]))
+        with self.assertRaises(RuntimeError):h.execute(cmd)
 
     def test_infrastructure_inert_and_both_installed_versions(self):
         h.validate_baseline(BASE)
