@@ -35,6 +35,18 @@ MASS13_PHASE1_TAXONOMIES = frozenset({
     "hardware_and_fastener_manufacturer",
     "vehicle_parts_manufacturer",
 })
+# Phase 2 is bound to the exact reconciled, immutable audit; no broad categories.
+MASS13_PHASE2_AUDIT = "https://github.com/ctimaru/steel-sales-ai/blob/cd4bb60b33ebf289ffe81c16333051c6e791c8f1/services/worker/audits/net_it_mass13_phase2_20261211_gers.csv"
+MASS13_PHASE2_RELEASE = "2026-11-18.0"
+MASS13_PHASE2_TAXONOMIES = frozenset({
+    "auto_manufacturer",
+    "hydraulic_equipment_supplier",
+    "aircraft_manufacturer",
+    "hydraulic_repair_service",
+    "b2b_equipment_maintenance_and_repair",
+    "boat_and_ship_manufacturer",
+    "vehicle_manufacturer",
+})
 REGIONS = frozenset({
     "nord_ovest", "lombardia", "nord_est", "emilia_romagna",
     "toscana_umbria_marche", "lazio_abruzzo_molise", "campania_puglia",
@@ -92,7 +104,10 @@ def select_items(lines: Iterable[str], *, release: str, audit_url: str,
                 or (row["overture_taxonomy"] not in TAXONOMIES
                     and not (audit_url == MASS13_PHASE1_AUDIT
                              and release == MASS13_PHASE1_RELEASE
-                             and row["overture_taxonomy"] in MASS13_PHASE1_TAXONOMIES))):
+                             and row["overture_taxonomy"] in MASS13_PHASE1_TAXONOMIES)
+                    and not (audit_url == MASS13_PHASE2_AUDIT
+                             and release == MASS13_PHASE2_RELEASE
+                             and row["overture_taxonomy"] in MASS13_PHASE2_TAXONOMIES))):
             continue
         try:
             gers = str(UUID(row["gers_id"]))
