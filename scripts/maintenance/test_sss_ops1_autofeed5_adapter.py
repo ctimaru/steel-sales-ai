@@ -143,6 +143,58 @@ class Contract(unittest.TestCase):
             with self.assertRaises(RuntimeError):a.expected_pending(c,h,files)
         with self.assertRaises(RuntimeError):a.rehearsal_sql(b"BEGIN; DROP TABLE x; COMMIT;",a.RECOVERY)
 
+    def test_phase2_exact_history_catalog_and_no_replay(self):
+        r={a.RECOVERY_VERSION:a.RECOVERY_NAME}
+        p={**r,a.PHASE1_VERSION:a.PHASE1_NAME}
+        p2={**p,a.PHASE2_VERSION:a.PHASE2_NAME}
+        c=cmd(a.PHASE2)
+        baseline=catalog(recovered=True,installed=True)
+        before=a.validate_catalog(c,p,baseline)
+        new=copy.deepcopy(baseline)
+        new["routines"][a.STAGE]["hash"]=a.PHASE2_INSTALLED_HASH
+        after=a.validate_catalog(c,p2,new)
+        a.preserve(before,after,c)
+        a.preserve(after,after,c)
+        a.expected_pending(c,p,[a.PHASE2_FILE])
+        a.expected_pending(c,p2,[])
+        self.assertEqual(a.versions_for(a.PHASE2),(a.PHASE2_VERSION,))
+        with self.assertRaises(RuntimeError):a.phase(r,c)
+        with self.assertRaises(RuntimeError):a.phase({**p,a.PHASE2_VERSION:"wrong"},c)
+        with self.assertRaises(RuntimeError):a.validate_catalog(c,p2,baseline)
+        with self.assertRaises(RuntimeError):a.validate_catalog(c,p,new)
+        with self.assertRaises(RuntimeError):a.expected_pending(c,p2,[a.PHASE2_FILE])
+        changed=copy.deepcopy(after);changed["catalog"]["policy"]["digest"]="changed"
+        with self.assertRaises(RuntimeError):a.preserve(before,changed,c)
+        prod=cmd(a.PHASE2,"production")
+        ph={a.PHASE1_VERSION:a.PHASE1_NAME}
+        self.assertIn(a.PHASE1_AUDIT,a.catalog_sql(prod,ph))
+        self.assertIn("zpm.it",a.catalog_sql(prod,ph))
+        with self.assertRaises(RuntimeError):a.phase(p,prod)
+        with self.assertRaises(RuntimeError):a.expected_pending(prod,{**ph,a.PHASE2_VERSION:a.PHASE2_NAME},[])
+        sha=a.REGISTRY[a.PHASE2]["accepted_sha"]
+        self.assertEqual(ops.parse_command("SSS_OPS1_PLAN staging "+a.PHASE2+" "+sha)["batch"],a.PHASE2)
+        self.assertEqual(ops.parse_command("SSS_OPS1_PLAN production "+a.PHASE2+" "+sha+" 123")["staging_run"],123)
+        with self.assertRaises(RuntimeError):ops.parse_command("SSS_OPS1_PLAN staging "+a.PHASE2+" "+"0"*40)
+
+    def test_phase2_unique_trusted_review_exact_head(self):
+        b=a.REGISTRY[a.PHASE2]
+        review=dict(commit_sha=b["accepted_sha"],status="completed",has_any_findings=False,has_unresolved_findings=False)
+        comment=dict(id=999,issue_url=f"https://api.github.com/repos/{a.REPO}/issues/{b['pr']}",
+            user=dict(login=a.REVIEW_BOT,id=a.REVIEW_BOT_ID),
+            body="<!-- codex-review-state:v1 "+json.dumps(dict(code_review=review))+" -->")
+        comments=[comment]
+        def api(path,*args):
+            if "/comments?" in path:return comments
+            if "/issues/comments/" in path:return comment
+            if "/reviews?" in path:return []
+            if path=="graphql":return {"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":False},"nodes":[]}}}}}
+            raise AssertionError(path)
+        a.verify_review(a.PHASE2,api)
+        for replacement in ([],[comment,comment],[{**comment,"user":{"login":a.REVIEW_BOT,"id":1}}],
+                            [{**comment,"body":comment["body"].replace(b["accepted_sha"],"a"*40)}]):
+            comments[:]=replacement
+            with self.assertRaises(RuntimeError):a.verify_review(a.PHASE2,api)
+
     def test_official_recovery_bytes(self):
         data=(ROOT/a.RECOVERY_PATH).read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(),a.RECOVERY_DIGEST)
