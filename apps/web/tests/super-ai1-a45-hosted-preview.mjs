@@ -67,7 +67,7 @@ export function exactDocument(html){
 }
 // Only fixed categories may leave the test process. Never emit raw errors,
 // URLs, HTTP headers, cookie values, page HTML or credential-bearing stacks.
-const FAILURE_CODES=new Set(["browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-unexpected"]);
+const FAILURE_CODES=new Set(["browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-document-status","browser-document-origin","browser-document-marker","browser-document-language","browser-request-policy","browser-form","browser-visual","browser-login-submit","browser-legal-denial","browser-unexpected"]);
 class PreviewFailure extends Error{
   constructor(code){super(code);this.code=code;}
 }
@@ -139,12 +139,14 @@ async function context(b,width){
   }catch(e){await c.close();throw e;}
 }
 async function document(page,path,state){
-  const r=await page.goto(PREVIEW+path,{waitUntil:"domcontentloaded",timeout:45000});
-  assert.equal(state.blocked,false);
-  assert.equal(r?.status(),200);
-  assert.equal(new URL(page.url()).origin,PREVIEW);
-  assert.equal(await page.locator("html").getAttribute("data-dpl-id"),DEPLOYMENT);
-  assert.equal(await page.locator("html").getAttribute("lang"),"it");
+  let r;
+  try{r=await page.goto(PREVIEW+path,{waitUntil:"domcontentloaded",timeout:45000});}
+  catch{fail(state.blocked?"browser-request-policy":"browser-document-status");}
+  if(state.blocked)fail("browser-request-policy");
+  if(r?.status()!==200)fail("browser-document-status");
+  if(new URL(page.url()).origin!==PREVIEW)fail("browser-document-origin");
+  await stage("browser-document-marker",async()=>assert.equal(await page.locator("html").getAttribute("data-dpl-id"),DEPLOYMENT));
+  await stage("browser-document-language",async()=>assert.equal(await page.locator("html").getAttribute("lang"),"it"));
 }
 async function capture(page,width){
   await page.locator("h1").first().waitFor({state:"visible",timeout:15000});
@@ -202,15 +204,18 @@ export async function acceptPreview(actors){
         await document(p,LOGIN_NEXT,policy);
         assert.equal(new URL(p.url()).pathname,"/login");
         const email=p.locator('input[name="email"]'),password=p.locator('input[name="password"]');
+        const button=p.getByRole("button",{name:"Accedi",exact:true});
+        await stage("browser-form",async()=>{
         await email.waitFor({state:"visible",timeout:15000});
         await password.waitFor({state:"visible",timeout:15000});
         assert.equal(await p.locator('input[name="next"]').inputValue(),DISTINTA);
-        const button=p.getByRole("button",{name:"Accedi",exact:true});
         assert.ok(await button.isVisible()&&await button.isEnabled());
         await email.focus();await p.keyboard.press("Tab");
         assert.equal(await password.evaluate(el=>document.activeElement===el),true);
-        result.preview_hashes.push(await capture(p,width));result.preview_visual_checks++;
+        });
+        result.preview_hashes.push(await stage("browser-visual",()=>capture(p,width)));result.preview_visual_checks++;
         // Use the real form with ephemeral password. Never accept legal terms.
+        await stage("browser-login-submit",async()=>{
         await email.fill(a.email);await password.fill(a.password);
         policy.loginArmed=true;
         await button.click();
@@ -229,13 +234,16 @@ export async function acceptPreview(actors){
           const box=p.locator('input[name="'+name+'"]');
           assert.ok(await box.isVisible());assert.equal(await box.isChecked(),false);
         }
+        });
         result.preview_session_checks++;
-        result.preview_hashes.push(await capture(p,width));result.preview_visual_checks++;
+        result.preview_hashes.push(await stage("browser-visual",()=>capture(p,width)));result.preview_visual_checks++;
         // A genuine session without legal acceptance must not reach a commercial workspace.
+        await stage("browser-legal-denial",async()=>{
         await document(p,DISTINTA,policy);
         assert.equal(new URL(p.url()).pathname,"/legal/accept");
         assert.equal(policy.loginPosts,1);
         assert.equal(policy.blocked,false);
+        });
         result.preview_denial_checks++;
       }finally{await c.close();}
     }
