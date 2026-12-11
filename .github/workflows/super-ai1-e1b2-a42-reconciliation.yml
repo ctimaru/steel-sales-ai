@@ -1,0 +1,60 @@
+name: SUPER-AI1.B2.C2.A4.2 - exact application reconciliation
+on:
+  push:
+    branches: [docs/super-ai1-e1b2-release-freeze]
+    paths:
+      - '.github/workflows/super-ai1-e1b2-a42-reconciliation.yml'
+permissions:
+  contents: read
+concurrency:
+  group: super-ai1-e1b2-a42-reconciliation
+  cancel-in-progress: true
+jobs:
+  reconcile:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      AI_GATEWAY_API_KEY: ""
+      VERCEL_OIDC_TOKEN: ""
+      OPENAI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      RESEND_API_KEY: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 40e3c104e9e30626943b90d14394cc2c8a4c63e9
+          path: candidate
+          persist-credentials: false
+      - name: Verify the exact reconciled tree and both parents
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "40e3c104e9e30626943b90d14394cc2c8a4c63e9"
+          test "$(git rev-parse HEAD^{tree})" = "d456f6c7df3e874f816e5ec42179f698331b18be"
+          test "$(git cat-file -p HEAD | sed -n 's/^parent //p')" = "$(printf '%s\n%s' ab742c202dc1dcfc69e5d525826000bab926c488 a538b49bd19f979e8c92e2c0d175389653dd45ab)"
+          test "$(git hash-object apps/web/app/api/webhooks/resend/route.ts)" = "381a346025028e5e5678e7351d3a350129d79a13"
+          test "$(git hash-object apps/web/tests/super-ai1-a42-webhook-boundary.test.mjs)" = "0ae7268d9658321b3e4eba3b73934944794bf360"
+          test "$(git hash-object supabase/migrations/20261204100919_rfqh6_assisted_delivery.sql)" = "31023c14bafa72fd67287d3ff7d7d81aa0749197"
+          echo "E1B2_A42_TREE_PASS"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Install existing pinned dependencies
+        working-directory: candidate/apps/web
+        run: npm ci --no-audit --no-fund
+      - name: Verify signed webhook route without actual network or provider
+        working-directory: candidate/apps/web
+        run: node --test tests/super-ai1-a42-webhook-boundary.test.mjs
+      - name: Existing comparison and negotiation regressions
+        working-directory: candidate/apps/web
+        run: |
+          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/commercial-negotiation-*.test.mjs tests/commercial-offer-*.test.mjs tests/commercial-supplier-negotiation-view.test.mjs tests/nc3-3-notification-freshness-realtime.test.mjs
+      - name: Exact integrated TypeScript
+        working-directory: candidate/apps/web
+        run: npm run typecheck
