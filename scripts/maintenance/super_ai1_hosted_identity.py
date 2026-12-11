@@ -87,6 +87,27 @@ def validate_baseline(row):
             and row.get("attempts")==0,"Staging infrastructure is not inert/ready")
 
 
+PREVIEW_BASELINE = """SELECT jsonb_build_object(
+ 'boundary_installed',EXISTS(SELECT 1 FROM supabase_migrations.schema_migrations
+   WHERE version='20261211092222' AND name='super_ai1_e1b2c2_protected_boundary'),
+ 'history',(SELECT count(*) FROM supabase_migrations.schema_migrations),
+ 'legal',(SELECT count(*) FROM public.user_legal_acceptances),
+ 'admissions',(SELECT count(*) FROM private.super_ai1_c1_admissions),
+ 'confirmations',(SELECT count(*) FROM private.super_ai1_e1b2_confirmations),
+ 'claims',(SELECT count(*) FROM private.super_ai1_e1b2_delivery_claims),
+ 'events',(SELECT count(*) FROM private.super_ai1_e1b2_verified_events),
+ 'queues',jsonb_build_array(
+  (SELECT count(*) FROM public.buyer_rfq_dispatches WHERE status='queued'),
+  (SELECT count(*) FROM public.buyer_rfq_dispatch_messages WHERE status='queued'),
+  (SELECT count(*) FROM public.buyer_rfq_negotiation_messages WHERE notification_status='queued')));"""
+
+def validate_preview_baseline(row):
+    require(row.get("boundary_installed") is True
+            and all(row.get(k)==0 for k in ("admissions","confirmations","claims","events"))
+            and row.get("queues")==[0,0,0]
+            and type(row.get("history")) is int and type(row.get("legal")) is int,
+            "Preview requires installed boundary and inert commercial state")
+
 def validate_preview_receipt(receipt):
     hashes=receipt.get("preview_hashes",[])
     require(receipt.get("preview_visual_checks")==8
@@ -112,6 +133,10 @@ def execute(cmd):
                    PGAPPNAME="sss_super_ai1_identity_acceptance")
         before=read_json(env,BASELINE,label="Identity staging baseline")
         validate_baseline(before)
+        preview_before=None
+        if cmd["mode"]=="preview":
+            preview_before=read_json(env,PREVIEW_BASELINE,label="Preview immutable legal and commercial baseline")
+            validate_preview_baseline(preview_before)
         child={**env,"CI":"true","QA_TARGET":"staging","QA_MODE":cmd["mode"],
                "QA_RUN_ID":str(cmd["run_id"]),"QA_AUTH_ADMIN_KEY":secret,
                "QA_PUBLISHABLE_KEY":pub}
@@ -148,6 +173,10 @@ def execute(cmd):
             require(not any(k.startswith("preview_") for k in receipt),"Unexpected preview evidence")
         after=read_json(env,BASELINE,label="Identity staging final baseline")
         require(after==before,"Industrial infrastructure changed during identity test")
+        if preview_before is not None:
+            preview_after=read_json(env,PREVIEW_BASELINE,label="Preview final legal and commercial baseline")
+            validate_preview_baseline(preview_after)
+            require(preview_after==preview_before,"Preview changed legal, commercial or migration baseline")
         receipt.update(run_id=cmd["run_id"],tooling=cmd["sha"])
         print("SUPER_AI1_HOSTED_IDENTITIES "+json.dumps(receipt,sort_keys=True))
         require(p.returncode==0 and receipt.get("status")=="pass"

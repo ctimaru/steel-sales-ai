@@ -52,6 +52,14 @@ class ProtectedIdentity(unittest.TestCase):
                 h.verify_live(cmd,LIVE|{k:v},SHA,NOW)
         with self.assertRaises(RuntimeError):h.verify_live(cmd,LIVE,"b"*40,NOW)
 
+    def test_preview_requires_inert_commercial_boundary(self):
+        r=dict(boundary_installed=True,history=495,legal=0,admissions=0,
+               confirmations=0,claims=0,events=0,queues=[0,0,0])
+        h.validate_preview_baseline(r)
+        for k,v in (("boundary_installed",False),("admissions",1),("confirmations",1),
+                    ("claims",1),("events",1),("queues",[0,0,1]),("legal",None)):
+            with self.assertRaises(RuntimeError):h.validate_preview_baseline(r|{k:v})
+
     def test_preview_requires_all_eight_visual_and_four_real_browser_sessions(self):
         r=dict(preview_visual_checks=8,preview_session_checks=4,preview_denial_checks=4,
                preview_hashes=["a"*64]*8)
