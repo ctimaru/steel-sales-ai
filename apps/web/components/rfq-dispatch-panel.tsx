@@ -5,6 +5,27 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import { defaultOfferDeadline, toDateTimeLocalValue } from "@/lib/distinta-defaults";
+import {prepareTrustedBuyerRfqReview,confirmTrustedBuyerRfqReview} from "@/app/(workspace)/marketplace/rfq-hub/trusted-review-actions";
+import type {TrustedStagingReview} from "@/lib/rfqh3-staging-review.server";
+
+function VerifiedReviewDetails({review}:{review:TrustedStagingReview}){
+  return (
+    <div data-testid="rfq-verified-review" className="mt-3 min-w-0 space-y-3 rounded-xl border border-[#bfd0c5] bg-[#f6faf7] p-3 text-xs text-[#173f35]">
+      <div>
+        <p className="font-bold">Revisione verificata dal server</p>
+        <p className="mt-1 break-words leading-5 text-[#3f564a]">Versione {review.revision.slice(0,12)} · Valida fino alle {new Date(review.expiresAt).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"})}</p>
+        <p className="mt-1 leading-5">Controlla il testo effettivo per ogni destinatario. I link personali sono oscurati nell’anteprima.</p>
+      </div>
+      {review.recipients.map((recipient,index)=>(
+        <details key={recipient.id} open={index===0?true:undefined} className="min-w-0 rounded-lg border border-[#d3e0d7] bg-white p-2.5">
+          <summary className="min-h-10 cursor-pointer break-all font-semibold">{recipient.email}</summary>
+          <p className="mt-1 break-words font-bold">{recipient.subject}</p>
+          <pre className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs leading-5 text-[#3f564a]">{recipient.text}</pre>
+        </details>
+      ))}
+    </div>
+  );
+}
 
 import {
   launchBuyerRfq,
@@ -32,6 +53,7 @@ export function RfqDispatchPanel({
   layout = "full",
   defaultMessage = null,
   editRecipientsHref = null,
+  protectedTrustedReview = false,
 }: {
   rfqId: string;
   campaignStatus: string;
@@ -49,6 +71,8 @@ export function RfqDispatchPanel({
   defaultMessage?: string | null;
   /** DISTINTA3B: link back to step 2 to change the recipients (step 3 only). */
   editRecipientsHref?: string | null;
+  /** Protected preview review, determined on the server. */
+  protectedTrustedReview?: boolean;
 }) {
   const router = useRouter();
   // Empty on the server: local time (and the default) are only known in the browser.
@@ -57,6 +81,7 @@ export function RfqDispatchPanel({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmChecked, setConfirmChecked] = useState(false);
+  const [trustedReview,setTrustedReview]=useState<TrustedStagingReview|null>(null);
   const launchLock = useRef(false);
   const reviewTrackedRef = useRef(false);
   const [launchPending, startLaunchTransition] = useTransition();
@@ -96,6 +121,14 @@ export function RfqDispatchPanel({
     setFeedback(null);
     startLaunchTransition(async () => {
       try {
+        if(protectedTrustedReview){
+          if(!trustedReview)throw Error("Missing verified review");
+          const result=await confirmTrustedBuyerRfqReview(trustedReview.operationId,trustedReview.revision);
+          setConfirmOpen(false);setConfirmChecked(false);setTrustedReview(null);
+          setFeedback(result.ok?"RFQ accodata per il collaudo. Nessuna email inviata.":result.error);
+          router.refresh();
+          return;
+        }
         const dueIso = deadline ? new Date(deadline).toISOString() : null;
         const result = await launchBuyerRfq({
           rfqId,
@@ -130,8 +163,20 @@ export function RfqDispatchPanel({
   function reviewRecipients() {
     if (!isDraft || !canExecute || launchPending || suppliers.length < 1 || missingEmail > 0) return;
     setConfirmChecked(false);
-    setConfirmOpen(true);
     setFeedback(null);
+    if(protectedTrustedReview){
+      setTrustedReview(null);setConfirmOpen(false);
+      startLaunchTransition(async()=>{
+        try{
+          const result=await prepareTrustedBuyerRfqReview({rfqId,dueAt:deadline?new Date(deadline).toISOString():null,
+            buyerMessage:message,expectedSupplierIds:suppliers.map(supplier=>supplier.id)});
+          if(!result.ok){setFeedback(result.error);return;}
+          setTrustedReview(result.review);setConfirmOpen(true);
+        }catch{setFeedback("Revisione non disponibile. Aggiorna la RFQ.");}
+      });
+      return;
+    }
+    setConfirmOpen(true);
     if (!reviewTrackedRef.current) {
       reviewTrackedRef.current = true;
       void recordBuyerRfqRecipientReview(rfqId).catch(() => { /* Analytics must never block review. */ });
@@ -203,7 +248,8 @@ export function RfqDispatchPanel({
                   type="datetime-local"
                   aria-label="Scadenza offerta"
                   value={deadline}
-                  onChange={(event) => { setDeadline(event.target.value); setConfirmOpen(false); setConfirmChecked(false); }}
+                  disabled={protectedTrustedReview && launchPending}
+                  onChange={(event) => { setDeadline(event.target.value); setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); }}
                   className="mt-1.5 h-11 w-full rounded-xl border border-[#bfd0c5] bg-white px-3 text-sm text-[#1d2824] outline-none focus:border-[#175640] focus:ring-2 focus:ring-[#175640]/15"
                 />
               </label>
@@ -212,7 +258,8 @@ export function RfqDispatchPanel({
                 <textarea
                   aria-label="Messaggio ai fornitori"
                   value={message}
-                  onChange={(event) => { setMessage(event.target.value); setConfirmOpen(false); setConfirmChecked(false); }}
+                  disabled={protectedTrustedReview && launchPending}
+                  onChange={(event) => { setMessage(event.target.value); setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); }}
                   rows={10}
                   maxLength={4000}
                   placeholder="Es. Vi chiediamo la vostra migliore offerta e disponibilità."
@@ -283,8 +330,7 @@ export function RfqDispatchPanel({
                   Conferma l&apos;invio a {count} {count === 1 ? "fornitore" : "fornitori"}
                 </h3>
                 <p className="mt-1 text-[11px] leading-4 text-[#3f564a]">
-                  Partiranno email separate, una per indirizzo, con il link personale alla richiesta.
-                  Il Marketplace non verrà pubblicato e i prezzi target interni non saranno condivisi.
+                  {protectedTrustedReview ? "Staging protetto: la conferma accoda solo una richiesta sintetica. Nessuna email sarà inviata." : "Partiranno email separate, una per indirizzo, con il link personale alla richiesta. Il Marketplace non verrà pubblicato e i prezzi target interni non saranno condivisi."}
                 </p>
                 <ul className="mt-2 max-h-48 space-y-1.5 overflow-y-auto rounded-lg border border-[#bfd0c5] bg-[#f9fbfa] p-2">
                   {suppliers.map((supplier, index) => (
@@ -299,16 +345,17 @@ export function RfqDispatchPanel({
                   <p><strong>Scadenza offerta:</strong> {deadline ? new Date(deadline).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" }) : "non specificata"}</p>
                   <p><strong>Messaggio:</strong> {message.trim() ? "come scritto a sinistra" : "nessun messaggio aggiuntivo"}</p>
                 </div>
+                {protectedTrustedReview && trustedReview ? <VerifiedReviewDetails review={trustedReview}/> : null}
                 <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-2 rounded-lg bg-[#f0f8f3] p-2.5 text-[11px] font-semibold leading-4 text-[#173f35]">
                   <input type="checkbox" checked={confirmChecked} onChange={(event) => setConfirmChecked(event.target.checked)}
                     className="mt-0.5 h-4 w-4 shrink-0 accent-[#174b3d]" />
-                  Ho verificato destinatari e indirizzi. Confermo l&apos;invio reale delle email.
+                  {protectedTrustedReview ? "Ho verificato materiali, destinatari e testo. Confermo solo l’accodamento di collaudo." : "Ho verificato destinatari e indirizzi. Confermo l’invio reale delle email."}
                 </label>
-                <button type="button" onClick={launch} disabled={!confirmChecked || launchPending || missingEmail > 0}
+                <button type="button" onClick={launch} disabled={!confirmChecked || launchPending || missingEmail > 0 || (protectedTrustedReview && !trustedReview)}
                   className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#175640] px-4 text-sm font-bold text-white hover:bg-[#104632] disabled:cursor-not-allowed disabled:opacity-50">
-                  {launchPending ? "Invio in corso…" : "Conferma e invia a " + String(count) + (count === 1 ? " fornitore" : " fornitori")}
+                  {launchPending ? "Elaborazione…" : protectedTrustedReview ? "Conferma e accoda (collaudo)" : "Conferma e invia a " + String(count) + (count === 1 ? " fornitore" : " fornitori")}
                 </button>
-                <button type="button" onClick={() => { setConfirmOpen(false); setConfirmChecked(false); }}
+                <button type="button" onClick={() => { setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); }}
                   disabled={launchPending}
                   className="mt-2 inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-[#bfd0c5] bg-white px-4 text-xs font-semibold text-[#174b3d] disabled:opacity-50">
                   Annulla, modifica la RFQ
@@ -378,7 +425,8 @@ export function RfqDispatchPanel({
               type="datetime-local"
               aria-label="Scadenza offerta"
               value={deadline}
-              onChange={(event) => { setDeadline(event.target.value); setConfirmOpen(false); setConfirmChecked(false); }}
+                  disabled={protectedTrustedReview && launchPending}
+              onChange={(event) => { setDeadline(event.target.value); setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); }}
               className="mt-1.5 h-11 w-full rounded-xl border border-[#bfd0c5] bg-white px-3 text-sm text-[#1d2824] outline-none focus:border-[#438d7a]"
             />
           </label>
@@ -388,7 +436,8 @@ export function RfqDispatchPanel({
             <textarea
               aria-label="Messaggio ai fornitori"
               value={message}
-              onChange={(event) => { setMessage(event.target.value); setConfirmOpen(false); setConfirmChecked(false); }}
+                  disabled={protectedTrustedReview && launchPending}
+              onChange={(event) => { setMessage(event.target.value); setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); }}
               rows={side ? 2 : 3}
               maxLength={4000}
               placeholder="Es. Vi chiediamo la vostra migliore offerta e disponibilità."
@@ -414,8 +463,7 @@ export function RfqDispatchPanel({
           className="mt-4 rounded-2xl border-2 border-[#174b3d] bg-white p-4 sm:p-5">
           <h3 className="text-base font-extrabold text-[#173f35]">Conferma l&apos;invio a {suppliers.length} fornitori</h3>
           <p className="mt-1 text-xs leading-5 text-[#3f564a]">
-            Partiranno email separate, una per indirizzo, con il link personale alla richiesta.
-            Il Marketplace non verrà pubblicato e i prezzi target interni non saranno condivisi.
+            {protectedTrustedReview ? "Staging protetto: la conferma accoda solo una richiesta sintetica. Nessuna email sarà inviata." : "Partiranno email separate, una per indirizzo, con il link personale alla richiesta. Il Marketplace non verrà pubblicato e i prezzi target interni non saranno condivisi."}
           </p>
           <ul className="mt-3 max-h-60 space-y-2 overflow-y-auto rounded-xl border border-[#bfd0c5] bg-[#f9fbfa] p-3">
             {suppliers.map((supplier, index) => (
@@ -430,17 +478,18 @@ export function RfqDispatchPanel({
             <p><strong>Scadenza offerta:</strong> {deadline ? new Date(deadline).toLocaleString("it-IT") : "non specificata"}</p>
             <p><strong>Messaggio:</strong> {message.trim() || "Nessun messaggio aggiuntivo"}</p>
           </div>
+          {protectedTrustedReview && trustedReview ? <VerifiedReviewDetails review={trustedReview}/> : null}
           <label className="mt-4 flex min-h-11 cursor-pointer items-start gap-2 rounded-lg bg-[#f0f8f3] p-3 text-xs font-semibold text-[#173f35]">
             <input type="checkbox" checked={confirmChecked} onChange={(event) => setConfirmChecked(event.target.checked)}
               className="mt-0.5 h-4 w-4 shrink-0 accent-[#174b3d]" />
-            Ho verificato destinatari e indirizzi. Confermo l&apos;invio reale delle email.
+            {protectedTrustedReview ? "Ho verificato materiali, destinatari e testo. Confermo solo l’accodamento di collaudo." : "Ho verificato destinatari e indirizzi. Confermo l’invio reale delle email."}
           </label>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={launch} disabled={!confirmChecked || launchPending || missingEmail > 0}
+            <button type="button" onClick={launch} disabled={!confirmChecked || launchPending || missingEmail > 0 || (protectedTrustedReview && !trustedReview)}
               className="platform-primary min-h-11 rounded-xl px-4 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50">
-              {launchPending ? "Invio in corso…" : "Conferma e invia a " + suppliers.length + " fornitori"}
+              {launchPending ? "Elaborazione…" : protectedTrustedReview ? "Conferma e accoda (collaudo)" : "Conferma e invia a " + suppliers.length + " fornitori"}
             </button>
-            <button type="button" onClick={() => { setConfirmOpen(false); setConfirmChecked(false); }}
+            <button type="button" onClick={() => { setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); }}
               disabled={launchPending} className="min-h-11 rounded-xl border border-[#bfd0c5] bg-white px-4 text-sm font-semibold text-[#174b3d] disabled:opacity-50">
               Annulla, modifica la RFQ
             </button>
@@ -464,7 +513,8 @@ export function RfqDispatchPanel({
         </p>
       ) : null}
 
-      {!isDraft && canExecute ? (
+      {!isDraft && protectedTrustedReview ? <p role="status" className="mt-3 rounded-xl border border-[#bfd0c5] bg-white p-3 text-xs font-semibold text-[#173f35]">Staging protetto · nessuna trasmissione esterna attiva.</p> : null}
+      {!isDraft && canExecute && !protectedTrustedReview ? (
         <div className="mt-5 flex flex-wrap gap-3 border-t border-[#d3e0d7] pt-5">
           {failed > 0 ? (
             <button

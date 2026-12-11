@@ -15,6 +15,7 @@ import {
   type BuyerNegotiationThread,
 } from "@/components/rfq-buyer-negotiation-panel";
 import { RfqDispatchPanel } from "@/components/rfq-dispatch-panel";
+import { isProtectedReviewMode } from "@/lib/super-ai1-e1b2-staging-mode";
 import {
   RfqMarketplaceBridgePanel,
   type Rfqh8BridgeState,
@@ -464,7 +465,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
           {stepsHeader}
           {distintaLine}
           <div id="rfq-review-send" className="scroll-mt-24">
-            <RfqDispatchPanel
+            <RfqDispatchPanel protectedTrustedReview={isProtectedReviewMode()}
               layout="side"
               editRecipientsHref={step2Href}
               defaultMessage={defaultSupplierMessage({
@@ -700,7 +701,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
       ) : null}
 
       <div id="rfq-review-send" className="scroll-mt-24">
-      <RfqDispatchPanel
+      <RfqDispatchPanel protectedTrustedReview={isProtectedReviewMode()}
         rfqId={campaign.id}
         campaignStatus={campaign.status}
         dueAt={campaign.due_at}

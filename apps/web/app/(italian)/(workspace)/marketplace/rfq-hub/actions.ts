@@ -1,6 +1,7 @@
 "use server";
 
 import { postCommercialEmail } from "@/lib/super-ai1-e1b2-commercial-egress";
+import { isProtectedReviewMode } from "@/lib/super-ai1-e1b2-staging-mode";
 
 import { selectRfqc1ReplyToFromServer } from "@/lib/rfqc1-inbound-email";
 import { serializeRfqh3Envelope } from "@/lib/rfqh3-trusted-envelope";
@@ -544,6 +545,7 @@ async function sendRfqh3Email(input: {
 export async function launchBuyerRfq(
   input: LaunchBuyerRfqInput,
 ): Promise<{ ok: boolean; sentCount?: number; failedCount?: number; error?: string }> {
+  if (isProtectedReviewMode()) return { ok:false, error:"Trasmissione disattivata nella preview protetta." };
   const supabase = await createClient();
   const { data: authData } = await supabase.auth.getUser();
   const user = authData.user;
@@ -708,6 +710,7 @@ export async function launchBuyerRfq(
 export async function retryFailedBuyerRfq(
   rfqId: string,
 ): Promise<{ ok: boolean; sentCount?: number; failedCount?: number; error?: string }> {
+  if (isProtectedReviewMode()) return { ok:false, error:"Trasmissione disattivata nella preview protetta." };
   const supabase = await createClient();
   const { data: authData } = await supabase.auth.getUser();
   const user = authData.user;
@@ -830,6 +833,7 @@ export async function sendBuyerRfqReminders(
   skippedCount?: number;
   error?: string;
 }> {
+  if (isProtectedReviewMode()) return { ok:false, error:"Trasmissione disattivata nella preview protetta." };
   const supabase = await createClient();
   const { data: authData } = await supabase.auth.getUser();
   const user = authData.user;

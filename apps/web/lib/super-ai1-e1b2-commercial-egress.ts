@@ -11,6 +11,8 @@ const reserved=(domain:string)=>/^(?:.*\.)?(?:test|invalid|localhost|example)$/.
   /^(?:.*\.)?example\.(?:com|net|org)$/.test(domain);
 function reject():never{throw Error("COMMERCIAL_EGRESS_BLOCKED");}
 export function assertCommercialEgress(input:Envelope):void{
+  // Hosted review is intentionally inert for every commercial sender.
+  if(process.env.VERCEL_ENV==="preview")reject();
   if(typeof input.recipient!=="string"||input.recipient.length>254||!mailbox.test(input.recipient)||
     input.recipient.includes("..")||typeof input.idempotencyKey!=="string"||
     !/^[a-zA-Z0-9_-]{1,200}$/.test(input.idempotencyKey)||
