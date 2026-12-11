@@ -57,7 +57,7 @@ s=once(s,'import {generateBoundReviewCandidate} from "./super-ai1-e1b2-bound-rev
 s=once(s,'const rfq="00000000-0000-0000-0000-000000023321",line="00000000-0000-0000-0000-000000023331";',
  'const oldRfq="00000000-0000-0000-0000-000000023321",rfq="00000000-0000-4000-8000-000000096351",line="00000000-0000-0000-0000-000000023331";');
 s=once(s,'const contact="00000000-0000-4000-8000-000000096341",mail="sales@"+IT.domain;',
- 'const contact="00000000-0000-4000-8000-000000096352",mail="trusted@"+IT.domain;');
+ 'let contact;const mail="sales@"+IT.domain;');
 s=once(s,'const raw=(c,a,args,key=secret)=>c.rpc("super_ai1_e1b2_review_qa",{p_secret:key,p_action:a,p_args:args});',[
  'const oldRaw=(c,a,args,key=secret)=>c.rpc("super_ai1_e1b2_review_qa",{p_secret:key,p_action:a,p_args:args});',
  'const raw=(c,a,args,key=secret)=>{',
@@ -74,6 +74,12 @@ s=once(s,' sql("BEGIN;\\n"+guard+"\\n"+generateBoundReviewCandidate()+"\\n"+brid
  ' const prior=oldPin(),beforeCore=core(),beforeHistory=history();',
  ' assert.ok(prior.revoked_at,"A4 revoked fixture must stay revoked");',
  ' assert.equal(Object.keys(beforeCore).length,25);',
+ " const canonical=db(\"SELECT jsonb_build_object('id',b.network_contact_id,'email',b.email,'label',c.display_name,'verified',c.verification_status='verified','suppressed',exists(select 1 from public.buyer_rfq_email_suppressions x where x.email_normalized=b.email)) FROM private.rfqh2_best_network_contact(\"+id(IT.id)+\") b JOIN public.network_contacts c ON c.id=b.network_contact_id;\");",
+ " assert.ok(canonical,\"A4 existing canonical synthetic contact required\");",
+ " assert.equal(canonical.label,\"Synthetic C2A2 contact\");",
+ " assert.equal(canonical.email,mail);assert.equal(canonical.verified,true);assert.equal(canonical.suppressed,false);",
+ " assert.match(canonical.id,uuid);contact=canonical.id;",
+ " console.log(\"E1B2_A42_CANONICAL_RECIPIENT_PASS: prior verified synthetic contact reused; no competing contact inserted\");",
  ' assert.equal(eventCount(),0);',
  ' assert.equal(db("SELECT to_jsonb(count(*)) FROM private.super_ai1_e1b2_confirmations;"),0);',
  ' assert.equal(db("SELECT to_jsonb(count(*)) FROM pg_trigger WHERE tgname=\'super_ai1_c2_order_row_guard\' AND NOT tgisinternal AND tgenabled=\'O\';"),8);',
@@ -81,6 +87,8 @@ s=once(s,' sql("BEGIN;\\n"+guard+"\\n"+generateBoundReviewCandidate()+"\\n"+brid
  ' sql("BEGIN;\\n"+guard+"\\n"+bridge+"\\n"+',
  ' "INSERT INTO public.buyer_rfq_campaigns(id,owner_user_id,organization_id,source_distinta_id,title,status,due_at) SELECT "+id(rfq)+",owner_user_id,organization_id,source_distinta_id,\'Synthetic A4.1 trusted RFQ\',\'draft\',now()+interval \'14 days\' FROM public.buyer_rfq_campaigns WHERE id="+id(oldRfq)+";\\n"+'
 ].join("\n"));
+// Reuse the A4 canonical fixture rather than creating a second ranked contact.
+s=once(s," \"INSERT INTO public.network_contacts(id,company_id,contact_type,display_name,email,publication_status,verification_status,privacy_classification,privacy_legal_basis,lia_status,art14_status,privacy_reviewed_at,privacy_reviewed_by,privacy_review_expires_at) VALUES (\"+\n [id(contact),id(IT.id),\"'sales'\",\"'Synthetic reviewed office'\",q(mail),\"'published'\",\"'verified'\",\"'company_channel'\",\"'not_applicable_company_data'\",\"'not_required'\",\"'not_required'\",\"now()\",id(people.buyer.userId),\"now()+interval '1 hour'\"].join(\",\")+\"); COMMIT;\");"," \"COMMIT;\");");
 s=once(s,'   const projection=await call(b,"project",{rfq});',[
  '   assert.equal((await raw(b,"project",{rfq})).error?.code,"42501","Unadmitted fresh RFQ");',
  '   sql("BEGIN;\\n"+guard+"\\nINSERT INTO private.super_ai1_c1_admissions(rfq_id,organization_id,actor_id,secret_sha256,expires_at) VALUES ("+[id(rfq),id(people.buyer.org),id(people.buyer.userId),q(sha(secret)),"clock_timestamp()+interval \'20 minutes\'"].join(",")+");\\nCOMMIT;");',
