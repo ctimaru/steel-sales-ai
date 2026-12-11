@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {PREVIEW,DEPLOYMENT,allowedRequest,exactDocument,validCookieRedirect,bootstrapProtectedLogin,publicFailureCode} from "./super-ai1-a45-hosted-preview.mjs";
+import {PREVIEW,DEPLOYMENT,allowedRequest,exactDocument,validCookieRedirect,bootstrapProtectedLogin,publicFailureCode,interactiveRequestDecision} from "./super-ai1-a45-hosted-preview.mjs";
 test("exact protected origin and login-only mutation",()=>{
  for(const method of ["GET","HEAD"])assert.equal(allowedRequest(PREVIEW+"/rfq-hub/distinta",method),true);
  assert.equal(allowedRequest(PREVIEW+"/login","POST"),true);
@@ -61,4 +61,27 @@ test("wrong credential, missing or foreign cookie, and wrong artifact fail close
   assert.equal(c.calls.length,count);
  }
  assert.equal(publicFailureCode(new Error("a private URL or secret")),"browser-unexpected");
+});
+
+test("interactive cookie-only transport permits exactly one armed fixture login and never legal submission",()=>{
+ const state={loginArmed:false,loginPosts:0,blocked:false,documents:0};
+ const login=PREVIEW+"/login?next=%2Frfq-hub%2Fdistinta";
+ const e=(url=login,method="POST",extra={})=>({frameId:"main",resourceType:"Fetch",request:{url,method,headers:{}},...extra});
+ assert.equal(interactiveRequestDecision(e(),"main",state),false);
+ assert.equal(interactiveRequestDecision(e(login,"GET",{resourceType:"Document"}),"main",state),true);
+ state.loginArmed=true;
+ for(const x of [e(PREVIEW+"/legal/accept"),e(PREVIEW+"/login"),e(login+"&extra=1"),
+  e(login+"&next=%2Frfq-hub%2Fdistinta"),e(login.replace("distinta","suppliers")),e(login+"#fragment"),
+  e(login.replace(PREVIEW,"https://external.example")),e(login,"POST",{frameId:"other"}),
+  e(login,"POST",{redirectedRequestId:"old"}),e(login,"POST",{resourceType:"Image"}),
+  e(login,"POST",{request:{url:login,method:"POST",headers:{"X-Vercel-Protection-Bypass":"dummy"}}})]){
+  assert.equal(interactiveRequestDecision(x,"main",state),false);
+ }
+ assert.equal(state.loginPosts,0);
+ assert.equal(interactiveRequestDecision(e(),"main",state),true);
+ assert.equal(state.loginPosts,1);
+ assert.equal(interactiveRequestDecision(e(),"main",state),false);
+ assert.equal(interactiveRequestDecision(e(PREVIEW+"/legal/accept?next=%2Frfq-hub%2Fdistinta","GET",{resourceType:"Document"}),"main",state),true);
+ assert.equal(interactiveRequestDecision(e(PREVIEW+"/legal/accept"),"main",state),false);
+ assert.equal(interactiveRequestDecision(e(PREVIEW+"/rfq-hub/distinta","GET",{resourceType:"Document",frameId:"nested"}),"main",state),false);
 });

@@ -127,6 +127,11 @@ async function probe(browser,credential,method){
     return {login,denial:await inspect(p,DENIED,state)};
   }finally{await c.close();}
 }
+// The existing preview preflight uses exactly the accepted cookie-only probe
+// before it creates any synthetic staging identity. No header fallback needed.
+export async function probeCookieTransport(browser,credential){
+  return probe(browser,credential,"cookie");
+}
 export async function runTransport(){
   const credential=process.env.QA_PREVIEW_BYPASS??"";
   const receipt={contract:"super-ai1-browser-transport-v1",status:"blocked",cookie_login:"not-run",cookie_denial:"not-run",chrome_login:"not-run",chrome_denial:"not-run",path:"none"};

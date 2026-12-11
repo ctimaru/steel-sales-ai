@@ -117,7 +117,7 @@ def validate_preview_receipt(receipt):
             and all(isinstance(h,str) and re.fullmatch(r"[a-f0-9]{64}",h) for h in hashes),
             "Hosted preview evidence incomplete")
 
-BROWSER_FAILURES = ["browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-unexpected"]
+BROWSER_FAILURES = ["browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-document-status","browser-document-origin","browser-document-marker","browser-document-language","browser-request-policy","browser-form","browser-visual","browser-login-submit","browser-legal-denial","browser-unexpected"]
 def validate_browser_failure(receipt, mode):
     if "browser_failure" in receipt:
         require(mode=="preview" and receipt.get("status")=="blocked"
