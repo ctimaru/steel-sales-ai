@@ -1,0 +1,301 @@
+name: SUPER-AI1.B2.C2.A4.3 - protected commercial package qualification
+on:
+  push:
+    branches: [docs/super-ai1-e1b2-operational-package]
+    paths:
+      - 'scripts/maintenance/super-ai1-e1b2-c2a2-*.mjs'
+      - 'scripts/maintenance/super-ai1-e1b2-c2a3-*.mjs'
+      - 'scripts/maintenance/super-ai1-e1b2-c2a4-*.mjs'
+      - 'scripts/maintenance/super-ai1-e1b2-a41-*.mjs'
+      - 'scripts/maintenance/super-ai1-e1b2-a43-*.mjs'
+      - 'scripts/maintenance/super-ai1-e1b2-commercial-egress.ts'
+      - 'scripts/maintenance/test-super-ai1-e1b2-commercial-egress.mjs'
+      - 'supabase/tests/super_ai1_c2a2_*.sql'
+      - 'supabase/tests/super_ai1_c2a3_*.sql'
+      - 'supabase/tests/super_ai1_c2a4_*.sql'
+      - '.github/workflows/super-ai1-e1b2-a43-operational-package.yml'
+permissions:
+  contents: read
+concurrency:
+  group: super-ai1-e1b2-a43-operational-package
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: candidate
+jobs:
+  policy:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Network-free shared transport policy regressions
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --experimental-strip-types --test scripts/maintenance/test-super-ai1-e1b2-commercial-egress.mjs
+  isolated:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && github.ref == 'refs/heads/docs/super-ai1-e1b2-operational-package'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      SUPER_AI1_DISPOSABLE_ENTITLEMENT_TEST: "1"
+      SUPER_AI1_E1B2_LOCAL_REVIEW: "1"
+      SUPER_AI1_E1B2_STAGING_RECEIPTS: "1"
+      SUPER_AI1_E1B2_INTEGRATED_TEST: "1"
+      SUPER_AI1_E1B2_SECURITY_TEST: "1"
+      SUPER_AI1_E1B2_PERFORMANCE_TEST: "1"
+      NETWORK_FRONTEND_ENABLED: "true"
+      SUPER_AI1_INDUSTRIAL_CHAT_ENABLED: "1"
+      NEXT_PUBLIC_SUPER_AI1_PRIVATE_PDF_ENABLED: "0"
+      RFQAI3_ENABLED: "false"
+      COMM_AI_NATIVE1C_ENABLED: "false"
+      DEMOTEST23_WEB_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      SUPER_AI1_GENERATIVE_PILOT: "0"
+      SUPER_AI1_PRIVATE_PDF_ENABLED: "0"
+      AI_GATEWAY_API_KEY: ""
+      VERCEL_OIDC_TOKEN: ""
+      OPENAI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      RESEND_API_KEY: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d658834270c188b59e0df1f44254c5098cc53b0d
+          path: application
+          persist-credentials: false
+      - name: Confirm exact application, assisted delivery and routing fence source
+        run: |
+          set -euo pipefail
+          test "$(git -C .. rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f"
+          test "$(git hash-object supabase/migrations/20261204100919_rfqh6_assisted_delivery.sql)" = "31023c14bafa72fd67287d3ff7d7d81aa0749197"
+          test "$(git hash-object ../supabase/tests/super_ai1_c2_unified_boundary_candidate.sql)" = "7f4409ae3942c4c1979026e6820b1efa458bd1cf"
+          cp ../scripts/maintenance/super-ai1-e1b2-unified-local.mjs apps/web/tests/
+          node --check apps/web/tests/super-ai1-e1b2-unified-local.mjs
+          cp ../scripts/maintenance/super-ai1-e1b2-c2a4-local.mjs apps/web/tests/
+          node --check apps/web/tests/super-ai1-e1b2-c2a4-local.mjs
+          node --check ../scripts/maintenance/super-ai1-e1b2-c2a4-overlay.mjs
+          node --check ../scripts/maintenance/super-ai1-e1b2-c2a3-overlay.mjs
+          node --check ../scripts/maintenance/super-ai1-e1b2-c2a2-overlay.mjs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Apply exact five-site transport overlays and assert classified provider inventory
+        run: |
+          set -euo pipefail
+          node ../scripts/maintenance/super-ai1-e1b2-c2a2-overlay.mjs "$PWD"
+          node ../scripts/maintenance/super-ai1-e1b2-c2a3-overlay.mjs "$PWD"
+          node ../scripts/maintenance/super-ai1-e1b2-c2a4-overlay.mjs "$PWD"
+          node ../scripts/maintenance/super-ai1-e1b2-a41-positive-overlay.mjs "$PWD"
+          node --check apps/web/tests/super-ai1-e1b2-a41-positive-local.mjs
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Start fresh disposable database using existing CI historical baselines
+        run: |
+          set -euo pipefail
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+          umask 077
+          supabase status -o env > "$RUNNER_TEMP/sss-entitlement-local.env"
+          source "$RUNNER_TEMP/sss-entitlement-local.env"
+          test -n "$ANON_KEY"
+          test -n "$SERVICE_ROLE_KEY"
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$ANON_KEY" >> "$GITHUB_ENV"
+      - name: Generate the review package with pinned Supabase CLI and exact source gates
+        run: |
+          set -euo pipefail
+          supabase --version
+          supabase migration new --help >/dev/null
+          test "$(find supabase/migrations -maxdepth 1 -type f -name '*_super_ai1_e1b2c2_protected_boundary.sql' | wc -l)" = 0
+          supabase migration new super_ai1_e1b2c2_protected_boundary
+          test "$(find supabase/migrations -maxdepth 1 -type f -name '*_super_ai1_e1b2c2_protected_boundary.sql' | wc -l)" = 1
+          mkdir -p "$RUNNER_TEMP/a43-package"
+          file="$(find supabase/migrations -maxdepth 1 -type f -name '*_super_ai1_e1b2c2_protected_boundary.sql')"
+          name="$(basename "$file")"
+          mv "$file" "$RUNNER_TEMP/a43-package/$name"
+          node ../scripts/maintenance/super-ai1-e1b2-a43-package.mjs "$PWD" ../application "$RUNNER_TEMP/a43-package/$name"
+          node --check apps/web/tests/super-ai1-e1b2-unified-local.mjs
+          node --check apps/web/tests/super-ai1-e1b2-a41-positive-local.mjs
+          echo "A43_PACKAGE_PATH=$RUNNER_TEMP/a43-package/$name" >> "$GITHUB_ENV"
+          echo "A43_PACKAGE_SHA256=$(sha256sum "$RUNNER_TEMP/a43-package/$name" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "A43_RECEIPT_SQL_PATH=$(realpath ../application/supabase/tests/super_ai1_c2a43_verified_receipt_candidate.sql)" >> "$GITHUB_ENV"
+      - name: Install existing pinned SDK
+        working-directory: candidate/apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chrome
+      - name: Typecheck exact candidate with five-site transport integration
+        working-directory: candidate/apps/web
+        run: npm run typecheck
+      - name: Create genuine LOCAL GoTrue identities using the canonical fixture
+        working-directory: candidate/apps/web
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/sss-entitlement-local.env"
+          DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" SUPABASE_URL=http://127.0.0.1:54321 node tests/demotest23-seed-auth.mjs
+      - name: Seed only the disposable tenant/legal-state baseline
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f "$RUNNER_TEMP/demotest23-psql-vars.sql" -f supabase/tests/demotest2_3_chrome_seed.sql
+      - name: Temporary local PRO entitlement ledger, synthetic IT/RO provenance and real RPCs
+        working-directory: candidate/apps/web
+        run: node tests/super-ai1-entitlement-evidence-local.mjs seed-and-rpc
+      - name: Install exact frozen core and verify sixteen-function routing fence with genuine local sessions
+        run: |
+          set -euo pipefail
+          node apps/web/tests/super-ai1-e1b2-unified-local.mjs \
+            ../supabase/staging-only/migrations/20261209195316_super_ai1_e1b2c52_inert_ledger.sql \
+            ../supabase/staging-only/migrations/20261210153524_super_ai1_e1b2c52_private_runtime.sql \
+            ../supabase/tests/super_ai1_c2_unified_boundary_candidate.sql
+      - name: Full RFQ regressions and ordinary PO isolation over loopback
+        run: |
+          set -euo pipefail
+          node --experimental-strip-types apps/web/tests/super-ai1-e1b2-c2a4-local.mjs \
+            ../supabase/tests/super_ai1_c2a2_transport_preflight_candidate.sql \
+            ../supabase/tests/super_ai1_c2a2_typed_bridge_candidate.sql \
+            ../supabase/tests/super_ai1_c2a3_scoped_selection_candidate.sql \
+            ../supabase/tests/super_ai1_c2a3_supplier_preflight_candidate.sql \
+            ../supabase/tests/super_ai1_c2a4_order_isolation_candidate.sql
+      - name: Generate ephemeral local-only review and webhook credentials
+        run: |
+          set -euo pipefail
+          for name in SUPER_AI1_E1B2_REVIEW_QA_SECRET RFQ_WEBHOOK_DB_SECRET RFQ_INVITE_SECRET; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$name" "$value" >> "$GITHUB_ENV"
+          done
+          value="whsec_$(openssl rand -base64 32)"
+          echo "::add-mask::$value"
+          printf 'RESEND_WEBHOOK_SECRET=%s\n' "$value" >> "$GITHUB_ENV"
+      - name: Prepare fresh positive RFQ after unchanged A4 regressions
+        working-directory: candidate/apps/web
+        run: node tests/super-ai1-e1b2-a41-positive-local.mjs prepare
+      - name: Compile exact integrated local application without external credentials
+        working-directory: candidate/apps/web
+        run: |
+          set -euo pipefail
+          test "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:54321"
+          test "$NEXT_PUBLIC_SITE_URL" = "http://127.0.0.1:3000"
+          test -z "$AI_GATEWAY_API_KEY$VERCEL_OIDC_TOKEN$OPENAI_API_KEY$ANTHROPIC_API_KEY$RESEND_API_KEY$SUPABASE_SERVICE_ROLE_KEY"
+          test "$SUPER_AI1_GENERATIVE_PILOT" = "0"
+          test "$SUPER_AI1_PRIVATE_PDF_ENABLED" = "0"
+          npm run build
+          test -s .next/BUILD_ID
+      - name: Start exact compiled local application
+        working-directory: candidate/apps/web
+        run: |
+          set -euo pipefail
+          nohup npm run start -- --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/sss-entitlement-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/sss-entitlement-next.pid"
+          for i in $(seq 1 60); do
+            if curl -fsS --location --max-time 8 http://127.0.0.1:3000/login >/dev/null 2>&1; then exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - name: Real browser positive confirmation, claim and signed synthetic receipts
+        working-directory: candidate/apps/web
+        timeout-minutes: 10
+        run: node tests/super-ai1-e1b2-a41-positive-local.mjs browser
+      - name: Retain only the tested review SQL and source manifest, never credentials
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: super-ai1-a43-staging-review-package
+          path: ${{ runner.temp }}/a43-package/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Destroy disposable database including synthetic audit records
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/sss-entitlement-next.pid" ]; then kill "$(cat "$RUNNER_TEMP/sss-entitlement-next.pid")" || true; fi
+          if command -v supabase >/dev/null 2>&1; then supabase stop --no-backup; fi
+          rm -f "$RUNNER_TEMP/sss-entitlement-next.log"
+          rm -rf "$RUNNER_TEMP/super-ai1-entitlement-synthetic"
+          rm -f "$RUNNER_TEMP/sss-entitlement-local.env" "$RUNNER_TEMP/demotest23-personas.json" "$RUNNER_TEMP/demotest23-psql-vars.sql"
+  application:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: application
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      AI_GATEWAY_API_KEY: ""
+      VERCEL_OIDC_TOKEN: ""
+      OPENAI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      RESEND_API_KEY: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d658834270c188b59e0df1f44254c5098cc53b0d
+          path: application
+          persist-credentials: false
+      - name: Verify the exact reconciled application tree and all five adapters
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "d658834270c188b59e0df1f44254c5098cc53b0d"
+          test "$(git rev-parse HEAD^{tree})" = "b4ff3f7ab34fa24ef5c43db580d927e31d2614a0"
+          test "$(git hash-object 'apps/web/app/(italian)/(workspace)/marketplace/rfq-hub/actions.ts')" = "cf3f07169471ddc7518dc6c6ae678da11a4c7b55"
+          test "$(git hash-object 'apps/web/app/(italian)/(workspace)/marketplace/rfq-hub/[rfqId]/negotiation-actions.ts')" = "a6175714b09365c3e7a7c165e611e122678c5fa2"
+          test "$(git hash-object apps/web/lib/commercial-negotiation-delivery-transport.ts)" = "231cbbb13044a961b09bd7d7f83a0a664c8b3b16"
+          test "$(git hash-object 'apps/web/app/(italian)/(public)/rfq/respond/[token]/actions.ts')" = "472334e273e748c8b860cc20bcc063d7335ae5e2"
+          test "$(git hash-object 'apps/web/app/(italian)/(workspace)/marketplace/rfq-hub/[rfqId]/po-actions.ts')" = "502d324d2d10495d4101639f9d11ab60c8051ca2"
+          test "$(git hash-object apps/web/lib/super-ai1-e1b2-commercial-egress.ts)" = "6d279645ca51455134d8519aa2a507bd4d79cc14"
+          test "$(git hash-object apps/web/app/api/webhooks/resend/route.ts)" = "2f4589080f0623332c3783cf0f301e28c7b3ebda"
+          test "$(git hash-object supabase/tests/super_ai1_c2a43_verified_receipt_candidate.sql)" = "c963335c948d3f21aab169336bef2c922cb19552"
+          test "$(git hash-object apps/web/tests/super-ai1-a42-webhook-boundary.test.mjs)" = "d4b6888ee343bdba7f6d5e7670bc7c7e2b847e07"
+          echo "E1B2_A43_APPLICATION_TREE_PASS"
+          echo "E1B2_A43_REPOSITORY_EGRESS_INVENTORY_BEGIN"
+          git grep -l -I -e 'api.resend.com' -e 'new Resend(' -e '.emails.send(' -e 'RESEND_API_KEY' -e 'nodemailer' -e 'smtplib' -- ':!docs' ':!*.md' || test "$?" = 1
+          echo "E1B2_A43_REPOSITORY_EGRESS_INVENTORY_END"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Install existing pinned dependencies
+        working-directory: application/apps/web
+        run: npm ci --no-audit --no-fund
+      - name: Actual signed receipt routing and disabled-environment regressions
+        working-directory: application/apps/web
+        run: node --test tests/super-ai1-a42-webhook-boundary.test.mjs
+      - name: Existing comparison and negotiation regressions
+        working-directory: application/apps/web
+        run: node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/commercial-negotiation-*.test.mjs tests/commercial-offer-*.test.mjs tests/commercial-supplier-negotiation-view.test.mjs tests/nc3-3-notification-freshness-realtime.test.mjs
+      - name: Actual reconciled application TypeScript
+        working-directory: application/apps/web
+        run: npm run typecheck
