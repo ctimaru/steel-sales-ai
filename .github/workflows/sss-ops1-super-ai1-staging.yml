@@ -11,6 +11,10 @@ on:
       - 'scripts/maintenance/sss_ops1_super_ai1_ledger_adapter.py'
       - 'scripts/maintenance/test_sss_ops1_super_ai1_ledger.py'
       - 'scripts/maintenance/sss_ops1_super_ai1_runtime_adapter.py'
+      - 'scripts/maintenance/sss_ops1_super_ai1_cutover_adapter.py'
+      - 'scripts/maintenance/test_sss_ops1_super_ai1_cutover.py'
+      - 'scripts/maintenance/super_ai1_e1b2_cutover_*'
+      - 'supabase/staging-only/migrations/20261211092222_super_ai1_e1b2c2_protected_boundary.sql'
       - 'scripts/maintenance/test_sss_ops1_super_ai1_runtime.py'
       - 'scripts/maintenance/super_ai1_e1b2_runtime_contract.py'
       - 'supabase/staging-only/migrations/20261210153524_super_ai1_e1b2c52_private_runtime.sql'
@@ -37,7 +41,7 @@ on:
         description: 'Exact registered SUPER-AI1 staging-only package'
         type: choice
         required: true
-        options: [super-ai1-pilot-1745, super-ai1-reader-recovery-1733, super-ai1-picker-recovery-1428, super-ai1-ledger-1754, super-ai1-runtime-1758]
+        options: [super-ai1-pilot-1745, super-ai1-reader-recovery-1733, super-ai1-picker-recovery-1428, super-ai1-ledger-1754, super-ai1-runtime-1758, super-ai1-cutover-1763]
       plan_run_id:
         description: 'APPLY only: numerical run ID of a successful PLAN for this batch'
         type: string
@@ -87,6 +91,19 @@ jobs:
           assert set(a.candidate(cmd,main,m.api,m.pinned_file,m.verify_runs))=={a.FILE}
           print("E1B2_RUNTIME_REGISTERED_SOURCE_PASS: actual merged source, exact CI and immutable bytes")
           PY
+      - name: Validate merged A4.4 source and exact accepted CI through read-only GitHub API
+        if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/super-ai1-e1b2-cutover-registration'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PYTHONPATH=scripts/maintenance python3 - <<'PY'
+          import sss_ops1_runner as m
+          import sss_ops1_super_ai1_cutover_adapter as a
+          cmd=dict(batch=a.BATCH,target="staging",sha=a.SOURCE_SHA,_authorization=a.DISPATCH_AUTH)
+          main=m.api(f"repos/{a.REPO}/git/ref/heads/main")["object"]["sha"]
+          assert set(a.candidate(cmd,main,m.api,m.pinned_file,m.verify_runs))=={a.FILE}
+          print("E1B2_CUTOVER_REGISTERED_SOURCE_PASS: exact merged source, qualified CI, immutable staging bytes")
+          PY
       - name: Test dispatch scope, exact package, real rollback and selective CLI on disposable PostgreSQL
         env:
           SUPER_AI1_OPS1_LOCAL_TEST: "1"
@@ -97,6 +114,7 @@ jobs:
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_ledger.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_runtime.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_cutover.py -v
 
   reader-offline:
     if: github.event_name == 'pull_request'
@@ -200,6 +218,7 @@ jobs:
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_picker.py -v
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_ledger.py -v
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_runtime.py -v
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_cutover.py -v
       - id: validate
         name: Validate protected owner dispatch and immutable batch without database secrets
         env:
