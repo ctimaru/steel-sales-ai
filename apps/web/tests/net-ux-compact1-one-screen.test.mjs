@@ -24,7 +24,8 @@ test("COMPACT1 company rows have one profile action and source-derived attribute
  assert.match(ui,/<CompactCompanyRow company=\{company\}/);
  assert.match(ui,/>\s*Connetti\s*</); // NET-UX LOT1: the only row action
  assert.doesNotMatch(ui,/Esplora azienda/);
- assert.match(ui,/company.products.length/);
+ assert.match(ui,/company\.products\.map\(networkNameIt\)/);
+ assert.match(ui,/visibleOffer=offer\.slice\(0,3\)/);
  assert.match(ui,/capabilityLabels\[company.id\]/);
  assert.match(ui,/company.location\?\.region/);
  assert.doesNotMatch(ui,/Rivendica il profilo|Richiedi connessione/);

@@ -131,8 +131,13 @@ export default async function SavedNetworkCompaniesPage({
           primaryAction={{ label: "Cerca aziende", href: "/network" }}
         />
       )}
-      {rfqSelection && saved.length ? (
-        <NetworkRfqSelectionBar userId={context.userId} organizationId={context.organizationId} />
+      {rfqSelection && canEdit && saved.length ? (
+        <NetworkRfqSelectionBar userId={context.userId} organizationId={context.organizationId}
+          comparisons={saved.filter(item=>isRfqReachable(readiness.get(item.company.id),channels.get(item.company.id))).map(({company})=>({
+            id:company.id,name:company.trading_name||company.legal_name,role:null,
+            location:networkCountryName(company.country_code)||company.country_code||null,
+            channel:channels.get(company.id)==="email"?"Email aziendale":"Piattaforma",
+          }))} />
       ) : null}
     </main>
   );

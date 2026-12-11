@@ -76,6 +76,23 @@ for (const [rpc, args] of [
   const result = await ownerClient.rpc(rpc, args);
   assert.equal(result.error?.code, undefined, rpc + " local admin preflight: " + (result.error?.message ?? ""));
 }
+const directoryCompanies = Array.from({ length: 28 }, (_, index) => {
+  const num = String(index + 1).padStart(2, "0");
+  return {
+    id: "00000000-0000-4000-8000-0000000263" + num,
+    legal_name: "DEMONav " + num + " GmbH", country_code: "DE",
+    website_url: "https://directory-" + num + ".example.test",
+    website_domain: "directory-" + num + ".example.test",
+    publication_status: "published", claimed_status: "unclaimed", verification_status: "unverified",
+  };
+});
+const directorySeed = await service.from("network_companies").insert(directoryCompanies);
+assert.ifError(directorySeed.error);
+const pageTwo = await ownerClient.rpc("netux_filters3_country_page", {
+  p_organization_id: owner.org, p_access: "pro", p_country: "DE", p_query: "DEMONav", p_page: 2, p_limit: 18,
+});
+assert.ifError(pageTwo.error);
+assert.equal(pageTwo.data.items.length, 10, "The synthetic search has a real second page");
 const viewerClient = await signed(viewer);
 const denied = await viewerClient.rpc("m8_my_network_company");
 assert.ifError(denied.error);
@@ -303,6 +320,71 @@ try {
         consoleIssues.push(diagnostic);
         console.error("COMPANY-UX2.A BROWSER DIAGNOSTIC " + new URL(page.url()).pathname + "\n" + diagnostic);
       });
+      if (!populated && (width === 1440 || width === 390)) {
+        const searchPath = "/network?country=DE&q=DEMONav&np=2&p=2#network-results";
+        await page.goto(base + searchPath);
+        const row = page.locator("article[id^='directory-company-']").filter({ hasText: "DEMONav" }).first();
+        try {
+          await row.waitFor({ timeout: 90000 });
+        } catch (error) {
+          console.error("Filtered directory entry", page.url(), (await page.locator("main").innerText()).slice(0, 2500), errors);
+          throw error;
+        }
+        await row.evaluate(async element => {
+          await document.fonts.ready;
+          element.scrollIntoView({ block: "center", behavior: "instant" });
+          await new Promise(requestAnimationFrame);
+        });
+        const top = await page.evaluate(() => window.scrollY);
+        assert.ok(top > 0, "Start with a scrolled directory");
+        const rowId = await row.getAttribute("id");
+        const offset = await row.evaluate(element => element.getBoundingClientRect().top);
+        await page.evaluate(() => { window.networkDirectoryProbe = true; });
+        const tabs = page.getByRole("navigation", { name: "Sezioni workspace" });
+        assert.ok(await tabs.getByRole("link").evaluateAll(links => links.every(link => {
+          const rect = link.getBoundingClientRect();
+          return rect.left >= 0 && rect.right <= document.documentElement.clientWidth;
+        })), "Every Network tab is visible before clicking");
+        await tabs.getByRole("link", { name: "Il mio profilo" }).click();
+        await page.getByTestId("company-workspace").waitFor();
+        assert.equal(new URL(page.url()).pathname, "/network/manage");
+        assert.equal(await tabs.getByRole("link", { name: "Il mio profilo" }).getAttribute("aria-current"), "page");
+        const directory = tabs.getByRole("link", { name: "Cerca aziende" });
+        assert.equal(await directory.getAttribute("href"), searchPath);
+        if (width === 1440) {
+          // next dev does not cache the initial deep link the way a production build does.
+          // Reproduce the duplicated fragment from that cache on this one history entry.
+          await page.evaluate(path => {
+            const cached = new URL(path, location.origin);
+            const push = window.history.pushState;
+            window.history.pushState = function (data, title, url) {
+              const target = new URL(url, location.href);
+              if (target.pathname === cached.pathname && target.search === cached.search) {
+                window.history.pushState = push;
+                window.networkDirectoryCachedReturn = true;
+                return push.call(this, data, title, path + cached.hash);
+              }
+              return push.call(this, data, title, url);
+            };
+          }, searchPath);
+          await directory.click();
+          await page.waitForFunction(() => window.networkDirectoryCachedReturn === true);
+        } else await page.goBack();
+        await page.waitForURL(base + searchPath);
+        try {
+          await page.waitForFunction(({ rowId, offset }) => {
+            const restored = document.getElementById(rowId);
+            return restored && Math.abs(restored.getBoundingClientRect().top - offset) <= 2;
+          }, { rowId, offset });
+        } catch (error) {
+          console.error("Directory return", width, { rowId, offset, top }, await page.evaluate(id => ({
+            url: location.href, scroll: window.scrollY, row: document.getElementById(id)?.getBoundingClientRect().top,
+            documentPreserved: window.networkDirectoryProbe,
+          }), rowId));
+          throw error;
+        }
+        assert.equal(await page.evaluate(() => window.networkDirectoryProbe), true, "Navigation preserves the document");
+      }
       const response = await page.goto(base + "/company/profile", { waitUntil: "domcontentloaded", timeout: 90000 });
       assert.equal(response?.status(), 200);
       const workspace = page.getByTestId("company-workspace");
@@ -534,4 +616,8 @@ try {
     } finally { await context.close(); }
   }
   }
-} finally { await browser.close(); }
+} finally {
+  await browser.close();
+  const cleanup = await service.from("network_companies").delete().in("id", directoryCompanies.map(company => company.id));
+  assert.ifError(cleanup.error);
+}

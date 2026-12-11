@@ -1,0 +1,25 @@
+# AGENTS1.C3.B — Industrial service RFQ, v1 contract
+
+Status: B1 pure pricing implementation and unit tests; B2 persistence, B3 UI and B4 integrated acceptance are proposed, not released.
+
+## Intent
+Keep one Commerciale workspace, with separate material and processing scopes. Do not overload buyer_distinta_lines (meters/bars/tonnes) or buyer_rfq_quote_lines (eur_t/eur_m). Existing material RFQ, ranking, quote and order behavior is unchanged. MVP: customer-supplied steel; future mixed supply and transport require explicit separate cost components. A service-only job has no implicit material purchase.
+
+## Domain contract
+- A request references an authorized immutable source Distinta snapshot and one or more exact source line IDs per operation. Multiple operations may reference the same source; piece quantities are explicit output/work quantities, never inferred from bar count. The caller must load trusted source IDs from storage; the pure calculator is NOT an authorization boundary.
+- Each service line has stable ID, capability key, description, kind (operation or setup), unit (piece, lot, hour or meter), and quantity. Setup is per lot. Validate active capability taxonomy and the selected Processor's published capability server-side; syntax check alone does not establish capacity or eligibility. Machine compatibility/tolerance are supplier-confirmed.
+- Explicit EUR quote response per service line: quoted or not available. No cross-unit normalization or fabricated weight. Quantity precision 3 decimals; whole pieces/lots; rate precision 4 decimals; positive quantity, explicit zero rate allowed for included service. Reject over-coverage in v1. Calculate each extended amount to EUR cents half-up using integer arithmetic, then sum. Incomplete offers may display quoted subtotal, never a full comparable total. No automatic award.
+- Combined job cost only when both explicit material and service totals are complete and refer to the buyer-approved scope; use explicit zero material cost only when the buyer confirms it is excluded/already supplied. No VAT, freight or tax estimate in v1; amounts are net service estimates, not payable invoices. A future selection/comparison layer must validate scope and revision IDs before combining totals.
+- Example: cut 40 pieces at EUR 3.50 plus 1 setup lot at EUR 60 = EUR 200. This is a synthetic fixture; cut geometry, input stock length, scrap allowance and drawing/tolerances must be specified in a real RFQ, not inferred.
+
+## B2 proposed storage and security (no schema changes in B1)
+- New service request, request lines and source-line links; buyer-owned tenant and source snapshot constraints. Dedicated recipient and service offer revisions/lines, separate from material RFQ tables, linked via a parent job context or source snapshot. Prefer reuse of audited recipient selection, lifecycle and token patterns rather than an incompatible second messaging engine.
+- Explicit request, recipient and revision identifiers; same-tenant foreign keys and transactional validation that source line IDs belong to the immutable source snapshot. Preserve owner and tenant IDs; restrict writes to appropriate office permission and actual membership. Server resolves Processor eligibility, not arbitrary supplied IDs.
+- RLS default deny; Buyer only reads own private requests and all submitted offers for them. Invited supplier only reads minimal explicitly released scope and its own offer/revisions. Never expose competing quotes, buyer material targets or full private Distinta. No direct privileged client writes. SQL/TypeScript parity for quantity/rounding; immutable submitted revisions, optimistic concurrency, audit, idempotency. Explicit confirmation before disclosure/dispatch, no real sending in QA.
+- Confirm actual schema, CLI-generated local migration, SQL negative tests (anonymous, foreign tenant, wrong recipient, nonmember, wrong office, draft visibility, revoked invitation) and independent review before integration.
+
+## B3 proposed compact UI
+Single workspace, sections Materiali and Lavorazioni, linked source row chips, operation, quantity/unit, net rate and amount. Add lavorazione action from a saved Distinta/Processor profile with explicit scope review. Supplier editor: response per row, units locked to request, separate setup, lead time and validity, notes and drawings/tolerances; buyer comparison: total materials | total service | combined net estimate, partial warning and no automatic award. Use existing small typography, responsive table/card layouts and explicit confirmation patterns; no new nav section unless justified. AI can propose operations but cannot infer quantity, capacity or confirm/send. No external AI required for B1.
+
+## B4 acceptance
+Synthetic Processor and Buyer, local only. Create service request from C1 snapshot, confirm recipient, reply at 3.50/piece + 60/lot, verify exact EUR 200, immutable material snapshot, partial coverage excluded from ranking, revision immutable, no other tenant visibility, no real provider or purchase. Test mobile 390px and desktop. No schema/production deploy before required review/gates.

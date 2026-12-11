@@ -13,6 +13,7 @@ on:
       - "apps/web/app/**/network/**/claim/**"
       - "apps/web/components/company-*"
       - "apps/web/components/public-company-lookup.tsx"
+      - "apps/web/components/network-directory-return.tsx"
       - "apps/web/components/network-inventory-manager.tsx"
       - "apps/web/components/producer-catalogue-upload.tsx"
       - "apps/web/components/producer-structured-moderation.tsx"

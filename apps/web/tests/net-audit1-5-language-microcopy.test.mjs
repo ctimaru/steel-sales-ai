@@ -29,8 +29,8 @@ test("NET-AUDIT1.5 Italian labels by key and by stored English name, with safe f
 
 test("NET-AUDIT1.5 list and profile show Italian taxonomy, keys untouched",()=>{
   assert.match(ui,/localizeTaxonomyOptions\(additionalFilters\?\.products\|\|\[\]\)/);
-  assert.match(ui,/company\.products\.slice\(0,2\)\.map\(networkNameIt\)/);
-  assert.match(ui,/capabilities\.slice\(0,2\)\.map\(networkNameIt\)/);
+  assert.match(ui,/company\.products\.map\(networkNameIt\)/);
+  assert.match(ui,/capabilities\.map\(networkNameIt\)/);
   assert.match(ui,/value=\{option\.canonical_key\}/);
   assert.ok(profile.includes("primaryRole={primaryRole ? networkNameIt(primaryRole.name) : null}"));
   assert.ok(profile.includes("roles={profile.roles.map((role) => networkNameIt(role.name))}"));

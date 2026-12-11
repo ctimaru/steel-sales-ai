@@ -1,0 +1,125 @@
+name: SSS-OPS1 - Protected maintenance and release evidence
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/sss-ops1-maintenance.yml'
+      - 'scripts/maintenance/sss_ops1*'
+      - 'scripts/maintenance/test_sss_ops1*'
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Test guards and actual selective CLI on disposable PostgreSQL
+        env:
+          OPS1_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_runner.py -v
+
+  preflight:
+    if: >-
+      github.event_name == 'issue_comment' && github.repository == 'ctimaru/steel-sales-ai' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event.action == 'created' && (github.event.issue.number == 1676 || github.event.issue.number == 1690 || github.event.issue.number == 1712 || (github.event.issue.number == 1724 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging autofeed5-recovery-1724 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging autofeed5-recovery-1724 '))) || (github.event.issue.number == 1719 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production autofeed5-phase1-1719 '))) || ((github.event.issue.number == 1720 || github.event.issue.number == 1717) && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging identity-') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging identity-')))) &&
+      github.event.issue.pull_request && github.event.comment.user.id == 22219219 &&
+      github.event.comment.author_association == 'OWNER' && github.actor == 'ctimaru' &&
+      github.triggering_actor == 'ctimaru' && github.run_attempt == '1' &&
+      (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN ') ||
+      startsWith(github.event.comment.body, 'SSS_OPS1_APPLY '))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    outputs:
+      target: ${{ steps.validate.outputs.target }}
+      environment: ${{ steps.validate.outputs.environment }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_runner.py -v
+      - id: validate
+        name: Validate exact owner command and accepted batch without database secrets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/maintenance/sss_ops1_runner.py --preflight
+
+  maintenance:
+    needs: preflight
+    if: needs.preflight.result == 'success' && (needs.preflight.outputs.target == 'staging' || needs.preflight.outputs.target == 'production')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: ${{ needs.preflight.outputs.environment }}
+    concurrency:
+      group: ${{ needs.preflight.outputs.target == 'staging' && 'sss-maintenance-staging' || 'sss-maintenance-production' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Staging maintenance only
+        if: needs.preflight.outputs.target == 'staging'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPS1_TARGET: staging
+          # Existing staging environment and authorized staging-only credential.
+          # Owner event + registered batch + protected main remain mandatory.
+          OPS1_ENABLED: "1"
+          OPS1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          OPS1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
+        run: python3 scripts/maintenance/sss_ops1_runner.py
+      - name: Production maintenance only
+        if: needs.preflight.outputs.target == 'production'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPS1_TARGET: production
+          OPS1_ENABLED: ${{ vars.SSS_OPS1_PRODUCTION_ENABLED }}
+          OPS1_DB_URL: ${{ secrets.SSS_OPS1_PRODUCTION_DB_URL }}
+          OPS1_DB_CA_PEM: ${{ secrets.SSS_OPS1_PRODUCTION_DB_CA_PEM }}
+        run: python3 scripts/maintenance/sss_ops1_runner.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sss-ops1-receipt
+          path: ${{ runner.temp }}/sss-ops1-receipt/receipt.json
+          if-no-files-found: error
+          retention-days: 7

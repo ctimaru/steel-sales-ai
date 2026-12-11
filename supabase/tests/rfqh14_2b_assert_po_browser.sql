@@ -4,6 +4,17 @@
 begin transaction read only;
 select set_config('rfqh14.buyer_uid', :'buyer_user_id',true);
 select set_config('rfqh14.approver_uid', :'buyerViewer_user_id',true);
+-- Boolean-only diagnostics even if the browser assertion failed; no record data or token.
+select
+  exists(select 1 from public.buyer_purchase_order_supplier_responses
+    where rfq_id='00000000-0000-0000-0000-000000023321'::uuid
+      and decision='confirmed') as supplier_confirmed,
+  exists(select 1 from public.buyer_purchase_order_supplier_responses
+    where rfq_id='00000000-0000-0000-0000-000000023321'::uuid
+      and decision='confirmed' and supplier_reference='RFQH14-LOCAL-ONLY') as reference_persisted,
+  exists(select 1 from public.buyer_purchase_order_drafts
+    where rfq_id='00000000-0000-0000-0000-000000023321'::uuid
+      and status='supplier_confirmed') as buyer_confirmed;
 do $verify$
 begin
   if (select count(*) from public.buyer_purchase_order_versions

@@ -20,6 +20,9 @@ COPY services/worker/audits/net_it_mass11_metal_supplier_20261130_gers.csv /app/
 # NET-IT-AUTOFEED4: full Overture scan MASS12, minus domains already in earlier audits.
 COPY services/worker/audits/net_it_mass12_national_20261130_gers.csv /app/audits/net_it_mass12_national_20261130_gers.csv
 
+# MASS13 phase 1 — immutable, pre-deduplicated discovery pointers.
+COPY services/worker/audits/net_it_mass13_phase1_20261205_gers.csv /app/audits/net_it_mass13_phase1_20261205_gers.csv
+
 RUN pip install --no-cache-dir .
 
 EXPOSE 8000

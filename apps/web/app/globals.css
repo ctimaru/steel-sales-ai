@@ -626,7 +626,14 @@ textarea {
 /* HP15 — mobile form and viewport hardening */
 @media (max-width: 1023px) {
   html {
-    scroll-padding-top: calc(8.5rem + env(safe-area-inset-top));
+    --workspace-scroll-inset: calc(8.5rem + env(safe-area-inset-top));
+    scroll-padding-top: var(--workspace-scroll-inset);
+  }
+
+  /* These tabs already sit inside the sticky header. Focusing one should
+     keep the visible company in place before the profile link records it. */
+  .workspace-context-scroll[data-space="network"] > a {
+    scroll-margin-top: calc(0px - var(--workspace-scroll-inset));
   }
 }
 
@@ -662,6 +669,26 @@ textarea {
 
 .workspace-context-scroll::-webkit-scrollbar {
   display: none;
+}
+
+/* Keep every Network tab directly tappable while browsing a scrolled result list. */
+@media (max-width: 639px) {
+  .workspace-context-scroll[data-space="network"] {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0;
+    padding-inline: 0.25rem;
+  }
+
+  .workspace-context-scroll[data-space="network"] > a {
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding-inline: 0.125rem;
+    text-align: center;
+    line-height: 1rem;
+  }
 }
 
 .app-section-header {

@@ -57,7 +57,7 @@ export const appRoutes = {
     following: "/network/following",
     activity: "/network/activity",
     inquiries: "/network/inquiries",
-    manage: "/company/profile",
+    manage: "/network/manage",
   },
 
   marketplace: {

@@ -1,5 +1,7 @@
 "use client";
 
+import actionStyles from "@/components/commercial-action.module.css";
+
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
@@ -25,7 +27,7 @@ export function RfqHubStartButton({ distintaId }: { distintaId: string }) {
             router.push(appRoutes.rfqHub.campaign(result.rfqId));
           });
         }}
-        className="inline-flex min-h-9 shrink-0 items-center rounded-lg bg-[#175640] px-3 text-xs font-bold text-white hover:bg-[#104632] disabled:opacity-50">
+        data-commercial-action="primary" className={actionStyles.action + " shrink-0 text-xs"}>
         {pending ? "Preparo…" : "Scegli i fornitori →"}
       </button>
       {error ? <span role="alert" className="mt-1 max-w-48 text-right text-[10px] text-[#8c431e]">{error}</span> : null}

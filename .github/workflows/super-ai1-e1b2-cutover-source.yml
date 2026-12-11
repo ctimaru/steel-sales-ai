@@ -1,0 +1,63 @@
+name: SUPER-AI1.B2.C2.A4.4 - frozen cutover source acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/staging-only/migrations/*_super_ai1_e1b2c2_protected_boundary.sql'
+      - 'scripts/maintenance/super_ai1_e1b2_cutover_*'
+      - 'scripts/maintenance/test_super_ai1_e1b2_cutover_source.py'
+      - '.github/workflows/super-ai1-e1b2-cutover-source.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: super-ai1-e1b2-cutover-source-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  source:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'docs/super-ai1-e1b2-cutover-source'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact A4.4 successful qualification and frozen source contract
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git hash-object supabase/staging-only/migrations/20261211092222_super_ai1_e1b2c2_protected_boundary.sql)" = "9c29bc4f9526009791d0f5f664fd2d294a01d672"
+          gh api repos/ctimaru/steel-sales-ai/actions/runs/48753043982 | python3 -c 'import json,sys;r=json.load(sys.stdin); assert r["head_sha"]=="6d0a62058252867b2b5f5db0f5dcaa0a439a9b65" and r["head_branch"]=="docs/super-ai1-e1b2-protected-cutover" and r["event"]=="push" and r["run_attempt"]==1 and r["path"].split("@")[0]==".github/workflows/super-ai1-e1b2-a44-protected-cutover.yml" and r["repository"]["full_name"]=="ctimaru/steel-sales-ai" and r["head_repository"]["full_name"]=="ctimaru/steel-sales-ai" and r["status"]=="completed" and r["conclusion"]=="success"'
+          gh api repos/ctimaru/steel-sales-ai/actions/runs/48753043982/jobs | python3 -c 'import json,sys;r=json.load(sys.stdin); assert r["total_count"]==3; js={j["name"]:j for j in r["jobs"]}; assert set(js)=={"isolated","application","policy"} and all(j["conclusion"]=="success" for j in js.values()); j=js["isolated"]; assert j["id"]==149873376175; s={x["name"]:x["conclusion"] for x in j["steps"]}; assert all(s.get(k)=="success" for k in ("Generate the review package with pinned Supabase CLI and exact source gates","Scoped canonical readers plus full RFQ regressions and ordinary PO isolation over loopback","Real browser positive confirmation, claim and signed synthetic receipts","Retain only the tested review SQL and source manifest, never credentials","Destroy disposable database including synthetic audit records"))'
+          python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_e1b2_cutover_source.py -v
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          path: candidate
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Start exact disposable accepted historical baseline
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f"
+          test "$(git hash-object supabase/migrations/20261204100919_rfqh6_assisted_delivery.sql)" = "31023c14bafa72fd67287d3ff7d7d81aa0749197"
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+          supabase db push --help >/dev/null
+      - name: Exact two rollbacks then selective CLI apply and independent readback
+        env:
+          SUPER_AI1_CUTOVER_SOURCE_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_e1b2_cutover_source.py -v
+      - name: Destroy disposable database
+        if: always()
+        working-directory: candidate
+        run: supabase stop --no-backup

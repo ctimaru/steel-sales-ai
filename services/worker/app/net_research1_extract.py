@@ -201,7 +201,17 @@ def band(value: float, bands: tuple, top: str) -> str:
     return top
 
 
-def validate_profile(raw: dict, pages: list[tuple[str, str]], *, today: date | None = None) -> dict:
+# International rollout: avoid assigning foreign amounts to euro bands or
+# presenting untranslated financial/count claims in the Italian summary.
+# Currency-aware, locale-specific extraction is a separate reviewed step.
+INTERNATIONAL_SUMMARY_UNSAFE = re.compile(
+    r"\d|[€£$]|\b(?:eur|ron|lei|usd|gbp|chf|pln|huf|euro|milion\w*|miliard\w*|fatturat\w*|ricavi)\b",
+    re.I,
+)
+
+
+def validate_profile(raw: dict, pages: list[tuple[str, str]], *, today: date | None = None,
+                     country_code: str = "IT") -> dict:
     """Checked profile ready for net_research1_record, plus 'outcome'."""
     today = today or date.today()
     corpus_plain = _plain(" ".join(text for _, text in pages))
@@ -210,6 +220,9 @@ def validate_profile(raw: dict, pages: list[tuple[str, str]], *, today: date | N
     summary = raw.get("summary") if isinstance(raw.get("summary"), str) else ""
     raw_length = len(summary)
     summary = clean_summary(summary, corpus_plain)
+    if country_code != "IT":
+        summary = " ".join(sentence for sentence in re.split(r"(?<=[.!?])\s+", summary)
+                           if not INTERNATIONAL_SUMMARY_UNSAFE.search(sentence))
     # Private tuning signal (facts never leave the database).
     profile["facts"]["summary_check"] = {"raw_chars": raw_length, "kept_chars": len(summary)}
     if (80 <= len(summary) <= 900 and not CONTACT_NOISE.search(summary)
@@ -236,7 +249,7 @@ def validate_profile(raw: dict, pages: list[tuple[str, str]], *, today: date | N
 
     revenue = raw.get("revenue")
     hit = _quoted(revenue, pages, REVENUE_CUE)
-    amount = revenue_from_quote(hit[0]) if hit else None
+    amount = revenue_from_quote(hit[0]) if hit and country_code == "IT" else None
     if hit and amount:
         profile["revenue_band"] = band(amount, REVENUE_BANDS, "gt250m")
         years = [int(y) for y in re.findall(r"\b(20\d\d|19\d\d)\b", hit[0]) if 1990 <= int(y) <= today.year]

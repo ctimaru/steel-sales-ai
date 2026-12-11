@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 
 import { submitPurchaseOrderDecision } from "@/app/(public)/po/respond/[token]/actions";
 import type { Rfqh9SupplierPortal } from "@/lib/rfqh9-po";
@@ -59,8 +59,13 @@ export function Rfqh9SupplierPoPortal({
   const [supplierReference, setSupplierReference] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [responseReady, setResponseReady] = useState(false);
+
+  // SSR inputs must not accept edits before React attaches the controlled state.
+  useEffect(() => { setResponseReady(true); }, []);
 
   function submit() {
+    if (!responseReady || pending) return;
     setFeedback(null);
     if (
       (decision === "rejected" || decision === "change_requested") &&
@@ -256,6 +261,11 @@ export function Rfqh9SupplierPoPortal({
             </p>
           ) : null}
 
+          <fieldset
+            disabled={!responseReady || pending}
+            data-po-response-ready={responseReady ? "true" : "false"}
+            className="min-w-0 border-0 p-0"
+          >
           <div className="mt-4 grid gap-3 lg:grid-cols-[220px_1fr]">
             <label className="text-xs font-semibold text-[#52615b]">
               Decisione
@@ -317,7 +327,7 @@ export function Rfqh9SupplierPoPortal({
             <button
               type="button"
               onClick={submit}
-              disabled={pending}
+              disabled={!responseReady || pending}
               className="inline-flex min-h-11 items-center rounded-xl bg-[#173f35] px-5 text-sm font-bold text-white disabled:opacity-50"
             >
               {pending ? "Registro…" : "Registra risposta"}
@@ -326,6 +336,7 @@ export function Rfqh9SupplierPoPortal({
               <span className="text-xs font-semibold text-[#66736e]">{feedback}</span>
             ) : null}
           </div>
+          </fieldset>
         </section>
       ) : (
         <section className="rounded-2xl border border-[#eadfbe] bg-[#fffaf1] p-5 text-sm text-[#6d5d2f] print:hidden">

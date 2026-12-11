@@ -20,7 +20,7 @@ test("CALC-DIST4: typechecked inputs and compact search/pagination preserves act
     assert.deepEqual((out.diagnostics||[]).filter(d=>d.category===ts.DiagnosticCategory.Error).map(d=>d.messageText),[]);
   }
   for(const x of ['data-testid="rfq-hub-list"','data-testid="rfq-hub-row"','"rfq-hub-tab-" + tab.view',
-    'name="q"','name="vista"','rfqHubHref(view, query, page + 1)','rfqHubHref(view, query, page - 1)',
+    'name="q"','name="vista"','procurementHref(view, criteria, page + 1)','procurementHref(view, criteria, page - 1)',
     '.eq("organization_id", organizationId)','request.is("archived_at", null)','request.not("archived_at", "is", null)'])
     assert.ok(archive.includes(x),x);
   for(const x of ['view === "archived" ? "archiviate" : "attive"','redirect(rfqHubHref('])

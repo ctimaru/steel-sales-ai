@@ -1,0 +1,13 @@
+# EU-ENGINE1.D — National adapter transition
+
+D1 is offline payload preparation, not national handoff or activation. Reuse 17 typed discovery lanes with documented mapping to the existing nine national categories. Country is still a discovery hint, not legal or facility identity.
+
+- DE: reuse private.net_de_overture1_intake(jsonb,boolean), already merged in main, and existing net_de_cycle_claim/record. The intake requires original source coordinates; do not generate tile centroids. Existing DE quality PR #1683 remains separate (unresolved positive-address evidence P1).
+- RO: reuse public.net_ro_overture1_stage(text,jsonb), live in production (verified function definition); it requires actual source label and coordinates, service-role authorization. Staging does not currently have this function. RO #1665 review cycle/refill not merged; no impersonation of service_role, no new grants or JWT simulation. Preserve its native policy, lock, backlog, and daily limits.
+- IT: retain existing pipeline; no cutover or new schedule.
+
+D1 retains the original ranked ten-field discovery contract; GROUP BY ALL preserves DISTINCT keys and a source label is emitted only if unique. The paired manifest carries raw coordinates and native payload separately from C1's strict immutable schema. Missing/contradictory evidence is held for adapter; C1 conflict evidence is never handed off. D1 output is private offline/shadow data only. It must not be sent directly to a national stage RPC.
+
+D2 acceptance: persist paired evidence through a versioned private contract, bind it to exact C1 release/window/domain/GERS and immutable source manifest, validate it independently server-side, ensure all held evidence invalidates routing; use shared EU and existing national transaction locks in documented order, recheck rights/suppression/catalog and national policies, write native intake and settle C2 reservation atomically; existing national claims remain sole crawler execution path. Replays must not create another seed or job. RO requires reviewed authorization path and shared intake/backlog ledger without reusing national Overture cursor. DE must not insert bypassing original coordinate/category gates. Test actual native SQL on isolated PG, positive/negative receipts, stale tokens, concurrent native intake, expiry, failure rollback, country separation. Do not edit the already merged C1 migration. No hosted apply or activation until staging and protected gates pass.
+
+C1 staging installation: #1692 passed offline 8/8 and independent review, but needs authorized CLI. C2 #1691 passed SQL, Chrome and review; no second production merge today. D2 will not activate RO/DE before dependencies and native policy authorization are verified.

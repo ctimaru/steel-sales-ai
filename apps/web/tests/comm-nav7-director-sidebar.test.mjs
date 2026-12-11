@@ -32,12 +32,12 @@ test("OFFICE-PROFILES1 exposes Direzione aziendale with the two offices while re
     "Each office stays visible to the other one");
   const primary = commercialDirectorGroups.flatMap(g => [...g.items, ...(g.sections ?? []).flatMap(section => section.items)]);
   const items = commercialDirectorGroups.flatMap(commercialDirectorAllItems);
-  // RFQHUB1: «Inbox e risposte» and «Distinte» merged into Centro RFQ.
+  // RFQHUB1: «Inbox e risposte» and «Distinte» merged into Approvvigionamento.
   // COMM-CLIENTS1: no Scrivania; Ufficio commerciale mirrors Ufficio acquisti.
   assert.equal(primary.length, 10, "Only 10 immediate destinations");
   assert.equal(items.length, 16, "Less-used destinations remain under disclosure");
   assert.deepEqual(direction.sections[0].items.map(item => item.label), ["Richieste d'offerta", "Clienti"]);
-  assert.deepEqual(direction.sections[1].items.map(item => item.label), ["Centro RFQ", "Fornitori RFQ"]);
+  assert.deepEqual(direction.sections[1].items.map(item => item.label), ["Approvvigionamento", "Fornitori"]);
   // The old Ufficio commerciale «Scrivania» stays gone; only the Direzione's admin-only desk exists.
   assert.ok(!items.some(i => /Riattivazione|Relazioni collegate|Trattative|^Aziende$/.test(i.label)));
   assert.ok(items.filter(i => /Scrivania/.test(i.label)).every(i => i.adminOnly && i.href === "/commercial/direzione"));
@@ -51,7 +51,7 @@ test("OFFICE-PROFILES1 exposes Direzione aziendale with the two offices while re
     assert.doesNotMatch(href, /^\/marketplace\/rfq-hub/, "No legacy procurement route");
   }
   for (const href of [
-    // RFQHUB1: /rfq-hub/inbox and /rfq-hub/distinte redirect into Centro RFQ.
+    // RFQHUB1: /rfq-hub/inbox and /rfq-hub/distinte redirect into Approvvigionamento.
     "/commercial", "/rfq-hub",
     "/commercial/companies", "/commercial/analysis", "/commercial/search",
     "/commercial/price-intelligence", "/commercial/assistant",
@@ -65,7 +65,7 @@ test("COMM-NAV7 resolves active filtered RFQ tabs, detail routes and independent
   assert.equal(commercialDirectorLinkSelected("/commercial", "/commercial", null), true);
   assert.equal(commercialDirectorLinkSelected("/commercial", "/commercial", "received"), true);
   assert.equal(commercialDirectorLinkSelected("/rfq-hub", "/commercial", null), false);
-  // RFQHUB1: saved Distinte live inside Centro RFQ.
+  // RFQHUB1: saved Distinte live inside Approvvigionamento.
   assert.equal(commercialDirectorLinkSelected("/rfq-hub", "/rfq-hub/distinte/abc", null), true);
   assert.equal(commercialDirectorLinkSelected("/rfq-hub", "/rfq-hub/suppliers/abc", null), false);
   assert.equal(commercialDirectorLinkSelected("/commercial/companies", "/commercial/companies/abc", null), true);
@@ -100,15 +100,15 @@ test("COMM-NAV8 keeps a single director destination on deal details and legacy b
   // COMM-CLIENTS1: a customer request (RDO) belongs to Richieste d'offerta.
   assert.deepEqual(selected("/commercial/rfqs/request-1"), sales);
   assert.deepEqual(selected("/rfqs/request-1"), sales);
-  // RFQHUB1: no Inbox item; conversations belong to Centro RFQ.
-  assert.deepEqual(selected("/commercial/conversations/thread-1"), ["Centro RFQ"]);
-  assert.deepEqual(selected("/conversations/thread-1"), ["Centro RFQ"]);
-  assert.deepEqual(selected("/rfq-hub/campaign-1"), ["Centro RFQ"]);
-  assert.deepEqual(selected("/rfq-hub/intelligence"), ["Centro RFQ"]);
-  assert.deepEqual(selected("/rfq-hub/distinta"), ["Centro RFQ"]);
-  assert.deepEqual(selected("/rfq-hub/inbox"), ["Centro RFQ"]);
-  assert.deepEqual(selected("/rfq-hub/suppliers/abc"), ["Fornitori RFQ"]);
-  assert.deepEqual(selected("/rfq-hub/distinte/abc"), ["Centro RFQ"]);
+  // RFQHUB1: no Inbox item; conversations belong to Approvvigionamento.
+  assert.deepEqual(selected("/commercial/conversations/thread-1"), ["Approvvigionamento"]);
+  assert.deepEqual(selected("/conversations/thread-1"), ["Approvvigionamento"]);
+  assert.deepEqual(selected("/rfq-hub/campaign-1"), ["Approvvigionamento"]);
+  assert.deepEqual(selected("/rfq-hub/intelligence"), ["Approvvigionamento"]);
+  assert.deepEqual(selected("/rfq-hub/distinta"), ["Approvvigionamento"]);
+  assert.deepEqual(selected("/rfq-hub/inbox"), ["Approvvigionamento"]);
+  assert.deepEqual(selected("/rfq-hub/suppliers/abc"), ["Fornitori"]);
+  assert.deepEqual(selected("/rfq-hub/distinte/abc"), ["Approvvigionamento"]);
   assert.deepEqual(selected("/commercial?not-a-real-path"), [], "No accidental substring matching");
   assert.deepEqual(selected("/commercial", "offers"), sales);
   assert.deepEqual(selected("/commercial", "orders"), sales);

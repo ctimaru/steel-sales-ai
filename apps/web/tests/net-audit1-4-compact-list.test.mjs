@@ -26,11 +26,12 @@ test("NET-AUDIT1.4 active filters are removable chips",()=>{
     assert.match(ui,new RegExp('key:"'+key+'"'));
 });
 
-test("NET-AUDIT1.4 chat beside the list, sort control, whole-row link",()=>{
+test("NET-UX3.A search and AI appear before map and results, while row links remain intact",()=>{
   const side=ui.indexOf('data-testid="network-side-column"');
   const chat=ui.indexOf("<NetworkConversation ");
   const results=ui.indexOf('id="network-results"');
-  assert.ok(side>0&&chat>side&&results>chat,"chat sits in the side column before the results");
+  const search=ui.indexOf('data-testid="network-primary-search"');
+  assert.ok(search>0&&chat>search&&chat<side&&results>side,"one Network AI chat appears before map and results");
   assert.equal((ui.match(/<NetworkConversation /g)||[]).length,1);
   assert.match(ui,/data-testid="network-sort"/);
   assert.match(ui,/>\s*Pertinenza\s*</);

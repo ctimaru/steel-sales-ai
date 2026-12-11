@@ -5,10 +5,10 @@
  * Pure merge and display logic, no data access.
  */
 
-export type SupplierBookView = "attivi" | "salvati";
+export type SupplierBookView = "attivi" | "salvati" | "preferiti";
 
 export function supplierBookView(raw: unknown): SupplierBookView {
-  return raw === "salvati" ? "salvati" : "attivi";
+  return raw === "salvati" || raw === "preferiti" ? raw : "attivi";
 }
 
 export function supplierBookHref(view: SupplierBookView, query = ""): string {
@@ -279,10 +279,12 @@ export function buildSupplierBook(input: {
 
 export function supplierBookFilter(rows: SupplierBookRow[], view: SupplierBookView, query = ""): SupplierBookRow[] {
   const q = query.trim().toLowerCase();
-  return rows.filter((row) => (view === "attivi" ? row.active : row.saved) && (!q
+  return rows.filter((row) => (view === "attivi" ? row.active : view === "preferiti" ? row.preferred : row.saved) && (!q
     || row.name.toLowerCase().includes(q)
     || (row.fallbackEmail ?? "").toLowerCase().includes(q)
-    || row.contacts.some((c) => c.full_name.toLowerCase().includes(q) || (c.email ?? "").toLowerCase().includes(q))));
+    || row.tags.some((tag) => tag.toLowerCase().includes(q))
+    || (row.networkChannel?.email ?? "").toLowerCase().includes(q)
+    || row.contacts.some((c) => [c.full_name, c.email, c.phone, c.role].some(value => (value ?? "").toLowerCase().includes(q)))));
 }
 
 /** Contacts can be added when the supplier is a Network or Commerciale company. */

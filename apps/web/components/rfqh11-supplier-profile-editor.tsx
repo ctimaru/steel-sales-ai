@@ -1,5 +1,7 @@
 "use client";
 
+import actionStyles from "@/components/commercial-action.module.css";
+
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
@@ -72,7 +74,7 @@ export function Rfqh11SupplierProfileEditor({
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button" onClick={save} disabled={pending}
-          className="inline-flex min-h-9 items-center rounded-lg bg-[#175640] px-3 text-xs font-bold text-white hover:bg-[#104632] disabled:opacity-50">
+          data-commercial-action="primary" className={actionStyles.action + " text-xs"}>
           {pending ? "Salvataggio…" : "Salva"}
         </button>
         {feedback ? <span role="status" className="text-xs font-semibold text-[var(--text-secondary)]">{feedback}</span> : null}

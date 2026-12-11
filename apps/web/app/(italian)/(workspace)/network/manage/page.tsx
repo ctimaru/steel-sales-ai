@@ -47,7 +47,8 @@ import { isNetworkFrontendEnabled } from "@/lib/network-flags";
 import { networkLabelIt } from "@/lib/network-taxonomy-it";
 import { companyDescriptionHash, getCompanyDescriptionReview, unavailableDescriptionReview } from "@/lib/network-description-assistant";
 import { getCompanyIndustrialReview, unavailableIndustrialReview } from "@/lib/network-industrial-assistant";
-import { getWorkspaceContext } from "@/lib/workspace-context";
+import { NetworkWorkspaceLink } from "@/components/network-directory-return";
+import { requireWorkspaceAdmin } from "@/lib/workspace-context";
 import { getCompanyProfileAccess } from "@/lib/company-profile-access";
 import { companyContactPublication } from "@/lib/company-contact-publication";
 
@@ -198,14 +199,15 @@ export default async function ManagedNetworkProfilePage({
   if (!isNetworkFrontendEnabled()) redirect("/dashboard");
 
   const { error, message } = await searchParams;
-  const [managed, context] = await Promise.all([getManagedNetworkCompany(), getWorkspaceContext()]);
+  const context = await requireWorkspaceAdmin();
+  const managed = await getManagedNetworkCompany();
 
   if (!managed || managed.organization_id !== context.organizationId) {
     return (
       <div className="mx-auto max-w-5xl space-y-6">
-        <Link href="/network" className="text-sm font-semibold text-[#66736e] hover:text-[#1d2824]">
+        <NetworkWorkspaceLink href="/network" className="text-sm font-semibold text-[#66736e] hover:text-[#1d2824]">
           ← Torna alla ricerca
-        </Link>
+        </NetworkWorkspaceLink>
         <section className="rounded-3xl border border-[#dce2df] bg-white p-8 text-center shadow-sm">
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#1a5144]">Il mio profilo Network</p>
           <h1 className="mt-2 text-2xl font-semibold text-[#1d2824]">Nessun profilo azienda gestibile</h1>
@@ -347,7 +349,7 @@ export default async function ManagedNetworkProfilePage({
   return (
     <div className="uxf2-dense-page mx-auto max-w-[1280px] min-w-0 space-y-4 pb-16">
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-        <Link href="/network" className="font-semibold text-[#52645b] hover:text-[#1a5144]">← Torna alla ricerca</Link>
+        <NetworkWorkspaceLink href="/network" className="font-semibold text-[#52645b] hover:text-[#1a5144]">← Torna alla ricerca</NetworkWorkspaceLink>
         <Link href="/network/start" className="font-semibold text-[#52645b] hover:text-[#1a5144]">Il mio percorso →</Link>
       </div>
 

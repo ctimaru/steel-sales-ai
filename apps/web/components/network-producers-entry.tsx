@@ -1,6 +1,10 @@
 import Link from "next/link";
 
-import { NETWORK_PRO_PRICE_BOOK } from "@/lib/network-pro-catalog";
+import { NETWORK_PRO_PRICE_BOOK,NETWORK_PRO_MODULES } from "@/lib/network-pro-catalog";
+import type {NetworkProAccess} from "@/lib/network-pro-coverage";
+import {isSupportedNetworkCountry} from "@/lib/network-eu-countries";
+import {suggestedNetworkRoles,validNetworkPersona} from "@/lib/network-role-discovery";
+import type {NetworkCompanyRole} from "@/lib/network-experience";
 
 /**
  * One visible and consistent entry point from Free and PRO Network.
@@ -25,7 +29,35 @@ function FactoryIcon() {
   );
 }
 
-export function NetworkProducersEntry({country="IT"}:{country?:string}={}){
+export function NetworkProducersEntry({country="IT",context}:{
+  country?:string;
+  context?:{access:NetworkProAccess|null;role?:string;persona?:NetworkCompanyRole|null};
+}={}){
+  if(context){
+    const access=context.access;
+    const supported=country!=="US"&&isSupportedNetworkCountry(country);
+    const chosen=validNetworkPersona(context.role);
+    const priority=chosen?[chosen]:suggestedNetworkRoles(context.persona??null);
+    const preferred=NETWORK_PRO_MODULES.find(module=>module.role===priority[0]);
+    const active=NETWORK_PRO_MODULES.filter(module=>supported&&Boolean(country==="IT"?access?.modules[module.key].italy:access?.modules[module.key].europe));
+    const activeKeys=new Set<string>(active.map(module=>module.key));
+    const unavailable=preferred&&!activeKeys.has(preferred.key)?preferred:null;
+    return <section aria-label="Accessi Network PRO" data-testid="network-producers-entry" className="min-w-0 rounded-xl border border-[#dce8e0] bg-white px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-semibold text-[#173f35]">Network PRO · {access?access.legacyFullNetwork?"Accesso Network completo":"Moduli e accessi":"Stato accessi non disponibile"}</p>
+        <Link href="/network/pro" data-testid="network-pro-plans-entry" className="inline-flex min-h-9 items-center text-xs font-semibold text-[#175640] underline underline-offset-2">Moduli e prezzi</Link>
+      </div>
+      {supported?<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {active.map(module=><Link key={module.key}
+          href={module.key==="producers"?"/network/pro/producers?country="+encodeURIComponent(country):"/network/pro/explore?"+new URLSearchParams({module:module.key,country})}
+          data-testid={"network-active-module-"+module.key} className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-[#e6f3ec] px-2 text-xs font-semibold text-[#175640]">✓ {module.title} · attivo</Link>)}
+        {unavailable&&access?<span className="text-xs text-[#52615b]">Per questa ricerca: {unavailable.title} · <Link href="/network/pro" className="font-semibold text-[#175640] underline underline-offset-2">Scopri il modulo</Link></span>:null}
+        <Link href={"/network/pro/producers?country="+encodeURIComponent(country)} data-testid="network-producers-entry-link"
+          className="inline-flex min-h-9 items-center text-xs font-semibold text-[#175640] underline underline-offset-2">Intelligence Produttori →</Link>
+        <Link href="/network/cataloghi" className="inline-flex min-h-9 items-center text-xs font-semibold text-[#175640] underline underline-offset-2">Cataloghi</Link>
+      </div>:<p className="text-xs text-[#52615b]">Consulta il catalogo dei territori supportati; nessun accesso è implicito.</p>}
+    </section>;
+  }
   return (
     <section
       aria-label="Intelligence Produttori"
