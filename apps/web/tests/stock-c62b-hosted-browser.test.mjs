@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {PREVIEW,DEPLOYMENT,allowedRequest,exactDocument,validCookieRedirect,stockScope,archiveArgs} from "./stock-c62b-hosted-browser.mjs";
+import {PREVIEW,DEPLOYMENT,allowedRequest,exactDocument,validCookieRedirect,stockScope,archiveArgs,blockedRequestCode,documentStatusCode,openStock,verifyProfileReads,publicFailureCode} from "./stock-c62b-hosted-browser.mjs";
 const event=(url,method="GET",headers={},extra={})=>({request:{url,method,headers},frameId:"root",resourceType:"Document",...extra});
 test("exact deployment and cookie redirect, not arbitrary markup or external destination",()=>{
   assert.equal(exactDocument('<!doctype html><html data-dpl-id="'+DEPLOYMENT+'">'),true);
@@ -25,4 +25,51 @@ test("public PostgREST argument names, never internal function parameter names",
  assert.deepEqual(stockScope(f),{p_organization_id:"org",p_company_id:"company"});
  const row={id:"item",kind:"stock",product_name:"QA",standard:null,grade:null,dimensions:null,quantity:1,unit:"t",location:null,available_on:null};
  assert.deepEqual(archiveArgs(f,row),{p_organization_id:"org",p_company_id:"company",p_item_id:"item",p_kind:"stock",p_product_name:"QA",p_standard:null,p_grade:null,p_dimensions:null,p_quantity:1,p_unit:"t",p_location:null,p_available_on:null,p_publication_status:"archived"});
+});
+
+test("failure diagnostics only reveal fixed categories, never URLs or response content",()=>{
+  assert.equal(documentStatusCode(200),null);
+  assert.equal(documentStatusCode(500),"browser-document-5xx");
+  assert.equal(documentStatusCode(401),"browser-document-401");
+  assert.equal(documentStatusCode(403),"browser-document-403");
+  assert.equal(documentStatusCode(404),"browser-document-404");
+  assert.equal(documentStatusCode(302),"browser-document-status");
+  assert.equal(blockedRequestCode(event(PREVIEW+"/company/profile#stock")),"browser-profile-fragment-blocked");
+  assert.equal(blockedRequestCode(event(PREVIEW+"/network?error=private")),"browser-network-document-blocked");
+  assert.equal(blockedRequestCode(event("https://example.test/secret?token=private")),"browser-request-policy");
+  assert.equal(allowedRequest(event(PREVIEW+"/company/profile#stock"),"root",{armed:null,posts:0}),false);
+  assert.equal(allowedRequest(event(PREVIEW+"/network?error=private"),"root",{armed:null,posts:0}),false);
+});
+test("canonical profile document and actual Stock navigation, marker and panel required",async()=>{
+  let location=PREVIEW+"/company/profile",clicked=false,imported=false;
+  const frame={},state={blocked:false},trace=[];
+  const panel={waitFor:async()=>{assert.equal(imported,true);}};
+  const manager={waitFor:async()=>{assert.equal(clicked,true);},getByTestId(id){
+    if(id==="stock-unavailable")return {count:async()=>0};
+    if(id==="stock-import-open")return {isEnabled:async()=>true,click:async()=>{imported=true;}};
+    assert.equal(id,"stock-import-panel");return panel;
+  }};
+  const nav={getByRole(role,o){assert.equal(role,"link");assert.equal(o.name,"Stock e arrivi");return {click:async()=>{clicked=true;location+="#stock";}};},
+    locator(selector){assert.equal(selector,'a[href="#stock"][aria-current="page"]');return {waitFor:async()=>{assert.equal(clicked,true);}};}};
+  const workspace={waitFor:async()=>{},getByRole(role,o){assert.equal(role,"navigation");assert.equal(o.name,"Gestione azienda");return nav;},getByTestId(id){assert.equal(id,"network-stock-manager");return manager;}};
+  const page={goto:async url=>{trace.push(url);return {status:()=>200,url:()=>url,headers:()=>({"content-type":"text/html; charset=utf-8"}),request:()=>({method:()=>"GET",isNavigationRequest:()=>true,frame:()=>frame}),text:async()=>'<html data-dpl-id="'+DEPLOYMENT+'">'};},
+    url:()=>location,mainFrame:()=>frame,locator:()=>({getAttribute:async()=>"it"}),getByTestId(id){assert.equal(id,"company-workspace");return workspace;},
+    waitForURL:async test=>assert.ok(test(new URL(location)))};
+  assert.deepEqual(await openStock(page,state),{manager,panel});
+  assert.deepEqual(trace,[PREVIEW+"/company/profile"]);
+  const bad={...page,goto:async()=>({status:()=>500})};
+  await assert.rejects(openStock(bad,state),e=>publicFailureCode(e)==="browser-document-5xx");
+});
+test("real-profile reader contract distinguishes each failed RPC",async()=>{
+  const f={org:"org",company:"company"},names=[];
+  const data={
+    p3_7_managed_profile_state:{organization_id:"org",company:{id:"company",publication_status:"pending_review"},completeness:{sections:{}},roles:[],subtypes:[],products:[],facilities:[],markets:[],certifications:[],taxonomy:{roles:[],subtypes:[],products:[],capabilities:[],markets:[],certifications:[]}},
+    p3_7d_managed_identity_contacts:{contacts:[]},
+    p3_7e_managed_product_scope:{standard_scopes:[],grade_scopes:[],dimension_scopes:[],taxonomy:{standards:[],grades:[]}}
+  };
+  const make=bad=>({rpc:async(name,args)=>{names.push(name);assert.deepEqual(args,{p_network_company_id:"company"});return name===bad?{error:{message:"secret"}}:{data:data[name]};}});
+  await verifyProfileReads(make(null),f);
+  assert.deepEqual(names,Object.keys(data));
+  for(const [name,code] of [["p3_7_managed_profile_state","browser-profile-rpc-state"],["p3_7d_managed_identity_contacts","browser-profile-rpc-identity"],["p3_7e_managed_product_scope","browser-profile-rpc-scope"]])
+    await assert.rejects(verifyProfileReads(make(name),f),e=>publicFailureCode(e)===code);
 });

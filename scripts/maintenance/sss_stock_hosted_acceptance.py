@@ -161,6 +161,13 @@ def make_users(env,f,key):
     return users
 
 
+def public_browser_diagnostic(receipt):
+    phases={"configuration","preview-preflight","signed-sessions","role-denial","profile-prerequisites","preview-login","stock-workspace","csv-import","duplicate-replay","xlsx-import"}
+    reasons={"browser-document-navigation","browser-document-401","browser-document-403","browser-document-404","browser-document-5xx","browser-profile-fragment-blocked","browser-network-document-blocked","browser-onboarding-document-blocked","browser-profile-rpc-state","browser-profile-rpc-identity","browser-profile-rpc-scope","browser-workspace-navigation","browser-stock-panel","browser-stock-import-open","browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-document-status","browser-document-origin","browser-document-marker","browser-document-language","browser-request-policy","browser-form","browser-visual","browser-login-submit","browser-legal-denial","browser-unexpected"}
+    phase,reason=receipt.get("phase"),receipt.get("reason")
+    return (phase if isinstance(phase,str) and phase in phases else "unknown")+" "+(reason if isinstance(reason,str) and reason in reasons else "unknown")
+
+
 def browser(mode,rid,payload=None):
     child={k:os.environ[k] for k in ("PATH","HOME","LANG","LC_ALL","TMPDIR","DISPLAY","XDG_RUNTIME_DIR") if k in os.environ}
     child.update(CI="true",QA_TARGET="staging",QA_RUN_ID=str(rid),
@@ -173,10 +180,7 @@ def browser(mode,rid,payload=None):
     except (OSError,ValueError,subprocess.TimeoutExpired):
         raise RuntimeError("Stock browser interrupted or receipt unavailable") from None
     if p.returncode!=0 or receipt.get("status")!="pass":
-        phase=receipt.get("phase")
-        safe={"configuration","preview-preflight","signed-sessions","role-denial","preview-login","stock-workspace","csv-import","duplicate-replay","xlsx-import"}
-        phase=phase if phase in safe else "unknown"
-        print("STOCK_HOSTED_BROWSER_BLOCKED "+phase)
+        print("STOCK_HOSTED_BROWSER_BLOCKED "+public_browser_diagnostic(receipt))
         raise RuntimeError("Stock protected browser blocked")
     return receipt
 
