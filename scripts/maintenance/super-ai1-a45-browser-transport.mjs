@@ -3,9 +3,18 @@ import {createRequire} from "node:module";
 import {pathToFileURL} from "node:url";
 import {PREVIEW,DEPLOYMENT,bootstrapProtectedLogin,publicFailureCode} from "../../apps/web/tests/super-ai1-a45-hosted-preview.mjs";
 const LOGIN=PREVIEW+"/login", DENIED=PREVIEW+"/rfq-hub/distinta";
+// Frozen preview's canonical sessionRecoveryPath(), not a general query allowance.
+const RECOVERY_MESSAGE="La sessione è scaduta. Accedi di nuovo per continuare dal tuo workspace.";
+function canonicalRecovery(u){
+  const p=u.searchParams;
+  return u.pathname==="/login"&&u.search.slice(1).split("&").length===2
+    &&[...p.keys()].length===2&&p.getAll("error").length===1
+    &&p.get("error")===RECOVERY_MESSAGE&&p.getAll("error_code").length===1
+    &&p.get("error_code")==="session_expired";
+}
 const HEADERS=new Set(["x-vercel-protection-bypass","x-vercel-set-bypass-cookie"]);
 const require=createRequire(new URL("../../apps/web/package.json",import.meta.url));
-export function requestDecision(event,frameId,bootstrapPending){
+export function requestDecision(event,frameId,bootstrapPending,deniedRequestId=null){
   try{
     const r=event.request,u=new URL(r.url);
     if(u.origin!==PREVIEW||u.username||u.password||u.hash||r.method!=="GET")return "block";
@@ -17,6 +26,13 @@ export function requestDecision(event,frameId,bootstrapPending){
         [...u.searchParams.keys()].length===1&&u.searchParams.get("next")==="/rfq-hub/distinta"))){
         return "allow";
       }
+      // Only a direct CDP redirect from the exact anonymous Distinta request
+      // may carry these two canonical parameters. No initial access or
+      // redirects from arbitrary documents, and no secret-bearing headers.
+      if(canonicalRecovery(u)){
+        return typeof deniedRequestId==="string"&&deniedRequestId.length>0
+          &&event.redirectedRequestId===deniedRequestId?"allow":"block";
+      }
       return r.url===DENIED&&!bootstrapPending?"allow":"block";
     }
     if(bootstrapPending)return "block";
@@ -24,6 +40,17 @@ export function requestDecision(event,frameId,bootstrapPending){
     return ["Stylesheet","Font","Image"].includes(event.resourceType)&&
       !u.search&&(u.pathname.startsWith("/_next/static/")||u.pathname==="/favicon.ico")?"allow":"block";
   }catch{return "block";}
+}
+export function transportRequestDecision(event,frameId,state){
+  const decision=requestDecision(event,frameId,state.pending,
+    state.denialNavigation?state.deniedRequestId:null);
+  if(decision==="allow"&&state.denialNavigation&&!state.deniedRequestId
+    &&event.resourceType==="Document"&&event.frameId===frameId
+    &&event.request.url===DENIED&&!event.redirectedRequestId
+    &&typeof event.requestId==="string"&&event.requestId.length>0){
+    state.deniedRequestId=event.requestId;
+  }
+  return decision;
 }
 export function navigationCode({status,origin,pathname,marker,language,heading,policy}){
   if(policy)return "document-policy";
@@ -46,6 +73,11 @@ async function inspect(page,url,state){
       return navigationCode({status,origin:final.origin===PREVIEW,pathname:final.pathname,policy:state.bad});
     }
     if(url===DENIED&&!response.request().redirectedFrom())return "document-path";
+    if(canonicalRecovery(final)){
+      if(url!==DENIED||response.request().redirectedFrom()?.url()!==DENIED)return "document-path";
+      const alert=page.getByRole("alert").filter({hasText:RECOVERY_MESSAGE});
+      if(!await alert.isVisible()||await alert.innerText()!==RECOVERY_MESSAGE)return "document-heading";
+    }
     let heading=false;
     try{heading=await page.getByRole("heading",{name:"Accedi al tuo workspace",exact:true}).isVisible();}catch{}
     return navigationCode({
@@ -66,10 +98,10 @@ async function probe(browser,credential,method){
     const p=await c.newPage(),session=await c.newCDPSession(p);
     const {frameTree}=await session.send("Page.getFrameTree");
     const frameId=frameTree.frame.id;
-    const state={pending:method==="chrome-header",bad:false,documents:0};
+    const state={pending:method==="chrome-header",bad:false,documents:0,denialNavigation:false,deniedRequestId:null};
     session.on("Fetch.requestPaused",async event=>{
       try{
-        const decision=requestDecision(event,frameId,state.pending);
+        const decision=transportRequestDecision(event,frameId,state);
         if(event.resourceType==="Document"&&++state.documents>8)state.bad=true;
         if(decision==="block"||state.bad){
           if(event.resourceType==="Document")state.bad=true;
@@ -91,6 +123,7 @@ async function probe(browser,credential,method){
     await session.send("Fetch.enable",{patterns:[{urlPattern:"*",requestStage:"Request"}]});
     const login=await inspect(p,LOGIN,state);
     if(login!=="pass"||state.pending)return {login:login==="pass"?"document-policy":login,denial:"not-run"};
+    state.denialNavigation=true;
     return {login,denial:await inspect(p,DENIED,state)};
   }finally{await c.close();}
 }
