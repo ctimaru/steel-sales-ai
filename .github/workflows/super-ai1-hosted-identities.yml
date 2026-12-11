@@ -9,14 +9,16 @@ on:
       - 'apps/web/tests/super-ai1-hosted-identities.mjs'
       - 'apps/web/tests/super-ai1-a45-hosted-preview.mjs'
       - 'apps/web/tests/super-ai1-a45-hosted-preview.test.mjs'
+      - 'scripts/maintenance/super-ai1-a45-browser-transport.mjs'
+      - 'scripts/maintenance/super-ai1-a45-browser-transport.test.mjs'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Read-only preflight, existing disposable identity acceptance, or exact A4.5 protected preview browser acceptance'
+        description: 'Identity preflight/acceptance, protected preview, or isolated read-only Chrome transport (no identities)'
         type: choice
         required: true
         default: preflight
-        options: [preflight, accept, preview]
+        options: [preflight, accept, preview, transport]
 
 permissions:
   contents: read
@@ -40,6 +42,8 @@ jobs:
           node --check apps/web/tests/super-ai1-hosted-identities.mjs
           node --check apps/web/tests/super-ai1-a45-hosted-preview.mjs
           node --test apps/web/tests/super-ai1-a45-hosted-preview.test.mjs
+          node --check scripts/maintenance/super-ai1-a45-browser-transport.mjs
+          node --test scripts/maintenance/super-ai1-a45-browser-transport.test.mjs
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
         with:
           version: 2.118.0
@@ -100,6 +104,8 @@ jobs:
           node --check apps/web/tests/super-ai1-hosted-identities.mjs
           node --check apps/web/tests/super-ai1-a45-hosted-preview.mjs
           node --test apps/web/tests/super-ai1-a45-hosted-preview.test.mjs
+          node --check scripts/maintenance/super-ai1-a45-browser-transport.mjs
+          node --test scripts/maintenance/super-ai1-a45-browser-transport.test.mjs
       - name: Verify genuine live owner dispatch without secrets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -107,7 +113,7 @@ jobs:
 
   hosted:
     needs: preflight
-    if: needs.preflight.result == 'success'
+    if: needs.preflight.result == 'success' && inputs.mode != 'transport'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: staging
@@ -146,4 +152,66 @@ jobs:
           STAGING_READY2B_AUTH_SECRET_KEY: ${{ secrets.STAGING_READY2B_AUTH_SECRET_KEY }}
           STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
           QA_PREVIEW_BYPASS: ${{ inputs.mode == 'preview' && secrets.VERCEL_AUTOMATION_BYPASS_SECRET || '' }}
+        run: python3 scripts/maintenance/super_ai1_hosted_identity.py
+
+  transport-offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install existing pinned Chrome test dependency without hosted credentials
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-package-lock playwright@1.56.1
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1; then
+            npx playwright install --with-deps chrome
+          fi
+      - name: Real isolated Chrome redirect regression with dummy header
+        env:
+          QA_TRANSPORT_CHROME_TEST: "1"
+        run: node --test scripts/maintenance/super-ai1-a45-browser-transport.test.mjs
+
+  transport:
+    needs: preflight
+    if: needs.preflight.result == 'success' && inputs.mode == 'transport'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: staging
+    concurrency:
+      group: sss-maintenance-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install existing pinned Chrome test dependency without hosted credentials
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-package-lock playwright@1.56.1
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1; then
+            npx playwright install --with-deps chrome
+          fi
+      - name: Owner-verified isolated Chrome transport, without DB or Auth credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QA_PREVIEW_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: python3 scripts/maintenance/super_ai1_hosted_identity.py
