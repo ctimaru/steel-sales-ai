@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {PREVIEW,DEPLOYMENT,allowedRequest,exactDocument} from "./super-ai1-a45-hosted-preview.mjs";
+import {PREVIEW,DEPLOYMENT,allowedRequest,exactDocument,validCookieRedirect,bootstrapProtectedLogin,publicFailureCode} from "./super-ai1-a45-hosted-preview.mjs";
 test("exact protected origin and login-only mutation",()=>{
  for(const method of ["GET","HEAD"])assert.equal(allowedRequest(PREVIEW+"/rfq-hub/distinta",method),true);
  assert.equal(allowedRequest(PREVIEW+"/login","POST"),true);
@@ -13,4 +13,52 @@ test("deployment marker must identify exact qualified artifact",()=>{
  assert.equal(exactDocument('<html data-dpl-id="'+DEPLOYMENT+'">'),true);
  assert.equal(exactDocument('<html data-dpl-id="dpl_other">'),false);
  assert.equal(exactDocument("Vercel Authentication"),false);
+});
+
+const html='<html data-dpl-id="'+DEPLOYMENT+'">';
+const response=(status,location,body=html)=>({status:()=>status,headers:()=>({location}),text:async()=>body});
+function context(responses,{cookie=true,domain=new URL(PREVIEW).hostname,secure=true}={}){
+ const calls=[];
+ return {calls,request:{get:async(url,options)=>{
+   calls.push({url,options});if(!responses.length)throw Error("unexpected request");
+   return responses.shift();
+ }},cookies:async()=>cookie?[{domain,secure}]:[]};
+}
+test("Vercel documented cookie redirect is handled manually, with credential only on first fixed-origin request",async()=>{
+ for(const status of [301,302,303,307,308]){
+  const c=context([response(status,"/login"),response(200)]);
+  await bootstrapProtectedLogin(c,"synthetic-not-a-secret");
+  assert.equal(c.calls.length,2);
+  assert.ok(c.calls.every(v=>v.url===PREVIEW+"/login"&&v.options.maxRedirects===0));
+  assert.equal(c.calls[0].options.headers["x-vercel-protection-bypass"],"synthetic-not-a-secret");
+  assert.equal(c.calls[1].options.headers,undefined);
+ }
+ const c=context([response(200),response(200)]);
+ await bootstrapProtectedLogin(c,"synthetic-not-a-secret");
+ assert.equal(c.calls.length,2);
+});
+test("reject foreign, credential-bearing, altered path and unexpected redirect locations without forwarding secret",async()=>{
+ for(const location of ["https://other.vercel.app/login","//other.vercel.app/login",PREVIEW+".evil.example/login","/login?secret=bad","/login#x","/rfq-hub","https://user@"+new URL(PREVIEW).host+"/login","",undefined]){
+  assert.equal(validCookieRedirect(location),false);
+  const c=context([response(307,location)]);
+  await assert.rejects(bootstrapProtectedLogin(c,"synthetic"),e=>publicFailureCode(e)==="edge-redirect");
+  assert.equal(c.calls.length,1);
+ }
+});
+test("wrong credential, missing or foreign cookie, and wrong artifact fail closed with fixed diagnostic",async()=>{
+ for(const [responses,opts,code,count] of [
+  [[response(401)],{},"edge-401",1],
+  [[response(403)],{},"edge-403",1],
+  [[response(500)],{},"edge-status",1],
+  [[response(307,"/login")],{cookie:false},"edge-cookie",1],
+  [[response(307,"/login")],{domain:"other.vercel.app"},"edge-cookie",1],
+  [[response(307,"/login")],{secure:false},"edge-cookie",1],
+  [[response(307,"/login"),response(401)],{},"edge-401",2],
+  [[response(307,"/login"),response(200,undefined,"Vercel login")],{},"edge-document",2]
+ ]){
+  const c=context(responses,opts);
+  await assert.rejects(bootstrapProtectedLogin(c,"synthetic"),e=>publicFailureCode(e)===code);
+  assert.equal(c.calls.length,count);
+ }
+ assert.equal(publicFailureCode(new Error("a private URL or secret")),"browser-unexpected");
 });

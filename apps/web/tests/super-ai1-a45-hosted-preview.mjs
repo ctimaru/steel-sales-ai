@@ -23,6 +23,54 @@ export function allowedRequest(raw,method){
 export function exactDocument(html){
   return typeof html==="string"&&html.includes('data-dpl-id="'+DEPLOYMENT+'"');
 }
+// Only fixed categories may leave the test process. Never emit raw errors,
+// URLs, HTTP headers, cookie values, page HTML or credential-bearing stacks.
+const FAILURE_CODES=new Set(["browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-unexpected"]);
+class PreviewFailure extends Error{
+  constructor(code){super(code);this.code=code;}
+}
+function fail(code){throw new PreviewFailure(code);}
+export function publicFailureCode(error){
+  return error instanceof PreviewFailure&&FAILURE_CODES.has(error.code)?error.code:"browser-unexpected";
+}
+async function stage(code,fn){
+  try{return await fn();}catch(e){if(e instanceof PreviewFailure)throw e;fail(code);}
+}
+const LOGIN=PREVIEW+"/login";
+export function validCookieRedirect(location){
+  try{
+    if(typeof location!=="string"||!location)return false;
+    const u=new URL(location,LOGIN);
+    return u.origin===PREVIEW&&u.pathname==="/login"&&!u.search&&!u.hash&&!u.username&&!u.password;
+  }catch{return false;}
+}
+function requireOK(status){
+  if(status===401)fail("edge-401");
+  if(status===403)fail("edge-403");
+  if(status!==200)fail("edge-status");
+}
+export async function bootstrapProtectedLogin(context,credential){
+  // Vercel sets the bypass cookie using a redirect. Never let the HTTP client
+  // automatically forward the credential: one header-bearing request only.
+  const first=await stage("edge-request",()=>context.request.get(LOGIN,{headers:{
+    "x-vercel-protection-bypass":credential,
+    "x-vercel-set-bypass-cookie":"true"
+  },maxRedirects:0,timeout:30000}));
+  const status=first.status();
+  if([301,302,303,307,308].includes(status)){
+    if(!validCookieRedirect(first.headers().location))fail("edge-redirect");
+  }else{
+    requireOK(status);
+    if(!exactDocument(await first.text()))fail("edge-document");
+  }
+  const cookies=await context.cookies(PREVIEW);
+  if(!cookies.some(v=>v.domain.replace(/^\./,"")===new URL(PREVIEW).hostname&&v.secure))fail("edge-cookie");
+  // Fixed same-origin URL, with no bypass header and no redirects. Require
+  // proof that the cookie alone reaches the exact qualified deployment.
+  const verified=await stage("edge-request",()=>context.request.get(LOGIN,{maxRedirects:0,timeout:30000}));
+  requireOK(verified.status());
+  if(!exactDocument(await verified.text()))fail("edge-document");
+}
 function config(){
   assert.equal(process.env.CI,"true");
   assert.equal(process.env.QA_TARGET,"staging");
@@ -32,26 +80,17 @@ function config(){
 }
 async function browserRun(fn){
   config();
-  const {chromium}=await import("playwright");
+  const {chromium}=await stage("browser-launch",()=>import("playwright"));
   // Browser subprocess must not inherit the staging DB or Auth admin keys.
   const allowed=["PATH","HOME","LANG","LC_ALL","TMPDIR","DISPLAY","XDG_RUNTIME_DIR"];
   const env=Object.fromEntries(allowed.filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]));
-  const b=await chromium.launch({channel:"chrome",headless:true,env});
+  const b=await stage("browser-launch",()=>chromium.launch({channel:"chrome",headless:true,env}));
   try{return await fn(b);}finally{await b.close();}
 }
 async function context(b,width){
   const c=await b.newContext({locale:"it-IT",viewport:{width,height:width===320?800:width===390?844:900},reducedMotion:"reduce",serviceWorkers:"block",acceptDownloads:false});
   try{
-    // Existing automation credential for ONE exact-origin request. No
-    // redirects, page-level extra headers, or secret in URLs.
-    const response=await c.request.get(PREVIEW+"/login",{headers:{
-      "x-vercel-protection-bypass":process.env.QA_PREVIEW_BYPASS,
-      "x-vercel-set-bypass-cookie":"true"
-    },maxRedirects:0,timeout:30000});
-    assert.equal(response.status(),200);
-    assert.ok(exactDocument(await response.text()));
-    const cookies=await c.cookies(PREVIEW);
-    assert.ok(cookies.some(v=>v.domain.replace(/^\./,"")===new URL(PREVIEW).hostname&&v.secure),"No exact-origin secure access cookie");
+    await bootstrapProtectedLogin(c,process.env.QA_PREVIEW_BYPASS);
     // All subsequent browser traffic stays on this preview. No legal,
     // onboarding, purchase, or RFQ POST is permitted even if UI changes.
     await c.route("**/*",async route=>{
@@ -90,18 +129,23 @@ export async function preflightPreview(){
   await browserRun(async b=>{
     const c=await context(b,390);
     try{
-      const p=await c.newPage();await document(p,"/login");
-      assert.equal(new URL(p.url()).pathname,"/login");
-      assert.ok(await p.getByRole("heading",{name:"Accedi al tuo workspace"}).isVisible());
-      await document(p,"/rfq-hub/distinta");
-      assert.equal(new URL(p.url()).pathname,"/login");
+      const p=await c.newPage();
+      await stage("browser-login",async()=>{
+        await document(p,"/login");
+        assert.equal(new URL(p.url()).pathname,"/login");
+        assert.ok(await p.getByRole("heading",{name:"Accedi al tuo workspace"}).isVisible());
+      });
+      await stage("browser-unauthenticated",async()=>{
+        await document(p,"/rfq-hub/distinta");
+        assert.equal(new URL(p.url()).pathname,"/login");
+      });
     }finally{await c.close();}
   });
 }
 export async function acceptPreview(actors){
   assert.equal(actors.length,4);
   const result={preview_visual_checks:0,preview_session_checks:0,preview_denial_checks:0,preview_hashes:[]};
-  await browserRun(async b=>{
+  await stage("browser-acceptance",()=>browserRun(async b=>{
     for(const [i,width] of WIDTHS.entries()){
       const a=actors[i];
       assert.ok(typeof a.email==="string"&&a.email.endsWith("@smartsteelsales.test")&&a.email.startsWith("super-ai1-b2a6-"+process.env.QA_RUN_ID+"-")&&a.password.length>=32);
@@ -138,6 +182,6 @@ export async function acceptPreview(actors){
         result.preview_denial_checks++;
       }finally{await c.close();}
     }
-  });
+  }));
   return result;
 }

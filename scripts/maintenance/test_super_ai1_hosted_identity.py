@@ -68,6 +68,17 @@ class ProtectedIdentity(unittest.TestCase):
                     ("preview_denial_checks",0),("preview_hashes",["invalid"]*8)):
             with self.assertRaises(RuntimeError):h.validate_preview_receipt(r|{k:v})
 
+    def test_browser_diagnostics_are_closed_and_redacted(self):
+        for code in h.BROWSER_FAILURES:
+            r=dict(status="blocked",reason="preview",browser_failure=code)
+            h.validate_browser_failure(r,"preview")
+            for mode in ("preflight","accept"):
+                with self.assertRaises(RuntimeError):h.validate_browser_failure(r,mode)
+            with self.assertRaises(RuntimeError):h.validate_browser_failure(r|{"status":"pass"},"preview")
+            with self.assertRaises(RuntimeError):h.validate_browser_failure(r|{"reason":"cleanup"},"preview")
+        with self.assertRaises(RuntimeError):
+            h.validate_browser_failure(dict(status="blocked",reason="preview",browser_failure="https://private.example"),"preview")
+
     def test_infrastructure_inert_and_both_installed_versions(self):
         h.validate_baseline(BASE)
         for k in ("target_ok","readers_installed","ledger_installed","pilot_inert","runtime_nologin"):
