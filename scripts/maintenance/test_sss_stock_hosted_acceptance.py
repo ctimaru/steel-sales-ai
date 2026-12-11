@@ -34,6 +34,11 @@ class StockAcceptanceTests(unittest.TestCase):
         self.assertIn("Stock synthetic scope collision",sql)
         self.assertIn(f["company"],sql)
 
+    def test_redacted_browser_diagnostic(self):
+        self.assertEqual(a.public_browser_diagnostic({"phase":"stock-workspace","reason":"browser-document-5xx"}),"stock-workspace browser-document-5xx")
+        self.assertEqual(a.public_browser_diagnostic({"phase":"profile-prerequisites","reason":"browser-profile-rpc-state"}),"profile-prerequisites browser-profile-rpc-state")
+        self.assertEqual(a.public_browser_diagnostic({"phase":"https://example.test/token","reason":{"secret":"never"}}),"unknown unknown")
+
     def test_exact_receipt(self):
         r=dict(contract="stock-c62b-hosted-v1",status="pass",viewports=[1440,768,390,320],
                csv=4,xlsx=2,replays=4,denials=6,archived=6,hashes=["a"*64]*6)

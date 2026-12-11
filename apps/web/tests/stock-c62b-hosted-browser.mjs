@@ -42,7 +42,7 @@ export function exactDocument(html){
 }
 // Only fixed categories may leave the test process. Never emit raw errors,
 // URLs, HTTP headers, cookie values, page HTML or credential-bearing stacks.
-const FAILURE_CODES=new Set(["browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-document-status","browser-document-origin","browser-document-marker","browser-document-language","browser-request-policy","browser-form","browser-visual","browser-login-submit","browser-legal-denial","browser-unexpected"]);
+const FAILURE_CODES=new Set(["browser-document-navigation","browser-document-401","browser-document-403","browser-document-404","browser-document-5xx","browser-profile-fragment-blocked","browser-network-document-blocked","browser-onboarding-document-blocked","browser-profile-rpc-state","browser-profile-rpc-identity","browser-profile-rpc-scope","browser-workspace-navigation","browser-stock-panel","browser-stock-import-open","browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-document-status","browser-document-origin","browser-document-marker","browser-document-language","browser-request-policy","browser-form","browser-visual","browser-login-submit","browser-legal-denial","browser-unexpected"]);
 class PreviewFailure extends Error{
   constructor(code){super(code);this.code=code;}
 }
@@ -107,31 +107,88 @@ export function allowedRequest(event,frameId,state){
       ||/\.(?:svg|png|jpg|jpeg|webp|woff2?)$/.test(u.pathname)&&!u.pathname.startsWith("/api/");
   }catch{return false;}
 }
+// Distinguish only fixed failure categories, never print the intercepted URL.
+export function blockedRequestCode(event){
+  try{
+    const u=new URL(event.request.url);
+    if(u.origin===PREVIEW&&event.resourceType==="Document"){
+      if(u.pathname===PROFILE&&u.hash)return "browser-profile-fragment-blocked";
+      if(u.pathname==="/network")return "browser-network-document-blocked";
+      if(u.pathname==="/onboarding")return "browser-onboarding-document-blocked";
+    }
+  }catch{}
+  return "browser-request-policy";
+}
+export function documentStatusCode(status){
+  if(status===200)return null;
+  if([401,403,404].includes(status))return "browser-document-"+status;
+  if(Number.isInteger(status)&&status>=500&&status<=599)return "browser-document-5xx";
+  return "browser-document-status";
+}
 async function policy(page){
   const cdp=await page.context().newCDPSession(page);
   const {frameTree}=await cdp.send("Page.getFrameTree");
-  const frameId=frameTree.frame.id,state={armed:null,posts:0,blocked:false,documents:0};
+  const frameId=frameTree.frame.id,state={armed:null,posts:0,blocked:false,blockReason:null,documents:0};
   cdp.on("Fetch.requestPaused",async e=>{
     try{
-      if(e.resourceType==="Document"&&++state.documents>32)state.blocked=true;
+      if(e.resourceType==="Document"&&++state.documents>32){state.blocked=true;state.blockReason="browser-request-policy";}
       if(state.blocked||!allowedRequest(e,frameId,state)){
-        if(e.resourceType==="Document"&&e.frameId===frameId||e.request.method==="POST")state.blocked=true;
+        if(e.resourceType==="Document"&&e.frameId===frameId||e.request.method==="POST"){state.blocked=true;state.blockReason??=blockedRequestCode(e);}
         await cdp.send("Fetch.failRequest",{requestId:e.requestId,errorReason:"BlockedByClient"});
       }else await cdp.send("Fetch.continueRequest",{requestId:e.requestId});
-    }catch{state.blocked=true;try{await cdp.send("Fetch.failRequest",{requestId:e.requestId,errorReason:"Failed"});}catch{}}
+    }catch{state.blocked=true;state.blockReason??="browser-request-policy";try{await cdp.send("Fetch.failRequest",{requestId:e.requestId,errorReason:"Failed"});}catch{}}
   });
   await cdp.send("Fetch.enable",{patterns:[{urlPattern:"*",requestStage:"Request"}]});
   return state;
 }
+function requireUnblocked(state){if(state.blocked)fail(FAILURE_CODES.has(state.blockReason)?state.blockReason:"browser-request-policy");}
 async function doc(page,path,state,expected){
-  const r=await page.goto(PREVIEW+path,{waitUntil:"domcontentloaded",timeout:60000});
-  assert.equal(state.blocked,false);assert.equal(r?.status(),200);
-  assert.equal(new URL(r.url()).origin,PREVIEW);
-  assert.equal(new URL(r.url()).pathname,expected);
-  assert.equal(r.request().isNavigationRequest(),true);
-  assert.equal(r.request().frame(),page.mainFrame());
-  assert.ok(exactDocument(await r.text()));
-  assert.equal(await page.locator("html").getAttribute("lang"),"it");
+  let r;
+  try{r=await page.goto(PREVIEW+path,{waitUntil:"domcontentloaded",timeout:60000});}
+  catch{requireUnblocked(state);fail("browser-document-navigation");}
+  requireUnblocked(state);
+  const code=documentStatusCode(r?.status());
+  if(code)fail(code);
+  await stage("browser-document-origin",async()=>{
+    const u=new URL(r.url()),current=new URL(page.url());
+    assert.equal(u.origin,PREVIEW);assert.equal(current.origin,PREVIEW);
+    assert.equal(u.pathname,expected);assert.equal(current.pathname,expected);
+    assert.equal(r.request().method(),"GET");
+    assert.equal(r.request().isNavigationRequest(),true);
+    assert.equal(r.request().frame(),page.mainFrame());
+    assert.match(r.headers()["content-type"]??"",/^text\/html(?:\s*;|$)/i);
+  });
+  await stage("browser-document-marker",async()=>assert.ok(exactDocument(await r.text())));
+  await stage("browser-document-language",async()=>assert.equal(await page.locator("html").getAttribute("lang"),"it"));
+  requireUnblocked(state);
+}
+export async function openStock(page,state){
+  // Fetch only the canonical document. Stock is a client-side hash section:
+  // use the actual workspace link, not a fragment-bearing HTTP navigation.
+  await doc(page,PROFILE,state,PROFILE);
+  const workspace=page.getByTestId("company-workspace");
+  await stage("browser-workspace-navigation",async()=>{
+    await workspace.waitFor({state:"visible",timeout:40000});
+    const nav=workspace.getByRole("navigation",{name:"Gestione azienda"});
+    const link=nav.getByRole("link",{name:"Stock e arrivi",exact:true});
+    await link.click();
+    await page.waitForURL(u=>u.origin===PREVIEW&&u.pathname===PROFILE&&!u.search&&u.hash==="#stock",{timeout:15000});
+    await nav.locator('a[href="#stock"][aria-current="page"]').waitFor({state:"visible",timeout:15000});
+  });
+  requireUnblocked(state);
+  const manager=workspace.getByTestId("network-stock-manager");
+  await stage("browser-stock-panel",async()=>{
+    await manager.waitFor({state:"visible",timeout:40000});
+    assert.equal(await manager.getByTestId("stock-unavailable").count(),0);
+  });
+  await stage("browser-stock-import-open",async()=>{
+    const open=manager.getByTestId("stock-import-open");
+    assert.equal(await open.isEnabled(),true);
+    await open.click();
+    await manager.getByTestId("stock-import-panel").waitFor({state:"visible",timeout:30000});
+  });
+  requireUnblocked(state);
+  return {manager,panel:manager.getByTestId("stock-import-panel")};
 }
 async function armed(state,path,fn){
   assert.equal(state.blocked,false);assert.equal(state.armed,null);
@@ -167,6 +224,27 @@ async function sign(person){
 }
 export function stockScope(f){return {p_organization_id:f.org,p_company_id:f.company};}
 export function archiveArgs(f,row){return {...stockScope(f),p_item_id:row.id,p_kind:row.kind,p_product_name:row.product_name,p_standard:row.standard,p_grade:row.grade,p_dimensions:row.dimensions,p_quantity:row.quantity,p_unit:row.unit,p_location:row.location,p_available_on:row.available_on,p_publication_status:"archived"};}
+// These are the three exact reads performed by getManagedNetworkProfileState
+// on the qualified application SHA. Require genuine owner scope and shape;
+// no privileged substitute or bypass of the actual server-rendered page.
+export async function verifyProfileReads(api,f){
+  const args={p_network_company_id:f.company};
+  await stage("browser-profile-rpc-state",async()=>{
+    const r=await api.rpc("p3_7_managed_profile_state",args),s=r.data;
+    assert.ok(!r.error&&s?.organization_id===f.org&&s?.company?.id===f.company&&s?.company?.publication_status==="pending_review");
+    assert.ok(s.completeness?.sections);
+    for(const k of ["roles","subtypes","products","facilities","markets","certifications"])assert.ok(Array.isArray(s[k]));
+    for(const k of ["roles","subtypes","products","capabilities","markets","certifications"])assert.ok(Array.isArray(s.taxonomy?.[k]));
+  });
+  await stage("browser-profile-rpc-identity",async()=>{
+    const r=await api.rpc("p3_7d_managed_identity_contacts",args);
+    assert.ok(!r.error&&Array.isArray(r.data?.contacts));
+  });
+  await stage("browser-profile-rpc-scope",async()=>{
+    const r=await api.rpc("p3_7e_managed_product_scope",args);
+    assert.ok(!r.error&&Array.isArray(r.data?.standard_scopes)&&Array.isArray(r.data?.grade_scopes)&&Array.isArray(r.data?.dimension_scopes)&&Array.isArray(r.data?.taxonomy?.standards)&&Array.isArray(r.data?.taxonomy?.grades));
+  });
+}
 async function rows(api,f){
   const r=await api.rpc("netprofile_ux1b_manage",stockScope(f));
   assert.ok(!r.error&&Array.isArray(r.data));return r.data;
@@ -264,6 +342,8 @@ async function run(browser,plan){
       assert.equal(read.error?.code,"42501");receipt.denials++;
     }
     assert.equal((await rows(owner,f)).length,0);
+    phase="profile-prerequisites";
+    await verifyProfileReads(owner,f);
     for(const width of WIDTHS){
       phase="preview-login";
       const ctx=await newContext(browser,width);
@@ -279,11 +359,7 @@ async function run(browser,plan){
         });
         assert.ok((await ctx.cookies(PREVIEW)).some(v=>/^sb-lwrrrphakpbjhbzljqhn-auth-token(?:\.\d+)?$/.test(v.name)&&v.value.length>0));
         phase="stock-workspace";
-        await doc(page,PROFILE+"#stock",state,PROFILE);
-        const manager=page.getByTestId("network-stock-manager");
-        await manager.waitFor({state:"visible",timeout:40000});
-        await manager.getByTestId("stock-import-open").click();
-        const panel=manager.getByTestId("stock-import-panel");await panel.waitFor({state:"visible"});
+        const {manager,panel}=await openStock(page,state);
         const product="QA Stock "+runId+" CSV "+width;
         phase="csv-import";
         receipt.hashes.push(await verifyImport(panel,manager,state,owner,f,product,false,false));receipt.csv++;
