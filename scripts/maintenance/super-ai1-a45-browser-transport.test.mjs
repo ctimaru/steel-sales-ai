@@ -74,6 +74,32 @@ test("redacted diagnostics separate exact acceptance predicates",()=>{
   assert.equal(navigationCode({...valid,[key]:value}),code);
 });
 
+// Track async CDP listeners until the fixture context is closed. A late
+// favicon (or other blocked resource) can race context teardown. Suppress
+// only the actual closed-target rejection during intentional teardown;
+// every earlier or unrelated CDP failure still fails the test.
+function fixtureInterception(cdp,context,handle){
+ const pending=new Set();
+ let closing=false,fault=null;
+ const listener=e=>{
+  const task=Promise.resolve().then(()=>handle(e)).catch(error=>{
+   if(!closing||!/^cdpSession\.send: (?:Target page, context or browser has been closed|Session closed\.?)/.test(error?.message??""))
+    fault??=error;
+  });
+  pending.add(task);
+  void task.then(()=>pending.delete(task));
+ };
+ cdp.on("Fetch.requestPaused",listener);
+ return async()=>{
+  closing=true;
+  try{await context.close();}finally{
+   cdp.off("Fetch.requestPaused",listener);
+   await Promise.all([...pending]);
+  }
+  if(fault)throw fault;
+ };
+}
+
 test("real Chrome: one-hop CDP header does not survive redirect, browser cookie does",{skip:process.env.QA_TRANSPORT_CHROME_TEST!=="1",timeout:60000},async()=>{
  const {createServer}=await import("node:http");
  const {createRequire}=await import("node:module");
@@ -94,9 +120,10 @@ test("real Chrome: one-hop CDP header does not survive redirect, browser cookie 
   const origin="http://127.0.0.1:"+server.address().port;
   browser=await chromium.launch({channel:"chrome",headless:true});
   const context=await browser.newContext({javaScriptEnabled:false,serviceWorkers:"block"});
+  let closeContext=()=>context.close();
   try{
    const page=await context.newPage(),cdp=await context.newCDPSession(page);
-   cdp.on("Fetch.requestPaused",async e=>{
+   closeContext=fixtureInterception(cdp,context,async e=>{
     const params={requestId:e.requestId};
     if(e.request.url===origin+"/start"&&!e.redirectedRequestId&&e.request.method==="GET"){
      params.headers=[...Object.entries(e.request.headers).map(([name,value])=>({name,value:String(value)})),{name:"x-sss-transport-probe",value:"local-dummy"}];
@@ -110,7 +137,7 @@ test("real Chrome: one-hop CDP header does not survive redirect, browser cookie 
    assert.equal(response.status(),200);
    assert.equal(page.url(),origin+"/end");
    assert.deepEqual(seen,[{path:"start",header:"local-dummy"},{path:"end",header:null,cookie:"sss_probe=ok"}]);
-  }finally{await context.close();}
+  }finally{await closeContext();}
  }finally{
   try{if(browser)await browser.close();}finally{await new Promise(resolve=>server.close(resolve));}
  }
@@ -140,12 +167,13 @@ test("real Chrome: scoped Distinta denial reaches canonical recovery and blocks 
   for(const shouldBlock of [false,true]){
    altered=shouldBlock;
    const context=await browser.newContext({javaScriptEnabled:false,serviceWorkers:"block"});
+   let closeContext=()=>context.close();
    try{
     const page=await context.newPage(),cdp=await context.newCDPSession(page);
     const {frameTree}=await cdp.send("Page.getFrameTree");
     const state={pending:false,denialNavigation:true,deniedRequestId:null};
     const decisions=[];
-    cdp.on("Fetch.requestPaused",async e=>{
+    closeContext=fixtureInterception(cdp,context,async e=>{
      // Map only loopback URLs into the fixed preview contract. No remote
      // request, no protection credential, same production policy function.
      let decision="block";
@@ -171,7 +199,7 @@ test("real Chrome: scoped Distinta denial reaches canonical recovery and blocks 
      assert.equal(await page.getByRole("alert").innerText(),recoveryMessage);
      assert.deepEqual(decisions,["allow","allow"]);
     }
-   }finally{await context.close();}
+   }finally{await closeContext();}
   }
   assert.deepEqual(seen,["denied","recovery","denied"]);
  }finally{
@@ -204,11 +232,12 @@ test("real interactive Chrome: fixture login only, cookie preserved and legal PO
   const origin="http://127.0.0.1:"+server.address().port;
   browser=await chromium.launch({channel:"chrome",headless:true});
   const context=await browser.newContext({javaScriptEnabled:true,serviceWorkers:"block"});
+  let closeContext=()=>context.close();
   try{
    const page=await context.newPage(),cdp=await context.newCDPSession(page);
    const {frameTree}=await cdp.send("Page.getFrameTree");
    const state={loginArmed:false,loginPosts:0,blocked:false,documents:0};
-   cdp.on("Fetch.requestPaused",async e=>{
+   closeContext=fixtureInterception(cdp,context,async e=>{
     let allow=false;
     const u=new URL(e.request.url);
     if(u.origin===origin){
@@ -231,7 +260,7 @@ test("real interactive Chrome: fixture login only, cookie preserved and legal PO
    assert.equal(await page.evaluate(async()=>{try{await fetch(location.href,{method:"POST"});return false;}catch{return true;}}),true);
    assert.equal(await page.evaluate(async path=>{try{await fetch(path,{method:"POST"});return false;}catch{return true;}},login),true);
    assert.deepEqual(seen,[{path:"login",cookie:true},{path:"legal",cookie:true}]);
-  }finally{await context.close();}
+  }finally{await closeContext();}
  }finally{
   try{if(browser)await browser.close();}finally{await new Promise(resolve=>server.close(resolve));}
  }
