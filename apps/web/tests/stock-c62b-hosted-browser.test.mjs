@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {PREVIEW,DEPLOYMENT,allowedRequest,exactDocument,validCookieRedirect,stockScope,archiveArgs,blockedRequestCode,documentStatusCode,openStock,verifyProfileReads,publicFailureCode} from "./stock-c62b-hosted-browser.mjs";
+import {PREVIEW,DEPLOYMENT,allowedRequest,exactDocument,validCookieRedirect,stockScope,archiveArgs,blockedRequestCode,documentStatusCode,openStock,verifyProfileReads,publicFailureCode,catalogStatusDecision} from "./stock-c62b-hosted-browser.mjs";
 const event=(url,method="GET",headers={},extra={})=>({request:{url,method,headers},frameId:"root",resourceType:"Document",...extra});
 test("exact deployment and cookie redirect, not arbitrary markup or external destination",()=>{
   assert.equal(exactDocument('<!doctype html><html data-dpl-id="'+DEPLOYMENT+'">'),true);
@@ -72,4 +72,31 @@ test("real-profile reader contract distinguishes each failed RPC",async()=>{
   assert.deepEqual(names,Object.keys(data));
   for(const [name,code] of [["p3_7_managed_profile_state","browser-profile-rpc-state"],["p3_7d_managed_identity_contacts","browser-profile-rpc-identity"],["p3_7e_managed_product_scope","browser-profile-rpc-scope"]])
     await assert.rejects(verifyProfileReads(make(name),f),e=>publicFailureCode(e)===code);
+});
+
+test("optional missing catalogue status read is cancelled locally; no write, foreign scope or route allowed",()=>{
+  const company="12345678-1234-4234-8234-123456789abc";
+  const state={blocked:false,stockActive:true,catalogStatusMissing:true,fixtureCompany:company,catalogAborted:0,armed:null,posts:0};
+  const url="https://lwrrrphakpbjhbzljqhn.supabase.co/rest/v1/rpc/netproducers1_b3c2_catalog_submission";
+  const body={p_operation:"status",p_payload:{company_id:company}};
+  const request=(v=body,over={})=>({...event(url,"POST",{"Content-Type":"application/json"},{resourceType:"Fetch"}),request:{url,method:"POST",headers:{"Content-Type":"application/json"},postData:JSON.stringify(v)},...over});
+  const valid=request();
+  assert.equal(catalogStatusDecision(valid,"root",state),"abort");
+  assert.equal(allowedRequest(valid,"root",state),false,"must never continue to Supabase");
+  const encoded={...valid,request:{...valid.request,postData:undefined,postDataEntries:[{bytes:Buffer.from(JSON.stringify(body)).toString("base64")}]}};
+  assert.equal(catalogStatusDecision(encoded,"root",state),"abort");
+  for(const payload of [{...body,p_operation:"withdraw"},{...body,p_operation:"submit"},{...body,p_payload:{company_id:"other"}},{...body,p_payload:{company_id:company,catalog_id:"extra"}},{...body,extra:true}])
+    assert.equal(catalogStatusDecision(request(payload),"root",state),"invalid");
+  for(const patch of [{stockActive:false},{catalogStatusMissing:false},{blocked:true},{fixtureCompany:null}])
+    assert.equal(catalogStatusDecision(valid,"root",{...state,...patch}),"invalid");
+  assert.equal(catalogStatusDecision(valid,"root",{...state,catalogAborted:8}),"limit");
+  assert.equal(catalogStatusDecision({...valid,frameId:"foreign"},"root",state),"invalid");
+  assert.equal(catalogStatusDecision({...valid,redirectedRequestId:"x"},"root",state),"invalid");
+  assert.equal(catalogStatusDecision({...valid,request:{...valid.request,url:url+"?extra=1"}},"root",state),"invalid");
+  assert.equal(catalogStatusDecision({...valid,request:{...valid.request,postData:undefined}},"root",state),"invalid");
+  assert.equal(catalogStatusDecision({...valid,request:{...valid.request,headers:{"Content-Type":"application/json","x-vercel-protection-bypass":"dummy"}}},"root",state),"invalid");
+  const prod={...valid,request:{...valid.request,url:"https://ecrafjdummcdfycznitx.supabase.co/rest/v1/rpc/netproducers1_b3c2_catalog_submission"}};
+  assert.equal(catalogStatusDecision(prod,"root",state),"unrelated");
+  assert.equal(allowedRequest(prod,"root",state),false);
+  assert.equal(blockedRequestCode(prod),"browser-foreign-origin-write");
 });

@@ -42,7 +42,7 @@ export function exactDocument(html){
 }
 // Only fixed categories may leave the test process. Never emit raw errors,
 // URLs, HTTP headers, cookie values, page HTML or credential-bearing stacks.
-const FAILURE_CODES=new Set(["browser-document-navigation","browser-document-401","browser-document-403","browser-document-404","browser-document-5xx","browser-profile-fragment-blocked","browser-network-document-blocked","browser-onboarding-document-blocked","browser-profile-rpc-state","browser-profile-rpc-identity","browser-profile-rpc-scope","browser-workspace-navigation","browser-stock-panel","browser-stock-import-open","browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-document-status","browser-document-origin","browser-document-marker","browser-document-language","browser-request-policy","browser-form","browser-visual","browser-login-submit","browser-legal-denial","browser-unexpected"]);
+const FAILURE_CODES=new Set(["browser-catalog-status-request-invalid","browser-catalog-status-limit","browser-cdp-intercept-failed","browser-document-limit","browser-unexpected-write","browser-foreign-origin-document","browser-foreign-origin-write","browser-same-origin-document-denied","browser-document-navigation","browser-document-401","browser-document-403","browser-document-404","browser-document-5xx","browser-profile-fragment-blocked","browser-network-document-blocked","browser-onboarding-document-blocked","browser-profile-rpc-state","browser-profile-rpc-identity","browser-profile-rpc-scope","browser-workspace-navigation","browser-stock-panel","browser-stock-import-open","browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-document-status","browser-document-origin","browser-document-marker","browser-document-language","browser-request-policy","browser-form","browser-visual","browser-login-submit","browser-legal-denial","browser-unexpected"]);
 class PreviewFailure extends Error{
   constructor(code){super(code);this.code=code;}
 }
@@ -108,6 +108,40 @@ export function allowedRequest(event,frameId,state){
   }catch{return false;}
 }
 // Distinguish only fixed failure categories, never print the intercepted URL.
+// The frozen profile mounts CompanyCatalogueWorkspace even when Products is hidden.
+// Its status read uses POST to Supabase, although the RPC is absent in staging.
+// Never forward this request or fabricate a successful response. Only the exact
+// fixture-scoped read may be aborted without failing Stock acceptance.
+const CATALOG_STATUS_PATH="/rest/v1/rpc/netproducers1_b3c2_catalog_submission";
+const MAX_CATALOG_ABORTS=8;
+function exactKeys(v,keys){
+  return v!==null&&typeof v==="object"&&!Array.isArray(v)
+    &&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+}
+export function catalogStatusDecision(event,frameId,state){
+  try{
+    const r=event.request,u=new URL(r.url);
+    if(u.origin!==DB||u.pathname!==CATALOG_STATUS_PATH||r.method!=="POST")return "unrelated";
+    if(state.blocked||!state.stockActive||state.catalogStatusMissing!==true||
+       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(state.fixtureCompany??"")||
+       u.username||u.password||u.search||u.hash||event.frameId!==frameId||
+       event.redirectedRequestId||!["Fetch","XHR"].includes(event.resourceType))return "invalid";
+    const headers=Object.fromEntries(Object.entries(r.headers??{}).map(([k,v])=>[k.toLowerCase(),v]));
+    if("x-vercel-protection-bypass" in headers||"x-vercel-set-bypass-cookie" in headers||
+       !/^application\/json(?:\s*;|$)/i.test(headers["content-type"]??""))return "invalid";
+    let raw=r.postData;
+    if(typeof raw!=="string"&&Array.isArray(r.postDataEntries)&&r.postDataEntries.length===1){
+      const encoded=r.postDataEntries[0]?.bytes;
+      if(typeof encoded==="string"&&encoded.length<=1024&&/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))
+        raw=Buffer.from(encoded,"base64").toString("utf8");
+    }
+    if(typeof raw!=="string"||raw.length>512)return "invalid";
+    const body=JSON.parse(raw);
+    if(!exactKeys(body,["p_operation","p_payload"])||body.p_operation!=="status"||
+       !exactKeys(body.p_payload,["company_id"])||body.p_payload.company_id!==state.fixtureCompany)return "invalid";
+    return Number.isInteger(state.catalogAborted)&&state.catalogAborted>=0&&state.catalogAborted<MAX_CATALOG_ABORTS?"abort":"limit";
+  }catch{return "invalid";}
+}
 export function blockedRequestCode(event){
   try{
     const u=new URL(event.request.url);
@@ -115,7 +149,10 @@ export function blockedRequestCode(event){
       if(u.pathname===PROFILE&&u.hash)return "browser-profile-fragment-blocked";
       if(u.pathname==="/network")return "browser-network-document-blocked";
       if(u.pathname==="/onboarding")return "browser-onboarding-document-blocked";
+      return "browser-same-origin-document-denied";
     }
+    if(event.resourceType==="Document"&&u.origin!==PREVIEW)return "browser-foreign-origin-document";
+    if(event.request.method==="POST")return u.origin===PREVIEW?"browser-unexpected-write":"browser-foreign-origin-write";
   }catch{}
   return "browser-request-policy";
 }
@@ -125,18 +162,32 @@ export function documentStatusCode(status){
   if(Number.isInteger(status)&&status>=500&&status<=599)return "browser-document-5xx";
   return "browser-document-status";
 }
-async function policy(page){
+async function policy(page,fixtureCompany=null,catalogStatusMissing=false){
   const cdp=await page.context().newCDPSession(page);
   const {frameTree}=await cdp.send("Page.getFrameTree");
-  const frameId=frameTree.frame.id,state={armed:null,posts:0,blocked:false,blockReason:null,documents:0};
+  const frameId=frameTree.frame.id,state={armed:null,posts:0,blocked:false,blockReason:null,documents:0,
+    fixtureCompany,catalogStatusMissing,stockActive:false,catalogAborted:0};
   cdp.on("Fetch.requestPaused",async e=>{
     try{
-      if(e.resourceType==="Document"&&++state.documents>32){state.blocked=true;state.blockReason="browser-request-policy";}
+      if(e.resourceType==="Document"&&++state.documents>32){state.blocked=true;state.blockReason="browser-document-limit";}
+      if(!state.blocked){
+        const catalog=catalogStatusDecision(e,frameId,state);
+        if(catalog==="abort"){
+          state.catalogAborted++;
+          // Explicit failed request, not allow/continue, not a fabricated RPC reply.
+          await cdp.send("Fetch.failRequest",{requestId:e.requestId,errorReason:"BlockedByClient"});
+          return;
+        }
+        if(catalog==="invalid"||catalog==="limit"){
+          state.blocked=true;
+          state.blockReason=catalog==="limit"?"browser-catalog-status-limit":"browser-catalog-status-request-invalid";
+        }
+      }
       if(state.blocked||!allowedRequest(e,frameId,state)){
         if(e.resourceType==="Document"&&e.frameId===frameId||e.request.method==="POST"){state.blocked=true;state.blockReason??=blockedRequestCode(e);}
         await cdp.send("Fetch.failRequest",{requestId:e.requestId,errorReason:"BlockedByClient"});
       }else await cdp.send("Fetch.continueRequest",{requestId:e.requestId});
-    }catch{state.blocked=true;state.blockReason??="browser-request-policy";try{await cdp.send("Fetch.failRequest",{requestId:e.requestId,errorReason:"Failed"});}catch{}}
+    }catch{state.blocked=true;state.blockReason??="browser-cdp-intercept-failed";try{await cdp.send("Fetch.failRequest",{requestId:e.requestId,errorReason:"Failed"});}catch{}}
   });
   await cdp.send("Fetch.enable",{patterns:[{urlPattern:"*",requestStage:"Request"}]});
   return state;
@@ -325,7 +376,8 @@ async function run(browser,plan){
     assert.match(people[role].id,/^[a-f0-9-]{36}$/);assert.ok(people[role].password.length>=32);
   }
   const clients=[];let owner;
-  const receipt={contract:"stock-c62b-hosted-v1",status:"pass",viewports:[],csv:0,xlsx:0,replays:0,denials:0,hashes:[],archived:0};
+  const receipt={contract:"stock-c62b-hosted-v1",status:"pass",viewports:[],csv:0,xlsx:0,replays:0,denials:0,hashes:[],archived:0,catalog_status_aborted:0};
+  assert.equal(plan.catalog_status_missing,true);
   try{
     phase="signed-sessions";
     for(const role of ["owner","viewer","outsider"])clients.push(await sign(people[role]));
@@ -348,7 +400,7 @@ async function run(browser,plan){
       phase="preview-login";
       const ctx=await newContext(browser,width);
       try{
-        const page=await ctx.newPage(),state=await policy(page);
+        const page=await ctx.newPage(),state=await policy(page,f.company,plan.catalog_status_missing);
         let errors=0;page.on("pageerror",()=>errors++);
         await doc(page,"/login",state,"/login");await loginForm(page);
         await page.locator('input[name="email"]').fill(people.owner.email);
@@ -359,6 +411,7 @@ async function run(browser,plan){
         });
         assert.ok((await ctx.cookies(PREVIEW)).some(v=>/^sb-lwrrrphakpbjhbzljqhn-auth-token(?:\.\d+)?$/.test(v.name)&&v.value.length>0));
         phase="stock-workspace";
+        state.stockActive=true;
         const {manager,panel}=await openStock(page,state);
         const product="QA Stock "+runId+" CSV "+width;
         phase="csv-import";
@@ -371,7 +424,8 @@ async function run(browser,plan){
         }
         await panel.getByRole("button",{name:"Chiudi"}).click();
         assert.equal(await manager.getByTestId("stock-import-panel").count(),0);
-        assert.equal(errors,0);assert.equal(state.blocked,false);receipt.viewports.push(width);
+        assert.equal(errors,0);requireUnblocked(state);receipt.viewports.push(width);
+        receipt.catalog_status_aborted+=state.catalogAborted;
       }finally{await ctx.close();}
     }
     assert.equal((await rows(owner,f)).length,6);
