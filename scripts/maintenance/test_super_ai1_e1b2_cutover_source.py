@@ -51,6 +51,11 @@ class SourceAcceptance(unittest.TestCase):
             return json.loads(query("BEGIN READ ONLY;\n"+sql+"\nROLLBACK;").strip())
         history_sql="select jsonb_object_agg(version,name) from supabase_migrations.schema_migrations;"
         def history():return read(history_sql)
+        # The CLI requires already-applied versions to remain represented by
+        # their actual local files. Keep exact prerequisites until all pushes
+        # finish; do not repair history or create synthetic placeholders here.
+        retained=[]
+        self.addCleanup(lambda: [p.unlink(missing_ok=True) for p in retained])
         def local_install(files):
             before=history()
             paths=[]
@@ -59,14 +64,15 @@ class SourceAcceptance(unittest.TestCase):
                     dest=candidate/"supabase"/"migrations"/name
                     self.assertFalse(dest.exists())
                     self.assertNotIn(name[:14],before)
-                    dest.write_bytes(data);paths.append(dest)
+                    dest.write_bytes(data);paths.append(dest);retained.append(dest)
                 run=subprocess.run(["supabase","db","push","--local","--include-all","--yes"],
                         cwd=candidate,env={"PATH":env["PATH"],"HOME":env["HOME"],"LC_ALL":"C"},
                         text=True,capture_output=True,timeout=180)
                 self.assertEqual(run.returncode,0,run.stderr[-1200:])
                 self.assertEqual(history(),{**before,**{n[:14]:n[15:-4] for n in files}})
-            finally:
-                for p in paths:p.unlink()
+            except Exception:
+                for p in paths:p.unlink(missing_ok=True)
+                raise
         self.assertEqual(read("select to_jsonb(current_database()='postgres' and current_user='postgres' and session_user='postgres' and (select count(*) from auth.users)=0 and to_regclass('private.super_ai1_c1_admissions') is null);"),True)
         h=history()
         self.assertEqual(h.get("20261204100919"),"rfqh6_assisted_delivery")

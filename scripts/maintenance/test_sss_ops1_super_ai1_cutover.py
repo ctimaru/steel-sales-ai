@@ -58,7 +58,7 @@ class CutoverRegistration(unittest.TestCase):
             "Exact A4.4 successful qualification and frozen source contract",
             "Start exact disposable accepted historical baseline",
             "Exact two rollbacks then selective CLI apply and independent readback",
-            "Destroy disposable database"),149878904397)]}
+            "Destroy disposable database"),149880672782)]}
         qual_jobs={"total_count":3,"jobs":[job("isolated",(
             "Generate the review package with pinned Supabase CLI and exact source gates",
             "Scoped canonical readers plus full RFQ regressions and ordinary PO isolation over loopback",

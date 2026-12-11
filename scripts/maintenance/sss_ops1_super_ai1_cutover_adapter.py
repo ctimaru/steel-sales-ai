@@ -12,15 +12,15 @@ REPO=pilot.REPO
 BATCH="super-ai1-cutover-1763"
 PR=1763
 VERSION,NAME,FILE,PATH,BLOB,DIGEST=(contract.VERSION,contract.NAME,contract.FILE,contract.PATH,contract.BLOB,contract.DIGEST)
-SOURCE_SHA="fa46ba72e0eaa699d333ad02bd6c007f709426be"
+SOURCE_SHA="e098af2f3640ec4bf6e3d12b14ef708bc5b035fb"
 BRANCH="docs/super-ai1-e1b2-cutover-source"
 WORKFLOW=".github/workflows/super-ai1-e1b2-cutover-source.yml"
 GATES=[
  [449599130,"SUPER-AI1.B2.C2.A4.4 - frozen cutover source acceptance",WORKFLOW,"e5a87b55b9ce48a01d72027bd9590c167784ee2a"],
  [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","7ed61385dce2e63be3ce8ba47a4687d837191cc3"]
 ]
-RUNS=(48754656529,48754656218)
-MAINTENANCE_RUN=48754656096
+RUNS=(48755180028,48755180031)
+MAINTENANCE_RUN=48755180143
 QUAL_RUN=48753043982
 QUAL_SHA="6d0a62058252867b2b5f5db0f5dcaa0a439a9b65"
 QUAL_BRANCH="docs/super-ai1-e1b2-protected-cutover"
@@ -30,7 +30,7 @@ SOURCE_FILES=(
  (WORKFLOW,GATES[0][3]),
  ("scripts/maintenance/super_ai1_e1b2_cutover_contract.py","a23200eefc8f56b039eb31b053ab73a8e12e6790"),
  ("scripts/maintenance/super_ai1_e1b2_cutover_inventory.json",contract.INVENTORY_BLOB),
- ("scripts/maintenance/test_super_ai1_e1b2_cutover_source.py","d4d1942565f1750b8d6e1cd63ad7cd7dfef0bc69")
+ ("scripts/maintenance/test_super_ai1_e1b2_cutover_source.py","df0b96e0d18d48daf7915979bfe1cf6fd37e75a6")
 )
 DISPATCH_WORKFLOW,DISPATCH_AUTH=pilot.DISPATCH_WORKFLOW,pilot.DISPATCH_AUTH
 REGISTRY={BATCH:dict(pr=PR,branch=BRANCH,accepted_sha=SOURCE_SHA,targets=["staging"],gates=GATES)}
@@ -89,7 +89,7 @@ def candidate(cmd,main_sha,api,pinned_file,verify_runs):
         "Exact A4.4 successful qualification and frozen source contract",
         "Start exact disposable accepted historical baseline",
         "Exact two rollbacks then selective CLI apply and independent readback",
-        "Destroy disposable database"),149878904397)
+        "Destroy disposable database"),149880672782)
     qualification(api,pinned_file)
     for path,blob in SOURCE_FILES:
         data=pinned_file(path,SOURCE_SHA,blob)
