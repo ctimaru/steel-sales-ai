@@ -36,7 +36,7 @@ test("failure diagnostics only reveal fixed categories, never URLs or response c
   assert.equal(documentStatusCode(302),"browser-document-status");
   assert.equal(blockedRequestCode(event(PREVIEW+"/company/profile#stock")),"browser-profile-fragment-blocked");
   assert.equal(blockedRequestCode(event(PREVIEW+"/network?error=private")),"browser-network-document-blocked");
-  assert.equal(blockedRequestCode(event("https://example.test/secret?token=private")),"browser-request-policy");
+  assert.equal(blockedRequestCode(event("https://example.test/secret?token=private")),"browser-foreign-origin-document");
   assert.equal(allowedRequest(event(PREVIEW+"/company/profile#stock"),"root",{armed:null,posts:0}),false);
   assert.equal(allowedRequest(event(PREVIEW+"/network?error=private"),"root",{armed:null,posts:0}),false);
 });
