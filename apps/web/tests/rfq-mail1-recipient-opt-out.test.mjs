@@ -6,6 +6,7 @@ import ts from "typescript";
 const read=path=>readFileSync(new URL(path,import.meta.url),"utf8");
 const dispatchSource=read("../lib/rfqh3-dispatch.ts");
 const actions=read("../app/(italian)/(workspace)/marketplace/rfq-hub/actions.ts");
+const envelope=read("../lib/rfqh3-trusted-envelope.ts");
 const page=read("../app/(italian)/(public)/rfq/unsubscribe/[token]/page.tsx");
 const route=read("../app/api/rfq/unsubscribe/[token]/route.ts");
 const lib=read("../lib/rfq-opt-out.ts");
@@ -38,7 +39,8 @@ test("RFQ-MAIL1 invitation and reminder carry opt-out, privacy and legal identit
 
 test("RFQ-MAIL1 every send path passes the one-click headers",()=>{
   assert.equal((actions.match(/headers: (links|retryLinks|reminderLinks)\.headers,/g)||[]).length,3);
-  assert.match(actions,/headers: input\.headers,/);
+  assert.match(actions,/body: serializeRfqh3Envelope\(input\),\s*\}, input\.authorize\)/);
+  assert.match(envelope,/headers:input\.headers,/);
   assert.doesNotMatch(actions,/buildRfqh3InviteUrl\(/);
 });
 

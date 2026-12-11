@@ -5,6 +5,8 @@ import ts from "typescript";
 
 const read = p => readFileSync(new URL(p, import.meta.url), "utf8");
 const actions = read("../app/(workspace)/marketplace/rfq-hub/actions.ts");
+const envelope = read("../lib/rfqh3-trusted-envelope.ts");
+const egress = read("../lib/super-ai1-e1b2-commercial-egress.ts");
 const page = read("../app/(workspace)/marketplace/rfq-hub/[rfqId]/page.tsx");
 const selector = read("../components/rfq-supplier-add-form.tsx");
 const dispatch = read("../components/rfq-dispatch-panel.tsx");
@@ -64,7 +66,11 @@ test("BD14: the real mail action re-reads current suppliers and rejects stale co
   assert.match(actions, /matchesConfirmedRecipients\(input\.expectedSupplierIds, context\.suppliers\.map/);
   assert.match(actions, /I destinatari sono cambiati dopo la conferma/);
   assert.match(dispatch, /launchLock\.current/);
-  assert.match(actions, /"Idempotency-Key": input\.idempotencyKey/);
-  assert.match(actions, /to: \[input\.recipient\]/);
+  assert.match(actions, /idempotencyKey: input\.idempotencyKey/);
+  assert.match(egress, /"Idempotency-Key":request\.idempotencyKey/);
+  assert.match(actions, /body: serializeRfqh3Envelope\(input\),\s*\}, input\.authorize\)/);
+  assert.match(egress, /await authorize\(\)!==true/);
+  assert.match(envelope, /to:\[input\.recipient\]/);
+  assert.match(egress, /b\.to\.length!==1\|\|b\.to\[0\]!==input\.recipient/);
   assert.match(dispatch, /disabled=\{launchPending \|\| suppliers\.length < 1 \|\| missingEmail > 0\}/);
 });

@@ -9,12 +9,12 @@ import {readFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import vm from "node:vm";
 const require=createRequire(import.meta.url),ts=require("typescript");
-function load(path,env,modules={}){
+function load(path,env,modules={},fetcher=()=>{throw Error("NETWORK_FORBIDDEN");}){
  const source=readFileSync(new URL("../"+path,import.meta.url),"utf8");
  const out=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,strict:true},reportDiagnostics:true});
  assert.equal((out.diagnostics??[]).filter(d=>d.category===ts.DiagnosticCategory.Error).length,0);
  const m={exports:{}};
- vm.runInNewContext(out.outputText,{module:m,exports:m.exports,process:{env},Buffer,Date,JSON,Uint8Array,AbortSignal,fetch:()=>{throw Error("NETWORK_FORBIDDEN");},require:name=>{if(name==="node:crypto")return crypto;if(Object.hasOwn(modules,name))return modules[name];throw Error("Unexpected module: "+name);}});
+ vm.runInNewContext(out.outputText,{module:m,exports:m.exports,process:{env},Buffer,Date,JSON,Uint8Array,AbortSignal,fetch:fetcher,require:name=>{if(name==="node:crypto")return crypto;if(Object.hasOwn(modules,name))return modules[name];throw Error("Unexpected module: "+name);}});
  return m.exports;
 }
 const local={CI:"true",SUPER_AI1_E1B2_STAGING_REVIEW:"1",SUPER_AI1_E1B2_REVIEW_SECRET:"a".repeat(64),RFQ_INVITE_SECRET:"b".repeat(64),NEXT_PUBLIC_SUPABASE_URL:"http://127.0.0.1:54321",NEXT_PUBLIC_SITE_URL:"http://127.0.0.1:3000",SUPER_AI1_GENERATIVE_PILOT:"0"};
@@ -94,4 +94,34 @@ test("hosted preview rejects all commercial egress even with a provider key acci
  let authorized=false;
  await assert.rejects(e.postCommercialEmail({endpoint:"https://api.resend.com/emails",apiKey:"forbidden",recipient:"buyer@real.example.com",idempotencyKey:"rfq-test",body:JSON.stringify({to:["buyer@real.example.com"]})},async()=>{authorized=true;return true;}));
  assert.equal(authorized,false);
+});
+
+test("canonical transport preserves the exact RFQ envelope, one-click opt-out and idempotency after authorization",async()=>{
+ const env={CI:"true",FLOW1_LOCAL_PROVIDER:"true",NEXT_PUBLIC_SUPABASE_URL:"http://127.0.0.1:54321",NEXT_PUBLIC_SITE_URL:"http://127.0.0.1:3000",RESEND_API_KEY:"flow1-local-synthetic"};
+ const trace=[];
+ const e=load("lib/super-ai1-e1b2-commercial-egress.ts",env,{},async(endpoint,options)=>{
+   trace.push({endpoint,options});return {ok:true};
+ });
+ const serializer=load("lib/rfqh3-trusted-envelope.ts",env);
+ const recipient="sales@producer.example.test",key="rfqh3-synthetic-invite-v1";
+ const headers={"List-Unsubscribe":"<https://example.test/unsubscribe/synthetic>","List-Unsubscribe-Post":"List-Unsubscribe=One-Click"};
+ const body=serializer.serializeRfqh3Envelope({from:"test@example.test",recipient,subject:"Synthetic RFQ",html:"<p>Synthetic</p>",text:"Synthetic",replyTo:null,headers});
+ const input={endpoint:"http://127.0.0.1:38081/emails",apiKey:env.RESEND_API_KEY,recipient,idempotencyKey:key,body};
+ const response=await e.postCommercialEmail(input,async()=>{
+   trace.push("authorized");input.body="changed";input.idempotencyKey="changed";return true;
+ });
+ assert.equal(response.ok,true);assert.equal(trace.length,2);assert.equal(trace[0],"authorized");
+ const request=trace[1];assert.equal(request.endpoint,"http://127.0.0.1:38081/emails");
+ assert.equal(request.options.method,"POST");assert.equal(request.options.redirect,"error");
+ assert.equal(request.options.headers["Idempotency-Key"],key);
+ assert.equal(request.options.body,body);
+ const sent=JSON.parse(request.options.body);assert.deepEqual(sent.to,[recipient]);assert.deepEqual(sent.headers,headers);
+ for(const invalid of [{...input,body:JSON.stringify({to:[recipient,"other@example.test"]})},{...input,body:JSON.stringify({to:[recipient],bcc:["other@example.test"]})},{...input,body,endpoint:"https://api.resend.com/emails"}]){
+   let called=false;await assert.rejects(e.postCommercialEmail(invalid,async()=>{called=true;return true;}));assert.equal(called,false);
+ }
+ for(const denial of [false,null,1,"true"]){
+   await assert.rejects(e.postCommercialEmail({...input,body,idempotencyKey:key},async()=>denial));
+ }
+ await assert.rejects(e.postCommercialEmail({...input,body,idempotencyKey:key},async()=>{env.VERCEL_ENV="preview";return true;}));
+ assert.equal(trace.length,2,"no second transport on malformed input, denied DB or changed environment");
 });

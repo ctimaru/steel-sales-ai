@@ -309,7 +309,9 @@ try {
           ledgerStatuses:ledger.map(row=>row.status).sort(),
           failureClasses:ledger.map(row => {
             const cause = row.last_error ?? "";
-            if (cause.includes("FLOW1 local provider refused unsafe configuration")) return "local-provider-guard";
+            if (cause.includes("COMMERCIAL_EGRESS_BLOCKED")) return "commercial-egress-guard";
+            if (cause.includes("Destinatario non più idoneo all'invio RFQ")) return "commercial-db-preflight";
+            if (cause.includes("FLOW1 local provider refused unsafe configuration") || cause.includes("FLOW1 local email transport refused unsafe configuration")) return "local-provider-guard";
             if (/fetch failed|ECONNREFUSED|ETIMEDOUT|CONNECT_TIMEOUT/i.test(cause)) return "network-transport";
             if (/Provider email error|Resend provider error/i.test(cause)) return "provider-response";
             if (/invalid|unauthorized|forbidden/i.test(cause)) return "authorization";
