@@ -1,4 +1,5 @@
 import Link from "next/link";
+import actionStyles from "@/components/commercial-action.module.css";
 import type { ReactNode } from "react";
 
 type SchoolHeroProps = {
@@ -37,8 +38,8 @@ export function SchoolHero({
         <h1 className="mt-3 max-w-2xl text-[2rem] font-semibold leading-[1.12] tracking-[-.04em] text-white sm:text-[2.7rem]">{title}</h1>
         <div className="mt-3 max-w-xl text-sm leading-6 text-[#e0eee5] sm:text-[15px]">{description}</div>
         {action || secondaryAction ? <div className="mt-5 flex flex-wrap gap-2">
-          {action ? <Link href={action.href} className="inline-flex min-h-11 items-center rounded-xl bg-white px-4 py-2.5 text-sm font-semibold !text-[#153f30] transition hover:bg-[#e7f4eb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">{action.label}<span aria-hidden="true" className="ml-2">→</span></Link> : null}
-          {secondaryAction ? <Link href={secondaryAction.href} className="inline-flex min-h-11 items-center rounded-xl border border-white/40 px-4 py-2.5 text-sm font-semibold !text-white transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">{secondaryAction.label}<span aria-hidden="true" className="ml-2">↗</span></Link> : null}
+          {action ? <Link href={action.href} data-sss-action="on-dark-inverse" className={actionStyles.action}>{action.label}<span aria-hidden="true" className="ml-2">→</span></Link> : null}
+          {secondaryAction ? <Link href={secondaryAction.href} data-sss-action="on-dark-secondary" className={actionStyles.action}>{secondaryAction.label}<span aria-hidden="true" className="ml-2">↗</span></Link> : null}
         </div> : null}
       </div>
     </header>
@@ -85,11 +86,8 @@ export function SchoolActionLink({
   variant = "primary",
   className = "",
 }: SchoolActionLinkProps) {
-  const variantClass =
-    variant === "primary" ? "school-primary-action" : "school-secondary-action";
-
   return (
-    <Link href={href} className={`${variantClass} ${className}`.trim()}>
+    <Link href={href} data-sss-action={variant} className={`${actionStyles.action} ${className}`.trim()}>
       {children}
     </Link>
   );

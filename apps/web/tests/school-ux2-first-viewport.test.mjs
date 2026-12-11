@@ -13,7 +13,7 @@ test("SCHOOL-UX2 first viewport is compact and free of decorative profile replic
   assert.doesNotMatch(home, /rounded-\[55px\]|h-36 w-28 rounded-\[14px\]/);
   assert.match(home, /school-cine-heading/);
   assert.match(home, /Cerca una norma o un materiale/);
-  assert.match(home, /!bg-\[#247455\].*!text-white/);
+  assert.match(home, /data-sss-action="on-dark-primary"/);
 });
 
 test("SCHOOL-UX2 exposes useful technical actions above article content", () => {

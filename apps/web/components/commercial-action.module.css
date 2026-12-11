@@ -1,9 +1,11 @@
-/* COMMERCIAL-VISION1.A8 — opt-in action styles only.
- * Reuse 3S brand colours; do not restyle global links or Network controls.
+/* 3S-DESIGN1.A — canonical opt-in premium action styles.
+ * Keep the original module path and commercial attribute for compatibility.
+ * New surfaces use data-sss-action. No global restyle or Network adoption.
  * "Floating" is restrained elevation, not a fixed overlay.
  */
-.action[data-commercial-action] {
+.action:is([data-commercial-action], [data-sss-action]) {
   --action-bg: #ffffff;
+  --action-focus: #175640;
   --action-fg: var(--brand-deep, #123b34);
   --action-border: #788c82;
   --action-hover: #f0f4f2;
@@ -30,31 +32,53 @@
   transition: background-color 140ms ease, border-color 140ms ease,
     box-shadow 140ms ease, transform 140ms ease;
 }
-.action[data-commercial-action] :where(span, strong, small, svg, i) {
+.action:is([data-commercial-action], [data-sss-action]) :where(span, strong, small, svg, i) {
   color: inherit !important;
   -webkit-text-fill-color: inherit !important;
 }
-.action[data-commercial-action="primary"] {
+.action:is([data-commercial-action="primary"], [data-sss-action="primary"]) {
   --action-bg: var(--brand-primary, #1f6b5a);
   --action-fg: #ffffff;
   --action-border: var(--brand-primary, #1f6b5a);
   --action-hover: var(--brand-primary-hover, #185247);
   --action-shadow: 0 2px 4px rgb(18 59 52 / 13%), 0 5px 12px rgb(18 59 52 / 10%);
 }
-.action[data-commercial-action="filter"],
-.action[data-commercial-action="chip"] {
+/* Opaque surfaces make contrast independent of editorial photography. */
+.action[data-sss-action="on-dark-primary"] {
+  --action-bg: var(--brand-primary, #1f6b5a);
+  --action-fg: #ffffff;
+  --action-border: #b4deca;
+  --action-hover: var(--brand-primary-hover, #185247);
+  --action-focus: #ffffff;
+}
+.action[data-sss-action="on-dark-secondary"] {
+  --action-bg: #102921;
+  --action-fg: #ffffff;
+  --action-border: #b4deca;
+  --action-hover: #174b3c;
+  --action-focus: #ffffff;
+}
+.action[data-sss-action="on-dark-inverse"] {
+  --action-bg: #ffffff;
+  --action-fg: var(--brand-deep, #123b34);
+  --action-border: #ffffff;
+  --action-hover: #e7f4eb;
+  --action-focus: #ffffff;
+}
+.action:is([data-commercial-action="filter"], [data-sss-action="filter"]),
+.action:is([data-commercial-action="chip"], [data-sss-action="chip"]) {
   min-height: 36px;
   font-size: 0.8125rem;
   padding: 6px 11px;
   --action-shadow: 0 1px 2px rgb(18 59 52 / 6%);
 }
-.action[data-commercial-action="filter"][aria-current="page"] {
+.action:is([data-commercial-action="filter"], [data-sss-action="filter"])[aria-current="page"] {
   --action-bg: #175640;
   --action-fg: #ffffff;
   --action-border: #175640;
   --action-hover: #104632;
 }
-.action[data-commercial-action="filter"] .count {
+.action:is([data-commercial-action="filter"], [data-sss-action="filter"]) .count {
   border-radius: 9999px;
   padding: 1px 5px;
   background: #e4e9e6;
@@ -62,37 +86,37 @@
   -webkit-text-fill-color: #123b34 !important;
   font-variant-numeric: tabular-nums;
 }
-.action[data-commercial-action="filter"][aria-current="page"] .count {
+.action:is([data-commercial-action="filter"], [data-sss-action="filter"])[aria-current="page"] .count {
   background: #104632;
   color: #ffffff !important;
   -webkit-text-fill-color: #ffffff !important;
 }
-.action[data-commercial-action="filter"][aria-current="page"] .count,
-.action[data-commercial-action="filter"] .count {
+.action:is([data-commercial-action="filter"], [data-sss-action="filter"])[aria-current="page"] .count,
+.action:is([data-commercial-action="filter"], [data-sss-action="filter"]) .count {
   font-size: 10px;
   font-weight: 700;
 }
-.action[data-commercial-action="chip"][data-tone="urgent"] {
+.action:is([data-commercial-action="chip"], [data-sss-action="chip"])[data-tone="urgent"] {
   --action-bg: #fff4d6;
   --action-fg: #6b4a07;
   --action-border: #8c6b25;
   --action-hover: #ffedc0;
 }
-.action[data-commercial-action="chip"][data-tone="due"],
-.action[data-commercial-action="destructive"] {
+.action:is([data-commercial-action="chip"], [data-sss-action="chip"])[data-tone="due"],
+.action:is([data-commercial-action="destructive"], [data-sss-action="destructive"]) {
   --action-bg: #fdeee6;
   --action-fg: #9a3412;
   --action-border: #9a3412;
   --action-hover: #fbe2d5;
 }
-.action[data-commercial-action="chip"][data-tone="review"] {
+.action:is([data-commercial-action="chip"], [data-sss-action="chip"])[data-tone="review"] {
   --action-bg: #fffaf0;
   --action-fg: #6b4a07;
   --action-border: #8c6b25;
   --action-hover: #fff4d6;
   border-style: dashed;
 }
-.action[data-commercial-action="ghost"] {
+.action:is([data-commercial-action="ghost"], [data-sss-action="ghost"]) {
   --action-bg: transparent;
   --action-border: transparent;
   --action-shadow: none;
@@ -101,21 +125,21 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.action[data-commercial-action="icon"],
-.action[data-commercial-action="favorite"] {
+.action:is([data-commercial-action="icon"], [data-sss-action="icon"]),
+.action:is([data-commercial-action="favorite"], [data-sss-action="favorite"]) {
   flex: none;
   width: 44px;
   min-width: 44px;
   padding: 0;
   font-size: 18px;
 }
-.action[data-commercial-action="favorite"][aria-pressed="true"] {
+.action:is([data-commercial-action="favorite"], [data-sss-action="favorite"])[aria-pressed="true"] {
   --action-bg: #fff6dc;
   --action-fg: #7a4d0e;
   --action-border: #8c6b25;
   --action-hover: #ffedc0;
 }
-.action[data-commercial-action="disclosure"] {
+.action:is([data-commercial-action="disclosure"], [data-sss-action="disclosure"]) {
   --action-shadow: none;
   min-height: 36px;
   padding: 6px 10px;
@@ -124,34 +148,34 @@
   max-width: 100%;
   text-align: start;
 }
-.action[data-commercial-action="icon"]::-webkit-details-marker {
+.action:is([data-commercial-action="icon"], [data-sss-action="icon"])::-webkit-details-marker {
   display: none;
 }
-.action[data-commercial-action="icon"] {
+.action:is([data-commercial-action="icon"], [data-sss-action="icon"]) {
   list-style: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  .action[data-commercial-action]:hover:not(:disabled):not([aria-disabled="true"]) {
+  .action:is([data-commercial-action], [data-sss-action]):hover:not(:disabled):not([aria-disabled="true"]) {
     background-color: var(--action-hover);
     box-shadow: 0 2px 5px rgb(18 59 52 / 10%), 0 5px 12px rgb(18 59 52 / 9%);
     transform: translateY(-1px);
   }
   /* Match the enabled-hover specificity above: filters and disclosures
    * remain anchored, even when the general floating rule applies. */
-  .action[data-commercial-action]:is([data-commercial-action="ghost"], [data-commercial-action="filter"], [data-commercial-action="chip"], [data-commercial-action="disclosure"]):hover:not(:disabled):not([aria-disabled="true"]) {
+  .action:is([data-commercial-action], [data-sss-action]):is(:is([data-commercial-action="ghost"], [data-sss-action="ghost"]), :is([data-commercial-action="filter"], [data-sss-action="filter"]), :is([data-commercial-action="chip"], [data-sss-action="chip"]), :is([data-commercial-action="disclosure"], [data-sss-action="disclosure"])):hover:not(:disabled):not([aria-disabled="true"]) {
     transform: none;
     box-shadow: var(--action-shadow);
   }
 }
-.action[data-commercial-action]:active:not(:disabled):not([aria-disabled="true"]) {
+.action:is([data-commercial-action], [data-sss-action]):active:not(:disabled):not([aria-disabled="true"]) {
   transform: translateY(0);
   box-shadow: inset 0 1px 3px rgb(18 59 52 / 12%);
 }
-.action[data-commercial-action]:focus-visible {
-  outline: 2px solid #175640;
+.action:is([data-commercial-action], [data-sss-action]):focus-visible {
+  outline: 2px solid var(--action-focus);
   outline-offset: 3px;
 }
-.action[data-commercial-action]:is(:disabled, [aria-disabled="true"]) {
+.action:is([data-commercial-action], [data-sss-action]):is(:disabled, [aria-disabled="true"]) {
   --action-bg: #e4e9e6;
   --action-fg: #52645c;
   --action-border: #788c82;
@@ -161,33 +185,33 @@
   transform: none;
 }
 @media (max-width: 639px) {
-  .action[data-commercial-action] {
+  .action:is([data-commercial-action], [data-sss-action]) {
     padding-inline: 12px;
   }
-  .action[data-commercial-action="filter"],
-  .action[data-commercial-action="chip"],
-  .action[data-commercial-action="disclosure"] {
+  .action:is([data-commercial-action="filter"], [data-sss-action="filter"]),
+  .action:is([data-commercial-action="chip"], [data-sss-action="chip"]),
+  .action:is([data-commercial-action="disclosure"], [data-sss-action="disclosure"]) {
     padding-inline: 8px;
     font-size: 0.75rem;
   }
-  .action[data-commercial-action="icon"],
-  .action[data-commercial-action="favorite"] {
+  .action:is([data-commercial-action="icon"], [data-sss-action="icon"]),
+  .action:is([data-commercial-action="favorite"], [data-sss-action="favorite"]) {
     padding-inline: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .action[data-commercial-action] {
+  .action:is([data-commercial-action], [data-sss-action]) {
     /* Override the global reduced-motion duration of 0.01ms locally. */
     transition: none !important;
     transform: none !important;
   }
 }
 @media (forced-colors: active) {
-  .action[data-commercial-action] {
+  .action:is([data-commercial-action], [data-sss-action]) {
     border-color: ButtonText;
     box-shadow: none;
   }
-  .action[data-commercial-action]:focus-visible {
+  .action:is([data-commercial-action], [data-sss-action]):focus-visible {
     outline-color: Highlight;
   }
 }

@@ -39,8 +39,10 @@ test("SCHOOL-GROWTH1A preserves conversion, trust and Network privacy", () => {
 });
 
 test("SCHOOL-GROWTH1A uses the shared high-contrast action contract and verified industrial photography", () => {
-  assert.match(page, /school-primary-action/);
-  assert.match(page, /school-secondary-action/);
+  assert.match(page, /data-sss-action="primary"/);
+  assert.match(page, /data-sss-action="on-dark-primary"/);
+  assert.match(page, /data-sss-action="secondary"/);
+  assert.match(page, /data-sss-action="on-dark-secondary"/);
   assert.match(page, /home-cine1a-steel\.webp/);
   assert.match(page, /SchoolJourney locale="it"/);
   assert.match(page, /focus-visible:outline-2/);
