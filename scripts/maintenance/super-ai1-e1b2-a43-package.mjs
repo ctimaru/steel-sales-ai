@@ -33,6 +33,10 @@ const sources=[
 const receiptPath=path.join(application,"supabase/tests/super_ai1_c2a43_verified_receipt_candidate.sql");
 const receipt=exact(receiptPath,"c963335c948d3f21aab169336bef2c922cb19552");
 const parts=sources.map(([name,sha])=>({name,sha,text:exact(path.join(oldDir,name),sha)}));
+const readersName="super_ai1_c2a44_scoped_readers_candidate.sql";
+const readersSha="6734026d5acd4f8b3223e994c30b05f4b2d8ebc7";
+const readers=exact(path.join(oldDir,readersName),readersSha);
+parts.push({name:readersName,sha:readersSha,text:readers});
 parts.push({name:path.basename(receiptPath),sha:"c963335c948d3f21aab169336bef2c922cb19552",text:receipt});
 const noQa=s=>assert.doesNotMatch(s,/^\s*(?:create|alter|drop|grant|revoke)\b[^\n]*\b[a-z0-9_]*_qa(?:_|\b)/im);
 for(const p of parts){noQa(p.text);assert.doesNotMatch(p.text,/^\s*(?:commit|rollback|begin);/im);}
@@ -57,9 +61,61 @@ u=once(u,'assert.equal(Object.keys(before.core).length,25);',[
  'assert.deepEqual(db(catalogSQL),before.legacy);assert.deepEqual(db(coreSQL),before.core);',
  'assert.deepEqual(db(businessSQL),before.business);assert.deepEqual(db(rlsSQL),before.rls);assert.deepEqual(db(historySQL),before.history);',
  'assert.equal(db("select to_jsonb(to_regclass(\'private.super_ai1_c1_admissions\') is null and to_regprocedure(\'public.super_ai1_e1b2_ingest_verified_receipt(text,text,text,uuid,text,text,text,text,timestamptz,text,text)\') is null and not exists(select 1 from pg_trigger where tgname=\'super_ai1_c2_order_row_guard\' and not tgisinternal));"),true);',
- 'console.log("E1B2_A43_ATOMIC_PACKAGE_ROLLBACK_PASS: seven exact source-gated sections; catalog, core, ACL, RLS, ledger and history preserved");'
+ 'console.log("E1B2_A43_ATOMIC_PACKAGE_ROLLBACK_PASS: eight exact source-gated sections; catalog, core, ACL, RLS, ledger and history preserved");'
 ].join("\n"));
 writeFileSync(unified,u);
+
+// A4.4 readers are deliberately separate from the 25 core routines.
+// Compare real hosted-matched reader OIDs/ACL/owner/config, rehearsal rollback,
+// then prove territorial scope with genuine local sessions.
+const readerHarness=path.join(root,"apps/web/tests/super-ai1-e1b2-c2a4-local.mjs");
+let h=exact(readerHarness,"4df1f8f368f924dabb2c51f383cfa21e463c8b15");
+h=once(h,'const oldBuyer="00000000-0000-0000-0000-000000023321";',[
+ 'const readerSig=["private.distinta2_supplier_picker_impl(uuid)","private.rfqh2_supplier_candidates_impl(uuid,text,integer)"];',
+ 'const readerCatalog="select jsonb_object_agg(v.sig,jsonb_build_object(\'oid\',p.oid::text,\'owner\',pg_get_userbyid(p.proowner),\'acl\',p.proacl::text,\'definer\',p.prosecdef,\'config\',p.proconfig,\'volatile\',p.provolatile::text,\'body\',md5(p.prosrc))) from unnest(array["+readerSig.map(q).join(",")+"]) v(sig) join pg_proc p on p.oid=to_regprocedure(v.sig);";',
+ 'const readerSql=readFileSync(process.env.A44_READERS_SQL_PATH,"utf8");',
+ 'assert.equal(createHash("sha1").update("blob "+Buffer.byteLength(readerSql)+"\\0").update(readerSql).digest("hex"),"6734026d5acd4f8b3223e994c30b05f4b2d8ebc7");',
+ 'const readerBefore=db(readerCatalog),readerCore=db(coreSQL),readerHistory=db(historySQL);',
+ 'const narrowSig="private.super_ai1_c2_scoped_candidates_core(uuid,text,integer)";',
+ 'const narrowAbsent=()=>db("select to_jsonb(to_regprocedure("+q(narrowSig)+") is null);");',
+ 'assert.equal(narrowAbsent(),true);assert.equal(Object.keys(readerBefore).length,2);',
+ 'sql("BEGIN;\\n"+guard+"\\n"+readerSql+"\\nROLLBACK;");assert.equal(narrowAbsent(),true);assert.deepEqual(db(readerCatalog),readerBefore);',
+ 'tx(readerSql);const readerAfter=db(readerCatalog);',
+ 'for(const sig of readerSig){const {body,...before}=readerBefore[sig],{body:next,...after}=readerAfter[sig];assert.notEqual(body,next);assert.deepEqual(before,after);}',
+ 'assert.deepEqual(db("select jsonb_build_array(has_function_privilege(\'anon\',"+q(narrowSig)+",\'execute\'),has_function_privilege(\'authenticated\',"+q(narrowSig)+",\'execute\'),has_function_privilege(\'service_role\',"+q(narrowSig)+",\'execute\'),(select prosecdef from pg_proc where oid=to_regprocedure("+q(narrowSig)+")));"),[false,false,false,false]);',
+ 'refuse(readerSql,"55000");assert.deepEqual(db(readerCatalog),readerAfter);assert.deepEqual(db(coreSQL),readerCore);assert.deepEqual(db(historySQL),readerHistory);',
+ 'console.log("E1B2_A44_READER_CATALOG_PASS: two canonical readers, same OID/ACL/config, private invoker optimization, rollback/replay, unchanged 25 core and history");',
+ 'const oldBuyer="00000000-0000-0000-0000-000000023321";'
+].join("\n"));
+h=once(h,' await access(buyer,people.buyer,true,false);',[
+ ' await access(buyer,people.buyer,true,false);',
+ ' const roContact=randomUUID(),roEmail="sales@"+RO.domain;',
+ ' tx("INSERT INTO public.network_contacts(id,company_id,contact_type,display_name,email,publication_status,verification_status,privacy_classification,privacy_legal_basis,lia_status,art14_status,privacy_reviewed_at,privacy_reviewed_by,privacy_review_expires_at) VALUES ("+[id(roContact),id(RO.id),"\'sales\'","\'Synthetic A44 RO contact\'",q(roEmail),"\'published\'","\'verified\'","\'company_channel\'","\'not_applicable_company_data\'","\'not_required\'","\'not_required\'","now()",id(people.buyer.userId),"now()+interval \'1 hour\'"].join(",")+");\\n"+[people.buyer,people.trader].flatMap(p=>[IT,RO].map(n=>"INSERT INTO public.network_saved_companies(organization_id,user_id,network_company_id) VALUES ("+[id(p.org),id(p.userId),id(n.id)].join(",")+") ON CONFLICT DO NOTHING;")).join("\\n"));',
+ ' const euRfq="00000000-0000-0000-0000-000000023323",freeRfq="00000000-0000-0000-0000-000000023324",expiredRfq="00000000-0000-0000-0000-000000023322";',
+ ' const free=await login(people.processor),expired=await login(people.producer);',
+ ' const directIds=x=>[...new Set(x.candidates.filter(c=>c.source==="network_company"||c.source==="network_contact").map(c=>c.supplier_network_company_id))].sort();',
+ ' async function scopedRead(client,rfq,want){',
+ '  const group=await rpc(client,"distinta2_supplier_picker",{p_rfq_id:rfq});',
+ '  assert.equal(group.network_enabled,want.length>0);assert.equal(group.legacy_full_network,false);assert.equal(group.network_scoped,want.length>0);assert.deepEqual(directIds(group),want.slice().sort());',
+ '  const broad=await rpc(client,"rfqh2_supplier_candidates",{p_rfq_id:rfq,p_query:null,p_limit:60});',
+ '  assert.equal(broad.network_enabled,want.length>0);assert.deepEqual(directIds(broad),want.slice().sort());',
+ '  for(const company of [IT,RO]){for(const query of [company.name,company.id,"sales@"+company.domain]){',
+ '   const narrow=await rpc(client,"rfqh2_supplier_candidates",{p_rfq_id:rfq,p_query:query,p_limit:30});',
+ '   assert.deepEqual(directIds(narrow),want.includes(company.id)?[company.id]:[]);',
+ '  }}',
+ '  return {group:group.candidates.length,broad:broad.candidates.length};',
+ ' }',
+ ' try{',
+ '  await access(foreign,people.trader,true,true);await access(free,people.processor,false,false);await access(expired,people.producer,false,false);',
+ '  await scopedRead(buyer,pinned,[IT.id]);await scopedRead(foreign,euRfq,[IT.id,RO.id]);await scopedRead(free,freeRfq,[]);await scopedRead(expired,expiredRfq,[]);',
+ '  for(const c of [foreign,viewer]){await deny(c,"distinta2_supplier_picker",{p_rfq_id:pinned});await deny(c,"rfqh2_supplier_candidates",{p_rfq_id:pinned,p_query:null,p_limit:30});}',
+ '  const privateHelper=await buyer.rpc("super_ai1_c2_scoped_candidates_core",{p_rfq_id:pinned,p_query:null,p_limit:30});assert.ok(privateHelper.error);',
+ '  assert.equal(db("select to_jsonb(count(*)) from private.super_ai1_e1b2_confirmations;"),0);',
+ '  console.log("E1B2_A44_READER_AUTH_PASS: real IT/EU/Free/expired and wrong-owner/viewer, grouped plus broad/name/UUID/email; no private helper exposure or trusted writes");',
+ ' }finally{await free.auth.signOut({scope:"local"});await expired.auth.signOut({scope:"local"});}',
+].join("\n"));
+writeFileSync(readerHarness,h);
+
 
 // Use the exact actual reconciled application webhook, not the QA webhook.
 // Preserve the previously accepted positive browser setup and claim fixture.
@@ -96,7 +152,12 @@ s=once(s,'async function browser(){',[
  ' const {createClient}=await import("@supabase/supabase-js");',
  ' const anon=createClient(origin,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});',
  ' const args={p_db_secret:receiptSecret,p_event:"synthetic-a43-unknown",p_event_hash:sha("event"),p_provider:randomUUID(),p_correlation:sha("unknown"),p_sender_hash:sha("sender"),p_recipient_hash:sha(mail),p_subject_hash:sha("subject"),p_occurred:new Date().toISOString(),p_kind:"accepted",p_recipient:mail};',
- ' const bad=await anon.rpc("super_ai1_e1b2_ingest_verified_receipt",{...args,p_db_secret:"invalid-synthetic-secret"});assert.equal(bad.error?.code,"42501");',
+ " const probe={...args,p_db_secret:\"invalid-synthetic-secret\"};",
+ " let bad;",
+ " // Fresh DDL notifies PostgREST asynchronously. Probe only with a deliberately invalid credential; no event can be written.",
+ " for(let n=0;n<40;n++){bad=await anon.rpc(\"super_ai1_e1b2_ingest_verified_receipt\",probe);if(bad.error?.code!==\"PGRST202\")break;await new Promise(r=>setTimeout(r,250));}",
+ " assert.equal(bad?.error?.code,\"42501\",\"typed writer schema readiness/invalid credential\");",
+ " console.log(\"E1B2_A44_RECEIPT_SCHEMA_READY: cache reload observed, wrong secret denied\");",
  ' const unknown=await anon.rpc("super_ai1_e1b2_ingest_verified_receipt",args);assert.ok(!unknown.error,unknown.error?.code);assert.equal(unknown.data,"unmatched");',
  ' const invalid=await anon.rpc("super_ai1_e1b2_ingest_verified_receipt",{...args,p_recipient:"no-real-send@example.com",p_recipient_hash:sha("no-real-send@example.com")});assert.equal(invalid.error?.code,"22023");',
  ' assert.equal(eventCount(),0);assert.deepEqual(core(),beforeCore);assert.deepEqual(history(),beforeHistory);assert.deepEqual(qaFingerprint(),beforeQa);assert.deepEqual(oldPin(),prior);',
