@@ -1,0 +1,177 @@
+"""Secret-free source and genuine local PostgreSQL/CLI production-shaped rehearsal."""
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import unittest
+
+import sss_ops1_v1_production_adapter as a
+
+class SourceTests(unittest.TestCase):
+    def test_exact_variants(self):
+        for kind,index in (("runtime",4),("boundary",5)):
+            name,blob=a.SOURCES[index]
+            source=(a.ROOT/"supabase/staging-only/migrations"/name).read_bytes()
+            changed=a.production_variant(kind,source)
+            old,new=source.decode().splitlines(),changed.decode().splitlines()
+            self.assertEqual(len(old),len(new))
+            pairs=[(x,y) for x,y in zip(old,new) if x!=y]
+            self.assertEqual(len(pairs),3)
+            for x,y in pairs:
+                self.assertIn("raise exception",y.lower())
+                self.assertIn("aclexplode",y)
+                self.assertNotRegex(y,r"(?i)\b(?:grant|revoke)\s+execute")
+                self.assertTrue(any(sig in x and sig in y for sig in a.READERS))
+            with self.assertRaises(RuntimeError):a.production_variant(kind,source+b"\n")
+        with self.assertRaises(RuntimeError):a.production_variant("other",b"")
+
+    def test_historical_picker(self):
+        for profile,v in (("production",a.PICKER_PROD),("staging",a.PICKER_STAGE)):
+            self.assertEqual(a.picker_history({v:a.picker.NAME},profile),v)
+            for history in ({},{a.PICKER_PROD:a.picker.NAME,a.PICKER_STAGE:a.picker.NAME},
+                            {v:"other"},{v:a.picker.NAME,"20260101000000":a.picker.NAME}):
+                with self.assertRaises(RuntimeError):a.picker_history(history,profile)
+
+    def test_readback_requires_exact_acl(self):
+        expected={}
+        for sig in a.READERS:
+            body,definer,volatility,*_=a.core.DEPENDENCIES[sig]
+            expected[sig]=dict(body=body,owner="postgres",definer=definer,volatility=volatility,
+                               config=['search_path=""'],auth=True,anon=False,service=True,acl=copy.deepcopy(a.EXACT_ACL))
+        self.assertEqual(a.validate_readers(expected),expected)
+        for key,val in (("service",False),("anon",True),("acl",a.EXACT_ACL+[["PUBLIC","postgres","EXECUTE",False]]),
+                        ("acl",a.EXACT_ACL[:-1]+[["service_role","postgres","EXECUTE",True]])):
+            bad=copy.deepcopy(expected);bad[a.READERS[0]][key]=val
+            with self.assertRaises(RuntimeError):a.validate_readers(bad)
+
+@unittest.skipUnless(os.environ.get("SUPER_AI1_V1_PRODUCTION_LOCAL_TEST")=="1","isolated CI only")
+class LocalProductionShape(unittest.TestCase):
+    def test_full_chain_and_rollback(self):
+        self.assertEqual(os.environ.get("CI"),"true")
+        self.assertFalse(os.environ.get("VERCEL_ENV"))
+        root=a.ROOT;candidate=root/"candidate";directory=candidate/"supabase/migrations"
+        self.assertEqual(subprocess.check_output(["git","rev-parse","HEAD"],cwd=candidate,text=True).strip(),a.BASELINE)
+        # Exact repository objects, no remote DB, no hosted Auth or data.
+        env={k:os.environ[k] for k in ("PATH","HOME")}
+        env.update(LC_ALL="C",PGHOST="127.0.0.1",PGPORT="54322",PGDATABASE="postgres",
+                   PGUSER="postgres",PGPASSWORD="postgres",PGSSLMODE="disable",PGCONNECT_TIMEOUT="5",
+                   PGOPTIONS="-c lock_timeout=1500 -c statement_timeout=90000")
+        def query(sql,ok=True):
+            r=subprocess.run(["psql","-X","-qAt","-w","-v","ON_ERROR_STOP=1","-v","VERBOSITY=sqlstate"],
+                             env=env,input=sql,text=True,capture_output=True,timeout=180)
+            if ok:self.assertEqual(r.returncode,0,r.stderr[:700])
+            else:self.assertNotEqual(r.returncode,0)
+            return r.stdout.strip() if ok else r.stderr
+        def read(sql):
+            return json.loads(query("BEGIN READ ONLY;\nSET LOCAL search_path=public,pg_catalog;\n"+sql+"\nROLLBACK;"))
+        def history():
+            return read("select jsonb_object_agg(version,name) from supabase_migrations.schema_migrations;")
+        def cli(args):
+            r=subprocess.run(["supabase",*args],cwd=candidate,env={k:env[k] for k in ("PATH","HOME","LC_ALL")},
+                             text=True,capture_output=True,timeout=240)
+            self.assertEqual(r.returncode,0,r.stderr[-1200:])
+            return r.stdout
+        self.assertEqual(read("select to_jsonb(current_database()='postgres' and session_user='postgres' and current_user='postgres' and (select count(*) from auth.users)=0 and to_regnamespace('rfqh_assisted_private') is null and to_regclass('private.super_ai1_c1_admissions') is null);"),True)
+        start=history()
+        a.picker_history(start,"production")
+        self.assertTrue(all(n[:14] not in start for n,_ in a.SOURCES))
+        # Restore the three historical files from their exact Git objects
+        # only after the disposable pre-install baseline has started.
+        for name,blob in a.SOURCES[:3]:
+            dest=directory/name;self.assertFalse(dest.exists())
+            data=subprocess.check_output(["git","show","HEAD:supabase/migrations/"+name],cwd=candidate)
+            dest.write_bytes(a.verify(data,blob))
+        sources=a.pinned_sources(candidate)
+        # Model only the three known production ACLs in this empty local DB.
+        # No live role grants are changed by the adapter.
+        q=a.reader_sql()
+        rows=read(q)
+        self.assertTrue(all(rows[s]["auth"] is True and rows[s]["anon"] is False for s in a.READERS))
+        for sig in a.READERS:
+            if rows[sig]["service"] is False:
+                query("GRANT EXECUTE ON FUNCTION "+sig+" TO service_role;")
+        readers=a.validate_readers(read(q))
+        probe=json.loads(query((a.DOC/"production-before.sql").read_text()))
+        a.validate_production_probe(probe)
+        before=a.ops.state(env,start)
+        self.assertFalse(before["c3_schema"]);self.assertFalse(before["d4_schema"])
+        self.assertEqual(cli(["--version"]).strip(),"2.118.0")
+        self.assertIn("--local",cli(["db","push","--help"]))
+        cli(["db","push","--local","--include-all","--yes"])
+        commercial_history={**start,**{n[:14]:n[15:-4] for n,_ in a.SOURCES[:3]}}
+        self.assertEqual(history(),commercial_history)
+        commercial=a.ops.state(env,commercial_history)
+        self.assertTrue(commercial["c3_closed"] and commercial["d4_closed"])
+        self.assertEqual(read(q),readers)
+        print("V1_PRODUCTION_SHAPE_COMMERCIAL_PASS: exact C3/D4 selective CLI, closed admissions, legacy guards")
+        # Inert storage is byte-for-byte identical; retain its accepted
+        # historical identity in this disposable rehearsal.
+        ledger_name=a.SOURCES[3][0];ledger_bytes=sources[ledger_name]
+        lb=a.ledger.validate(read(a.ledger.catalog_sql(False)),False)
+        dest=directory/ledger_name;self.assertFalse(dest.exists());dest.write_bytes(ledger_bytes)
+        cli(["db","push","--local","--include-all","--yes"])
+        h={**commercial_history,ledger_name[:14]:ledger_name[15:-4]}
+        self.assertEqual(history(),h)
+        la=a.ledger.validate(read(a.ledger.catalog_sql(True)),True)
+        a.ledger.preserve(lb,la)
+        self.assertEqual(read(q),readers)
+        def new_local_file(name,data):
+            before=set(directory.iterdir())
+            cli(["migration","new",name])
+            added=set(directory.iterdir())-before
+            self.assertEqual(len(added),1)
+            p=added.pop();self.assertRegex(p.name,r"^\d{14}_"+name+r"\.sql$")
+            self.assertTrue(p.is_file() and not p.is_symlink())
+            self.assertNotIn(p.name[:14],history())
+            p.write_bytes(data);return p.name
+        def rehearsal(data,catalog_sql,validate,preserve,prior):
+            # Also prove failure on an incorrect pre-existing service grant.
+            denial=query("BEGIN;\nREVOKE EXECUTE ON FUNCTION "+a.READERS[0]+" FROM service_role;\n"
+                         +data.decode()+"\nROLLBACK;",ok=False)
+            self.assertIn("55000",denial)
+            self.assertEqual(read(q),readers)
+            out=query("BEGIN;\nSET LOCAL search_path=public,pg_catalog;\n"+data.decode()+"\n"+catalog_sql+"\nROLLBACK;")
+            rows=a.ledger.parse_rows(out);self.assertEqual(len(rows),1)
+            after=validate(rows[0]);preserve(prior,after)
+            self.assertEqual(read(q),readers)
+            return after
+        core_data=sources[a.SOURCES[4][0]]
+        runtime_sql=a.production_variant("runtime",core_data)
+        want=a.runtime.expected_routines(core_data,a.cut.CORE_DIGEST)
+        runtime_catalog=a.runtime.catalog_sql()
+        rb=a.runtime.validate(read(runtime_catalog),want,False)
+        rv=lambda x:a.runtime.validate(x,want,True)
+        expected=rehearsal(runtime_sql,runtime_catalog,rv,a.runtime.preserve,rb)
+        self.assertEqual(read(runtime_catalog),rb);self.assertEqual(history(),h)
+        rn=new_local_file("v1_production_rehearsal_runtime",runtime_sql)
+        cli(["db","push","--local","--include-all","--yes"])
+        h={**h,rn[:14]:rn[15:-4]}
+        self.assertEqual(history(),h)
+        actual=rv(read(runtime_catalog));a.runtime.preserve(rb,actual);self.assertEqual(actual,expected)
+        self.assertEqual(read(q),readers)
+        print("V1_PRODUCTION_SHAPE_RUNTIME_PASS: exact 25 routines, rollback equals local CLI, preserved three ACLs")
+        # Original boundary body/ACL validation stays unmodified.
+        bd=sources[a.SOURCES[5][0]];bs=a.production_variant("boundary",bd)
+        bc=a.cut.validate(read(a.cut.catalog_sql(False)),bd,False)
+        bv=lambda x:a.cut.validate(x,bd,True)
+        expected=rehearsal(bs,a.cut.catalog_sql(True),bv,a.cut.preserve,bc)
+        self.assertEqual(read(a.cut.catalog_sql(False)),bc);self.assertEqual(history(),h)
+        bn=new_local_file("v1_production_rehearsal_boundary",bs)
+        cli(["db","push","--local","--include-all","--yes"])
+        h={**h,bn[:14]:bn[15:-4]}
+        self.assertEqual(history(),h)
+        ac=bv(read(a.cut.catalog_sql(True)));a.cut.preserve(bc,ac);self.assertEqual(ac,expected)
+        self.assertEqual(read(q),readers)
+        # Exact replay is forbidden even in the disposable fixture.
+        self.assertIn("55000",query("BEGIN;\n"+bs.decode()+"\nROLLBACK;",ok=False))
+        self.assertEqual(bv(read(a.cut.catalog_sql(True))),ac)
+        self.assertEqual(history(),h)
+        print("V1_PRODUCTION_SHAPE_BOUNDARY_PASS",json.dumps(dict(
+            source=a.QUALIFIED,local_only=True,apply_authorized=False,
+            exact_functions=49,core=25,triggers=11,reader_acls_preserved=3,
+            history_delta=6,replay_denied=True,
+            runtime_sha256=hashlib.sha256(runtime_sql).hexdigest(),
+            boundary_sha256=hashlib.sha256(bs).hexdigest()),sort_keys=True))

@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "contract": "super-ai1-v1-production-preparation",
+  "state": "review-only",
+  "apply_authorized": false,
+  "registered_batch": false,
+  "qualified_application": {
+    "pr": 1776,
+    "sha": "c2c3711ad729f7a4895e9829f1b5344255ea7297",
+    "main_at_ci": "6c9c537bf0ab3688aaaff2177407b02a3f73ff0e",
+    "ci_runs": [
+      48803940080,
+      48803940249,
+      48803939917,
+      48803940075,
+      48803940055,
+      48803939983,
+      48803940087
+    ]
+  },
+  "main_at_review": "681a9b6afaf44b7be968a3b0e68efccfa8226236",
+  "commercial_historical": {
+    "batch": "commercial-1676",
+    "pr": 1676,
+    "sha": "a538b49bd19f979e8c92e2c0d175389653dd45ab",
+    "staging_apply_run": 47342803334,
+    "receipt_eligible": false
+  },
+  "source_chain": [
+    {
+      "order": 1,
+      "path": "supabase/migrations/20261202124930_agents1_c3b2_service_persistence.sql",
+      "version": "20261202124930",
+      "name": "agents1_c3b2_service_persistence",
+      "git_blob": "30d152dc2c2039d589d17df442a6e9e1c10d184f",
+      "source_commit": "c2c3711ad729f7a4895e9829f1b5344255ea7297",
+      "route": "existing-commercial-1676",
+      "apply_authorized": false
+    },
+    {
+      "order": 2,
+      "path": "supabase/migrations/20261202130838_agents1_c3b3_service_workspace.sql",
+      "version": "20261202130838",
+      "name": "agents1_c3b3_service_workspace",
+      "git_blob": "d2cec801d77c6152fe5852e83a583cd18afd129c",
+      "source_commit": "c2c3711ad729f7a4895e9829f1b5344255ea7297",
+      "route": "existing-commercial-1676",
+      "apply_authorized": false
+    },
+    {
+      "order": 3,
+      "path": "supabase/migrations/20261204100919_rfqh6_assisted_delivery.sql",
+      "version": "20261204100919",
+      "name": "rfqh6_assisted_delivery",
+      "git_blob": "31023c14bafa72fd67287d3ff7d7d81aa0749197",
+      "source_commit": "c2c3711ad729f7a4895e9829f1b5344255ea7297",
+      "route": "existing-commercial-1676",
+      "apply_authorized": false
+    },
+    {
+      "order": 4,
+      "path": "supabase/staging-only/migrations/20261209195316_super_ai1_e1b2c52_inert_ledger.sql",
+      "version": "20261209195316",
+      "name": "super_ai1_e1b2c52_inert_ledger",
+      "git_blob": "54717ba9aaf1339314b66ea5086b2fb980d678b9",
+      "source_commit": "c2c3711ad729f7a4895e9829f1b5344255ea7297",
+      "route": "production-adaptation-required",
+      "apply_authorized": false
+    },
+    {
+      "order": 5,
+      "path": "supabase/staging-only/migrations/20261210153524_super_ai1_e1b2c52_private_runtime.sql",
+      "version": "20261210153524",
+      "name": "super_ai1_e1b2c52_private_runtime",
+      "git_blob": "6d3def54c55cd6a2a541bda1d01c21882d1c5ad2",
+      "source_commit": "c2c3711ad729f7a4895e9829f1b5344255ea7297",
+      "route": "production-adaptation-required",
+      "apply_authorized": false
+    },
+    {
+      "order": 6,
+      "path": "supabase/staging-only/migrations/20261211092222_super_ai1_e1b2c2_protected_boundary.sql",
+      "version": "20261211092222",
+      "name": "super_ai1_e1b2c2_protected_boundary",
+      "git_blob": "9c29bc4f9526009791d0f5f664fd2d294a01d672",
+      "source_commit": "c2c3711ad729f7a4895e9829f1b5344255ea7297",
+      "route": "production-adaptation-required",
+      "apply_authorized": false
+    }
+  ],
+  "exclusions": [
+    {
+      "version": "20261208141703",
+      "reason": "existing production reader functions; incompatible staging recovery history"
+    },
+    {
+      "version": "20261208212604",
+      "reason": "paid generative pilot staging-only"
+    },
+    {
+      "version": "20261118091500",
+      "reason": "production picker already installed as 20261118093720"
+    }
+  ],
+  "required_reconciliation": [
+    "three exact private reader service-role EXECUTE differences; audit caller dependencies, no broad grant changes",
+    "production-specific target and ledger guard, preserve historical picker version",
+    "fresh protected staging evidence from installed catalog, not replay",
+    "one isolated production-shaped rehearsal and exact source-qualified OPS1 adapter",
+    "lawful positive hosted commercial acceptance and production flag policy"
+  ],
+  "read_only_probes": [
+    "production-before.sql",
+    "staging-installed.sql"
+  ],
+  "forbidden": [
+    "automatic_apply",
+    "migration_history_repair",
+    "staging_bundle_replay",
+    "new_paid_inference",
+    "synthetic_shared_staging_entitlements",
+    "unconfirmed_delivery"
+  ]
+}
