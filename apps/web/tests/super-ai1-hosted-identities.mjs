@@ -31,7 +31,7 @@ function payload(value){
 function config(){
   check(process.env.CI==="true"&&/^[1-9][0-9]{0,17}$/.test(runId));
   check((local&&mode==="local-test"&&process.env.PGHOST==="127.0.0.1"&&process.env.PGPORT==="54322")
-    ||(target==="staging"&&["preflight","accept"].includes(mode)&&process.env.PGPORT==="5432"
+    ||(target==="staging"&&["preflight","accept","preview"].includes(mode)&&process.env.PGPORT==="5432"
     &&process.env.PGSSLMODE==="verify-full"&&Boolean(process.env.PGSSLROOTCERT)
     &&((process.env.PGHOST==="db."+REF+".supabase.co"&&process.env.PGUSER==="postgres")
       ||(/^[a-z0-9-]+[.]pooler[.]supabase[.]com$/.test(process.env.PGHOST??"")&&process.env.PGUSER==="postgres."+REF))));
@@ -222,20 +222,31 @@ async function teardown(plan,before,sessions){
   check(revoked);
   receipt.cleanup_verified=true;
 }
-async function accept(before){
+async function accept(before,preview=null){
   const plan=makePlan(),sessions=[];
-  let failure=null;
+  let failure=null,previewReceipt=null;
   try{
     phase="fixture";
     for(const a of plan.actors){await createActor(a);receipt.created_users++;}
     seed(plan);receipt.organizations=3;
     phase="session";
     for(const a of plan.actors)await verifyActor(a,plan,sessions);
+    if(preview){
+      phase="preview";
+      previewReceipt=await preview.acceptPreview(plan.actors);
+      // Re-read actual lifecycle with the ordinary user sessions. Never
+      // synthesize acceptance of immutable legal terms.
+      for(const user of sessions){
+        const legal=await user.rpc("lr5_current_legal_acceptance_state");
+        check(!legal.error&&legal.data?.authenticated===true&&legal.data?.accepted===false);
+      }
+    }
   }catch{failure=phase;}
   phase="cleanup";
   await teardown(plan,before,sessions);
   if(failure){phase=failure;throw new Error("Synthetic acceptance failed");}
   check(receipt.created_users===4&&receipt.organizations===3&&receipt.session_checks===4&&receipt.denial_checks===16);
+  if(previewReceipt)Object.assign(receipt,previewReceipt);
 }
 async function localSentinel(){
   // Real local GoTrue sentinel demonstrates a nonempty directory is safe.
@@ -267,10 +278,15 @@ try{
   if(mode==="preflight"){
     // Credential and namespace check only, no mutation.
     receipt.cleanup_verified=same(before,snapshot());check(receipt.cleanup_verified);
+  }else if(mode==="preview"){
+    phase="preview";const preview=await import("./super-ai1-a45-hosted-preview.mjs");
+    // Verify access and exact deployment before creating even a temporary identity.
+    await preview.preflightPreview();
+    await accept(before,preview);
   }else await accept(before);
   receipt.status="pass";
 }catch{
-  receipt.reason=["credentials","preflight","fixture","session","cleanup"].includes(phase)?phase:"unexpected";
+  receipt.reason=["credentials","preflight","fixture","session","preview","cleanup"].includes(phase)?phase:"unexpected";
   process.exitCode=1;
 }
 console.log(JSON.stringify(receipt));

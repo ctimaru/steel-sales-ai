@@ -24,7 +24,7 @@ BASE=dict(target_ok=True,readers_installed=True,ledger_installed=True,pilot_iner
 
 class ProtectedIdentity(unittest.TestCase):
     def test_exact_owner_modes(self):
-        for mode in ("preflight","accept"):
+        for mode in ("preflight","accept","preview"):
             self.assertEqual(h.command(ENV,EVENT|{"inputs":{"mode":mode}}),
                              dict(mode=mode,sha=SHA,run_id=12345))
         for inputs in ({},{"mode":"cleanup"},{"mode":"accept","target":"production"},
@@ -51,6 +51,22 @@ class ProtectedIdentity(unittest.TestCase):
             with self.subTest(k=k),self.assertRaises(RuntimeError):
                 h.verify_live(cmd,LIVE|{k:v},SHA,NOW)
         with self.assertRaises(RuntimeError):h.verify_live(cmd,LIVE,"b"*40,NOW)
+
+    def test_preview_requires_inert_commercial_boundary(self):
+        r=dict(boundary_installed=True,history=495,legal=0,admissions=0,
+               confirmations=0,claims=0,events=0,queues=[0,0,0])
+        h.validate_preview_baseline(r)
+        for k,v in (("boundary_installed",False),("admissions",1),("confirmations",1),
+                    ("claims",1),("events",1),("queues",[0,0,1]),("legal",None)):
+            with self.assertRaises(RuntimeError):h.validate_preview_baseline(r|{k:v})
+
+    def test_preview_requires_all_eight_visual_and_four_real_browser_sessions(self):
+        r=dict(preview_visual_checks=8,preview_session_checks=4,preview_denial_checks=4,
+               preview_hashes=["a"*64]*8)
+        h.validate_preview_receipt(r)
+        for k,v in (("preview_visual_checks",7),("preview_session_checks",3),
+                    ("preview_denial_checks",0),("preview_hashes",["invalid"]*8)):
+            with self.assertRaises(RuntimeError):h.validate_preview_receipt(r|{k:v})
 
     def test_infrastructure_inert_and_both_installed_versions(self):
         h.validate_baseline(BASE)
