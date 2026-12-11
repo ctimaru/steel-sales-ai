@@ -43,6 +43,67 @@ jobs:
           OPS1_LOCAL_TEST: "1"
         run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_runner.py -v
 
+  v1-production-rehearsal:
+    # Same existing OPS1 workflow, one secret-free qualification lane.
+    # This job cannot reach a hosted environment or generate an APPLY receipt.
+    if: github.event_name == 'pull_request' && github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/super-ai1-v1-production-cutover'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact production adaptation and negative source contracts
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_v1_production_adapter.py -v
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          path: candidate
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Start empty local production-shaped baseline
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          test "$(supabase --version)" = 2.118.0
+          test "$(git hash-object supabase/migrations/20261118091500_distinta2_supplier_picker.sql)" = ae3d59f347bb1e0fc612a98cd468501dcdabd5e8
+          test ! -e supabase/migrations/20261118093720_distinta2_supplier_picker.sql
+          # Local fixture only: model the observed historical production
+          # migration identity at initial installation, never repair history.
+          mv supabase/migrations/20261118091500_distinta2_supplier_picker.sql supabase/migrations/20261118093720_distinta2_supplier_picker.sql
+          for pair in \
+            20261202124930_agents1_c3b2_service_persistence.sql:30d152dc2c2039d589d17df442a6e9e1c10d184f \
+            20261202130838_agents1_c3b3_service_workspace.sql:d2cec801d77c6152fe5852e83a583cd18afd129c \
+            20261204100919_rfqh6_assisted_delivery.sql:31023c14bafa72fd67287d3ff7d7d81aa0749197
+          do
+            file="supabase/migrations/${pair%:*}"
+            test "$(git hash-object "$file")" = "${pair#*:}"
+            rm "$file"
+          done
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+      - name: Actual six-source selective CLI and rollback on production ACL shape
+        env:
+          SUPER_AI1_V1_PRODUCTION_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_v1_production_adapter.py -v
+      - name: Destroy local rehearsal database
+        if: always()
+        working-directory: candidate
+        run: supabase stop --no-backup
+
   preflight:
     if: >-
       github.event_name == 'issue_comment' && github.repository == 'ctimaru/steel-sales-ai' &&
