@@ -36,7 +36,11 @@ PRIORITY = ("commerciale", "ufficio", "vendite", "vendita", "sales", "ordini", "
             "preventivi", "quotes", "export", "info", "informazioni", "contatti", "contact")
 EMAIL_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.I)
 PHONE_TEXT_RE = re.compile(
-    r"(?:\btel(?:efono)?\b\.?|\bphone\b|\bcentralino\b|\bt\.)\s*[:.]?\s*(\+?\(?\d[\d\s()./-]{5,20}\d)", re.I)
+    r"(?:\btel(?:efon[oi])?\b\.?(?:\s+e\s+fax\b\.?|\s+chiamaci\s+al\b)?"
+    r"|\bphone\b|\bcentralino\b|\bt\.|(?P<call_cta>\bchiamaci\s+subito\s+al\b))\s*[:.]?\s*"
+    r"(?P<number>\+?\(?\d[\d \t()./-]{5,40}\d)(?![\d \t()./-]*\d)", re.I)
+PHONE_LIST_SEPARATOR = re.compile(r"[ \t]*/[ \t]*|[ \t]+-[ \t]+")
+ITALIAN_AREA_CODE = re.compile(r"(?:(?:\+39|0039|39)[ \t]*)?\(?0\d{1,3}\)?")
 
 
 ALLOWED_RPCS = ("netcontact1_next_batch", "netcontact1_stage_company_channel", "netcontact1_record_attempt")
@@ -101,6 +105,23 @@ def normalize_phone(raw: str) -> str | None:
     return digits
 
 
+def _phone_text_candidate(raw: str) -> str | None:
+    """Keep the first complete line, not a joined number or an unlabeled suffix."""
+    separator = PHONE_LIST_SEPARATOR.search(raw)
+    if not separator:
+        return raw
+    before = raw[:separator.start()]
+    after = PHONE_LIST_SEPARATOR.split(raw[separator.end():], maxsplit=1)[0]
+    after_digits = re.sub(r"\D", "", after)
+    if ITALIAN_AREA_CODE.fullmatch(before) and 5 <= len(after_digits) <= 10:
+        # A leading area code separated from the subscriber number isn't a list.
+        return before + after
+    first = normalize_phone(before)
+    if first and first.startswith("+390") and len(first[3:]) >= 9 and len(after_digits) >= 5:
+        return before
+    return None  # ambiguous fragments must not become shorter phone numbers
+
+
 def _priority(email: str) -> tuple[int, str]:
     local = email.split("@")[0]
     for index, prefix in enumerate(PRIORITY):
@@ -123,7 +144,12 @@ def page_channels(page, domain: str) -> tuple[list[str], list[str]]:
     for match in PHONE_TEXT_RE.finditer(page.text):
         before = page.text[max(0, match.start() - 12):match.start()].lower()
         if "fax" not in before:
-            phones.append(match.group(1))
+            candidate = _phone_text_candidate(match.group("number"))
+            if candidate is not None:
+                # The exact Italian call CTA is a landline-only fallback.
+                if match.group("call_cta") and not (normalize_phone(candidate) or "").startswith("+390"):
+                    continue
+                phones.append(candidate)
     for root in page.structured_data:
         for node in _walk_structured_nodes(root):
             if isinstance(node.get("email"), str):
