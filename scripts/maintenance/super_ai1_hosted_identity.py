@@ -42,7 +42,7 @@ def command(env, event):
             and owner(repo.get("owner")) and owner(event.get("sender"))
             and event.get("ref") in ("main","refs/heads/main"),"Untrusted dispatch event")
     require(isinstance(inputs,dict) and set(inputs)=={"mode"}
-            and inputs.get("mode") in ("preflight","accept","preview"),"Unknown identity test mode")
+            and inputs.get("mode") in ("preflight","accept","preview","transport"),"Unknown identity test mode")
     return {"mode":inputs["mode"],"sha":sha,"run_id":int(rid)}
 
 
@@ -125,7 +125,59 @@ def validate_browser_failure(receipt, mode):
                 and receipt["browser_failure"] in BROWSER_FAILURES,
                 "Unexpected browser diagnostic")
 
+TRANSPORT_CODES = set(BROWSER_FAILURES) | {
+    "not-run","pass","document-policy","http-401","http-403","http-status",
+    "document-origin","document-path","document-marker","document-language",
+    "document-heading","navigation-failed"
+}
+TRANSPORT_KEYS = {"contract","status","cookie_login","cookie_denial","chrome_login","chrome_denial","path"}
+
+
+def validate_transport_receipt(receipt):
+    require(isinstance(receipt,dict) and set(receipt)==TRANSPORT_KEYS
+            and all(isinstance(v,str) for v in receipt.values())
+            and receipt["contract"]=="super-ai1-browser-transport-v1"
+            and receipt["status"] in ("pass","blocked")
+            and receipt["path"] in ("none","cookie","chrome-header")
+            and all(receipt[k] in TRANSPORT_CODES for k in ("cookie_login","cookie_denial","chrome_login","chrome_denial")),
+            "Invalid browser transport receipt")
+    cookie_ok=receipt["cookie_login"]==receipt["cookie_denial"]=="pass"
+    chrome_ok=receipt["chrome_login"]==receipt["chrome_denial"]=="pass"
+    for prefix in ("cookie","chrome"):
+        require(receipt[prefix+"_login"]=="pass" or receipt[prefix+"_denial"]=="not-run",
+                "Denial cannot run without verified login")
+    if receipt["status"]=="pass":
+        require((receipt["path"]=="cookie" and cookie_ok
+                 and receipt["chrome_login"]==receipt["chrome_denial"]=="not-run")
+                or (receipt["path"]=="chrome-header" and not cookie_ok and chrome_ok),
+                "Incomplete browser transport acceptance")
+    else:
+        require(receipt["path"]=="none","Blocked browser transport has no accepted path")
+
+
+def execute_transport(cmd):
+    # No database URL, Auth admin key, provider key, or GitHub token in child.
+    require(cmd["mode"]=="transport","Wrong isolated transport mode")
+    credential=os.environ.get("QA_PREVIEW_BYPASS","")
+    require(len(credential)>=15,"Existing Vercel preview credential missing")
+    keys=("PATH","HOME","LANG","LC_ALL","TMPDIR","DISPLAY","XDG_RUNTIME_DIR")
+    env={k:os.environ[k] for k in keys if k in os.environ}
+    env.update(CI="true",QA_MODE="transport",QA_PREVIEW_BYPASS=credential)
+    try:
+        p=subprocess.run(["node","scripts/maintenance/super-ai1-a45-browser-transport.mjs"],
+                         cwd=ROOT,env=env,text=True,capture_output=True,timeout=240)
+        receipt=json.loads(p.stdout)
+    except (OSError,subprocess.TimeoutExpired,ValueError):
+        raise RuntimeError("Browser transport interrupted or receipt unavailable") from None
+    validate_transport_receipt(receipt)
+    receipt.update(run_id=cmd["run_id"],tooling=cmd["sha"])
+    print("SUPER_AI1_BROWSER_TRANSPORT "+json.dumps(receipt,sort_keys=True))
+    require(p.returncode==0 and receipt["status"]=="pass",
+            "Browser transport blocked; no identity workflow executed")
+
+
 def execute(cmd):
+    require(cmd["mode"] in ("preflight","accept","preview"),"Identity mode required")
     # Reuse the already-tested verify-full staging connector. The child has
     # only the exact staging credentials, never GitHub/production/provider keys.
     secret=os.environ.get("STAGING_READY2B_AUTH_SECRET_KEY","")
@@ -198,7 +250,10 @@ if __name__=="__main__":
         if sys.argv[1:]==["--guard"]:
             print("SUPER_AI1_HOSTED_IDENTITIES OWNER PREFLIGHT PASS")
         elif not sys.argv[1:]:
-            execute(cmd)
+            if cmd["mode"]=="transport":
+                execute_transport(cmd)
+            else:
+                execute(cmd)
         else:
             raise RuntimeError("Unknown identity entrypoint")
     except RuntimeError as exc:
