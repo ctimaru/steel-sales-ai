@@ -10,6 +10,7 @@ const REF="lwrrrphakpbjhbzljqhn";
 const WIDTHS=[320,390,768,1440];
 const DISTINTA="/rfq-hub/distinta";
 const LOGIN_NEXT="/login?next=%2Frfq-hub%2Fdistinta";
+const LEGAL_NEXT="/legal/accept?next=%2Frfq-hub%2Fdistinta";
 export function allowedRequest(raw,method){
   try{
     const u=new URL(raw);
@@ -63,7 +64,26 @@ export async function installInteractivePolicy(page){
   return state;
 }
 export function exactDocument(html){
-  return typeof html==="string"&&html.includes('data-dpl-id="'+DEPLOYMENT+'"');
+  // Next.js consumes and removes dataset.dplId during client startup.
+  // Read only the opening HTML tag in the actual response; never search
+  // arbitrary body text, script strings, comments or the hydrated DOM.
+  if(typeof html!=="string")return false;
+  const start=/^\s*(?:<!doctype\s+html\s*>\s*)?<html(?=\s|>)/i.exec(html);
+  if(!start)return false;
+  const attr=/\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?/y;
+  let pos=start[0].length,count=0,value;
+  while(pos<=html.length){
+    if(/^\s*>/.test(html.slice(pos)))return count===1&&value===DEPLOYMENT;
+    attr.lastIndex=pos;
+    const match=attr.exec(html);
+    if(!match)return false;
+    pos=attr.lastIndex;
+    if(match[1].toLowerCase()==="data-dpl-id"){
+      if(++count!==1)return false;
+      value=match[2]??match[3]??match[4];
+    }
+  }
+  return false;
 }
 // Only fixed categories may leave the test process. Never emit raw errors,
 // URLs, HTTP headers, cookie values, page HTML or credential-bearing stacks.
@@ -138,17 +158,38 @@ async function context(b,width){
     return c;
   }catch(e){await c.close();throw e;}
 }
-async function document(page,path,state){
+// Check the response that actually navigated this main frame. The optional
+// origin is used only by the secret-free loopback regression, never runtime inputs.
+export async function verifyDocumentResponse(response,page,expectedPath,{origin=PREVIEW,search}={}){
+  await stage("browser-document-status",async()=>{
+    assert.equal(response?.status(),200);
+    const request=response.request();
+    assert.equal(request.method(),"GET");
+    assert.equal(request.isNavigationRequest(),true);
+    assert.equal(request.frame(),page.mainFrame());
+    assert.match(response.headers()["content-type"]??"",/^text\/html(?:\s*;|$)/i);
+  });
+  await stage("browser-document-origin",async()=>{
+    const u=new URL(response.url()),current=new URL(page.url());
+    assert.equal(u.origin,origin);
+    assert.equal(u.username,"");assert.equal(u.password,"");assert.equal(u.hash,"");
+    assert.equal(u.pathname,expectedPath);
+    assert.equal(current.href,u.href);
+    if(search!==undefined)assert.equal(u.search,search);
+  });
+  await stage("browser-document-marker",async()=>assert.ok(exactDocument(await response.text())));
+  await stage("browser-document-language",async()=>assert.equal(await page.locator("html").getAttribute("lang"),"it"));
+}
+async function document(page,path,state,expectedPath,search){
   let r;
   try{r=await page.goto(PREVIEW+path,{waitUntil:"domcontentloaded",timeout:45000});}
   catch{fail(state.blocked?"browser-request-policy":"browser-document-status");}
   if(state.blocked)fail("browser-request-policy");
-  if(r?.status()!==200)fail("browser-document-status");
-  if(new URL(page.url()).origin!==PREVIEW)fail("browser-document-origin");
-  await stage("browser-document-marker",async()=>assert.equal(await page.locator("html").getAttribute("data-dpl-id"),DEPLOYMENT));
-  await stage("browser-document-language",async()=>assert.equal(await page.locator("html").getAttribute("lang"),"it"));
+  await verifyDocumentResponse(r,page,expectedPath,{search});
+  if(state.blocked)fail("browser-request-policy");
+  return r;
 }
-async function capture(page,width){
+async function checkLayout(page,width){
   await page.locator("h1").first().waitFor({state:"visible",timeout:15000});
   await page.locator("main form").first().waitFor({state:"visible"});
   await page.evaluate(()=>document.fonts.ready);
@@ -159,35 +200,53 @@ async function capture(page,width){
   });
   assert.equal(metrics.viewport,width);
   assert.ok(metrics.scroll<=width+2&&metrics.left>=-1&&metrics.right<=width+1&&metrics.heading>0&&metrics.form>0);
+}
+async function capture(page,width){
+  await checkLayout(page,width);
   // Actual viewport screenshot, not a mockup. Hash in memory only.
   // Never publish protected-page pixels in public GitHub artifacts.
   const bytes=await page.screenshot({animations:"disabled",timeout:15000});
   assert.ok(bytes.length>10000);
   return createHash("sha256").update(bytes).digest("hex");
 }
+async function checkLoginForm(page){
+  await page.getByRole("heading",{name:"Accedi al tuo workspace",exact:true}).waitFor({state:"visible",timeout:15000});
+  const email=page.locator('input[name="email"]'),password=page.locator('input[name="password"]');
+  await email.waitFor({state:"visible",timeout:15000});
+  await password.waitFor({state:"visible",timeout:15000});
+  assert.equal(await page.locator('input[name="next"]').inputValue(),DISTINTA);
+  assert.ok(await page.getByRole("button",{name:"Accedi",exact:true}).isEnabled());
+  await email.focus();await page.keyboard.press("Tab");
+  assert.equal(await password.evaluate(el=>document.activeElement===el),true);
+}
 export async function preflightPreview(){
   await browserRun(async b=>{
-    // Reuse the exact hosted-qualified read-only diagnostic, not a second
-    // workflow. Dynamic import avoids the existing module's static cycle.
-    const {probeCookieTransport}=await import("../../../scripts/maintenance/super-ai1-a45-browser-transport.mjs");
-    const transport=await probeCookieTransport(b,process.env.QA_PREVIEW_BYPASS);
-    if(transport.login!=="pass")fail("browser-login");
-    if(transport.denial!=="pass")fail("browser-unauthenticated");
-    const c=await context(b,390);
-    try{
-      const p=await c.newPage();
-      const policy=await installInteractivePolicy(p);
-      await stage("browser-login",async()=>{
-        await document(p,LOGIN_NEXT,policy);
-        assert.equal(new URL(p.url()).pathname,"/login");
-        await p.getByRole("heading",{name:"Accedi al tuo workspace",exact:true}).waitFor({state:"visible",timeout:15000});
-        await p.locator('input[name="email"]').waitFor({state:"visible",timeout:15000});
-        await p.locator('input[name="password"]').waitFor({state:"visible",timeout:15000});
-        assert.ok(await p.getByRole("button",{name:"Accedi",exact:true}).isEnabled());
-        assert.equal(await p.locator('input[name="next"]').inputValue(),DISTINTA);
-        assert.equal(policy.blocked,false);
-      });
-    }finally{await c.close();}
+    // All four interactive viewports must pass before the existing runner
+    // creates any fixture. No separate diagnostic workflow or identity write.
+    for(const width of WIDTHS){
+      const c=await context(b,width);
+      try{
+        const p=await c.newPage();
+        const policy=await installInteractivePolicy(p);
+        await document(p,LOGIN_NEXT,policy,"/login",new URL(PREVIEW+LOGIN_NEXT).search);
+        await stage("browser-form",()=>checkLoginForm(p));
+        await stage("browser-visual",()=>checkLayout(p,width));
+        const denial=await document(p,DISTINTA,policy,"/login");
+        await stage("browser-unauthenticated",async()=>{
+          const u=new URL(p.url());
+          assert.equal(denial.request().redirectedFrom()?.url(),PREVIEW+DISTINTA);
+          assert.equal([...u.searchParams.keys()].length,2);
+          assert.equal(u.searchParams.get("error_code"),"session_expired");
+          const message="La sessione è scaduta. Accedi di nuovo per continuare dal tuo workspace.";
+          assert.equal(u.searchParams.get("error"),message);
+          const alert=p.getByRole("alert").filter({hasText:message});
+          await alert.waitFor({state:"visible",timeout:15000});
+          assert.equal(await alert.innerText(),message);
+          assert.equal(policy.loginPosts,0);
+          assert.equal(policy.blocked,false);
+        });
+      }finally{await c.close();}
+    }
   });
 }
 export async function acceptPreview(actors){
@@ -201,18 +260,10 @@ export async function acceptPreview(actors){
       try{
         const p=await c.newPage();
         const policy=await installInteractivePolicy(p);
-        await document(p,LOGIN_NEXT,policy);
-        assert.equal(new URL(p.url()).pathname,"/login");
+        await document(p,LOGIN_NEXT,policy,"/login",new URL(PREVIEW+LOGIN_NEXT).search);
         const email=p.locator('input[name="email"]'),password=p.locator('input[name="password"]');
         const button=p.getByRole("button",{name:"Accedi",exact:true});
-        await stage("browser-form",async()=>{
-        await email.waitFor({state:"visible",timeout:15000});
-        await password.waitFor({state:"visible",timeout:15000});
-        assert.equal(await p.locator('input[name="next"]').inputValue(),DISTINTA);
-        assert.ok(await button.isVisible()&&await button.isEnabled());
-        await email.focus();await p.keyboard.press("Tab");
-        assert.equal(await password.evaluate(el=>document.activeElement===el),true);
-        });
+        await stage("browser-form",()=>checkLoginForm(p));
         result.preview_hashes.push(await stage("browser-visual",()=>capture(p,width)));result.preview_visual_checks++;
         // Use the real form with ephemeral password. Never accept legal terms.
         await stage("browser-login-submit",async()=>{
@@ -223,13 +274,18 @@ export async function acceptPreview(actors){
         policy.loginArmed=false;
         assert.equal(policy.loginPosts,1);
         assert.equal(policy.blocked,false);
-        assert.equal(await p.locator("html").getAttribute("data-dpl-id"),DEPLOYMENT);
-        assert.equal(await p.locator("html").getAttribute("lang"),"it");
         assert.equal(new URL(p.url()).searchParams.get("next"),DISTINTA);
         const heading=p.getByRole("heading",{name:"Due conferme, tenute separate"});
         await heading.waitFor({state:"visible",timeout:15000});
         const cookies=await c.cookies(PREVIEW);
         assert.ok(cookies.some(v=>new RegExp("^sb-"+REF+"-auth-token(?:\\.\\d+)?$").test(v.name)&&v.value.length>0));
+        // A Next.js server action can transition via an RSC response. Require
+        // the actual login transition and cookie first, then a same-session
+        // full GET of the exact legal gate to prove its deployment marker.
+        await document(p,LEGAL_NEXT,policy,"/legal/accept",new URL(PREVIEW+LEGAL_NEXT).search);
+        await heading.waitFor({state:"visible",timeout:15000});
+        const retained=await c.cookies(PREVIEW);
+        assert.ok(retained.some(v=>new RegExp("^sb-"+REF+"-auth-token(?:\\.\\d+)?$").test(v.name)&&v.value.length>0));
         for(const name of ["privacy_acknowledged","terms_accepted"]){
           const box=p.locator('input[name="'+name+'"]');
           assert.ok(await box.isVisible());assert.equal(await box.isChecked(),false);
@@ -239,8 +295,9 @@ export async function acceptPreview(actors){
         result.preview_hashes.push(await stage("browser-visual",()=>capture(p,width)));result.preview_visual_checks++;
         // A genuine session without legal acceptance must not reach a commercial workspace.
         await stage("browser-legal-denial",async()=>{
-        await document(p,DISTINTA,policy);
-        assert.equal(new URL(p.url()).pathname,"/legal/accept");
+        const denial=await document(p,DISTINTA,policy,"/legal/accept");
+        assert.equal(denial.request().redirectedFrom()?.url(),PREVIEW+DISTINTA);
+        assert.equal(new URL(p.url()).searchParams.get("next"),"/dashboard");
         assert.equal(policy.loginPosts,1);
         assert.equal(policy.blocked,false);
         });
