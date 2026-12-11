@@ -156,10 +156,40 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          # The earlier C5.D2 fixture deliberately installs a disposable
+          # webhook wrapper with the same signature as the real D4 migration.
+          # Rehearse the upgrade from the pre-D4 state; the full P0 reset
+          # independently applies the committed migration normally.
+          # Only move the exact tracked migration in this ephemeral runner.
+          d4_file="supabase/migrations/20261204100919_rfqh6_assisted_delivery.sql"
+          test -f "$d4_file"
+          test "$(sha256sum "$d4_file" | cut -d' ' -f1)" = a5fb44167f8f1b04256a17b4de00ca079700db43f93451ee2434d5034e061242
+          mkdir -p "$RUNNER_TEMP/c5d4-upgrade-input"
+          mv "$d4_file" "$RUNNER_TEMP/c5d4-upgrade-input/"
           cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
           cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
-          supabase start > "$RUNNER_TEMP/flow1-supabase-start.log" 2>&1
-          supabase db reset --local > "$RUNNER_TEMP/flow1-supabase-reset.log" 2>&1
+          # Never publish raw Supabase logs: they may contain generated local credentials.
+          # Fixed classifications distinguish infrastructure, reset and migration failures.
+          report_db_failure() {
+            local phase="$1" log="$2"
+            echo "FLOW1 LOCAL DB FAIL phase=$phase"
+            if grep -Eiq 'toomanyrequests|too many requests|pull rate limit|429 Too Many Requests' "$log"; then echo "FLOW1 LOCAL DB HINT registry-rate-limit"; fi
+            if grep -Eiq 'no space left on device|disk quota exceeded' "$log"; then echo "FLOW1 LOCAL DB HINT disk-space"; fi
+            if grep -Eiq 'temporary failure in name resolution|i/o timeout|connection timed out|TLS handshake timeout|context deadline exceeded|network is unreachable' "$log"; then echo "FLOW1 LOCAL DB HINT network-or-timeout"; fi
+            if grep -Eiq 'address already in use|port is already allocated|bind: address already in use' "$log"; then echo "FLOW1 LOCAL DB HINT port-conflict"; fi
+            if grep -Eiq 'unhealthy|failed health check|health check failed' "$log"; then echo "FLOW1 LOCAL DB HINT service-health"; fi
+            if grep -Eiq 'SQLSTATE|error applying migration|migration failed' "$log"; then echo "FLOW1 LOCAL DB HINT sql-or-migration"; fi
+            echo "FLOW1 LOCAL DB diagnostics complete; raw logs withheld"
+            return 0
+          }
+          if ! supabase start > "$RUNNER_TEMP/flow1-supabase-start.log" 2>&1; then
+            report_db_failure start "$RUNNER_TEMP/flow1-supabase-start.log"
+            exit 1
+          fi
+          if ! supabase db reset --local > "$RUNNER_TEMP/flow1-supabase-reset.log" 2>&1; then
+            report_db_failure reset "$RUNNER_TEMP/flow1-supabase-reset.log"
+            exit 1
+          fi
           echo "Disposable local Supabase ready"
       - name: Capture local keys and create ephemeral internal secrets privately
         shell: bash
@@ -179,6 +209,17 @@ jobs:
           echo "::add-mask::$flow1_invite_secret"
           echo "WORKER_INTERNAL_TOKEN=$flow1_worker_token" >> "$GITHUB_ENV"
           echo "RFQ_INVITE_SECRET=$flow1_invite_secret" >> "$GITHUB_ENV"
+          flow1_webhook_secret="whsec_$(openssl rand -base64 32)"
+          flow1_webhook_db_secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$flow1_webhook_secret"
+          echo "::add-mask::$flow1_webhook_db_secret"
+          echo "RESEND_WEBHOOK_SECRET=$flow1_webhook_secret" >> "$GITHUB_ENV"
+          echo "RFQ_WEBHOOK_DB_SECRET=$flow1_webhook_db_secret" >> "$GITHUB_ENV"
+          flow1_assisted_secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$flow1_assisted_secret"
+          echo "RFQ_ASSISTED_TRANSPORT_SECRET=$flow1_assisted_secret" >> "$GITHUB_ENV"
+          echo "RFQ_ASSISTED_DELIVERY_ENABLED=1" >> "$GITHUB_ENV"
+          echo "RFQ_ASSISTED_DELIVERY_LOCAL_URL=http://127.0.0.1:38779/emails" >> "$GITHUB_ENV"
       - name: Create five real local GoTrue users
         working-directory: apps/web
         shell: bash
@@ -486,6 +527,116 @@ jobs:
         with:
           name: netro14d-local-authenticated-visual
           path: ${{ runner.temp }}/netro14d-synthetic-visual/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: C.4.E — Reuse FLOW1 material offers with local service preview and four synthetic actors
+        working-directory: apps/web
+        shell: bash
+        timeout-minutes: 10
+        env:
+          PGPASSWORD: postgres
+          INDUSTRIAL_SERVICE_LOCAL_PREVIEW: "1"
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$CI" = true
+          test "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:54321"
+          test "$NEXT_PUBLIC_SITE_URL" = "http://127.0.0.1:3000"
+          test "$DEMOTEST23_WEB_URL" = "http://127.0.0.1:3000"
+          test "$FLOW1_LOCAL_PROVIDER" = true
+          test "$RESEND_API_KEY" = flow1-local-synthetic
+          # All preceding FLOW1 journeys ran with the service flag OFF. Reuse
+          # the same disposable database; restart only the isolated dev process.
+          pid="$(cat "$RUNNER_TEMP/flow1-next.pid")"
+          [[ "$pid" =~ ^[0-9]+$ ]]
+          kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null
+          for attempt in $(seq 1 30); do
+            if [ -z "$(ss -H -ltn 'sport = :3000')" ]; then break; fi
+            sleep 1
+          done
+          test -z "$(ss -H -ltn 'sport = :3000')"
+          source "$RUNNER_TEMP/demotest23-local.env"
+          AI_GATEWAY_API_KEY=flow1-rfq-ux3a-synthetic \
+          NODE_OPTIONS="--require=$GITHUB_WORKSPACE/apps/web/tests/comm-rfq-ux3a-local-gateway.cjs" \
+            nohup setsid npm run dev -- --hostname 127.0.0.1 --port 3000 \
+              > "$RUNNER_TEMP/flow1-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/flow1-next.pid"
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail --location --max-time 8 http://127.0.0.1:3000/login > /dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+          DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
+            node tests/product-flow1-c4e-comparison.mjs
+      - name: C.5.D2.A — Disposable transaction candidate, two-session replay and revision race
+        working-directory: apps/web
+        shell: bash
+        timeout-minutes: 5
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          test "$CI" = true
+          test "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:54321"
+          test "$NEXT_PUBLIC_SITE_URL" = "http://127.0.0.1:3000"
+          test "$FLOW1_LOCAL_PROVIDER" = true
+          test "$RESEND_API_KEY" = flow1-local-synthetic
+          source "$RUNNER_TEMP/demotest23-local.env"
+          # The candidate is never in supabase/migrations and has no API wrapper.
+          psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f ../../supabase/ci/c5d2_material_confirmation_candidate.sql
+          node tests/product-flow1-c5d2-transaction.mjs
+      - name: D4 — Apply exact committed migration with CLI and verify explicit buyer confirmation locally
+        shell: bash
+        timeout-minutes: 8
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          test "$CI" = true
+          test "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:54321"
+          test "$NEXT_PUBLIC_SITE_URL" = "http://127.0.0.1:3000"
+          test "$FLOW1_LOCAL_PROVIDER" = true
+          test "$RESEND_API_KEY" = flow1-local-synthetic
+          test -z "${VERCEL_ENV:-}"
+          test "${VERCEL:-}" != 1
+          supabase migration up --help >/dev/null
+          d4_file="supabase/migrations/20261204100919_rfqh6_assisted_delivery.sql"
+          test ! -e "$d4_file"
+          mv "$RUNNER_TEMP/c5d4-upgrade-input/20261204100919_rfqh6_assisted_delivery.sql" "$d4_file"
+          test "$(sha256sum "$d4_file" | cut -d' ' -f1)" = a5fb44167f8f1b04256a17b4de00ca079700db43f93451ee2434d5034e061242
+          test "$(psql -XAt -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select count(*) from supabase_migrations.schema_migrations where version='20261204100919'")" = 0
+          # Include-all permits replaying this one intentionally withheld
+          # version even after future, later migrations in the local reset.
+          # This is local ONLY, never a global push to either hosted DB.
+          supabase migration up --local --include-all > "$RUNNER_TEMP/c5d4-cli-apply.log" 2>&1 || {
+            echo "D4 local migration failed (see sanitized SQL error below)"
+            grep -E 'ERROR:|SQLSTATE|At statement' "$RUNNER_TEMP/c5d4-cli-apply.log" | tail -10 || true
+            exit 1
+          }
+          version="20261204100919"
+          test "$(psql -XAt -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select count(*) from supabase_migrations.schema_migrations where version='$version'")" = 1
+          supabase migration list --local > "$RUNNER_TEMP/c5d4-cli-list.log"
+          (cd apps/web && node tests/product-flow1-c5d4-release.mjs)
+          mkdir -p "$RUNNER_TEMP/c5d4-reviewed-migration-candidate"
+          cp "$d4_file" "$RUNNER_TEMP/c5d4-reviewed-migration-candidate/"
+      - name: D4 — Retain exact committed migration after successful local acceptance
+        uses: actions/upload-artifact@v4
+        with:
+          name: c5d4-cli-generated-migration
+          path: ${{ runner.temp }}/c5d4-reviewed-migration-candidate/*_rfqh6_assisted_delivery.sql
+          if-no-files-found: error
+          retention-days: 7
+      - name: C.4.E — Retain synthetic combined offer viewport evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agents1-c4e-synthetic-comparison
+          path: ${{ runner.temp }}/agents1-c4e-synthetic-visual/*.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Stop local processes and destroy temporary data and capabilities
