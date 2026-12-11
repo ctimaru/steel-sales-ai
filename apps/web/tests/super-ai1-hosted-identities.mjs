@@ -233,7 +233,8 @@ async function accept(before,preview=null){
     for(const a of plan.actors)await verifyActor(a,plan,sessions);
     if(preview){
       phase="preview";
-      previewReceipt=await preview.acceptPreview(plan.actors);
+      try{previewReceipt=await preview.acceptPreview(plan.actors);}
+      catch(e){receipt.browser_failure=preview.publicFailureCode(e);throw new Error("Hosted browser blocked");}
       // Re-read actual lifecycle with the ordinary user sessions. Never
       // synthesize acceptance of immutable legal terms.
       for(const user of sessions){
@@ -281,11 +282,13 @@ try{
   }else if(mode==="preview"){
     phase="preview";const preview=await import("./super-ai1-a45-hosted-preview.mjs");
     // Verify access and exact deployment before creating even a temporary identity.
-    await preview.preflightPreview();
+    try{await preview.preflightPreview();}
+    catch(e){receipt.browser_failure=preview.publicFailureCode(e);throw new Error("Hosted browser blocked");}
     await accept(before,preview);
   }else await accept(before);
   receipt.status="pass";
 }catch{
+  if(phase!=="preview")delete receipt.browser_failure;
   receipt.reason=["credentials","preflight","fixture","session","preview","cleanup"].includes(phase)?phase:"unexpected";
   process.exitCode=1;
 }

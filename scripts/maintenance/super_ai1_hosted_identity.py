@@ -117,6 +117,14 @@ def validate_preview_receipt(receipt):
             and all(isinstance(h,str) and re.fullmatch(r"[a-f0-9]{64}",h) for h in hashes),
             "Hosted preview evidence incomplete")
 
+BROWSER_FAILURES = ["browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-unexpected"]
+def validate_browser_failure(receipt, mode):
+    if "browser_failure" in receipt:
+        require(mode=="preview" and receipt.get("status")=="blocked"
+                and receipt.get("reason")=="preview"
+                and receipt["browser_failure"] in BROWSER_FAILURES,
+                "Unexpected browser diagnostic")
+
 def execute(cmd):
     # Reuse the already-tested verify-full staging connector. The child has
     # only the exact staging credentials, never GitHub/production/provider keys.
@@ -154,7 +162,7 @@ def execute(cmd):
             raise RuntimeError("Identity runner receipt unavailable; inspect reserved namespace") from None
         keys={"contract","status","target","mode","baseline_users","created_users",
               "organizations","session_checks","denial_checks","cleanup_verified","reason",
-              "preview_visual_checks","preview_session_checks","preview_denial_checks","preview_hashes"}
+              "preview_visual_checks","preview_session_checks","preview_denial_checks","preview_hashes","browser_failure"}
         require(isinstance(receipt,dict) and set(receipt)<=keys
                 and receipt.get("contract")=="super-ai1-hosted-identities-v1"
                 and receipt.get("target")=="staging" and receipt.get("mode")==cmd["mode"],
@@ -164,6 +172,7 @@ def execute(cmd):
                 "Invalid identity receipt counts")
         require(receipt.get("reason") in (None,"credentials","preflight","fixture","session","preview","cleanup","unexpected"),
                 "Unexpected identity failure category")
+        validate_browser_failure(receipt,cmd["mode"])
         if cmd["mode"]=="preview":
             if receipt.get("status")=="pass":
                 validate_preview_receipt(receipt)
