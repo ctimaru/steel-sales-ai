@@ -1,5 +1,6 @@
 """COMPANY-UX2.D.3: exact staging-only OPS1 package; never activates production."""
 import json
+import time
 
 REPO = "ctimaru/steel-sales-ai"
 BATCH = "stock-1656"
@@ -66,14 +67,39 @@ def authorize(cmd):
             and cmd.get("mode") in ("plan", "apply"), "Stock requires protected staging owner dispatch")
 
 
+# GitHub may return mergeable=null while computing the merge commit.
+# Retry only that documented pending state; never accept missing or false.
+MERGEABILITY_DELAYS = (1, 2, 4, 8)
+
+
+def accepted_source(api):
+    for delay in (*MERGEABILITY_DELAYS, None):
+        p = api(f"repos/{REPO}/pulls/{PR}")
+        require(isinstance(p, dict), "Stock source PR response invalid")
+        require(p.get("number") == PR, "Stock source PR number mismatch")
+        require(p.get("state") == "open", "Stock source PR not open")
+        require(p.get("draft") is False, "Stock source PR draft state not false")
+        require(p.get("merged") is False, "Stock source PR merged state not false")
+        head, base = p.get("head"), p.get("base")
+        require(isinstance(head, dict) and isinstance(base, dict), "Stock source refs missing")
+        require(head.get("sha") == SOURCE_SHA, "Stock source head SHA mismatch")
+        require(head.get("ref") == BRANCH, "Stock source head branch mismatch")
+        require(isinstance(head.get("repo"), dict) and head["repo"].get("full_name") == REPO,
+                "Stock source head repository mismatch")
+        require(base.get("ref") == "main", "Stock source base branch mismatch")
+        require(isinstance(base.get("repo"), dict) and base["repo"].get("full_name") == REPO,
+                "Stock source base repository mismatch")
+        require("mergeable" in p, "Stock source mergeability missing")
+        if p["mergeable"] is True:
+            return p
+        require(p["mergeable"] is None, "Stock source mergeability not true")
+        require(delay is not None, "Stock source mergeability unresolved after bounded checks")
+        time.sleep(delay)
+
+
 def candidate(cmd, main_sha, api, pinned_file, verify_runs):
     authorize(cmd)
-    p = api(f"repos/{REPO}/pulls/{PR}")
-    require(p.get("number") == PR and p.get("state") == "open" and not p.get("draft")
-            and p.get("merged") is False and p.get("mergeable") is True
-            and p["head"]["sha"] == SOURCE_SHA and p["head"]["ref"] == BRANCH
-            and p["head"]["repo"]["full_name"] == REPO and p["base"]["ref"] == "main"
-            and p["base"]["repo"]["full_name"] == REPO, "Stock accepted source changed")
+    accepted_source(api)
     cmp = api(f"repos/{REPO}/compare/{SOURCE_BASE}...{main_sha}")
     require(cmp.get("status") in ("identical", "ahead") and cmp.get("behind_by") == 0,
             "Stock base not on protected main")

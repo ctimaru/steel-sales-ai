@@ -1,6 +1,7 @@
 import copy
 import json
 import unittest
+from unittest.mock import Mock, call, patch
 import sss_ops1_stock_adapter as a
 
 
@@ -87,6 +88,61 @@ class StockContract(unittest.TestCase):
         with self.assertRaises(RuntimeError):a.candidate(self.cmd,main,ev.__getitem__,pin,verify)
         pr["mergeable"]=True;runs[0]["conclusion"]="failure"
         with self.assertRaises(RuntimeError):a.candidate(self.cmd,main,ev.__getitem__,pin,verify)
+
+
+
+    def source_pr(self):
+        return dict(number=a.PR,state="open",draft=False,merged=False,mergeable=True,
+                    head=dict(sha=a.SOURCE_SHA,ref=a.BRANCH,repo={"full_name":a.REPO}),
+                    base=dict(ref="main",repo={"full_name":a.REPO}))
+
+    def test_mergeability_pending_then_true(self):
+        p=self.source_pr()
+        with patch.object(a.time,"sleep") as pause:
+            api=Mock(side_effect=[{**p,"mergeable":None},{**p,"mergeable":None},p])
+            self.assertEqual(a.accepted_source(api),p)
+            self.assertEqual(api.call_count,3)
+            self.assertEqual(pause.call_args_list,[call(1),call(2)])
+
+    def test_mergeability_pending_exhausted(self):
+        with patch.object(a.time,"sleep") as pause:
+            api=Mock(return_value={**self.source_pr(),"mergeable":None})
+            with self.assertRaisesRegex(RuntimeError,"mergeability unresolved"):
+                a.accepted_source(api)
+            self.assertEqual(api.call_count,5)
+            self.assertEqual(pause.call_args_list,[call(1),call(2),call(4),call(8)])
+
+    def test_mergeability_never_accepts_false_missing_or_malformed(self):
+        p=self.source_pr()
+        missing={k:v for k,v in p.items() if k!="mergeable"}
+        for row in (missing,{**p,"mergeable":False},{**p,"mergeable":"true"},{**p,"mergeable":1}):
+            with self.subTest(row=row), patch.object(a.time,"sleep") as pause:
+                api=Mock(return_value=row)
+                with self.assertRaisesRegex(RuntimeError,"mergeability"):
+                    a.accepted_source(api)
+                self.assertEqual(api.call_count,1)
+                pause.assert_not_called()
+
+    def test_identity_rechecked_on_every_pending_read(self):
+        p=self.source_pr()
+        changes=(
+            ({**p,"number":123},"number mismatch"),
+            ({**p,"state":"closed"},"not open"),
+            ({**p,"draft":True},"draft state"),
+            ({**p,"merged":True},"merged state"),
+            ({**p,"head":{**p["head"],"sha":"a"*40}},"head SHA mismatch"),
+            ({**p,"head":{**p["head"],"ref":"other"}},"head branch mismatch"),
+            ({**p,"head":{**p["head"],"repo":None}},"head repository mismatch"),
+            ({**p,"base":{**p["base"],"ref":"other"}},"base branch mismatch"),
+            ({**p,"base":{**p["base"],"repo":{"full_name":"other/repo"}}},"base repository mismatch"),
+        )
+        for row,reason in changes:
+            with self.subTest(reason=reason), patch.object(a.time,"sleep") as pause:
+                api=Mock(side_effect=[{**p,"mergeable":None},row])
+                with self.assertRaisesRegex(RuntimeError,reason):
+                    a.accepted_source(api)
+                self.assertEqual(api.call_count,2)
+                pause.assert_called_once_with(1)
 
 
 if __name__ == "__main__": unittest.main()
