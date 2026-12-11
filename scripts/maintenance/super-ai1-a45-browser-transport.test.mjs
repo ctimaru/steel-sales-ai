@@ -195,7 +195,8 @@ test("real interactive Chrome: fixture login only, cookie preserved and legal PO
   }else if(req.url===legal&&req.method==="GET"){
    seen.push({path:"legal",cookie:(req.headers.cookie??"").includes("sss_fixture_session=ok")});
    res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});res.end('<html><h1>Due conferme, tenute separate</h1><form method="post"><button>Conferma</button></form></html>');
-  }else{seen.push({path:"unexpected"});res.writeHead(404);res.end();}
+  }else if(req.url==="/favicon.ico"&&req.method==="GET"){res.writeHead(204);res.end();}
+  else{seen.push({path:"unexpected"});res.writeHead(404);res.end();}
  });
  await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
  let browser;
