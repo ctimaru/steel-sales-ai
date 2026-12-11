@@ -20,7 +20,14 @@ const review = read("../components/rfq-ai-text-review.tsx");
 test("COMM-RFQ-UX2.A / DISTINTA-SMART1 one column: single box, then the Distinta", () => {
   assert.match(read("../app/(italian)/(workspace)/rfq-hub/distinta/page.tsx"), /Nuova richiesta/);
   assert.doesNotMatch(page, /1 · Analizza il materiale/);
-  assert.match(builder, /data-testid="distinta-one-screen" className="mx-auto w-full max-w-4xl space-y-3"/);
+  // The legacy one-column layout remains the default. Only the exact
+  // authenticated staging pilot may use the two-column evidence layout.
+  assert.match(builder, /const industrialCoverageEnabled = industrialChatPilot && workspace && authenticated && \(uiLocale === "it" \|\| uiLocale === "en"\);/);
+  assert.match(builder, /data-testid="distinta-one-screen" data-industrial-chat-layout=\{industrialCoverageEnabled \? "pilot" : undefined\}\s+className=\{industrialCoverageEnabled \? "mx-auto grid w-full max-w-7xl items-start gap-3 xl:grid-cols-\[minmax\(0,1fr\)_minmax\(0,1\.15fr\)\]" : "mx-auto w-full max-w-4xl space-y-3"\}/);
+  assert.match(builder, /\{industrialCoverageEnabled \? \(\s*<div className="min-w-0 space-y-3">\s*\{smartIntake\}\s*<IndustrialCoveragePanel[\s\S]*?<\/div>\s*\) : smartIntake\}/);
+  assert.equal((builder.match(/<DistintaSmartBox/g) ?? []).length, 1, "One composer in both layouts");
+  assert.equal((builder.match(/<DistintaSheet/g) ?? []).length, 1, "One canonical bill in both layouts");
+  assert.equal((builder.match(/<IndustrialCoveragePanel/g) ?? []).length, 1, "One gated evidence panel");
   assert.ok(builder.indexOf("{smartIntake}") < builder.indexOf("<DistintaSheet"));
   assert.doesNotMatch(builder, /CommercialRfqWorkspace|CommercialRfqLivePreview|role="tablist"/);
   // The Distinta appears only once there is an article; before, a one-line hint.
