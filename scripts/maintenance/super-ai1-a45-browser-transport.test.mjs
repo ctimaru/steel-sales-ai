@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {requestDecision,navigationCode} from "./super-ai1-a45-browser-transport.mjs";
+import {requestDecision,transportRequestDecision,navigationCode} from "./super-ai1-a45-browser-transport.mjs";
 import {PREVIEW} from "../../apps/web/tests/super-ai1-a45-hosted-preview.mjs";
 const event=(url=PREVIEW+"/login",extra={})=>({frameId:"main",resourceType:"Document",request:{url,method:"GET",headers:{}},...extra});
 test("credential only on initial exact login main-frame GET",()=>{
@@ -22,6 +22,50 @@ test("read-only denial redirect and bounded static assets",()=>{
   assert.equal(requestDecision(event(PREVIEW+"/_next/static/a.js",{resourceType}),"main",false),"block");
  assert.equal(requestDecision(event(PREVIEW+"/_next/static/a.css",{resourceType:"Stylesheet"}),"main",false),"allow");
  assert.equal(requestDecision(event("https://other.example/a.css",{resourceType:"Stylesheet"}),"main",false),"block");
+});
+const recoveryMessage="La sessione è scaduta. Accedi di nuovo per continuare dal tuo workspace.";
+const recoveryPath="/login?error="+encodeURIComponent(recoveryMessage)+"&error_code=session_expired";
+const denied=PREVIEW+"/rfq-hub/distinta";
+test("canonical session recovery allowed only as direct redirect of verified anonymous Distinta",()=>{
+ const state={pending:false,denialNavigation:false,deniedRequestId:null};
+ const recovery=event(PREVIEW+recoveryPath,{redirectedRequestId:"denied-1"});
+ assert.equal(transportRequestDecision(recovery,"main",state),"block");
+ assert.equal(transportRequestDecision(event(denied,{requestId:"unrelated"}),"main",state),"allow");
+ assert.equal(state.deniedRequestId,null);
+ state.denialNavigation=true;
+ assert.equal(transportRequestDecision(recovery,"main",state),"block");
+ assert.equal(transportRequestDecision(event(denied,{requestId:"denied-1"}),"main",state),"allow");
+ assert.equal(state.deniedRequestId,"denied-1");
+ assert.equal(transportRequestDecision(recovery,"main",state),"allow");
+ assert.equal(transportRequestDecision(event(PREVIEW+recoveryPath),"main",state),"block");
+ assert.equal(transportRequestDecision(event(PREVIEW+recoveryPath,{redirectedRequestId:"other"}),"main",state),"block");
+ assert.equal(requestDecision(recovery,"main",true,"denied-1"),"block");
+ state.denialNavigation=false;
+ assert.equal(transportRequestDecision(recovery,"main",state),"block");
+});
+test("reject altered recovery parameters, duplicates, unrelated origins and credentials",()=>{
+ const scope={redirectedRequestId:"denied-1"};
+ const canonical=PREVIEW+recoveryPath;
+ const bad=[
+  canonical+"&next=%2Frfq-hub%2Fdistinta",
+  canonical+"&error_code=session_expired",
+  canonical+"&error="+encodeURIComponent(recoveryMessage),
+  canonical+"&",
+  canonical.replace("session_expired","permission_denied"),
+  canonical.replace("La%20sessione","Una%20sessione"),
+  canonical.replace("&error_code=session_expired",""),
+  PREVIEW+"/login?error_code=session_expired",
+  canonical+"#fragment",
+  canonical.replace(PREVIEW,"https://other.example"),
+  canonical.replace(PREVIEW,PREVIEW+".evil.example"),
+  canonical.replace("https://","https://user@"),
+  canonical.replace("https://","http://"),
+  canonical.replace("/login?","/legal/accept?")
+ ];
+ for(const url of bad)assert.equal(requestDecision(event(url,scope),"main",false,"denied-1"),"block");
+ assert.equal(requestDecision(event(canonical,{...scope,frameId:"nested"}),"main",false,"denied-1"),"block");
+ for(const method of ["POST","PUT","HEAD"])assert.equal(requestDecision(event(canonical,{...scope,request:{url:canonical,method,headers:{}}}),"main",false,"denied-1"),"block");
+ for(const name of ["X-Vercel-Protection-Bypass","x-vercel-set-bypass-cookie"])assert.equal(requestDecision(event(canonical,{...scope,request:{url:canonical,method:"GET",headers:{[name]:"dummy"}}}),"main",false,"denied-1"),"block");
 });
 test("redacted diagnostics separate exact acceptance predicates",()=>{
  const valid={status:200,origin:true,pathname:"/login",marker:true,language:true,heading:true,policy:false};
@@ -67,6 +111,69 @@ test("real Chrome: one-hop CDP header does not survive redirect, browser cookie 
    assert.equal(page.url(),origin+"/end");
    assert.deepEqual(seen,[{path:"start",header:"local-dummy"},{path:"end",header:null,cookie:"sss_probe=ok"}]);
   }finally{await context.close();}
+ }finally{
+  try{if(browser)await browser.close();}finally{await new Promise(resolve=>server.close(resolve));}
+ }
+});
+
+test("real Chrome: scoped Distinta denial reaches canonical recovery and blocks altered query",{skip:process.env.QA_TRANSPORT_CHROME_TEST!=="1",timeout:60000},async()=>{
+ const {createServer}=await import("node:http");
+ const {createRequire}=await import("node:module");
+ const {chromium}=createRequire(new URL("../../apps/web/package.json",import.meta.url))("playwright");
+ let altered=false;
+ const seen=[];
+ const server=createServer((req,res)=>{
+  if(req.url==="/rfq-hub/distinta"){
+   seen.push("denied");
+   res.writeHead(307,{Location:recoveryPath+(altered?"&unexpected=1":"")});res.end();
+  }else if(req.url===recoveryPath){
+   seen.push("recovery");
+   res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});
+   res.end('<html lang="it"><h1>Accedi al tuo workspace</h1><div role="alert">'+recoveryMessage+'</div></html>');
+  }else{res.writeHead(404);res.end();}
+ });
+ await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
+ let browser;
+ try{
+  const origin="http://127.0.0.1:"+server.address().port;
+  browser=await chromium.launch({channel:"chrome",headless:true});
+  for(const shouldBlock of [false,true]){
+   altered=shouldBlock;
+   const context=await browser.newContext({javaScriptEnabled:false,serviceWorkers:"block"});
+   try{
+    const page=await context.newPage(),cdp=await context.newCDPSession(page);
+    const {frameTree}=await cdp.send("Page.getFrameTree");
+    const state={pending:false,denialNavigation:true,deniedRequestId:null};
+    const decisions=[];
+    cdp.on("Fetch.requestPaused",async e=>{
+     // Map only loopback URLs into the fixed preview contract. No remote
+     // request, no protection credential, same production policy function.
+     let decision="block";
+     const u=new URL(e.request.url);
+     if(u.origin===origin){
+      const mapped={...e,request:{...e.request,url:PREVIEW+u.pathname+u.search+u.hash}};
+      decision=transportRequestDecision(mapped,frameTree.frame.id,state);
+     }
+     if(e.resourceType==="Document")decisions.push(decision);
+     if(decision==="allow")await cdp.send("Fetch.continueRequest",{requestId:e.requestId});
+     else await cdp.send("Fetch.failRequest",{requestId:e.requestId,errorReason:"BlockedByClient"});
+    });
+    await cdp.send("Fetch.enable",{patterns:[{urlPattern:"*",requestStage:"Request"}]});
+    const nav=page.goto(origin+"/rfq-hub/distinta",{waitUntil:"domcontentloaded",timeout:20000});
+    if(shouldBlock){
+     await assert.rejects(nav);
+     assert.deepEqual(decisions,["allow","block"]);
+    }else{
+     const response=await nav;
+     assert.equal(response.status(),200);
+     assert.equal(page.url(),origin+recoveryPath);
+     assert.equal(response.request().redirectedFrom().url(),origin+"/rfq-hub/distinta");
+     assert.equal(await page.getByRole("alert").innerText(),recoveryMessage);
+     assert.deepEqual(decisions,["allow","allow"]);
+    }
+   }finally{await context.close();}
+  }
+  assert.deepEqual(seen,["denied","recovery","denied"]);
  }finally{
   try{if(browser)await browser.close();}finally{await new Promise(resolve=>server.close(resolve));}
  }
