@@ -242,11 +242,12 @@ async function DealDetail({ deal, state, canWrite }: {
 }
 
 export async function CommercialDealsDesk({
-  data, state, canWrite, calculatorReferences,
+  data, state, canWrite, calculatorReferences, privatePdfPilot = false,
 }: {
   data: CommercialDealsPage;
   state: DealDeskState;
   canWrite: boolean;
+  privatePdfPilot?: boolean;
   calculatorReferences: PublicTubeDimensionSummary[];
 }) {
   // COMM-DEALS2: pagina, priorità e conteggi arrivano già calcolati su tutte le trattative.
@@ -303,7 +304,7 @@ export async function CommercialDealsDesk({
           <span aria-hidden="true" className="ml-auto transition group-open:rotate-180">▾</span>
         </summary>
         <div className="border-t border-[#edf3ef] p-2">
-          <CommercialAiNativeShell canWrite={canWrite} compact />
+          <CommercialAiNativeShell canWrite={canWrite} compact privatePdfPilot={privatePdfPilot} />
         </div>
       </details>
 

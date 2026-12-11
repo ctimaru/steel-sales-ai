@@ -1,0 +1,57 @@
+name: SUPER-AI1.B.2.A.1 - PostgreSQL recovery rehearsal
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/review/super_ai1_b2a1_read_baseline.sql'
+      - 'scripts/maintenance/super_ai1_b2a1_*'
+      - 'scripts/maintenance/fixtures/super_ai1_b2a1_*'
+      - 'scripts/maintenance/super_ai1_b2a_inventory.sql'
+      - '.github/workflows/super-ai1-b2a1-rehearsal.yml'
+permissions:
+  contents: read
+jobs:
+  disposable-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_DB: super_ai1_rehearsal
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d super_ai1_rehearsal"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate isolated PostgreSQL reader baseline and rollback
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          test -n "$POSTGRES_CONTAINER"
+          pg() { docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d super_ai1_rehearsal; }
+          cat scripts/maintenance/fixtures/super_ai1_b2a1_base.sql scripts/maintenance/fixtures/super_ai1_b2a1_lifecycle.sql | pg
+          if { printf 'BEGIN;\n'; cat supabase/review/super_ai1_b2a1_read_baseline.sql; printf 'ROLLBACK;\n'; } | pg > "$RUNNER_TEMP/super-ai1-guard.log" 2>&1; then
+            echo "Missing marker was incorrectly accepted"; exit 1
+          fi
+          grep -q 'disposable rehearsal required' "$RUNNER_TEMP/super-ai1-guard.log"
+          {
+            printf 'CREATE TEMP TABLE sss_b2a_before AS\n'
+            cat scripts/maintenance/super_ai1_b2a_inventory.sql
+            printf '%s\n' "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM sss_b2a_before WHERE checked=28 AND present=12 AND missing=16 AND drift=0) THEN RAISE EXCEPTION 'incorrect fixture baseline'; END IF; END; \$\$;"
+            printf '%s\n' "BEGIN;" "SET LOCAL super_ai1.rehearsal='1';"
+            cat supabase/review/super_ai1_b2a1_read_baseline.sql
+            printf 'CREATE TEMP TABLE sss_b2a_after AS\n'
+            cat scripts/maintenance/super_ai1_b2a_inventory.sql
+            cat scripts/maintenance/fixtures/super_ai1_b2a1_verify.sql
+            cat scripts/maintenance/fixtures/super_ai1_b2a1_acceptance.sql
+            printf 'ROLLBACK;\n'
+            cat scripts/maintenance/fixtures/super_ai1_b2a1_rollback.sql
+          } | pg
+          echo SUPER_AI1_B2A1_REHEARSAL_PASS

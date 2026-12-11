@@ -10,8 +10,11 @@ const css = read("../app/globals.css");
 test("COMM-DESK-AI1 renders the AI chat together with the desk, never instead of it", () => {
   // No early return: the default landing reaches counters and the deals table.
   assert.doesNotMatch(page, /if \(aiNativeEnabled && !legacyRouteRequested\) \{\s*return/);
-  const chat = page.indexOf("<CommercialAiNativeShell canWrite={canWrite} compact />");
+  const chat = page.indexOf("<CommercialAiNativeShell canWrite={canWrite} compact privatePdfPilot={privatePdfPilot} />");
   assert.ok(chat > 0);
+  assert.match(page, /const privatePdfPilot = canWrite && privatePdfPilotAllowed\(context\);/);
+  const desk = read("../components/commercial-deals-desk.tsx");
+  assert.match(desk, /<CommercialAiNativeShell canWrite=\{canWrite\} compact privatePdfPilot=\{privatePdfPilot\} \/>/);
   assert.ok(page.indexOf("<CommercialDirectorPriorityDesk") < chat);
   assert.ok(chat < page.indexOf("<CommercialRequestSummary"));
   assert.ok(chat < page.indexOf("<CommercialUnifiedWorklist"));

@@ -1,0 +1,54 @@
+name: SUPER-AI1.C.3 - byte-bound canary and private documents
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/super-ai1-c3-canary.yml'
+      - 'services/worker/app/super_ai1_catalog_canary.py'
+      - 'services/worker/app/net_pro_producers_catalog_b*.py'
+      - 'services/worker/tests/*super_ai1*c*.py'
+      - 'apps/web/lib/super-ai1-*.ts'
+      - 'apps/web/lib/rfq-ai-*.ts'
+      - 'apps/web/tests/super-ai1-*.test.mjs'
+permissions:
+  contents: read
+jobs:
+  byte-canary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rehash and parse synthetic catalog with canonical worker
+        working-directory: services/worker
+        env:
+          PYTHONPATH: .:tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p test_super_ai1_catalog_canary.py -v
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          from super_ai1_c3_fixture import CSV,NOW,GOLD,snapshot
+          from app.super_ai1_catalog_canary import inspect_catalog_canary
+          s=snapshot()
+          r=inspect_catalog_canary(s,CSV,now=NOW)
+          gold={"contract":"super-ai1-c3-gold-v1","catalogId":r["catalogId"],"companyId":r["companyId"],"documentSha256":r["documentSha256"],"reviewerId":"00000000-0000-4000-8000-000000000099","organizationId":"00000000-0000-4000-8000-000000000001","rows":GOLD}
+          p=Path(os.environ["RUNNER_TEMP"])/"super-ai1-c3-fixture.json"
+          p.write_text(json.dumps({"snapshot":s,"receipt":r,"gold":gold,"now":int(NOW.timestamp()*1000)}))
+          print("SUPER_AI1_C3_BYTE_CANARY_PASS")
+          PY
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install pinned web dependencies
+        working-directory: apps/web
+        run: npm ci
+      - name: Verify review candidate, synthetic B.1 search and tenant-private intake
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/super-ai1-c3-fixture.json"
+          SSS_C3_WORKER_FIXTURE="$RUNNER_TEMP/super-ai1-c3-fixture.json" node --test tests/super-ai1-catalog-canary.test.mjs tests/super-ai1-private-document.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
+          echo SUPER_AI1_C3_GOVERNED_REHEARSAL_PASS
