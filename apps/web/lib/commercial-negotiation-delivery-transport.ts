@@ -5,6 +5,7 @@
  * Production admission is OFF by default and requires the hosted SQL contract.
  */
 import { createHash } from "node:crypto";
+import { assertCommercialEgress, postCommercialEmail } from "./super-ai1-e1b2-commercial-egress.ts";
 import type { DeliveryIntent, PreparedDelivery } from "./commercial-negotiation-delivery-evidence.ts";
 type Reservation = {status:string;newReservation:boolean;intentRecorded:boolean;notificationAllowed:boolean;leaseId?:string};
 type Store = {
@@ -42,6 +43,8 @@ export async function executeAssistedDelivery(prepared:PreparedDelivery,store:St
     prepared.idempotencyKey!=="rfqh6-"+prepared.intent.identity.messageId||
     createHash("sha256").update(prepared.requestBody,"utf8").digest("hex")!==prepared.intent.payloadHash)
     return result("blocked");
+  const envelope={endpoint:target.url,apiKey:target.key,recipient:prepared.intent.identity.recipient,idempotencyKey:prepared.idempotencyKey,body:prepared.requestBody};
+  try{assertCommercialEgress(envelope);}catch{return result("blocked");}
   let reservation:Reservation;
   try{reservation=await store.reserve(prepared.intent);}catch{return result("uncertain");}
   if(!reservation.newReservation)return result("already_reserved");
@@ -50,11 +53,7 @@ export async function executeAssistedDelivery(prepared:PreparedDelivery,store:St
     (target.local?!(reservation.status==="reserved_local"&&reservation.notificationAllowed===false||reservation.status==="reserved"&&reservation.notificationAllowed===true):
       (reservation.status!=="reserved"||reservation.notificationAllowed!==true)))return result("uncertain");
   try{
-    if(await store.authorizePost(prepared.intent,lease)!==true)return result("uncertain");
-    const response=await fetch(target.url,{method:"POST",redirect:"error",cache:"no-store",
-      signal:AbortSignal.timeout(8000),headers:{Authorization:"Bearer "+target.key,
-        "Content-Type":"application/json","Idempotency-Key":prepared.idempotencyKey},
-      body:prepared.requestBody});
+    const response=await postCommercialEmail(envelope,()=>store.authorizePost(prepared.intent,lease));
     if(!response.ok)return result("uncertain");
     const body:unknown=await response.json();
     if(!body||typeof body!=="object"||!("id" in body)||typeof body.id!=="string"||!uuid.test(body.id))

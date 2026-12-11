@@ -1,5 +1,7 @@
 "use server";
 
+import { postCommercialEmail } from "@/lib/super-ai1-e1b2-commercial-egress";
+
 import { revalidatePath } from "next/cache";
 
 import {
@@ -193,7 +195,7 @@ export async function issuePurchaseOrder(input: {
     };
   }
 
-  const recipient = prepared.supplier_email?.trim() || null;
+  const recipient = prepared.supplier_email?.trim().toLowerCase() || null;
   const apiKey = process.env.RESEND_API_KEY;
 
   if (!recipient) {
@@ -225,25 +227,23 @@ export async function issuePurchaseOrder(input: {
   const email = buildRfqh9PoEmail({ portal, supplierUrl });
 
   try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + apiKey,
-        "Content-Type": "application/json",
-        "Idempotency-Key": security.idempotencyKey,
-      },
+    const versionId = prepared.po_version_id;
+    const endpoint = process.env.FLOW1_LOCAL_PROVIDER === "true"
+      ? "http://127.0.0.1:38081/emails" : "https://api.resend.com/emails";
+    const response = await postCommercialEmail({
+      endpoint, apiKey, recipient, idempotencyKey: security.idempotencyKey,
       body: JSON.stringify({
-        from:
-          process.env.PO_EMAIL_FROM ||
-          process.env.RFQ_EMAIL_FROM ||
+        from: process.env.PO_EMAIL_FROM || process.env.RFQ_EMAIL_FROM ||
           "Smart Steel Sales <orders@smartsteelsales.com>",
-        to: [recipient],
-        subject: email.subject,
-        html: email.html,
-        text: email.text,
+        to: [recipient], subject: email.subject, html: email.html, text: email.text,
         reply_to: user.email ? [user.email] : undefined,
       }),
-      cache: "no-store",
+    }, async () => {
+      const {data,error} = await supabase.rpc("rfqh9_delivery_preflight", {
+        p_po_version_id: versionId, p_token_hash: security.tokenHash,
+        p_recipient_email: recipient, p_idempotency_key: security.idempotencyKey,
+      });
+      return !error && data === true;
     });
 
     const payload = (await response.json().catch(() => ({}))) as {

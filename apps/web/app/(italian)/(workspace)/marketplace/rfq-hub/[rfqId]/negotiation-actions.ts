@@ -1,5 +1,7 @@
 "use server";
 
+import { postCommercialEmail } from "@/lib/super-ai1-e1b2-commercial-egress";
+
 import { selectRfqc1ReplyToFromServer } from "@/lib/rfqc1-inbound-email";
 
 import { revalidatePath } from "next/cache";
@@ -53,6 +55,7 @@ function readableError(message: string) {
 }
 
 async function sendEmail(input: {
+  authorize: () => Promise<boolean>;
   apiKey: string;
   from: string;
   replyTo: string | null;
@@ -62,13 +65,11 @@ async function sendEmail(input: {
   html: string;
   text: string;
 }) {
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + input.apiKey,
-      "Content-Type": "application/json",
-      "Idempotency-Key": input.idempotencyKey,
-    },
+  const response = await postCommercialEmail({
+    endpoint: process.env.FLOW1_LOCAL_PROVIDER === "true" ? "http://127.0.0.1:38081/emails" : "https://api.resend.com/emails",
+    apiKey: input.apiKey,
+    recipient: input.recipient,
+    idempotencyKey: input.idempotencyKey,
     body: JSON.stringify({
       from: input.from,
       to: [input.recipient],
@@ -77,8 +78,7 @@ async function sendEmail(input: {
       text: input.text,
       reply_to: input.replyTo ? [input.replyTo] : undefined,
     }),
-    cache: "no-store",
-  });
+  }, input.authorize);
 
   const payload = (await response.json().catch(() => ({}))) as {
     id?: string;
@@ -255,6 +255,14 @@ async function deliverNegotiationNotification(input: {
 
   try {
     const providerMessageId = await sendEmail({
+      authorize: async () => {
+        const {data,error} = await input.supabase.rpc("rfqh6_delivery_preflight", {
+          p_message_id: input.messageId, p_dispatch_id: context.dispatch.id,
+          p_recipient_email: context.supplier.supplier_email_normalized!,
+          p_idempotency_key: "rfqh6-" + input.messageId,
+        });
+        return !error && data === true;
+      },
       apiKey,
       from:
         process.env.RFQ_EMAIL_FROM ||

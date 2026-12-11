@@ -1,6 +1,9 @@
 "use server";
 
+import { postCommercialEmail } from "@/lib/super-ai1-e1b2-commercial-egress";
+
 import { selectRfqc1ReplyToFromServer } from "@/lib/rfqc1-inbound-email";
+import { serializeRfqh3Envelope } from "@/lib/rfqh3-trusted-envelope";
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
@@ -17,6 +20,8 @@ import { legalIdentityConfigured } from "@/lib/legal";
 import { trackServerProductEvent } from "@/lib/product-analytics-events.server";
 import { matchesConfirmedRecipients } from "@/lib/rfq-dispatch-recipient-check";
 import { officeWriteDenied } from "@/lib/office-profile-guard";
+import { parseNetworkProAccess } from "@/lib/network-pro-coverage";
+import { rfqNetworkScope, type RfqNetworkScope } from "@/lib/rfq-network-scope-display";
 import { createClient } from "@/lib/supabase/server";
 
 export type SupplierCandidate = {
@@ -223,6 +228,8 @@ export async function addSupplierToBuyerRfq(
       ok: false,
       error: error.message.includes("already added")
         ? "Questo fornitore è già presente nel RFQ."
+        : error.message.includes("Scoped Network recipient is no longer eligible")
+          ? "Il destinatario non rientra più nel modulo attivo o il suo recapito non è più verificato. Aggiorna la selezione."
         : error.message.includes("Network access required")
           ? "Il Network non è incluso nel piano attivo di questa azienda."
           : error.message.includes("no usable email")
@@ -301,6 +308,7 @@ export type SupplierPickerCandidate = SupplierCandidate & {
 export type SupplierPickerResult = {
   ok: boolean;
   networkEnabled?: boolean;
+  networkScope?: RfqNetworkScope;
   families?: string[];
   candidates?: SupplierPickerCandidate[];
   error?: string;
@@ -320,7 +328,7 @@ export async function getBuyerRfqSupplierPicker(rfqId: string): Promise<Supplier
     console.error("DISTINTA2 supplier picker failed:", error?.message);
     return { ok: false, error: "Non è stato possibile caricare i fornitori." };
   }
-  const payload = data as { network_enabled?: unknown; families?: unknown; candidates?: unknown };
+  const payload = data as { network_enabled?: unknown; legacy_full_network?: unknown; families?: unknown; candidates?: unknown };
   const candidates = (Array.isArray(payload.candidates) ? payload.candidates : [])
     .filter((item): item is Record<string, unknown> =>
       Boolean(item && typeof item === "object" && !Array.isArray(item)
@@ -335,9 +343,30 @@ export async function getBuyerRfqSupplierPicker(rfqId: string): Promise<Supplier
         : null,
       preferred: item.group === "saved",
     }));
+  // Display only: the existing owner-bound picker is still the authority
+  // for candidate visibility. Never turn a module grant into full Network access.
+  const networkEnabled = payload.network_enabled === true;
+  const legacyNetworkEnabled = typeof payload.legacy_full_network === "boolean" ? payload.legacy_full_network : networkEnabled;
+  let networkScope = rfqNetworkScope(legacyNetworkEnabled, null);
+  if (!legacyNetworkEnabled) {
+    try {
+      const owned = await supabase.from("buyer_rfq_campaigns")
+        .select("organization_id").eq("id", cleanRfqId)
+        .eq("owner_user_id", authData.user.id).in("status", ["draft", "ready"]).maybeSingle();
+      if (!owned.error && owned.data?.organization_id) {
+        const scope = await supabase.rpc("netpro1b_access_state", {
+          p_organization_id: owned.data.organization_id,
+        });
+        if (!scope.error && scope.data?.organization_id === owned.data.organization_id) {
+          networkScope = rfqNetworkScope(false, parseNetworkProAccess(scope.data));
+        }
+      }
+    } catch { /* Unknown is a display state, never an unlock or a billing claim. */ }
+  }
   return {
     ok: true,
-    networkEnabled: payload.network_enabled === true,
+    networkEnabled,
+    networkScope,
     families: Array.isArray(payload.families) ? payload.families.filter((f): f is string => typeof f === "string") : [],
     candidates,
   };
@@ -448,7 +477,22 @@ async function loadRfqh3EmailContext(
   };
 }
 
+// Last check against current authenticated DB state, not the earlier UI
+// preview or cached recipient list. Fail closed on RPC error or absence.
+async function requireRfqh3DeliveryPreflight(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  dispatchId: string, recipient: string, key: string, kind: "invite" | "reminder",
+) {
+  const {data,error} = await supabase.rpc("rfqh3_delivery_preflight", {
+    p_dispatch_id: dispatchId, p_recipient_email: recipient,
+    p_idempotency_key: key, p_kind: kind,
+  });
+  if (error || data !== true) throw new Error("Destinatario non più idoneo all'invio RFQ.");
+  return true;
+}
+
 async function sendRfqh3Email(input: {
+  authorize: () => Promise<boolean>;
   apiKey: string;
   from: string;
   replyTo: string | null;
@@ -477,25 +521,13 @@ async function sendRfqh3Email(input: {
     if (!safe) throw new Error("FLOW1 local email transport refused unsafe configuration");
     endpoint = "http://127.0.0.1:38081/emails";
   }
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + input.apiKey,
-      "Content-Type": "application/json",
-      "Idempotency-Key": input.idempotencyKey,
-    },
-    body: JSON.stringify({
-      from: input.from,
-      to: [input.recipient],
-      subject: input.subject,
-      html: input.html,
-      text: input.text,
-      reply_to: input.replyTo ? [input.replyTo] : undefined,
-      // RFQ-MAIL1: RFC 8058 one-click unsubscribe.
-      headers: input.headers,
-    }),
-    cache: "no-store",
-  });
+  const response = await postCommercialEmail({
+    endpoint: endpoint,
+    apiKey: input.apiKey,
+    recipient: input.recipient,
+    idempotencyKey: input.idempotencyKey,
+    body: serializeRfqh3Envelope(input),
+  }, input.authorize);
 
   const body = (await response.json().catch(() => ({}))) as {
     id?: string;
@@ -592,7 +624,9 @@ export async function launchBuyerRfq(
     console.error("RFQH3 launch failed:", launchError.message);
     return {
       ok: false,
-      error: launchError.message.includes("suppressed")
+      error: launchError.message.includes("Scoped Network recipient is no longer eligible")
+        ? "Un destinatario non è più idoneo. Torna alla selezione e verifica i recapiti prima di confermare."
+        : launchError.message.includes("suppressed")
         ? "Uno o più indirizzi sono bloccati per bounce o complaint."
         : launchError.message.includes("limit reached")
           ? "Limite temporaneo di invio RFQ raggiunto. Riprova più tardi."
@@ -620,6 +654,7 @@ export async function launchBuyerRfq(
 
     try {
       const providerMessageId = await sendRfqh3Email({
+        authorize: () => requireRfqh3DeliveryPreflight(supabase, dispatch.dispatchId, dispatch.supplier.supplier_email_normalized!, dispatch.idempotencyKey, "invite"),
         apiKey,
         from,
         replyTo: selectRfqc1ReplyToFromServer({
@@ -744,6 +779,7 @@ export async function retryFailedBuyerRfq(
 
     try {
       const providerMessageId = await sendRfqh3Email({
+        authorize: () => requireRfqh3DeliveryPreflight(supabase, dispatch.id, supplier.supplier_email_normalized, security.idempotencyKey, "invite"),
         apiKey,
         from,
         replyTo: selectRfqc1ReplyToFromServer({
@@ -900,6 +936,7 @@ export async function sendBuyerRfqReminders(
 
     try {
       const providerMessageId = await sendRfqh3Email({
+        authorize: () => requireRfqh3DeliveryPreflight(supabase, dispatch.id, supplier.supplier_email_normalized, idempotencyKey, "reminder"),
         apiKey,
         from,
         replyTo: selectRfqc1ReplyToFromServer({

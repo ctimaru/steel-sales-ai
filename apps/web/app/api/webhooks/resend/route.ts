@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { verifiedRfqh3LifecycleFields } from "@/lib/rfqh3-trusted-envelope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -126,9 +127,8 @@ export async function POST(request: NextRequest) {
   // dispatch or recipient. Unknown/malformed assisted tags cannot fall
   // back to the legacy handler. During rollout a missing RPC fails closed.
   const tags = payload.data?.tags;
-  // Trusted first-invite receipts are not admitted on this release candidate.
-  // Never send a tagged event to an ordinary or assisted writer, and never
-  // copy the disposable receipt QA bridge to the hosted application.
+  // The trusted first-invite writer is staging-only and disabled by default.
+  // Tagged receipts never fall through to an ordinary or assisted writer.
   if (tags && typeof tags === "object" && !Array.isArray(tags) &&
       Object.prototype.hasOwnProperty.call(tags, "sss_rfq_invite_v1")) {
     if (Object.prototype.hasOwnProperty.call(tags, "sss_negotiation_v1")) {
@@ -138,7 +138,40 @@ export async function POST(request: NextRequest) {
     if (typeof correlation !== "string" || !/^[0-9a-f]{64}$/.test(correlation)) {
       return NextResponse.json({ ok: false }, { status: 400 });
     }
-    return NextResponse.json({ ok: false }, { status: 503 });
+    const local = process.env.CI === "true" &&
+      supabaseUrl === "http://127.0.0.1:54321" &&
+      process.env.NEXT_PUBLIC_SITE_URL === "http://127.0.0.1:3000" &&
+      !process.env.VERCEL_ENV && !process.env.RESEND_API_KEY &&
+      !process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const staging = process.env.VERCEL_ENV === "preview" &&
+      supabaseUrl === "https://lwrrrphakpbjhbzljqhn.supabase.co" &&
+      process.env.CI !== "true";
+    if (process.env.SUPER_AI1_E1B2_STAGING_RECEIPTS !== "1" || (!local && !staging)) {
+      return NextResponse.json({ ok: false }, { status: 503 });
+    }
+    const fields = verifiedRfqh3LifecycleFields(eventId, payload, payloadText);
+    if (!fields || !/^[^@\s]+@[^@\s]+\.example\.test$/.test(fields.recipient)) {
+      return NextResponse.json({ ok: false }, { status: 400 });
+    }
+    const { data, error } = await supabase.rpc("super_ai1_e1b2_ingest_verified_receipt", {
+      p_db_secret: dbSecret, p_event: fields.event, p_event_hash: fields.event_hash,
+      p_provider: fields.provider, p_correlation: fields.correlation,
+      p_sender_hash: fields.sender_hash, p_recipient_hash: fields.recipient_hash,
+      p_subject_hash: fields.subject_hash, p_occurred: fields.occurred,
+      p_kind: fields.kind, p_recipient: fields.recipient,
+    });
+    if (error) {
+      // Preserve signed-event conflict and retry behavior; never log raw evidence.
+      return NextResponse.json({ ok: false }, { status: error.code === "42501" ? 403 : 500 });
+    }
+    if (data === "unmatched" || data === "not_authorized") {
+      return NextResponse.json({ ok: false, status: data }, { status: 409 });
+    }
+    if (typeof data !== "string" ||
+        !["accepted","delayed","delivered","bounced","complained","failed","suppressed","duplicate","conflict"].includes(data)) {
+      return NextResponse.json({ ok: false }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, status: data });
   }
   if (tags && typeof tags === "object" && !Array.isArray(tags) &&
       Object.prototype.hasOwnProperty.call(tags, "sss_negotiation_v1")) {
@@ -168,7 +201,7 @@ export async function POST(request: NextRequest) {
   });
 
   if (error) {
-    console.error("RFQH3 Resend webhook ingest failed:", error.message);
+    console.error("RFQH3 Resend webhook ingest failed:", error.code);
     return NextResponse.json({ ok: false }, { status: 500 });
   }
 
