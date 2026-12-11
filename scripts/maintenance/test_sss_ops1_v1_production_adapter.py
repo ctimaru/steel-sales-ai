@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import unittest
+from unittest.mock import patch
 
 import sss_ops1_v1_production_adapter as a
 
@@ -46,6 +47,35 @@ class SourceTests(unittest.TestCase):
                         ("acl",a.EXACT_ACL[:-1]+[["service_role","postgres","EXECUTE",True]])):
             bad=copy.deepcopy(expected);bad[a.READERS[0]][key]=val
             with self.assertRaises(RuntimeError):a.validate_readers(bad)
+
+    def test_installed_readback_rejects_drift(self):
+        files={name:("fixture "+name).encode() for name,_ in a.SOURCES}
+        sources=tuple((name,a.ledger.git_blob(data)) for name,data in files.items())
+        history={name[:14]:name[15:-4] for name,_ in sources}
+        history[a.PICKER_STAGE]=a.picker.NAME
+        probe=dict(contract="super-ai1-v1-staging-installed-v1",
+                   decision="INSTALLED_READBACK_ONLY_NOT_OPS1_RECEIPT",
+                   apply_authorized=False,read_only=True,db_identity=True,chain_exact=6,
+                   staging_picker=1,functions_exact=49,functions_mismatched=0,
+                   core_functions=25,boundary_triggers=11,assisted_closed=1)
+        for k in ("service_admissions","assisted_admissions","assisted_confirmations","assisted_intents",
+                  "boundary_admissions","confirmations","claims","verified_events","result_receipts","verified_intents"):
+            probe[k]=0
+        with patch.object(a,"SOURCES",sources),patch.object(a.ops,"ledger",return_value=history) as l,patch.object(a.ops,"query",return_value=json.dumps(probe)) as q:
+            result=a.installed_readback({},files)
+            self.assertEqual(result["exact_functions"],49)
+            self.assertFalse(result["apply_authorized"])
+            self.assertEqual(l.call_count,2)
+            self.assertTrue(q.call_args.args[1].startswith("-- SUPER-AI1 V1 installed-staging attestation"))
+            self.assertIn("BEGIN READ ONLY;",q.call_args.args[1])
+            self.assertTrue(q.call_args.args[1].endswith("ROLLBACK;\n"))
+            q.return_value=json.dumps({**probe,"functions_mismatched":1})
+            with self.assertRaises(RuntimeError):a.installed_readback({},files)
+            q.return_value=json.dumps(probe)
+            l.return_value={**history,"20261201000000":next(iter(history.values()))}
+            with self.assertRaises(RuntimeError):a.installed_readback({},files)
+            l.return_value=history
+            with self.assertRaises(RuntimeError):a.installed_readback({}, {**files,sources[0][0]:b"changed"})
 
 @unittest.skipUnless(os.environ.get("SUPER_AI1_V1_PRODUCTION_LOCAL_TEST")=="1","isolated CI only")
 class LocalProductionShape(unittest.TestCase):
@@ -182,6 +212,8 @@ class LocalProductionShape(unittest.TestCase):
             boundary_sha256=hashlib.sha256(bs).hexdigest()),sort_keys=True))
 
         if release:
+            head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
+            self.assertEqual(head,os.environ["HEAD_SHA"])
             names=[ln,rn,bn]
             self.assertEqual(len(set(n[:14] for n in names)),3)
             self.assertEqual(names,sorted(names))
@@ -195,7 +227,7 @@ class LocalProductionShape(unittest.TestCase):
                 rows.append(dict(name=n,git_blob=a.ledger.git_blob(data),sha256=hashlib.sha256(data).hexdigest()))
             receipt=dict(schema=1,contract="v1-production-candidate-v1",local_only=True,
                          apply_authorized=False,registered_batch=False,source=a.QUALIFIED,
-                         qualification=a.QUALIFICATION_HEAD,head=os.environ["GITHUB_SHA"],
+                         qualification=a.QUALIFICATION_HEAD,head=head,
                          original_sources=[dict(name=n,git_blob=b) for n,b in a.SOURCES],
                          candidate_migrations=rows,exact_functions=49,core=25,triggers=11,
                          replay_denied=True)

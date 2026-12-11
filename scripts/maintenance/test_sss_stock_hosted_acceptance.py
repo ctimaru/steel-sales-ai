@@ -38,12 +38,13 @@ class StockAcceptanceTests(unittest.TestCase):
         self.assertEqual(a.public_browser_diagnostic({"phase":"stock-workspace","reason":"browser-document-5xx"}),"stock-workspace browser-document-5xx")
         self.assertEqual(a.public_browser_diagnostic({"phase":"profile-prerequisites","reason":"browser-profile-rpc-state"}),"profile-prerequisites browser-profile-rpc-state")
         self.assertEqual(a.public_browser_diagnostic({"phase":"https://example.test/token","reason":{"secret":"never"}}),"unknown unknown")
+        self.assertEqual(a.public_browser_diagnostic({"phase":"stock-workspace","reason":"browser-catalog-status-request-invalid"}),"stock-workspace browser-catalog-status-request-invalid")
 
     def test_exact_receipt(self):
         r=dict(contract="stock-c62b-hosted-v1",status="pass",viewports=[1440,768,390,320],
-               csv=4,xlsx=2,replays=4,denials=6,archived=6,hashes=["a"*64]*6)
+               csv=4,xlsx=2,replays=4,denials=6,archived=6,hashes=["a"*64]*6,catalog_status_aborted=4)
         a.verify_receipt(r)
-        for field,value in (("xlsx",0),("archived",5),("denials",0),("viewports",[1440]),("hashes",[])):
+        for field,value in (("xlsx",0),("archived",5),("denials",0),("viewports",[1440]),("hashes",[]),("catalog_status_aborted",33),("catalog_status_aborted",True)):
             with self.assertRaises(RuntimeError): a.verify_receipt({**r,field:value})
 
 if __name__=="__main__":unittest.main()

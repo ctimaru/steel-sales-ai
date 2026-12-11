@@ -98,6 +98,7 @@ jobs:
       - name: Actual six-source selective CLI and rollback on production ACL shape
         env:
           SUPER_AI1_V1_PRODUCTION_LOCAL_TEST: "1"
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           SUPER_AI1_V1_RELEASE_PACKAGE: ${{ github.head_ref == 'ops/super-ai1-v1-production-registration' && '1' || '0' }}
         run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_v1_production_adapter.py -v
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
