@@ -67,13 +67,17 @@ s=once(s,'const raw=(c,a,args,key=secret)=>c.rpc("super_ai1_e1b2_review_qa",{p_s
  ' return oldRaw(c,a,args,key);',
  '};',
  'const oldPin=()=>db("SELECT to_jsonb(a) FROM private.super_ai1_c1_admissions a WHERE rfq_id="+id(oldRfq)+";");',
- 'const core=()=>db("SELECT jsonb_object_agg(p.oid::text,jsonb_build_array(md5(pg_get_functiondef(p.oid)),p.proacl::text,pg_get_userbyid(p.proowner))) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=\'private\' AND left(p.proname,15)=\'super_ai1_e1b2_\';");',
+ 'const core=()=>db("SELECT jsonb_object_agg(p.oid::text,jsonb_build_array(md5(pg_get_functiondef(p.oid)),p.proacl::text,pg_get_userbyid(p.proowner))) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=\'private\' AND left(p.proname,15)=\'super_ai1_e1b2_\' AND p.proname<>\'super_ai1_e1b2_review_qa_impl\';");',
+ "const qaCatalog=()=>db(\"SELECT coalesce(jsonb_agg(jsonb_build_array(n.nspname,p.proname,oidvectortypes(p.proargtypes),p.prosecdef,pg_get_userbyid(p.proowner),has_function_privilege('authenticated',p.oid,'execute'),has_function_privilege('anon',p.oid,'execute'),has_function_privilege('service_role',p.oid,'execute')) ORDER BY n.nspname,p.proname),'[]'::jsonb) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.proname IN ('super_ai1_e1b2_review_qa_impl','super_ai1_e1b2_review_qa','super_ai1_e1b2_receipt_qa_impl','super_ai1_e1b2_receipt_qa');\");",
+ "const qaExpected=[[\"private\",\"super_ai1_e1b2_review_qa_impl\",\"text, text, jsonb\",true,\"postgres\",true,false,false],[\"public\",\"super_ai1_e1b2_receipt_qa\",\"text, jsonb\",false,\"postgres\",false,true,false],[\"public\",\"super_ai1_e1b2_review_qa\",\"text, text, jsonb\",false,\"postgres\",true,false,false],[\"rfqh_secure\",\"super_ai1_e1b2_receipt_qa_impl\",\"text, jsonb\",true,\"postgres\",false,true,false]];",
+ "const qaFingerprint=()=>db(\"SELECT coalesce(jsonb_object_agg(n.nspname||'.'||p.proname,jsonb_build_array(p.oid::text,md5(pg_get_functiondef(p.oid)),p.proacl::text)),'{}'::jsonb) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.proname IN ('super_ai1_e1b2_review_qa_impl','super_ai1_e1b2_review_qa','super_ai1_e1b2_receipt_qa_impl','super_ai1_e1b2_receipt_qa');\");",
  'const history=()=>db("SELECT jsonb_object_agg(version,name) FROM supabase_migrations.schema_migrations;");'
 ].join("\n"));
 s=once(s,' sql("BEGIN;\\n"+guard+"\\n"+generateBoundReviewCandidate()+"\\n"+bridge+"\\n"+',[
  ' const prior=oldPin(),beforeCore=core(),beforeHistory=history();',
  ' assert.ok(prior.revoked_at,"A4 revoked fixture must stay revoked");',
  ' assert.equal(Object.keys(beforeCore).length,25);',
+ ' assert.deepEqual(qaCatalog(),[]);',
  " const canonical=db(\"SELECT jsonb_build_object('id',b.network_contact_id,'email',b.email,'label',c.display_name,'verified',c.verification_status='verified','suppressed',exists(select 1 from public.buyer_rfq_email_suppressions x where x.email_normalized=b.email)) FROM private.rfqh2_best_network_contact(\"+id(IT.id)+\") b JOIN public.network_contacts c ON c.id=b.network_contact_id;\");",
  " assert.ok(canonical,\"A4 existing canonical synthetic contact required\");",
  " assert.equal(canonical.label,\"Synthetic C2A2 contact\");",
@@ -101,10 +105,13 @@ s=once(s,'   const projection=await call(b,"project",{rfq});',[
 ].join("\n"));
 s=once(s,'   console.log("E1B2_BOUND_PROJECTION_PASS: material drift, tenant/secret denial, private ACL, zero queue");',[
  '   assert.deepEqual(oldPin(),prior);assert.deepEqual(core(),beforeCore);assert.deepEqual(history(),beforeHistory);',
+ '   assert.deepEqual(qaCatalog(),qaExpected);',
+ '   assert.equal(Object.keys(qaFingerprint()).length,4);',
+ '   console.log("E1B2_A42_QA_CATALOG_PASS: four exact disposable wrappers, scoped ACL; all 25 operational routines unchanged");',
  '   console.log("E1B2_A41_FRESH_PIN_PASS: new RFQ, old revoked pin unchanged, typed projection, scoped supplier, zero queue");',
  '   console.log("E1B2_BOUND_PROJECTION_PASS: material drift, tenant/secret denial, private ACL, zero queue");'
 ].join("\n"));
-s=once(s,'async function browser(){\n const b=', 'async function browser(){\n const prior=oldPin(),beforeCore=core(),beforeHistory=history();\n const b=');
+s=once(s,'async function browser(){\n const b=', 'async function browser(){\n const prior=oldPin(),beforeCore=core(),beforeHistory=history(),beforeQa=qaFingerprint();\n assert.equal(Object.keys(beforeCore).length,25);assert.deepEqual(qaCatalog(),qaExpected);\n const b=');
 s=once(s,'   const provider=randomUUID();',[
  '   const revision=db("SELECT to_jsonb(review_sha256) FROM private.super_ai1_e1b2_confirmations WHERE operation_id="+id(a.operation)+";");',
  '   assert.equal(await call(client,"confirm",{operation:a.operation,revision}),"already_confirmed");',
@@ -118,6 +125,7 @@ s=once(s,'   const provider=randomUUID();',[
 ].join("\n"));
 s=once(s,'   console.log("E1B2_BOUND_BROWSER_RECEIPT_PASS:',[
  '   assert.deepEqual(oldPin(),prior);assert.deepEqual(core(),beforeCore);assert.deepEqual(history(),beforeHistory);',
+ '   assert.deepEqual(qaCatalog(),qaExpected);assert.deepEqual(qaFingerprint(),beforeQa);',
  '   assert.equal(db("SELECT to_jsonb(count(*)) FROM public.buyer_rfq_awards WHERE rfq_id="+id(rfq)+";"),0);',
  '   assert.equal(db("SELECT to_jsonb(count(*)) FROM private.super_ai1_c1_admissions WHERE rfq_id="+id(rfq)+" AND revoked_at IS NULL;"),1);',
  '   console.log("E1B2_A41_TRUSTED_INTEGRATION_PASS: A4 fence, fresh permanent pin, browser confirmation, claims and signed synthetic receipts; no provider call or order");',
