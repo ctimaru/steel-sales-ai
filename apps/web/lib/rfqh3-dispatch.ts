@@ -1,7 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 
-import { legalIdentity, legalIdentityConfigured } from "@/lib/legal";
-import { absoluteUrl } from "@/lib/site";
+import { legalIdentity, legalIdentityConfigured } from "./legal.ts";
+import { absoluteUrl } from "./site.ts";
 
 export type Rfqh3EmailLine = {
   position: number;
