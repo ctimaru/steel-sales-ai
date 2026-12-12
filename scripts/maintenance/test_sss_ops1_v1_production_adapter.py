@@ -11,9 +11,8 @@ from unittest.mock import patch
 
 import sss_ops1_v1_production_adapter as a
 
-def rehearsal_runtime_catalog(ledger_file, release):
+def rehearsal_catalog(sql, ledger_file, release):
     """Bind the existing runtime probe to the exact CLI file in the disposable DB."""
-    sql = a.runtime.catalog_sql()
     original = a.SOURCES[3][0]
     if not release:
         if ledger_file != original:
@@ -32,19 +31,19 @@ class SourceTests(unittest.TestCase):
     def test_exact_rehearsal_ledger(self):
         old = a.SOURCES[3][0]
         new = "20261212120000_v1_production_inert_ledger.sql"
-        sql = rehearsal_runtime_catalog(new, True)
-        self.assertIn("version='20261212120000' and name='v1_production_inert_ledger'", sql)
-        self.assertNotIn(old[:14], sql)
-        self.assertEqual(rehearsal_runtime_catalog(old, False), a.runtime.catalog_sql())
-        for name in (old, old[:14]+new[14:], new+"x", new[1:], new.replace("ledger", "other")):
-            with self.assertRaises(ValueError):
-                rehearsal_runtime_catalog(name, True)
-        with self.assertRaises(ValueError):
-            rehearsal_runtime_catalog(new, False)
-        for drift in ("SELECT 1", a.runtime.catalog_sql()*2):
-            with patch.object(a.runtime, "catalog_sql", return_value=drift):
+        for probe in (a.runtime.catalog_sql(), a.cut.catalog_sql(False), a.cut.catalog_sql(True)):
+            sql = rehearsal_catalog(probe, new, True)
+            self.assertEqual(sql.count("version='20261212120000' and name='v1_production_inert_ledger'"), 1)
+            self.assertNotIn(old[:14], sql)
+            self.assertEqual(rehearsal_catalog(probe, old, False), probe)
+            for name in (old, old[:14]+new[14:], new+"x", new[1:], new.replace("ledger", "other")):
                 with self.assertRaises(ValueError):
-                    rehearsal_runtime_catalog(new, True)
+                    rehearsal_catalog(probe, name, True)
+            with self.assertRaises(ValueError):
+                rehearsal_catalog(probe, new, False)
+            for drift in ("SELECT 1", probe*2):
+                with self.assertRaises(ValueError):
+                    rehearsal_catalog(drift, new, True)
 
     def test_exact_variants(self):
         for kind,index in (("runtime",4),("boundary",5)):
@@ -209,7 +208,7 @@ class LocalProductionShape(unittest.TestCase):
         core_data=sources[a.SOURCES[4][0]]
         runtime_sql=a.production_variant("runtime",core_data)
         want=a.runtime.expected_routines(core_data,a.cut.CORE_DIGEST)
-        runtime_catalog=rehearsal_runtime_catalog(ln, release)
+        runtime_catalog=rehearsal_catalog(a.runtime.catalog_sql(), ln, release)
         rb=a.runtime.validate(read(runtime_catalog),want,False)
         rv=lambda x:a.runtime.validate(x,want,True)
         expected=rehearsal(runtime_sql,runtime_catalog,rv,a.runtime.preserve,rb)
@@ -223,19 +222,22 @@ class LocalProductionShape(unittest.TestCase):
         print("V1_PRODUCTION_SHAPE_RUNTIME_PASS: exact 25 routines, rollback equals local CLI, preserved three ACLs")
         # Original boundary body/ACL validation stays unmodified.
         bd=sources[a.SOURCES[5][0]];bs=a.production_variant("boundary",bd)
-        bc=a.cut.validate(read(a.cut.catalog_sql(False)),bd,False)
+        # Both boundary probes embed a second copy of the runtime query.
+        boundary_before = rehearsal_catalog(a.cut.catalog_sql(False), ln, release)
+        boundary_after = rehearsal_catalog(a.cut.catalog_sql(True), ln, release)
+        bc=a.cut.validate(read(boundary_before),bd,False)
         bv=lambda x:a.cut.validate(x,bd,True)
-        expected=rehearsal(bs,a.cut.catalog_sql(True),bv,a.cut.preserve,bc)
-        self.assertEqual(read(a.cut.catalog_sql(False)),bc);self.assertEqual(history(),h)
+        expected=rehearsal(bs,boundary_after,bv,a.cut.preserve,bc)
+        self.assertEqual(read(boundary_before),bc);self.assertEqual(history(),h)
         bn=new_local_file("v1_production_protected_boundary" if release else "v1_production_rehearsal_boundary",bs)
         cli(["db","push","--local","--include-all","--yes"])
         h={**h,bn[:14]:bn[15:-4]}
         self.assertEqual(history(),h)
-        ac=bv(read(a.cut.catalog_sql(True)));a.cut.preserve(bc,ac);self.assertEqual(ac,expected)
+        ac=bv(read(boundary_after));a.cut.preserve(bc,ac);self.assertEqual(ac,expected)
         self.assertEqual(read(q),readers)
         # Exact replay is forbidden even in the disposable fixture.
         self.assertIn("55000",query("BEGIN;\n"+bs.decode()+"\nROLLBACK;",ok=False))
-        self.assertEqual(bv(read(a.cut.catalog_sql(True))),ac)
+        self.assertEqual(bv(read(boundary_after)),ac)
         self.assertEqual(history(),h)
         print("V1_PRODUCTION_SHAPE_BOUNDARY_PASS",json.dumps(dict(
             source=a.QUALIFIED,local_only=True,apply_authorized=False,
