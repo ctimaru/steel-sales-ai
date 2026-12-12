@@ -37,6 +37,29 @@ class Contract(unittest.TestCase):
         with self.assertRaises(RuntimeError):m.owner_event(env,{**e,"comment":{**e["comment"],"updated_at":"edited"}},now)
         with self.assertRaises(RuntimeError):m.owner_event(env,{**e,"issue":{**e["issue"],"number":1677}},now)
 
+    def test_v1_readback_only(self):
+        cmd="SSS_OPS1_READBACK staging "+m.V1_READBACK+" "+m.V1_QUALIFICATION_SHA
+        parsed=m.parse_command(cmd)
+        self.assertEqual(parsed["mode"],"readback")
+        self.assertEqual(len(m.versions_for(m.V1_READBACK)),6)
+        for bad in (cmd.replace("READBACK","PLAN"),cmd.replace("READBACK","APPLY"),
+                    cmd.replace("staging","production"),cmd+" 123",
+                    cmd.replace(m.V1_QUALIFICATION_SHA,"0"*40),
+                    PLAN.replace("PLAN","READBACK")):
+            with self.assertRaises(RuntimeError):m.parse_command(bad)
+        env=dict(GITHUB_EVENT_NAME="issue_comment",GITHUB_REF="refs/heads/main",
+                 GITHUB_REF_PROTECTED="true",GITHUB_REPOSITORY=m.REPO,GITHUB_ACTOR=m.OWNER,
+                 GITHUB_ACTOR_ID=str(m.OWNER_ID),GITHUB_TRIGGERING_ACTOR=m.OWNER,GITHUB_RUN_ATTEMPT="1")
+        owner=dict(login=m.OWNER,id=m.OWNER_ID);now=datetime.now(timezone.utc)
+        event=dict(action="created",repository=dict(full_name=m.REPO,owner=owner),sender=owner,
+            issue=dict(number=1779,state="closed",pull_request={"url":"synthetic"}),
+            comment=dict(body=cmd,id=2,user=owner,author_association="OWNER",
+                         created_at=now.isoformat(),updated_at=now.isoformat()))
+        self.assertEqual(m.owner_event(env,event,now)[0],parsed)
+        for state,number in [("open",1779),("closed",1676)]:
+            with self.assertRaises(RuntimeError):
+                m.owner_event(env,{**event,"issue":{**event["issue"],"state":state,"number":number}},now)
+
     def test_network_c1_staging_only_merged_owner_event(self):
         batch=m.REGISTRY["batches"][m.NETWORK_C1]
         sha=batch["accepted_sha"]

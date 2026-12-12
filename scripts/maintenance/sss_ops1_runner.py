@@ -24,6 +24,7 @@ from net_de_staging_runner import (
     read_json, require, run, trusted_tooling, connection as staging_connection,
 )
 from net_geo4_staging_runner import pinned_file
+import sss_ops1_v1_batch as v1_batch
 import net_eu_engine1_c1_stage as eu_c1
 import net_eu_engine1_integrated_stage as eu_release
 import sss_ops1_identity_adapter as identity
@@ -34,8 +35,13 @@ import sss_ops1_super_ai1_picker_adapter as super_ai1_picker
 import sss_ops1_super_ai1_ledger_adapter as super_ai1_ledger
 import sss_ops1_super_ai1_runtime_adapter as super_ai1_runtime
 import sss_ops1_super_ai1_cutover_adapter as super_ai1_cutover
+import sss_ops1_stock_adapter as stock
+import sss_ops1_stock_production_adapter as stock_production
 
 SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime, super_ai1_cutover.BATCH:super_ai1_cutover}
+
+STAGING_ADAPTERS = {**SUPER_AI1_ADAPTERS, stock.BATCH: stock}
+CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production}
 
 REPO = "ctimaru/steel-sales-ai"
 OWNER, OWNER_ID = "ctimaru", 22219219
@@ -44,7 +50,7 @@ REGISTRY = json.loads((HERE / "sss_ops1_batches.json").read_text())
 REGISTRY["batches"][eu_release.BATCH] = {**eu_release.REGISTRY, "targets":["staging"]}
 REGISTRY["batches"].update(identity.REGISTRY)
 REGISTRY["batches"].update(autofeed5.REGISTRY)
-for adapter in SUPER_AI1_ADAPTERS.values():
+for adapter in CATALOG_ADAPTERS.values():
     REGISTRY["batches"].update(adapter.REGISTRY)
 TARGETS = {"staging": "lwrrrphakpbjhbzljqhn", "production": "ecrafjdummcdfycznitx"}
 WORKFLOW = ".github/workflows/sss-ops1-maintenance.yml"
@@ -54,6 +60,8 @@ DISPATCH_BATCHES = frozenset((autofeed5.RECOVERY, autofeed5.PHASE1))
 DISPATCH_SCOPES = {
     DISPATCH_AUTH: (DISPATCH_WORKFLOW, DISPATCH_BATCHES),
     super_ai1.DISPATCH_AUTH: (super_ai1.DISPATCH_WORKFLOW, frozenset(SUPER_AI1_ADAPTERS)),
+    stock.DISPATCH_AUTH: (stock.DISPATCH_WORKFLOW, frozenset((stock.BATCH,))),
+    stock_production.DISPATCH_AUTH: (stock_production.DISPATCH_WORKFLOW, frozenset((stock_production.BATCH,))),
 }
 ARTIFACT = "sss-ops1-receipt"
 SHA = r"[a-f0-9]{40}"
@@ -61,9 +69,26 @@ DIGEST = r"[a-f0-9]{64}"
 RUNID = r"[1-9][0-9]{0,15}"
 VERSIONS = ("20261202124930", "20261202130838", "20261204100919")
 NETWORK_C1 = "network-c1-1690"
+# Explicitly read-only scope. This is not a production APPLY registration.
+V1_READBACK = "super-ai1-v1-production-readback"
+V1_QUALIFICATION_SHA = "46b6d8d1c7f890d91f7be53c298581b8a8155d2a"
+V1_READBACK_VERSIONS = (*VERSIONS, "20261209195316", "20261210153524", "20261211092222")
+REGISTRY["batches"][v1_batch.BATCH] = v1_batch.ENTRY
+REGISTRY["batches"][V1_READBACK] = {
+    "pr": 1779, "branch": "ops/super-ai1-v1-production-cutover",
+    "accepted_sha": V1_QUALIFICATION_SHA, "targets": ["staging"], "modes": ["readback"],
+}
 
 
 def versions_for(batch):
+    if batch == v1_batch.BATCH:
+        return tuple(n[:14] for n, _ in v1_batch.FILES)
+    if batch == V1_READBACK:
+        return V1_READBACK_VERSIONS
+    if batch == stock.BATCH:
+        return stock.VERSIONS
+    if batch == stock_production.BATCH:
+        return stock_production.VERSIONS
     if batch in SUPER_AI1_ADAPTERS:
         return (SUPER_AI1_ADAPTERS[batch].VERSION,)
     if batch in autofeed5.REGISTRY:
@@ -83,16 +108,19 @@ def parse_command(body):
     require(isinstance(body, str) and len(body) <= 400 and body == body.strip(),
             "Invalid OPS1 command")
     p = body.split(" ")
-    require(len(p) >= 4 and all(p) and p[0] in ("SSS_OPS1_PLAN", "SSS_OPS1_APPLY"),
+    require(len(p) >= 4 and all(p) and p[0] in ("SSS_OPS1_PLAN", "SSS_OPS1_APPLY", "SSS_OPS1_READBACK"),
             "Invalid OPS1 command")
     action, target, batch, sha = p[:4]
     require(target in TARGETS and batch in REGISTRY["batches"] and re.fullmatch(SHA, sha),
             "Unknown target or unregistered batch")
     require(target in REGISTRY["batches"][batch].get("targets", tuple(TARGETS)),
             "Batch not authorized for this target")
+    require((action == "SSS_OPS1_READBACK") == (batch == V1_READBACK),
+            "V1 installed-state evidence is readback-only")
     # The registry is executable approval scope, not a mutable PR comment.
     require(REGISTRY["batches"][batch]["accepted_sha"] == sha, "Release SHA not registered")
     require(batch not in SUPER_AI1_ADAPTERS,"SUPER-AI1 requires dedicated workflow dispatch")
+    require(batch not in (stock.BATCH,stock_production.BATCH),"Stock requires dedicated workflow dispatch")
     apply = action == "SSS_OPS1_APPLY"
     if batch in identity.REGISTRY:
         identity.authorize(batch,target,"apply" if apply else "plan")
@@ -104,7 +132,7 @@ def parse_command(body):
         owner_acceptance_id = int(p[-1])
     else:
         require(len(p) == base_length, "Invalid approval arguments")
-    cmd = dict(mode="apply" if apply else "plan", target=target, batch=batch, sha=sha,
+    cmd = dict(mode="readback" if batch == V1_READBACK else ("apply" if apply else "plan"), target=target, batch=batch, sha=sha,
                plan_run=None, manifest=None, staging_run=None)
     if owner_acceptance_id is not None:
         cmd["owner_acceptance_id"] = owner_acceptance_id
@@ -132,7 +160,7 @@ def owner_event(env=None, event=None, now=None):
             and owner(repo["owner"]) and owner(event["sender"]) and owner(c["user"])
             and c["author_association"] == "OWNER" and c["created_at"] == c["updated_at"]
             and type(c["id"]) is int and c["id"] > 0
-            and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"] in (NETWORK_C1,autofeed5.RECOVERY) else ("open",)))
+            and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"] in (NETWORK_C1,autofeed5.RECOVERY,V1_READBACK) else ("open",)))
             and bool(issue.get("pull_request"))
             and issue["number"] == REGISTRY["batches"][cmd["batch"]]["pr"],
             "Unexpected or edited owner command")
@@ -177,9 +205,13 @@ def dispatch_command(env=None, event=None):
     require((mode == "plan" and plan == "") or
             (mode == "apply" and re.fullmatch(RUNID, plan) and plan != run_id),
             "APPLY requires a distinct staging PLAN run ID")
-    # No SHA, target, manifest, or SQL is ever chosen from the dispatch input.
-    return dict(mode=mode, target="staging", batch=batch, sha=REGISTRY["batches"][batch]["accepted_sha"],
-                plan_run=int(plan) if plan else None, manifest=None, staging_run=None,
+    # Production is a distinct exact Stock workflow, not an input-selected
+    # destination. Existing staging dispatches cannot select this scope.
+    production=auth==stock_production.DISPATCH_AUTH
+    require(not production or batch==stock_production.BATCH,"Unexpected production dispatch")
+    return dict(mode=mode, target="production" if production else "staging", batch=batch,
+                sha=REGISTRY["batches"][batch]["accepted_sha"],plan_run=int(plan) if plan else None,
+                manifest=None, staging_run=stock_production.HOSTED_RUN if production else None,
                 _authorization=auth)
 
 
@@ -236,8 +268,11 @@ def candidate(cmd):
     require(cmd["target"] in batch.get("targets", tuple(TARGETS)), "Batch target not authorized")
     main_sha = api(f"repos/{REPO}/git/ref/heads/main")["object"]["sha"]
     require(os.environ.get("GITHUB_SHA") == main_sha, "Protected main changed: obtain a fresh PLAN")
-    if cmd["batch"] in SUPER_AI1_ADAPTERS:
-        return SUPER_AI1_ADAPTERS[cmd["batch"]].candidate(cmd,main_sha,api,pinned_file,verify_runs)
+    if cmd["batch"] == V1_READBACK:
+        import sss_ops1_v1_production_adapter as v1
+        return v1.readback_candidate(cmd, main_sha, api, pinned_file)
+    if cmd["batch"] in CATALOG_ADAPTERS:
+        return CATALOG_ADAPTERS[cmd["batch"]].candidate(cmd,main_sha,api,pinned_file,verify_runs)
     p = api(f"repos/{REPO}/pulls/{batch['pr']}")
     require(not p["draft"] and p["base"]["ref"] == "main"
             and p["base"]["repo"]["full_name"] == REPO
@@ -419,8 +454,8 @@ def c1_pending(history):
 
 
 def batch_state(env, history, cmd):
-    if cmd["batch"] in SUPER_AI1_ADAPTERS:
-        return SUPER_AI1_ADAPTERS[cmd["batch"]].state(env,history,cmd,read_json)
+    if cmd["batch"] in CATALOG_ADAPTERS:
+        return CATALOG_ADAPTERS[cmd["batch"]].state(env,history,cmd,read_json)
     if cmd["batch"] in autofeed5.REGISTRY:
         return autofeed5.state(env,history,cmd,read_json)
     if cmd["batch"] in identity.REGISTRY:
@@ -486,7 +521,8 @@ def receipt_from(run_id, tooling, mode, target, cmd, directory):
     auth=cmd.get("_authorization")
     dispatch = auth in DISPATCH_SCOPES
     if dispatch:
-        require(mode == "plan" and target == cmd["target"] == "staging"
+        fixed_target="production" if auth==stock_production.DISPATCH_AUTH else "staging"
+        require(mode == "plan" and target == cmd["target"] == fixed_target
                 and cmd["batch"] in DISPATCH_SCOPES[auth][1] and dispatch_run_matches(r,run_id,tooling,auth),
                 "Untrusted staging dispatch evidence run")
     else:
@@ -537,6 +573,11 @@ def manifest(cmd,tooling,ca,history,status,files,pending,stage_receipt):
         data["acceptance"] = identity.acceptance_reference(cmd)
     return digest(data)
 
+def stock_production_evidence(cmd):
+    stock_production.authorize(cmd)
+    stock_production.hosted_run(api)
+    return digest(stock_production.archived_hosted_receipt())
+
 def execute():
     cmd=command_live()
     tooling, _=trusted_tooling()
@@ -546,8 +587,31 @@ def execute():
     require(os.environ.get("OPS1_TARGET")==cmd["target"], "Workflow target mismatch")
     with tempfile.TemporaryDirectory(prefix="sss-ops1-") as tmp:
         root=Path(tmp); os.chmod(root,0o700)
+        if cmd["batch"] == V1_READBACK:
+            import sss_ops1_v1_production_adapter as v1
+            require(cmd["mode"] == "readback" and cmd["target"] == "staging",
+                    "V1 readback target/mode mismatch")
+            ca=configured_ca(root,os.environ.get("OPS1_DB_CA_PEM"))
+            _,env=connection("staging",os.environ.get("OPS1_DB_URL"),ca)
+            evidence=v1.installed_readback(env,files)
+            require(command_live()==cmd and candidate(cmd)==files and
+                    v1.installed_readback(env,files)==evidence, "V1 readback changed")
+            receipt=dict(schema=1,run_id=int(os.environ["GITHUB_RUN_ID"]),tooling=tooling,
+                mode="readback",target="staging",batch=V1_READBACK,sha=cmd["sha"],
+                manifest=digest(dict(evidence=evidence,tooling=tooling,ca_sha256=hashlib.sha256(ca.read_bytes()).hexdigest())),
+                result="installed_verified",pending=[],versions=list(versions),
+                history_count=evidence["history_count"],created_at=datetime.now(timezone.utc).isoformat(),
+                authorization="v1-staging-installed-readback-v1",apply_authorized=False,
+                source=v1.QUALIFIED,evidence=evidence)
+            out=Path(os.environ["RUNNER_TEMP"])/"sss-ops1-receipt"
+            out.mkdir(mode=0o700)
+            (out/"receipt.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+            print("SSS_OPS1 "+json.dumps(receipt,sort_keys=True))
+            return
         stage_receipt=None
-        if cmd["target"]=="production":
+        if cmd["batch"]==stock_production.BATCH:
+            stage_receipt=stock_production_evidence(cmd)
+        elif cmd["target"]=="production":
             p=receipt_from(cmd["staging_run"],tooling,"apply","staging",cmd,root)
             require(p.get("result")=="verified" and p.get("versions")==list(versions),
                     "Staging cutover not verified")
@@ -562,8 +626,8 @@ def execute():
         ca=configured_ca(root,os.environ.get("OPS1_DB_CA_PEM"))
         url,env=connection(cmd["target"],os.environ.get("OPS1_DB_URL"),ca)
         history=ledger(env);before=batch_state(env,history,cmd);pending=pending_files(files,history)
-        if cmd["batch"] in SUPER_AI1_ADAPTERS:
-            SUPER_AI1_ADAPTERS[cmd["batch"]].expected_pending(cmd,history,pending)
+        if cmd["batch"] in CATALOG_ADAPTERS:
+            CATALOG_ADAPTERS[cmd["batch"]].expected_pending(cmd,history,pending)
         if cmd["batch"] in autofeed5.REGISTRY:
             autofeed5.expected_pending(cmd,history,pending)
         if cmd["batch"] in identity.REGISTRY:
@@ -578,8 +642,8 @@ def execute():
             require(command_live()==cmd and candidate(cmd)==files and
                     ledger(env)==history and batch_state(env,history,cmd)==before, "State changed before APPLY")
             super_ai1_expected=None
-            if cmd["batch"] in SUPER_AI1_ADAPTERS:
-                super_ai1_expected=SUPER_AI1_ADAPTERS[cmd["batch"]].rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
+            if cmd["batch"] in CATALOG_ADAPTERS:
+                super_ai1_expected=CATALOG_ADAPTERS[cmd["batch"]].rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
             elif cmd["batch"] in autofeed5.REGISTRY:
                 autofeed5.rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
             elif cmd["batch"] in identity.REGISTRY:
@@ -589,7 +653,7 @@ def execute():
             else:
                 c1_rehearsal(env,history,files,cmd)
             if (cmd["batch"] in (NETWORK_C1,eu_release.BATCH) or cmd["batch"] in identity.REGISTRY
-                    or cmd["batch"] in autofeed5.REGISTRY or cmd["batch"] in SUPER_AI1_ADAPTERS):
+                    or cmd["batch"] in autofeed5.REGISTRY or cmd["batch"] in CATALOG_ADAPTERS):
                 require(command_live()==cmd and candidate(cmd)==files and ledger(env)==history
                         and batch_state(env,history,cmd)==before, "C1 state changed after rehearsal")
             if pending:
@@ -604,8 +668,8 @@ def execute():
             final=ledger(env)
             require(final==expected,"Unexpected history after APPLY: stop and reconcile")
             after=batch_state(env,final,cmd)
-            if cmd["batch"] in SUPER_AI1_ADAPTERS:
-                SUPER_AI1_ADAPTERS[cmd["batch"]].preserve(super_ai1_expected,after)
+            if cmd["batch"] in CATALOG_ADAPTERS:
+                CATALOG_ADAPTERS[cmd["batch"]].preserve(super_ai1_expected,after)
             elif cmd["batch"] in autofeed5.REGISTRY:
                 autofeed5.preserve(before,after,cmd)
             elif cmd["batch"] in identity.REGISTRY:
@@ -634,6 +698,8 @@ def execute():
 
 def preflight():
     cmd=command_live();candidate(cmd)
+    if cmd["batch"]==stock_production.BATCH:
+        stock_production_evidence(cmd)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as out:
         out.write("target="+cmd["target"]+"\n")
         out.write("environment="+("staging" if cmd["target"]=="staging" else "sss-production-maintenance")+"\n")

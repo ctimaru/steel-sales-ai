@@ -42,7 +42,7 @@ def command(env, event):
             and owner(repo.get("owner")) and owner(event.get("sender"))
             and event.get("ref") in ("main","refs/heads/main"),"Untrusted dispatch event")
     require(isinstance(inputs,dict) and set(inputs)=={"mode"}
-            and inputs.get("mode") in ("preflight","accept"),"Unknown identity test mode")
+            and inputs.get("mode") in ("preflight","accept","preview","transport"),"Unknown identity test mode")
     return {"mode":inputs["mode"],"sha":sha,"run_id":int(rid)}
 
 
@@ -87,12 +87,105 @@ def validate_baseline(row):
             and row.get("attempts")==0,"Staging infrastructure is not inert/ready")
 
 
+PREVIEW_BASELINE = """SELECT jsonb_build_object(
+ 'boundary_installed',EXISTS(SELECT 1 FROM supabase_migrations.schema_migrations
+   WHERE version='20261211092222' AND name='super_ai1_e1b2c2_protected_boundary'),
+ 'history',(SELECT count(*) FROM supabase_migrations.schema_migrations),
+ 'legal',(SELECT count(*) FROM public.user_legal_acceptances),
+ 'admissions',(SELECT count(*) FROM private.super_ai1_c1_admissions),
+ 'confirmations',(SELECT count(*) FROM private.super_ai1_e1b2_confirmations),
+ 'claims',(SELECT count(*) FROM private.super_ai1_e1b2_delivery_claims),
+ 'events',(SELECT count(*) FROM private.super_ai1_e1b2_verified_events),
+ 'queues',jsonb_build_array(
+  (SELECT count(*) FROM public.buyer_rfq_dispatches WHERE status='queued'),
+  (SELECT count(*) FROM public.buyer_rfq_dispatch_messages WHERE status='queued'),
+  (SELECT count(*) FROM public.buyer_rfq_negotiation_messages WHERE notification_status='queued')));"""
+
+def validate_preview_baseline(row):
+    require(row.get("boundary_installed") is True
+            and all(row.get(k)==0 for k in ("admissions","confirmations","claims","events"))
+            and row.get("queues")==[0,0,0]
+            and type(row.get("history")) is int and type(row.get("legal")) is int,
+            "Preview requires installed boundary and inert commercial state")
+
+def validate_preview_receipt(receipt):
+    hashes=receipt.get("preview_hashes",[])
+    require(receipt.get("preview_visual_checks")==8
+            and receipt.get("preview_session_checks")==4
+            and receipt.get("preview_denial_checks")==4
+            and isinstance(hashes,list) and len(hashes)==8
+            and all(isinstance(h,str) and re.fullmatch(r"[a-f0-9]{64}",h) for h in hashes),
+            "Hosted preview evidence incomplete")
+
+BROWSER_FAILURES = ["browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-document-status","browser-document-origin","browser-document-marker","browser-document-language","browser-request-policy","browser-form","browser-visual","browser-login-submit","browser-legal-denial","browser-unexpected"]
+def validate_browser_failure(receipt, mode):
+    if "browser_failure" in receipt:
+        require(mode=="preview" and receipt.get("status")=="blocked"
+                and receipt.get("reason")=="preview"
+                and receipt["browser_failure"] in BROWSER_FAILURES,
+                "Unexpected browser diagnostic")
+
+TRANSPORT_CODES = set(BROWSER_FAILURES) | {
+    "not-run","pass","document-policy","http-401","http-403","http-status",
+    "document-origin","document-path","document-marker","document-language",
+    "document-heading","navigation-failed"
+}
+TRANSPORT_KEYS = {"contract","status","cookie_login","cookie_denial","chrome_login","chrome_denial","path"}
+
+
+def validate_transport_receipt(receipt):
+    require(isinstance(receipt,dict) and set(receipt)==TRANSPORT_KEYS
+            and all(isinstance(v,str) for v in receipt.values())
+            and receipt["contract"]=="super-ai1-browser-transport-v1"
+            and receipt["status"] in ("pass","blocked")
+            and receipt["path"] in ("none","cookie","chrome-header")
+            and all(receipt[k] in TRANSPORT_CODES for k in ("cookie_login","cookie_denial","chrome_login","chrome_denial")),
+            "Invalid browser transport receipt")
+    cookie_ok=receipt["cookie_login"]==receipt["cookie_denial"]=="pass"
+    chrome_ok=receipt["chrome_login"]==receipt["chrome_denial"]=="pass"
+    for prefix in ("cookie","chrome"):
+        require(receipt[prefix+"_login"]=="pass" or receipt[prefix+"_denial"]=="not-run",
+                "Denial cannot run without verified login")
+    if receipt["status"]=="pass":
+        require((receipt["path"]=="cookie" and cookie_ok
+                 and receipt["chrome_login"]==receipt["chrome_denial"]=="not-run")
+                or (receipt["path"]=="chrome-header" and not cookie_ok and chrome_ok),
+                "Incomplete browser transport acceptance")
+    else:
+        require(receipt["path"]=="none","Blocked browser transport has no accepted path")
+
+
+def execute_transport(cmd):
+    # No database URL, Auth admin key, provider key, or GitHub token in child.
+    require(cmd["mode"]=="transport","Wrong isolated transport mode")
+    credential=os.environ.get("QA_PREVIEW_BYPASS","")
+    require(len(credential)>=15,"Existing Vercel preview credential missing")
+    keys=("PATH","HOME","LANG","LC_ALL","TMPDIR","DISPLAY","XDG_RUNTIME_DIR")
+    env={k:os.environ[k] for k in keys if k in os.environ}
+    env.update(CI="true",QA_MODE="transport",QA_PREVIEW_BYPASS=credential)
+    try:
+        p=subprocess.run(["node","scripts/maintenance/super-ai1-a45-browser-transport.mjs"],
+                         cwd=ROOT,env=env,text=True,capture_output=True,timeout=240)
+        receipt=json.loads(p.stdout)
+    except (OSError,subprocess.TimeoutExpired,ValueError):
+        raise RuntimeError("Browser transport interrupted or receipt unavailable") from None
+    validate_transport_receipt(receipt)
+    receipt.update(run_id=cmd["run_id"],tooling=cmd["sha"])
+    print("SUPER_AI1_BROWSER_TRANSPORT "+json.dumps(receipt,sort_keys=True))
+    require(p.returncode==0 and receipt["status"]=="pass",
+            "Browser transport blocked; no identity workflow executed")
+
+
 def execute(cmd):
+    require(cmd["mode"] in ("preflight","accept","preview"),"Identity mode required")
     # Reuse the already-tested verify-full staging connector. The child has
     # only the exact staging credentials, never GitHub/production/provider keys.
     secret=os.environ.get("STAGING_READY2B_AUTH_SECRET_KEY","")
     pub=os.environ.get("STAGING_SUPABASE_PUBLISHABLE_KEY","")
     require(bool(secret) and bool(pub),"Dedicated staging Auth credentials missing")
+    bypass=os.environ.get("QA_PREVIEW_BYPASS","")
+    require(cmd["mode"]!="preview" or len(bypass)>=15,
+            "Existing Vercel preview credential missing; no fixtures created")
     with tempfile.TemporaryDirectory(prefix="sss-hosted-identities-") as d:
         ca=configured_ca(Path(d),os.environ.get("OPS1_DB_CA_PEM",""))
         _,env=connection(os.environ.get("OPS1_DB_URL",""),ca)
@@ -100,12 +193,18 @@ def execute(cmd):
                    PGAPPNAME="sss_super_ai1_identity_acceptance")
         before=read_json(env,BASELINE,label="Identity staging baseline")
         validate_baseline(before)
+        preview_before=None
+        if cmd["mode"]=="preview":
+            preview_before=read_json(env,PREVIEW_BASELINE,label="Preview immutable legal and commercial baseline")
+            validate_preview_baseline(preview_before)
         child={**env,"CI":"true","QA_TARGET":"staging","QA_MODE":cmd["mode"],
                "QA_RUN_ID":str(cmd["run_id"]),"QA_AUTH_ADMIN_KEY":secret,
                "QA_PUBLISHABLE_KEY":pub}
+        if cmd["mode"]=="preview":
+            child["QA_PREVIEW_BYPASS"]=bypass
         try:
             p=subprocess.run(["node","tests/super-ai1-hosted-identities.mjs"],
-                cwd=ROOT/"apps/web",env=child,text=True,capture_output=True,timeout=420)
+                cwd=ROOT/"apps/web",env=child,text=True,capture_output=True,timeout=900 if cmd["mode"]=="preview" else 420)
         except (OSError,subprocess.TimeoutExpired):
             raise RuntimeError("Identity runner interrupted; inspect reserved namespace before any retry") from None
         # The child emits a single redacted receipt, not raw SDK/SQL errors.
@@ -114,7 +213,8 @@ def execute(cmd):
         except Exception:
             raise RuntimeError("Identity runner receipt unavailable; inspect reserved namespace") from None
         keys={"contract","status","target","mode","baseline_users","created_users",
-              "organizations","session_checks","denial_checks","cleanup_verified","reason"}
+              "organizations","session_checks","denial_checks","cleanup_verified","reason",
+              "preview_visual_checks","preview_session_checks","preview_denial_checks","preview_hashes","browser_failure"}
         require(isinstance(receipt,dict) and set(receipt)<=keys
                 and receipt.get("contract")=="super-ai1-hosted-identities-v1"
                 and receipt.get("target")=="staging" and receipt.get("mode")==cmd["mode"],
@@ -122,10 +222,22 @@ def execute(cmd):
         require(all(type(v) is int and 0<=v<=200 for k,v in receipt.items()
                     if k in {"baseline_users","created_users","organizations","session_checks","denial_checks"}),
                 "Invalid identity receipt counts")
-        require(receipt.get("reason") in (None,"credentials","preflight","fixture","session","cleanup","unexpected"),
+        require(receipt.get("reason") in (None,"credentials","preflight","fixture","session","preview","cleanup","unexpected"),
                 "Unexpected identity failure category")
+        validate_browser_failure(receipt,cmd["mode"])
+        if cmd["mode"]=="preview":
+            if receipt.get("status")=="pass":
+                validate_preview_receipt(receipt)
+            else:
+                require(not any(k.startswith("preview_") for k in receipt),"Unexpected partial preview evidence")
+        else:
+            require(not any(k.startswith("preview_") for k in receipt),"Unexpected preview evidence")
         after=read_json(env,BASELINE,label="Identity staging final baseline")
         require(after==before,"Industrial infrastructure changed during identity test")
+        if preview_before is not None:
+            preview_after=read_json(env,PREVIEW_BASELINE,label="Preview final legal and commercial baseline")
+            validate_preview_baseline(preview_after)
+            require(preview_after==preview_before,"Preview changed legal, commercial or migration baseline")
         receipt.update(run_id=cmd["run_id"],tooling=cmd["sha"])
         print("SUPER_AI1_HOSTED_IDENTITIES "+json.dumps(receipt,sort_keys=True))
         require(p.returncode==0 and receipt.get("status")=="pass"
@@ -138,7 +250,10 @@ if __name__=="__main__":
         if sys.argv[1:]==["--guard"]:
             print("SUPER_AI1_HOSTED_IDENTITIES OWNER PREFLIGHT PASS")
         elif not sys.argv[1:]:
-            execute(cmd)
+            if cmd["mode"]=="transport":
+                execute_transport(cmd)
+            else:
+                execute(cmd)
         else:
             raise RuntimeError("Unknown identity entrypoint")
     except RuntimeError as exc:

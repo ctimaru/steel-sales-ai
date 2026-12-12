@@ -13,6 +13,14 @@ import re
 REPO = "ctimaru/steel-sales-ai"
 RECOVERY = "autofeed5-recovery-1724"
 PHASE1 = "autofeed5-phase1-1719"
+PHASE2 = "autofeed5-phase2-1774"
+PHASE2_VERSION = "20261211133612"
+PHASE2_NAME = "net_it_autofeed5_phase2"
+PHASE2_FILE = PHASE2_VERSION+"_"+PHASE2_NAME+".sql"
+PHASE2_BLOB = "68cd64988f557ddfd97706a5f0e19e0061684b84"
+PHASE2_DIGEST = "f625596b51baec739cdcf85b0abf7aa646a4cb5e7e54390c050e73566130298e"
+PHASE2_INSTALLED_HASH = "edbd691e7fc894a78bfdd06561d9adaf"
+PHASE1_AUDIT = "https://github.com/ctimaru/steel-sales-ai/blob/1d814e0adc9723b5bcf49e6f992da7824068ca31/services/worker/audits/net_it_mass13_phase1_20261205_gers.csv"
 RECOVERY_VERSION = "20261205160618"
 RECOVERY_NAME = "net_it_autofeed5_staging_baseline"
 RECOVERY_FILE = RECOVERY_VERSION+"_"+RECOVERY_NAME+".sql"
@@ -52,6 +60,13 @@ REGISTRY = {
             [441947528,"NET-IT-AUTOFEED5 phase1 acceptance",".github/workflows/net-it-autofeed5-phase1.yml","24bde974d3adb69bc69e56c769dab00a46b5bd9c"],
             [440646026,"NET-EU-ENGINE1.B — Offline discovery acceptance",".github/workflows/net-eu-engine1-b-acceptance.yml","73b68a6cd0243760e72baa12a976c9fc40f6466c"],
             [431857632,"COMPANY-UX2 Chrome Responsive Acceptance",".github/workflows/company-ux2-responsive.yml","54a81ae0f298155fe676efc4775860783f69c6e7"]]),
+    PHASE2: dict(pr=1774, branch="fix/crawler-recovery1-mass13-phase2-20261211",
+        accepted_sha="61590bee83f6de615194c3f21917be3a45555eb6", targets=["staging","production"], gates=[
+            P0,
+            [441947528,"NET-IT-AUTOFEED5 phase1 acceptance",".github/workflows/net-it-autofeed5-phase1.yml","24bde974d3adb69bc69e56c769dab00a46b5bd9c"],
+            [449852709,"NET-IT-AUTOFEED5 phase2 acceptance",".github/workflows/net-it-autofeed5-phase2.yml","f710f6f54aa2402d0e5b2c5e04907a3f8030a5df"],
+            [440646026,"NET-EU-ENGINE1.B — Offline discovery acceptance",".github/workflows/net-eu-engine1-b-acceptance.yml","73b68a6cd0243760e72baa12a976c9fc40f6466c"],
+            [431857632,"COMPANY-UX2 Chrome Responsive Acceptance",".github/workflows/company-ux2-responsive.yml","54a81ae0f298155fe676efc4775860783f69c6e7"]]),
 }
 # Exact common schema/constraint and ACL fingerprints verified on both databases.
 TABLES = {
@@ -72,11 +87,11 @@ def require(ok, message):
 
 def versions_for(batch):
     require(batch in REGISTRY,"Unknown AUTOFEED5 batch")
-    return (RECOVERY_VERSION,) if batch==RECOVERY else (PHASE1_VERSION,)
+    return ({RECOVERY: RECOVERY_VERSION, PHASE1: PHASE1_VERSION, PHASE2: PHASE2_VERSION}[batch],)
 
 
 def filename(batch):
-    return RECOVERY_FILE if batch==RECOVERY else PHASE1_FILE
+    return {RECOVERY: RECOVERY_FILE, PHASE1: PHASE1_FILE, PHASE2: PHASE2_FILE}[batch]
 
 
 def authorize(cmd):
@@ -98,8 +113,29 @@ def validate_environment(api):
 
 def verify_review(batch, api):
     b=REGISTRY[batch]
-    c=api(f"repos/{REPO}/issues/comments/{b['review_comment']}")
-    require(c.get("id")==b["review_comment"] and
+    if batch==PHASE2:
+        # Only the unique genuine review of the fixed, registered exact head.
+        # Historical phase1 and recovery receipt IDs remain pinned.
+        rows=api(f"repos/{REPO}/issues/{b['pr']}/comments?per_page=100")
+        require(isinstance(rows,list) and len(rows)<100,"AUTOFEED5 ambiguous review history")
+        matches=[]
+        for row in rows:
+            if row.get("user",{}).get("login")!=REVIEW_BOT or row.get("user",{}).get("id")!=REVIEW_BOT_ID:
+                continue
+            for mark in re.findall(r"<!-- codex-review-state:v1 (.*?) -->",row.get("body","")):
+                try:
+                    review=json.loads(mark)["code_review"]
+                except (ValueError,TypeError,KeyError):
+                    raise RuntimeError("AUTOFEED5 review evidence invalid") from None
+                if review.get("commit_sha")==b["accepted_sha"]:
+                    matches.append(row)
+        require(len(matches)==1 and type(matches[0].get("id")) is int and matches[0]["id"]>0,
+                "AUTOFEED5 exact-head phase2 review missing or ambiguous")
+        receipt_id=matches[0]["id"]
+    else:
+        receipt_id=b["review_comment"]
+    c=api(f"repos/{REPO}/issues/comments/{receipt_id}")
+    require(c.get("id")==receipt_id and
             c.get("issue_url")==f"https://api.github.com/repos/{REPO}/issues/{b['pr']}" and
             c.get("user",{}).get("login")==REVIEW_BOT and
             c.get("user",{}).get("id")==REVIEW_BOT_ID,"AUTOFEED5 trusted review missing")
@@ -160,6 +196,9 @@ def candidate(cmd,main_sha,pr,api,pinned_file,verify_runs):
         require(data==pinned_file(RECOVERY_SOURCE,main_sha,RECOVERY_BLOB)
                 ==pinned_file(RECOVERY_PATH,main_sha,RECOVERY_BLOB)
                 and hashlib.sha256(data).hexdigest()==RECOVERY_DIGEST,"AUTOFEED5 recovery bytes drifted")
+    elif batch==PHASE2:
+        data=pinned_file("supabase/migrations/"+PHASE2_FILE,cmd["sha"],PHASE2_BLOB)
+        require(hashlib.sha256(data).hexdigest()==PHASE2_DIGEST,"AUTOFEED5 phase2 bytes drifted")
     else:
         data=pinned_file("supabase/migrations/"+PHASE1_FILE,cmd["sha"],PHASE1_BLOB)
         require(hashlib.sha256(data).hexdigest()==PHASE1_DIGEST,"AUTOFEED5 phase1 bytes drifted")
@@ -168,16 +207,20 @@ def candidate(cmd,main_sha,pr,api,pinned_file,verify_runs):
 
 def phase(history,cmd):
     authorize(cmd)
-    for version,name in ((RECOVERY_VERSION,RECOVERY_NAME),(PHASE1_VERSION,PHASE1_NAME)):
+    for version,name in ((RECOVERY_VERSION,RECOVERY_NAME),(PHASE1_VERSION,PHASE1_NAME),(PHASE2_VERSION,PHASE2_NAME)):
         require(version not in history or history[version]==name,"AUTOFEED5 version/name collision")
     recovered=RECOVERY_VERSION in history
     installed=PHASE1_VERSION in history
     if cmd["target"]=="production":
-        require(not recovered and cmd["batch"]==PHASE1,"Staging recovery must never enter production")
+        require(not recovered and cmd["batch"] in (PHASE1,PHASE2),"Staging recovery must never enter production")
     elif cmd["batch"]==RECOVERY:
         require(not installed,"Recovery cannot run after phase1")
     else:
         require(recovered,"Staging recovery receipt/history missing")
+    if cmd["batch"]==PHASE2:
+        require(installed,"MASS13 phase1 prerequisite missing")
+    else:
+        require(PHASE2_VERSION not in history,"Historical AUTOFEED5 batch superseded")
     return recovered,installed
 
 
@@ -209,11 +252,13 @@ def catalog_sql(cmd,history):
     else:
         policy_sql="NULL"
     if production:
+        audit=PHASE1_AUDIT if cmd["batch"]==PHASE2 else AUDIT
+        cursor="zpm.it" if cmd["batch"]==PHASE2 else "zvmeccanica.com"
         source_sql=f"""(SELECT jsonb_build_object(
           'ready',enabled AND added_by IS NOT NULL AND source_kind='other' AND max_links=300
-            AND last_result #>> '{{autofeed_checkpoint,audit_url}}'='{AUDIT}'
+            AND last_result #>> '{{autofeed_checkpoint,audit_url}}'='{audit}'
             AND last_result #>> '{{autofeed_checkpoint,release}}'='{RELEASE}'
-            AND last_result #>> '{{autofeed_checkpoint,after_domain}}'='zvmeccanica.com',
+            AND last_result #>> '{{autofeed_checkpoint,after_domain}}'='{cursor}',
           'digest',md5(jsonb_build_array(id,added_by,enabled,source_kind,max_links,min_interval_hours,
               last_result->'autofeed_checkpoint')::text))
           FROM private.net_it_seed1_index_sources WHERE source_url='{SOURCE}')"""
@@ -283,7 +328,7 @@ def validate_catalog(cmd,history,c):
     else:
         for name,h,definer,service in (
             (POLICY,"8e854eceb6a6b340a9d0d17b678e5884",True,False),
-            (STAGE,INSTALLED_HASH if installed else LEGACY_HASH,True,True),
+            (STAGE,PHASE2_INSTALLED_HASH if cmd["batch"]==PHASE2 and PHASE2_VERSION in history else (INSTALLED_HASH if installed else LEGACY_HASH),True,True),
             (PUBLIC,"8ea1e7f6a60c928efc5a24fe971950b6",False,True)):
             require(c["routines"][name]==dict(hash=h,acl=ACL_SERVICE if service else ACL_PRIV,
                 owner="postgres",definer=definer,fixed_path=True,anon=False,authenticated=False,service=service),
@@ -301,7 +346,10 @@ def validate_catalog(cmd,history,c):
     if not production:
         require(c["queue"]==[0,0,0] and c["source"] is None and c["claim_hash"] is None,
                 "AUTOFEED5 staging contains operational data or claim routine")
-    return dict(recovered=present,installed=installed,catalog=c)
+    result=dict(recovered=present,installed=installed,catalog=c)
+    if cmd["batch"]==PHASE2:
+        result["phase2_installed"]=PHASE2_VERSION in history
+    return result
 
 
 def state(env,history,cmd,read_json):
@@ -321,6 +369,19 @@ def expected_pending(cmd,history,pending):
 
 
 def preserve(before,after,cmd):
+    if cmd["batch"]==PHASE2:
+        require(before["installed"] is True and after["installed"] is True and after["phase2_installed"] is True,
+                "AUTOFEED5 phase2 prerequisites or installed state changed")
+        if before["phase2_installed"]:
+            require(cmd["target"]=="staging" and before==after,"AUTOFEED5 installed phase2 state changed")
+            return
+        expected=copy.deepcopy(before)
+        require(expected["catalog"]["routines"][STAGE]["hash"]==INSTALLED_HASH,
+                "AUTOFEED5 phase2 baseline hash changed")
+        expected["catalog"]["routines"][STAGE]["hash"]=PHASE2_INSTALLED_HASH
+        expected["phase2_installed"]=True
+        require(expected==after,"AUTOFEED5 phase2 unexpected catalog, policy, source or queue change")
+        return
     require(after["recovered"] is True,"AUTOFEED5 recovery not verified")
     if cmd["target"]=="staging" and ((cmd["batch"]==RECOVERY and before["recovered"])
             or (cmd["batch"]==PHASE1 and before["installed"])):
@@ -342,10 +403,10 @@ def preserve(before,after,cmd):
 
 
 def rehearsal_sql(data,batch):
-    digest=RECOVERY_DIGEST if batch==RECOVERY else PHASE1_DIGEST
+    digest={RECOVERY:RECOVERY_DIGEST,PHASE1:PHASE1_DIGEST,PHASE2:PHASE2_DIGEST}[batch]
     require(hashlib.sha256(data).hexdigest()==digest,"AUTOFEED5 rehearsal bytes drifted")
     sql=data.decode("utf-8")
-    if batch==PHASE1:
+    if batch in (PHASE1,PHASE2):
         # Exact reviewed file has one outer BEGIN/COMMIT; remove only these for
         # a disposable/hosted STAGING rollback rehearsal, never for CLI APPLY.
         sql,n=re.subn(r"(?m)^BEGIN;\r?$","",sql,count=1)

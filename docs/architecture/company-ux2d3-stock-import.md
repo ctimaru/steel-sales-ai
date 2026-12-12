@@ -1,6 +1,6 @@
 # COMPANY-UX2.D.3 — Importazione governata Stock e arrivi
 
-Stato: PR in sviluppo · 1 dicembre 2026 · Nessuna migrazione o importazione eseguita in produzione.
+Stato: backend production verificato · 12 dicembre 2026 · Frontend in qualificazione di rilascio.
 
 ## Esperienza (un pannello, non una nuova pagina)
 
@@ -24,7 +24,13 @@ Stato: PR in sviluppo · 1 dicembre 2026 · Nessuna migrazione o importazione es
 
 Migrazione **additiva**: `supabase/migrations/20261201122900_company_ux2d3_stock_import.sql`.
 
-Applicare **prima** del nuovo frontend, coordinando merge/release dopo review. Il frontend tratta RPC mancante o indisponibile come errore senza modificare dati o ripetere chiamate. Nessuna migrazione in produzione durante lo sviluppo.
+Applicata **prima** del nuovo frontend tramite OPS1, con PLAN e APPLY distinti. Il frontend tratta RPC mancante o indisponibile come errore senza modificare dati o ripetere chiamate.
+
+- Sorgente collaudata immutabile: `7b433902731d0bde6e1589ce0e4bebb6f63082c5` (#1656).
+- [Staging hosted acceptance 48986640415](https://github.com/ctimaru/steel-sales-ai/actions/runs/48986640415): 4 CSV, 2 XLSX, 4 replay, 6 accessi non autorizzati respinti, 6 bozze archiviate e 12 eventi di audit, cleanup verificato.
+- [Production PLAN 48989732848](https://github.com/ctimaru/steel-sales-ai/actions/runs/48989732848) e [APPLY 48990618721](https://github.com/ctimaru/steel-sales-ai/actions/runs/48990618721) SUCCESS: manifest `6bd0951ac42c8e7d2dcf2f1eac7ca01584ca41e5561e0779354efc75413861c6`, tooling `707685a77c17817439d89c5e978b5c7fa1b00742`. Ledger 700→701; solo `20261201122900`, due routine import identiche allo staging, RLS/grants e guard preservati, 0 inventory/0 events. Le due migrazioni prerequisite già installate non sono state ripetute.
+- Il rename storico `20261201112500` → `20261201122807` della migrazione CARP1 conserva esattamente il blob preesistente e riconcilia la versione effettivamente registrata in production; non è parte dell'APPLY Stock. Nessun'altra migrazione è stata eseguita.
+- Il candidato viene riallineato al main corrente mantenendo tutti i blob funzionali identici alla sorgente collaudata. Il rilascio applicativo resta subordinato alla CI exact-head e alla verifica effettiva del deployment.
 
 Controlli consolidati:
 - `apps/web/tests/company-stock-import.test.mjs`: CSV (quote, BOM, separatori), Excel/date, alias industriali, convalida, decimali/unità, limiti, duplicati in file, guard server e compatibilità.

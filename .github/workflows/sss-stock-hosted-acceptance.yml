@@ -1,0 +1,91 @@
+name: SSS-OPS1 - Stock hosted acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/sss-stock-hosted-acceptance.yml'
+      - 'scripts/maintenance/sss_stock_hosted_acceptance.py'
+      - 'scripts/maintenance/test_sss_stock_hosted_acceptance.py'
+      - 'apps/web/tests/stock-c62b-hosted-*.mjs'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Exact protected staging Stock synthetic acceptance'
+        type: choice
+        required: true
+        options: [accept]
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_stock_hosted_acceptance.py -v
+      - run: node --check apps/web/tests/stock-c62b-hosted-browser.mjs && node --test apps/web/tests/stock-c62b-hosted-browser.test.mjs
+  gate:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'ctimaru/steel-sales-ai' &&
+      github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'ctimaru' &&
+      github.actor_id == '22219219' && github.triggering_actor == 'ctimaru' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_stock_hosted_acceptance.py -v
+      - run: node --test apps/web/tests/stock-c62b-hosted-browser.test.mjs
+      - name: Verify genuine owner, exact source and historical installation without hosted secrets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/maintenance/sss_stock_hosted_acceptance.py --guard
+  hosted:
+    needs: gate
+    if: needs.gate.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: staging
+    concurrency:
+      group: sss-maintenance-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install existing pinned dependencies without hosted credentials
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-package-lock --ignore-scripts playwright@1.56.1 fflate@0.8.3
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1; then
+            npx playwright install --with-deps chrome
+          fi
+      - name: Exact protected preview, genuine synthetic Auth, Stock import and retirement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          STAGING_READY1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
+          STAGING_READY2B_AUTH_SECRET_KEY: ${{ secrets.STAGING_READY2B_AUTH_SECRET_KEY }}
+          STAGING_IDENTITY_PUBLISHABLE_KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+          QA_PREVIEW_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: python3 scripts/maintenance/sss_stock_hosted_acceptance.py
