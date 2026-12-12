@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveCompanyInventory } from "@/app/(workspace)/network/actions";
+import { CompanyStockImport } from "@/components/company-stock-import";
 import { networkInventoryDate } from "@/components/network-profile-inventory";
 import {
   filterCompanyInventory,
@@ -167,11 +168,13 @@ export function NetworkInventoryManager({ organizationId, companyId, inventory, 
   const [kind, setKind] = useState<"all" | NetworkInventoryKind>("all");
   const [visibility, setVisibility] = useState<"all" | "draft" | "published">("all");
   const [editor, setEditor] = useState<StockEditor | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [refreshing, startRefresh] = useTransition();
   const editorCounter = useRef(0);
   const editorRef = useRef<HTMLDivElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
+  const importRef = useRef<HTMLButtonElement>(null);
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
   const items = inventory.items;
@@ -194,7 +197,7 @@ export function NetworkInventoryManager({ organizationId, companyId, inventory, 
   }, [notice, editor]);
 
   function openEditor(item?: NetworkInventoryItem) {
-    if (editor || refreshing) return;
+    if (editor || refreshing || importOpen) return;
     setNotice("");
     editorCounter.current += 1;
     setEditor({ key: editorCounter.current, item });
@@ -214,6 +217,16 @@ export function NetworkInventoryManager({ organizationId, companyId, inventory, 
     startRefresh(() => router.refresh());
   }
 
+  function cancelImport() {
+    setImportOpen(false);
+    requestAnimationFrame(() => importRef.current?.focus());
+  }
+
+  function imported(message: string) {
+    setNotice(message);
+    startRefresh(() => router.refresh());
+  }
+
   function clearFilters() {
     setQuery("");
     setKind("all");
@@ -228,10 +241,20 @@ export function NetworkInventoryManager({ organizationId, companyId, inventory, 
           <h2 id="stock-heading" className="mt-1 text-xl font-semibold tracking-tight text-[#173f35]">Stock e arrivi</h2>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-[#52665a]">Organizza giacenze, arrivi e produzioni. Prepara una bozza e scegli quando pubblicarla nel Network.</p>
         </div>
-        <button ref={addRef} type="button" onClick={() => openEditor()} disabled={!inventory.ready || Boolean(editor) || refreshing} className={primaryButton + " w-full shrink-0 sm:w-auto"}>
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" className="h-4 w-4"><path d="M10 4v12M4 10h12" /></svg>
-          Aggiungi disponibilità
-        </button>
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end">
+          <button ref={importRef} data-testid="stock-import-open" type="button"
+            onClick={() => { setNotice(""); setImportOpen(true); }}
+            disabled={!inventory.ready || Boolean(editor) || importOpen || refreshing}
+            className={secondaryButton + " w-full text-xs sm:min-h-9 sm:w-auto"}>
+            Importa CSV / Excel
+          </button>
+          <button ref={addRef} type="button" onClick={() => openEditor()}
+            disabled={!inventory.ready || Boolean(editor) || importOpen || refreshing}
+            className={primaryButton + " w-full text-xs sm:min-h-9 sm:w-auto"}>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" className="h-4 w-4"><path d="M10 4v12M4 10h12" /></svg>
+            Aggiungi disponibilità
+          </button>
+        </div>
       </div>
 
       {!inventory.ready ? (
@@ -272,6 +295,10 @@ export function NetworkInventoryManager({ organizationId, companyId, inventory, 
 
           {notice ? <p ref={noticeRef} tabIndex={-1} role="status" data-testid="stock-feedback" className="rounded-xl border border-[#cddfd3] bg-[#edf6ef] px-4 py-3 text-sm leading-6 text-[#175640] outline-none">{notice}</p> : null}
           {refreshing ? <p role="status" className="text-xs text-[#52665a]">Aggiornamento dell’elenco…</p> : null}
+
+          {importOpen ? (
+            <CompanyStockImport companyId={companyId} onCancel={cancelImport} onSaved={imported} />
+          ) : null}
 
           {editor ? (
             <div ref={editorRef} tabIndex={-1} role="region" data-testid="stock-editor" aria-labelledby="stock-editor-heading" className="min-w-0 scroll-mt-24 rounded-2xl border border-[#afc9bb] bg-white p-3 outline-none ring-2 ring-[#edf4ef] sm:p-5">
@@ -336,7 +363,7 @@ export function NetworkInventoryManager({ organizationId, companyId, inventory, 
                             <span className={"rounded-full px-2.5 py-1 text-xs font-medium " + (published ? "bg-[#e7f4ea] text-[#175640]" : "bg-[#f0f2f0] text-[#58655e]")}>{published ? "Pubblicata" : "Bozza privata"}</span>
                             <span className="text-[11px] text-[#68786c]">Dichiarata dall’azienda</span>
                           </div>
-                          <button ref={(button) => { if (button) editButtons.current.set(item.id, button); else editButtons.current.delete(item.id); }} type="button" onClick={() => openEditor(item)} disabled={Boolean(editor) || refreshing} className={secondaryButton + " w-full shrink-0 sm:w-auto"}>Modifica disponibilità</button>
+                          <button ref={(button) => { if (button) editButtons.current.set(item.id, button); else editButtons.current.delete(item.id); }} type="button" onClick={() => openEditor(item)} disabled={Boolean(editor) || importOpen || refreshing} className={secondaryButton + " w-full shrink-0 sm:w-auto"}>Modifica disponibilità</button>
                         </div>
                       </article>
                     );
@@ -360,7 +387,7 @@ export function NetworkInventoryManager({ organizationId, companyId, inventory, 
       )}
 
       <div className="flex flex-col items-start justify-between gap-3 border-t border-[#e1e8e2] pt-4 sm:flex-row sm:items-center">
-        <p className="max-w-2xl text-xs leading-5 text-[#596b61]">Clienti, offerte e listini restano nello storico commerciale privato. Un catalogo tecnico descrive l’offerta aziendale e non attesta una disponibilità a magazzino.</p>
+        <p className="max-w-2xl text-xs leading-5 text-[#596b61]">L’importazione salva sempre bozze private, senza dichiarare stock verificato. Clienti, offerte e listini restano nello storico commerciale privato. Un catalogo tecnico descrive l’offerta aziendale e non attesta una disponibilità a magazzino.</p>
         <a href="#products-catalogues" className={secondaryButton + " w-full shrink-0 sm:w-auto"}>Gestisci cataloghi ufficiali</a>
       </div>
     </section>
