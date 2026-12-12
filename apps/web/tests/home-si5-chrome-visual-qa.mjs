@@ -417,7 +417,9 @@ try {
           const copied = await page.evaluate(async () => navigator.clipboard.readText());
           check(copied.includes("kg/m") && copied.includes("EN 10219") && copied.includes("12 m"),
             "I18N7 clipboard result missing practical RFQ information: " + tube.locale);
-          const rfq = calculator.locator(".tube-calculator-rfq-link");
+          const rfq = calculator.locator("button[data-cockpit-add]");
+          await rfq.waitFor({ state: "visible" });
+          assert.equal(await rfq.count(), 1, "One canonical calculator Add to bill action");
           const actual = await rfq.evaluate((anchor) => {
             const style = getComputedStyle(anchor);
             const box = anchor.getBoundingClientRect();
@@ -455,8 +457,7 @@ try {
               await page.goto(BASE + tube.path, {waitUntil:"domcontentloaded",timeout:50000});
               await page.locator("#calcolatore-pesi").waitFor({state:"visible"});
             }
-            const move=page.locator("#calcolatore-pesi .tube-calculator-rfq-link");
-            await move.click();
+            await rfq.click();
             // The technical cart is now collapsed by default. Respect the
             // cookie overlay and explicitly open the visible buyer drawer.
             if (await page.locator('[data-testid="mobile-cookie-consent"] > button').isVisible())

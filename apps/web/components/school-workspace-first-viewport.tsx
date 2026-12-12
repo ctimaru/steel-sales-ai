@@ -1,4 +1,5 @@
 import Link from "next/link";
+import actionStyles from "@/components/commercial-action.module.css";
 import { CALCULATOR_ROUTES } from "@/lib/international-calculator-landing";
 import {
   SCHOOL_PRIVATE_COPY,
@@ -78,11 +79,11 @@ export function SchoolWorkspaceFirstViewport({locale}:{locale: SchoolWorkspaceLo
         <div className="mt-4 flex flex-wrap items-center gap-2.5">
           <Link href={schoolWorkspaceHref("/school/professore",locale)}
             data-testid="school-ux6-professor-entry"
-            className="school-primary-action min-h-11 !rounded-xl !border-[#39876a] !bg-[#247455] !px-4 !text-white transition hover:!bg-[#2c8461] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+            data-sss-action="on-dark-primary" className={actionStyles.action}>
             {professor[locale]} <span aria-hidden="true" className="ml-1.5">→</span>
           </Link>
           <a href="#school-private-search"
-            className="inline-flex min-h-11 items-center rounded-xl border border-white/30 px-2.5 text-xs font-semibold text-white transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+            data-sss-action="on-dark-secondary" className={actionStyles.action}>
             {t.searchAction} <span aria-hidden="true" className="ml-1.5">↓</span>
           </a>
         </div>
@@ -110,7 +111,7 @@ export function SchoolWorkspaceFirstViewport({locale}:{locale: SchoolWorkspaceLo
                   className="min-h-11 min-w-0 w-full flex-1 rounded-xl border border-[#c5d5cb] bg-white px-3 text-sm text-[#1d2824] placeholder:text-[#697a70] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b3c]" />
                 {locale!=="it"?<input type="hidden" name="lang" value={locale}/>:null}
                 <button type="submit" aria-label={t.searchAction+": "+label}
-                  className="school-primary-action !min-w-11 shrink-0 !px-3">→</button>
+                  data-sss-action="primary" className={actionStyles.action + " min-w-11 shrink-0"}>→</button>
               </div>
             </form>;
           })}
@@ -118,9 +119,9 @@ export function SchoolWorkspaceFirstViewport({locale}:{locale: SchoolWorkspaceLo
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
           <span className="font-medium text-[#607267]">{t.listed}</span>
           <Link href={shortcutHref("/school/norme","EN 10210")}
-            className="rounded-lg bg-[#eef4f0] px-2.5 py-1.5 font-semibold text-[#184638] hover:bg-[#e0ede4]">EN 10210 ↗</Link>
+            data-sss-action="filter" className={actionStyles.action}>EN 10210 ↗</Link>
           <Link href={shortcutHref("/school/gradi","S355J2H")}
-            className="rounded-lg bg-[#eef4f0] px-2.5 py-1.5 font-semibold text-[#184638] hover:bg-[#e0ede4]">S355J2H ↗</Link>
+            data-sss-action="filter" className={actionStyles.action}>S355J2H ↗</Link>
         </div>
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#e5ede7] pt-3"
@@ -129,7 +130,7 @@ export function SchoolWorkspaceFirstViewport({locale}:{locale: SchoolWorkspaceLo
           <h2 id="school-private-calculator-heading" className="text-sm font-semibold text-[#163a2e]">{calculatorLabels[locale]}</h2>
           <p className="mt-0.5 text-xs leading-5 text-[#607267]">kg/m · {measures[locale]} · t — {sourceNotes[locale]}</p>
         </div>
-        <Link href={calculatorHref} className="school-primary-action min-h-11 shrink-0 !px-3 !text-xs">
+        <Link href={calculatorHref} data-sss-action="primary" className={actionStyles.action + " shrink-0"}>
           {t.calcAction} <span aria-hidden="true" className="ml-1">→</span>
         </Link>
       </div>

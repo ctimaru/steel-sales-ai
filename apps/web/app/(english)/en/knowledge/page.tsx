@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import actionStyles from "@/components/commercial-action.module.css";
 
 import { EnglishPublicSubpage } from "@/components/english-public-subpage";
 import { SchoolJourney, SchoolTechnicalSections } from "@/components/school-unified-experience";
@@ -92,7 +93,7 @@ export default function EnglishKnowledgePage() {
             <h2 className="mt-2 text-xl font-semibold text-[#123b34]">Steel tube weight calculator: CHS, SHS & RHS</h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-[#496257]">Calculate kg/m, bar weights and total tonnes for hollow sections, then prepare an RFQ bill of materials.</p>
           </div>
-          <Link href="/en/knowledge/tubes" className="school-primary-action shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#123b34]">Calculate steel tube weight <span className="ml-2" aria-hidden="true">→</span></Link>
+          <Link href="/en/knowledge/tubes" data-sss-action="primary" className={actionStyles.action + " shrink-0"}>Calculate steel tube weight <span className="ml-2" aria-hidden="true">→</span></Link>
         </div>
       </section>
       <section aria-label="Knowledge topics" className="bg-white">

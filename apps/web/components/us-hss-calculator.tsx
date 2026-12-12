@@ -1,5 +1,7 @@
 "use client";
 
+import actionStyles from "./commercial-action.module.css";
+
 import { useState } from "react";
 import { CalculatorCommercialPricing } from "@/components/calculator-commercial-pricing";
 import { localizedInlineBill } from "@/lib/calculator-inline-distinta-copy";
@@ -233,9 +235,9 @@ export function UsHssCalculator({locale,initialReferenceId,initialValues={},onAd
         </label>
         <div className="flex flex-wrap items-end gap-2" role="group" aria-label={t.unit}>
           <button type="button" aria-pressed={units==="mm"} onClick={()=>setUnit("mm")}
-            className={ui.miniButton + " " + (units==="mm" ? ui.selectorActive : ui.selectorIdle)}>mm</button>
+            data-sss-action="selector" className={actionStyles.action + " " + actionStyles.technicalUnit}>mm</button>
           <button type="button" aria-pressed={units==="in"} onClick={()=>setUnit("in")}
-            className={ui.miniButton + " " + (units==="in" ? ui.selectorActive : ui.selectorIdle)}>in</button>
+            data-sss-action="selector" className={actionStyles.action + " " + actionStyles.technicalUnit}>in</button>
         </div>
         {(shape==="round"?[[t.od,diameter,setDiameter]]:shape==="square"
           ?[[t.width,width,setWidth]]:[[t.width,width,setWidth],[t.height,height,setHeight]]).map(([label,value,update])=>(
@@ -266,7 +268,7 @@ export function UsHssCalculator({locale,initialReferenceId,initialValues={},onAd
           <p className={ui.resultValue}>{format(calculated.weightKgM,locale)} kg/m</p>
           <p className={ui.resultHint}>{format(calculated.weightKgM/1.48816394357,locale)} lb/ft</p>
         </div>
-        <div className={ui.resultCard}><p className={ui.resultTitle}>{t.total}</p>
+        <div data-sss-result="total" className={ui.resultCard + " " + actionStyles.resultTotal}><p className={ui.resultTitle}>{t.total}</p>
           <p className={ui.resultValue}>{format(calculated.totalKg,locale)} kg</p>
           <p className={ui.resultHint}>{format(calculated.totalTonnes,locale)} t</p>
         </div>
@@ -301,17 +303,17 @@ export function UsHssCalculator({locale,initialReferenceId,initialValues={},onAd
         <button disabled={!calculated} type="button" onClick={async()=>{
           try{await navigator.clipboard.writeText(specification);setStatus(t.copied);}
           catch{setStatus(t.copyError);}
-        }} className={ui.secondaryAction + " order-2"}>
+        }} data-sss-action="on-dark-secondary" className={actionStyles.action + " order-2 w-full"}>
           {t.copy}
         </button>
         <button data-us-add-to-inline-bill={onAddToDistinta ? "" : undefined}
           disabled={!calculated || (Boolean(onAddToDistinta) && !canAddToDistinta)} type="button" onClick={addRfq}
-          className={ui.primaryAction + " order-1"}>
+          data-sss-action="on-dark-emphasis" className={actionStyles.action + " order-1 w-full"}>
           {t.add} →
         </button>
       </div>
       {onAddToDistinta && inlineBillCount > 0 ? (
-        <a href="#distinta-inline" className={ui.secondaryAction + " mt-2"}>
+        <a href="#distinta-inline" data-sss-action="on-dark-secondary" className={actionStyles.action + " mt-2 w-full"}>
           {billCopy.seeBill} · {inlineBillCount} {inlineBillCount===1 ? billCopy.row : billCopy.lines} ↓
         </a>
       ) : null}

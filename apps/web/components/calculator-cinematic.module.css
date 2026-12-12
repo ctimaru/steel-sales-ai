@@ -17,7 +17,7 @@
 .eyebrow { margin:0 0 5px; color:#77e8b6; font-size:10px; font-weight:800; letter-spacing:.15em; text-transform:uppercase; }
 .root [data-cockpit-header] h1,.root [data-cockpit-header] h2 { color:#f1fff7; font-size:22px; line-height:1.2; }
 .description { margin:6px 0 0; color:#b5d3c4; font-size:12px; line-height:1.5; }
-.root [data-cockpit-header] button { color:#dcffec; background:#103c2b; border-color:#397455; }
+.root [data-cockpit-header] button:not([data-sss-action]) { color:#dcffec; background:#103c2b; border-color:#397455; }
 .root [data-cockpit-toolbar] { gap:12px; padding:12px 16px; background:#09251c; border-color:#295542; }
 .root [data-cockpit-controls] > div { flex-wrap:nowrap; }
 .root [data-cockpit-controls] label { min-width:0; max-width:none; color:#bddacc; }
@@ -25,8 +25,8 @@
 .root [data-cockpit-fields] input,
 .root [data-cockpit-fields] select,
 .root [data-testid="calculator-dimension-discovery"] input[type="search"] {
-  min-height:44px; border-color:#38644f; background:#061c15; color:#edfff5;
-  border-radius:9px; font-variant-numeric:tabular-nums;
+  min-height:44px; border-color:#789a86; background:#061c15; color:#edfff5;
+  border-radius:11px; font-variant-numeric:tabular-nums;
 }
 .root [data-testid="calculator-dimension-discovery"] input::placeholder { color:#9ab6a7; opacity:1; }
 .root [data-testid="calculator-dimension-discovery"] > div > details > summary { background:#103729; color:#d7f7e6; border-color:#38644f; }
@@ -37,7 +37,7 @@
 .root [data-cockpit-fields] { padding:14px; border:1px solid #2a5945; border-radius:13px; background:#071f17; }
 .root [data-cockpit-fields] label,.root [data-cockpit-fields] h2,
 .root [data-cockpit-fields] span { color:#c0dacd; }
-.root [data-cockpit-fields] button { background:#123b2c; color:#d6f6e5; }
+.root [data-cockpit-fields] button:not([data-sss-action]) { background:#123b2c; color:#d6f6e5; }
 .root [data-cockpit-fields] [data-cockpit-length-quantity] { grid-template-columns:minmax(0,1fr); }
 .root [data-cockpit-fields] [data-cockpit-length-quantity] > div:last-child > div { background:#0d2c20; border-color:#2a5945; }
 .root [data-cockpit-fields] details { background:#0d3023; border-color:#315d48; }
@@ -48,9 +48,10 @@
 .root [data-cockpit-results] > div:first-child { border:0; padding:14px; }
 .root [data-cockpit-results] :global(.metric-number) { color:#f0fff7; }
 .root [data-cockpit-results] [aria-live="polite"]:global(.metric-number) { color:#64f3b5; font-size:32px; line-height:1.15; }
-.root [data-cockpit-kpis] > div { border:1px solid #28553f; background:#103525; }
-.root [data-cockpit-add] { min-height:48px; margin-top:12px; color:#04291b; background:#24e1a0; border-color:#61f1b8; border-radius:9px; }
-.root [data-cockpit-add]:hover { background:#65edbd; }
+.root [data-cockpit-kpis] > div:not([data-sss-result]) { border:1px solid #28553f; background:#103525; }
+.root [data-cockpit-add] { min-height:48px; margin-top:12px; }
+.root [data-cockpit-add]:not([data-sss-action]) { color:#04291b; background:#24e1a0; border-color:#61f1b8; border-radius:9px; }
+.root [data-cockpit-add]:not([data-sss-action]):hover { background:#65edbd; }
 .copy { display:block; width:100%; min-height:44px; margin-top:10px; padding:10px; border:1px solid #4a8669; border-radius:9px; background:#0a2b1f; color:#e1f9ec; font-size:12px; font-weight:700; cursor:pointer; }
 .copy:focus-visible { outline:2px solid #75f4bd; outline-offset:3px; }
 .copy:disabled { opacity:.5; cursor:not-allowed; }
@@ -119,11 +120,11 @@
    Scope overrides to this public skin; white pricing/search popovers and the
    private workbench continue to use their existing color contracts. */
 .root [data-cockpit-fields] { --text-primary:#edfff5; }
-.root:global(#calcolatore-pesi) [data-cockpit-add] {
+.root:global(#calcolatore-pesi) [data-cockpit-add]:not([data-sss-action]) {
   background-color:#24e1a0 !important; color:#04291b !important;
   -webkit-text-fill-color:#04291b !important;
 }
-.root:global(#calcolatore-pesi) [data-cockpit-add]:hover { background-color:#65edbd !important; }
+.root:global(#calcolatore-pesi) [data-cockpit-add]:not([data-sss-action]):hover { background-color:#65edbd !important; }
 /* Keep keyboard focus visible against the dark panels. Light popovers retain
    a dark outline so their controls remain distinguishable on white. */
 .root:global(#calcolatore-pesi) :is(button,a,summary,input,select):focus-visible {
@@ -177,15 +178,21 @@
 @container steel-calculator (max-width:679px) {
   .root [data-cockpit-header] { padding:10px 12px; gap:6px; }
   .root [data-cockpit-header] h1,.root [data-cockpit-header] h2 { font-size:19px; }
-  .root [data-cockpit-header] button { min-height:44px; padding:4px 8px; font-size:11px; border:4px solid transparent; background-clip:padding-box; }
+  .root [data-cockpit-header] button:not([data-sss-action]) { min-height:44px; padding:4px 8px; font-size:11px; border:4px solid transparent; background-clip:padding-box; }
   .root [data-cockpit-toolbar] { padding:8px; gap:8px; }
   .root [data-cockpit-workspace] { padding:8px; gap:8px; }
   .root [data-cockpit-fields] { padding:10px; }
   .root [data-cockpit-controls] select { padding-inline:7px; font-size:11px; }
   .root [data-cockpit-fields] [data-cockpit-length-quantity] { gap:7px; margin-top:8px; }
-  .root [data-cockpit-length-quantity] button { border:5px solid transparent; background-clip:padding-box; font-size:15px; }
+  .root [data-calc-quantity-stepper] { grid-template-columns:44px minmax(30px,52px) 44px; }
+  .root [data-cockpit-length-quantity] button:not([data-sss-action]) { border:5px solid transparent; background-clip:padding-box; font-size:15px; }
   .root [data-cockpit-results] > div:first-child { padding:10px; }
   .root [data-cockpit-add] { min-height:44px; margin-top:8px; padding:7px 10px; font-size:12px; }
+  /* Opt-in action styles otherwise win the mobile cascade. Give translated
+     labels more inline space without fixing height or clipping at zoom. */
+  .root [data-cockpit-add][data-sss-action="on-dark-emphasis"] {
+    gap:5px; padding:5px 8px; font-size:.8125rem;
+  }
   .copy { min-height:44px; margin-top:6px; padding:6px 10px; font-size:11px; border:4px solid transparent; background-clip:padding-box; }
   .resultTitle { font-size:17px; margin-bottom:8px; }
   .stage { padding:10px; min-height:0; }
@@ -196,7 +203,7 @@
   .root [data-cockpit-fields] [data-cockpit-length-quantity] { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
   .root [data-cockpit-length-quantity] > div:first-child select { width:76px; padding-inline:3px; font-size:11px; }
   .root [data-cockpit-length-quantity] > div:first-child input { width:48px; }
-  .root [data-cockpit-length-quantity] > div:last-child > div { grid-template-columns:44px minmax(30px,1fr) 44px; width:100%; gap:0; padding:0; }
+  .root [data-calc-quantity-stepper] { grid-template-columns:44px minmax(30px,1fr) 44px; width:100%; gap:0; padding:0; }
 }
 
 /* CALC-UX4: quantity/price live with inputs. Result and parametric section stay
@@ -234,6 +241,7 @@
     grid-template-columns:minmax(0,1.1fr) minmax(135px,.9fr);
     align-items:start;
   }
+  .root [data-calc-quantity-stepper] { width:100%; max-width:142px; grid-template-columns:36px minmax(0,1fr) 36px; }
 }
 @container steel-calculator (max-width:359px) {
   .root [data-cockpit-results] [data-cockpit-preview] { width:70px; flex-basis:70px; }

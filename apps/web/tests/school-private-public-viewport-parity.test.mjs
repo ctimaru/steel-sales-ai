@@ -10,7 +10,7 @@ const navigation = read("../components/school-unified-navigation.tsx");
 const topbar = read("../components/school-private-language-switch.tsx");
 
 test("SCHOOL-PRIVATE-PARITY keeps identical first viewport visual tokens across public and authenticated School", () => {
-  for (const token of ["rounded-[24px]", "bg-[#102921]", "home-cine1a-steel.webp", "bg-[#247455]"]) {
+  for (const token of ["rounded-[24px]", "bg-[#102921]", "home-cine1a-steel.webp", 'data-sss-action="on-dark-primary"']) {
     assert.ok(publicHome.includes(token), "public " + token);
     assert.ok(shared.includes(token), "workspace " + token);
   }
