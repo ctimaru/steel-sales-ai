@@ -161,6 +161,13 @@ def make_users(env,f,key):
     return users
 
 
+def public_browser_diagnostic(receipt):
+    phases={"configuration","preview-preflight","signed-sessions","role-denial","profile-prerequisites","preview-login","stock-workspace","csv-import","duplicate-replay","xlsx-import"}
+    reasons={"browser-dashboard-detour","browser-dashboard-post","browser-profile-action-unarmed","browser-profile-post-unexpected","browser-login-post-unexpected","browser-analytics-post","browser-notification-status-request-invalid","browser-notification-status-limit","browser-direct-login-target","browser-catalog-status-request-invalid","browser-catalog-status-limit","browser-cdp-intercept-failed","browser-document-limit","browser-unexpected-write","browser-foreign-origin-document","browser-foreign-origin-write","browser-same-origin-document-denied","browser-document-navigation","browser-document-401","browser-document-403","browser-document-404","browser-document-5xx","browser-profile-fragment-blocked","browser-network-document-blocked","browser-onboarding-document-blocked","browser-profile-rpc-state","browser-profile-rpc-identity","browser-profile-rpc-scope","browser-workspace-navigation","browser-stock-panel","browser-stock-import-open","browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-document-status","browser-document-origin","browser-document-marker","browser-document-language","browser-request-policy","browser-form","browser-visual","browser-login-submit","browser-legal-denial","browser-unexpected"}
+    phase,reason=receipt.get("phase"),receipt.get("reason")
+    return (phase if isinstance(phase,str) and phase in phases else "unknown")+" "+(reason if isinstance(reason,str) and reason in reasons else "unknown")
+
+
 def browser(mode,rid,payload=None):
     child={k:os.environ[k] for k in ("PATH","HOME","LANG","LC_ALL","TMPDIR","DISPLAY","XDG_RUNTIME_DIR") if k in os.environ}
     child.update(CI="true",QA_TARGET="staging",QA_RUN_ID=str(rid),
@@ -173,10 +180,7 @@ def browser(mode,rid,payload=None):
     except (OSError,ValueError,subprocess.TimeoutExpired):
         raise RuntimeError("Stock browser interrupted or receipt unavailable") from None
     if p.returncode!=0 or receipt.get("status")!="pass":
-        phase=receipt.get("phase")
-        safe={"configuration","preview-preflight","signed-sessions","role-denial","preview-login","stock-workspace","csv-import","duplicate-replay","xlsx-import"}
-        phase=phase if phase in safe else "unknown"
-        print("STOCK_HOSTED_BROWSER_BLOCKED "+phase)
+        print("STOCK_HOSTED_BROWSER_BLOCKED "+public_browser_diagnostic(receipt))
         raise RuntimeError("Stock protected browser blocked")
     return receipt
 
@@ -187,7 +191,10 @@ def verify_receipt(r):
          and r.get("replays")==4 and r.get("denials")==6 and r.get("archived")==6
          and isinstance(r.get("hashes"),list) and len(r["hashes"])==6
          and all(isinstance(h,str) and re.fullmatch(r"[a-f0-9]{64}",h) for h in r["hashes"])
-         and set(r)=={"contract","status","viewports","csv","xlsx","replays","denials","archived","hashes"},
+         and type(r.get("catalog_status_aborted")) is int and 0<=r["catalog_status_aborted"]<=32
+         and type(r.get("notification_status_aborted")) is int and 0<=r["notification_status_aborted"]<=32
+         and type(r.get("direct_profile_logins")) is int and r["direct_profile_logins"]==4
+         and set(r)=={"contract","status","viewports","csv","xlsx","replays","denials","archived","hashes","catalog_status_aborted","notification_status_aborted","direct_profile_logins"},
          "Stock browser receipt incomplete")
 
 
@@ -205,6 +212,14 @@ def execute(sha,rid):
         need(not qa.fixture_users(env,f) and all(v==0 for k,v in qa.inventory(env,f).items() if k!="vat_conflicts"),
              "Stock fixture scope collision")
         need(fixture_state(env,f)==dict(company=None,inventory=0,archived=0,published=0,created=0,retired=0,events=0),"Existing Stock fixture data")
+        # A separate mounted catalogue component makes a status read; it is
+        # not part of Stock. Permit local cancellation only while its exact
+        # public RPC is absent. Any changed catalogue installation fails closed
+        # rather than silently skipping a now-available unrelated feature.
+        catalog=ops.read_json(env,"""SELECT jsonb_build_object(
+          'missing',NOT EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+           WHERE n.nspname='public' AND p.proname='netproducers1_b3c2_catalog_submission'));""")
+        need(catalog=={"missing":True},"Catalogue status dependency changed; reconcile Stock isolation")
         qa.public_key();key=qa.admin_key()
         need(browser("preflight",rid)=={"contract":"stock-c62b-preview-v1","status":"pass"},"Stock preview preflight failed")
         receipt=None
@@ -212,7 +227,7 @@ def execute(sha,rid):
             users=make_users(env,f,key)
             ops.query(env,seed_sql(f,users),label="Stock isolated staging fixture")
             need(fixture_state(env,f)["company"]=="pending_review","Stock fixture not private")
-            receipt=browser("accept",rid,dict(fixture=f,users=users))
+            receipt=browser("accept",rid,dict(fixture=f,users=users,catalog_status_missing=True))
             verify_receipt(receipt)
             need(fixture_state(env,f)==dict(company="pending_review",inventory=6,archived=6,published=0,created=6,retired=6,events=12),
                  "Stock hosted persistence/audit mismatch")
