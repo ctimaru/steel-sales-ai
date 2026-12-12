@@ -11,7 +11,41 @@ from unittest.mock import patch
 
 import sss_ops1_v1_production_adapter as a
 
+def rehearsal_runtime_catalog(ledger_file, release):
+    """Bind the existing runtime probe to the exact CLI file in the disposable DB."""
+    sql = a.runtime.catalog_sql()
+    original = a.SOURCES[3][0]
+    if not release:
+        if ledger_file != original:
+            raise ValueError("Unexpected historical ledger")
+        return sql
+    match = re.fullmatch(r"([0-9]{14})_v1_production_inert_ledger[.]sql", ledger_file)
+    if not match or match[1] in {name[:14] for name, _ in a.SOURCES}:
+        raise ValueError("Invalid production ledger identity")
+    historical = f"version='{original[:14]}' and name='{original[15:-4]}'"
+    if sql.count(historical) != 1:
+        raise ValueError("Runtime ledger predicate drift")
+    return sql.replace(historical, f"version='{match[1]}' and name='v1_production_inert_ledger'")
+
+
 class SourceTests(unittest.TestCase):
+    def test_exact_rehearsal_ledger(self):
+        old = a.SOURCES[3][0]
+        new = "20261212120000_v1_production_inert_ledger.sql"
+        sql = rehearsal_runtime_catalog(new, True)
+        self.assertIn("version='20261212120000' and name='v1_production_inert_ledger'", sql)
+        self.assertNotIn(old[:14], sql)
+        self.assertEqual(rehearsal_runtime_catalog(old, False), a.runtime.catalog_sql())
+        for name in (old, old[:14]+new[14:], new+"x", new[1:], new.replace("ledger", "other")):
+            with self.assertRaises(ValueError):
+                rehearsal_runtime_catalog(name, True)
+        with self.assertRaises(ValueError):
+            rehearsal_runtime_catalog(new, False)
+        for drift in ("SELECT 1", a.runtime.catalog_sql()*2):
+            with patch.object(a.runtime, "catalog_sql", return_value=drift):
+                with self.assertRaises(ValueError):
+                    rehearsal_runtime_catalog(new, True)
+
     def test_exact_variants(self):
         for kind,index in (("runtime",4),("boundary",5)):
             name,blob=a.SOURCES[index]
@@ -147,8 +181,7 @@ class LocalProductionShape(unittest.TestCase):
             self.assertTrue(p.is_file() and not p.is_symlink())
             self.assertNotIn(p.name[:14],history())
             p.write_bytes(data);return p.name
-        # Inert storage is byte-for-byte identical; retain its accepted
-        # historical identity in this disposable rehearsal.
+        # Keep the accepted bytes in both modes. Only release uses a fresh CLI identity.
         ledger_name=a.SOURCES[3][0];ledger_bytes=sources[ledger_name]
         lb=a.ledger.validate(read(a.ledger.catalog_sql(False)),False)
         if release:
@@ -176,7 +209,7 @@ class LocalProductionShape(unittest.TestCase):
         core_data=sources[a.SOURCES[4][0]]
         runtime_sql=a.production_variant("runtime",core_data)
         want=a.runtime.expected_routines(core_data,a.cut.CORE_DIGEST)
-        runtime_catalog=a.runtime.catalog_sql()
+        runtime_catalog=rehearsal_runtime_catalog(ln, release)
         rb=a.runtime.validate(read(runtime_catalog),want,False)
         rv=lambda x:a.runtime.validate(x,want,True)
         expected=rehearsal(runtime_sql,runtime_catalog,rv,a.runtime.preserve,rb)
