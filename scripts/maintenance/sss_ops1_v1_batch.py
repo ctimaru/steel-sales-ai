@@ -15,8 +15,8 @@ FILES = (
     ("20261212144340_v1_production_private_runtime.sql", "5ce251324b380927b22c7dfe585d8038edb80212558728a092278e6daa29f7ff"),
     ("20261212144343_v1_production_protected_boundary.sql", "40b932645506600f477714ae12998cafa6baf07a39270d24722e88db4e678752"),
 )
-# Deliberately no hosted targets. parse_command rejects every live command.
-ENTRY = dict(accepted_sha=QUALIFIED, targets=(), modes=(), files=FILES,
+# Only the production dry run is admitted.
+ENTRY = dict(accepted_sha=QUALIFIED, pr=1784, targets=("production",), modes=("plan",), files=FILES,
              package_run=PACKAGE_RUN, package_head=PACKAGE_HEAD, archive_sha256=PACKAGE_SHA256)
 
 
@@ -57,3 +57,49 @@ def check_readback(receipt, tooling, run_id, sources):
               and (e["exact_functions"], e["core"], e["triggers"]) == (49,25,11)
               and e["catalog_digest"] == "a8e9b15f7d98be387c4a67f73020c88b3beed42e303e4dc4fe7d51892ed77520",
               "V1 readback mismatch")
+
+
+def staging_scope():
+    import sss_ops1_v1_production_adapter as a
+    return dict(batch=a.ops.V1_READBACK, mode="readback", target="staging", sha=a.QUALIFICATION_HEAD)
+
+
+def require_plan(cmd):
+    from net_de_staging_runner import require
+    require(cmd["batch"] == BATCH and cmd["target"] == "production" and cmd["mode"] == "plan"
+            and cmd["sha"] == QUALIFIED and type(cmd["staging_run"]) is int and cmd["staging_run"] > 0
+            and cmd["plan_run"] is None and cmd["manifest"] is None, "V1 requires production PLAN only")
+
+
+def plan_sources(cmd, main, api, pinned_file):
+    import sss_ops1_v1_production_adapter as a
+    require_plan(cmd)
+    repo = a.ops.REPO
+    p = api(f"repos/{repo}/pulls/1784")
+    merge = "f58cb62aeaccd5b979447e24b755bc7a944cc6e7"
+    head = "371031c6de0c45c728d1a9a6308e94382da6b7f7"
+    a.require(p["state"] == "closed" and p["merged"] is True and p["merge_commit_sha"] == merge
+              and p["base"]["ref"] == "main" and p["head"]["sha"] == head
+              and p["head"]["repo"]["full_name"] == repo
+              and api(f"repos/{repo}/compare/{merge}...{main}")["status"] in ("ahead","identical"),
+              "V1 package registration changed")
+    run = api(f"repos/{repo}/actions/runs/48988284007")
+    a.require(run["id"] == 48988284007 and run["head_sha"] == head and run["event"] == "pull_request"
+              and run["path"].split("@")[0] == a.ops.WORKFLOW and run["repository"]["full_name"] == repo
+              and run["status"] == "completed" and run["conclusion"] == "success",
+              "V1 locked RFQ/PO acceptance missing")
+    return a.readback_candidate(staging_scope(), main, api, pinned_file)
+
+
+def production_state(cmd, env, history):
+    import json
+    import sss_ops1_v1_production_adapter as a
+    require_plan(cmd)
+    a.picker_history(history, "production")
+    a.require(all(n[:14] not in history and n[15:-4] not in history.values() for n,_ in FILES),
+              "V1 package already present or conflicting")
+    data = (a.DOC / "production-before.sql").read_bytes()
+    a.verify(data, "369cdddb7768c42f4523174ec71d7137322a5f42")
+    probe = a.validate_production_probe(json.loads(a.ops.query(env, data.decode(), label="V1 production catalog")))
+    readers = a.validate_readers(a.ops.read_json(env, a.reader_sql(), label="V1 reader permissions"))
+    return dict(catalog=a.ops.digest(probe), readers=a.ops.digest(readers), package=PACKAGE_SHA256)
