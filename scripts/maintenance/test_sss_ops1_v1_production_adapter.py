@@ -1,5 +1,6 @@
 """Secret-free source and genuine local PostgreSQL/CLI production-shaped rehearsal."""
 import copy
+from datetime import datetime, timezone, timedelta
 import hashlib
 import json
 import os
@@ -159,6 +160,24 @@ class LocalProductionShape(unittest.TestCase):
         locked = os.getenv("SUPER_AI1_V1_LOCKED_BATCH") == "1"
         if locked:
             package = batch.materialize(sources, start)
+            # Content validation alone never grants execution. The protected
+            # runner independently authenticates the run and its artifact.
+            now = datetime.now(timezone.utc)
+            receipt = dict(schema=1, run_id=1234, tooling="a"*40, mode="readback",
+                target="staging", batch=a.ops.V1_READBACK, sha=a.QUALIFICATION_HEAD,
+                authorization="v1-staging-installed-readback-v1", created_at=now.isoformat(),
+                pending=[], result="installed_verified", apply_authorized=False,
+                source=batch.QUALIFIED, versions=[n[:14] for n,_ in a.SOURCES], history_count=6,
+                evidence=dict(source=batch.QUALIFIED, history_count=6, apply_authorized=False,
+                    source_digests={n:hashlib.sha256(b).hexdigest() for n,b in sources.items()},
+                    exact_functions=49, core=25, triggers=11,
+                    catalog_digest="a8e9b15f7d98be387c4a67f73020c88b3beed42e303e4dc4fe7d51892ed77520"))
+            batch.check_readback(receipt, "a"*40, 1234, sources)
+            for change in (dict(mode="apply"),dict(apply_authorized=True),dict(tooling="b"*40),
+                           dict(target="production"),dict(created_at=(now-timedelta(hours=25)).isoformat()),
+                           dict(evidence={**receipt["evidence"],"source_digests":{}})):
+                with self.assertRaisesRegex(RuntimeError, "readback mismatch"):
+                    batch.check_readback({**receipt, **change}, "a"*40, 1234, sources)
             for collision in ({batch.FILES[3][0][:14]:"other"}, {"1":batch.FILES[5][0][15:-4]}):
                 with self.assertRaisesRegex(RuntimeError,"already installed"):
                     batch.materialize(sources, collision)
