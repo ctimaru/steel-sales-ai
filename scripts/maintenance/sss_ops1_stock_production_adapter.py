@@ -2,6 +2,7 @@
 import json
 import re
 import hashlib
+from pathlib import Path
 import sss_ops1_stock_adapter as stock
 
 REPO=stock.REPO
@@ -17,6 +18,10 @@ HOSTED_RUN=48986640415
 HOSTED_JOB=150671619506
 HOSTED_TOOLING="70dbde4cdedc0c85ea33410d81dc7e4a508c6ce1"
 HOSTED_WORKFLOW=".github/workflows/sss-stock-hosted-acceptance.yml"
+# Exact redacted two-line log excerpt retrieved from the completed historical
+# hosted job, retained in reviewed tooling rather than downloading a
+# historical redirected log from the production credential-bearing process.
+HOSTED_RECEIPT_PATH=Path(__file__).resolve().parents[2]/"docs/operations/stock-c62b-hosted-receipt.log"
 HOSTED_PINS={
     HOSTED_WORKFLOW:"2c9e7861e37ab545acba255c0e34c418ae4442ad",
     "scripts/maintenance/sss_stock_hosted_acceptance.py":"25b132c3eaabfe6a35c6d7f5ba2cdcdefcbb3529",
@@ -79,6 +84,25 @@ def hosted_receipt(log):
                        "c0e7984709a64a5c6b6afe6e2774e2b1eb3575ebca15083fe09ec0d874af3b6e"])
     require(r==fixed,"Stock hosted receipt incomplete or changed")
     return r
+
+def archived_hosted_receipt():
+    # Historical evidence is not current authorization. hosted_run() must
+    # still verify the exact GitHub run/job/step, and candidate() pins the
+    # original source and hosted tooling. Every receipt field, including
+    # all six screenshot hashes, is compared to the frozen original.
+    p=HOSTED_RECEIPT_PATH
+    require(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=4096,
+            "Archived Stock hosted receipt missing or invalid")
+    try:
+        log=p.read_text(encoding="utf-8")
+        lines=log.splitlines()
+        require(len(lines)==2
+                and lines[0]=="2026-12-12T14:41:10.0592457Z IDENTITY_B6C3_RETIRE_PASS zero active fixture access; audit rows retained"
+                and lines[1].startswith("2026-12-12T14:41:10.0600750Z STOCK_HOSTED_ACCEPTANCE {"),
+                "Archived Stock hosted receipt provenance changed")
+        return hosted_receipt(log)
+    except (OSError,ValueError,TypeError):
+        raise RuntimeError("Archived Stock hosted receipt unreadable") from None
 
 def candidate(cmd,main_sha,api,pinned_file,verify_runs):
     authorize(cmd)

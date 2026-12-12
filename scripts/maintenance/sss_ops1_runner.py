@@ -576,10 +576,7 @@ def manifest(cmd,tooling,ca,history,status,files,pending,stage_receipt):
 def stock_production_evidence(cmd):
     stock_production.authorize(cmd)
     stock_production.hosted_run(api)
-    gh_env={k:os.environ[k] for k in (*BASE_ENV,"GH_TOKEN") if k in os.environ}
-    log,_=run(["gh","api",f"repos/{REPO}/actions/jobs/{stock_production.HOSTED_JOB}/logs"],
-              gh_env,label="Stock hosted acceptance receipt",timeout=60)
-    return digest(stock_production.hosted_receipt(log))
+    return digest(stock_production.archived_hosted_receipt())
 
 def execute():
     cmd=command_live()
