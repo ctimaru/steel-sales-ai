@@ -71,6 +71,33 @@ class ProductionContract(unittest.TestCase):
         for bad in ["missing",encode(r)+"\n"+encode(r)]:
             with self.assertRaises(RuntimeError):a.hosted_receipt(bad)
 
+    def test_reviewed_receipt_is_exact_and_no_log_download_required(self):
+        actual=a.archived_hosted_receipt()
+        self.assertEqual(actual,sample_receipt())
+        # Preserve the live run/job verification even though historical log
+        # download is not required. Never substitute a PLAN or APPLY result.
+        with patch.object(a,"hosted_run") as live,patch.object(m,"run") as process:
+            self.assertEqual(m.stock_production_evidence(CMD),m.digest(actual))
+            live.assert_called_once_with(m.api)
+            process.assert_not_called()
+        with patch.object(a,"hosted_run",side_effect=RuntimeError("untrusted live run")):
+            with self.assertRaises(RuntimeError):m.stock_production_evidence(CMD)
+        original=a.HOSTED_RECEIPT_PATH.read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"receipt.log"
+            with patch.object(a,"HOSTED_RECEIPT_PATH",path):
+                with self.assertRaises(RuntimeError):a.archived_hosted_receipt()
+                for bad in [original.replace('"cleanup_verified": true','"cleanup_verified": false'),
+                            original.replace('"denials": 6','"denials": 5'),
+                            original.replace("RETIRE_PASS","RETIRE_FAIL"),
+                            original.replace(a.HOSTED_TOOLING,"b"*40), original+"\nextra",
+                            "x"*4097]:
+                    self.assertNotEqual(bad,original)
+                    path.write_text(bad)
+                    with self.assertRaises(RuntimeError):a.archived_hosted_receipt()
+                path.write_text(original)
+                self.assertEqual(a.archived_hosted_receipt(),actual)
+
     def test_historical_live_run_and_job(self):
         r=dict(id=a.HOSTED_RUN,workflow_id=449902470,event="workflow_dispatch",run_attempt=1,
             head_branch="main",head_sha=a.HOSTED_TOOLING,path=a.HOSTED_WORKFLOW,status="completed",conclusion="success",
