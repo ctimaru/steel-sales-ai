@@ -122,7 +122,7 @@ def parse_command(body):
     require(batch not in SUPER_AI1_ADAPTERS,"SUPER-AI1 requires dedicated workflow dispatch")
     require(batch not in (stock.BATCH,stock_production.BATCH),"Stock requires dedicated workflow dispatch")
     if batch == v1_batch.BATCH:
-        require(action == "SSS_OPS1_PLAN" and target == "production", "V1 PLAN only")
+        require(action in ("SSS_OPS1_PLAN","SSS_OPS1_APPLY") and target == "production", "V1 production only")
     apply = action == "SSS_OPS1_APPLY"
     if batch in identity.REGISTRY:
         identity.authorize(batch,target,"apply" if apply else "plan")
@@ -144,6 +144,8 @@ def parse_command(body):
     if target == "production":
         require(re.fullmatch(RUNID, p[-1]), "Production requires staging evidence")
         cmd["staging_run"] = int(p[-1])
+    if batch == v1_batch.BATCH:
+        v1_batch.require_command(cmd)
     return cmd
 
 def owner_event(env=None, event=None, now=None):
@@ -585,7 +587,7 @@ def stock_production_evidence(cmd):
     return digest(stock_production.archived_hosted_receipt())
 
 def v1_plan_evidence(cmd, tooling, files, root):
-    v1_batch.require_plan(cmd)
+    v1_batch.require_command(cmd)
     scope = v1_batch.staging_scope()
     proof = receipt_from(cmd["staging_run"], tooling, "readback", "staging", scope, root)
     sources = v1_batch.plan_sources(cmd, tooling, api, pinned_file)
@@ -636,6 +638,8 @@ def execute():
         expected_manifest=cmd["manifest"]
         if cmd["mode"]=="apply":
             plan=receipt_from(cmd["plan_run"],tooling,"plan",cmd["target"],cmd,root)
+            if cmd["batch"] == v1_batch.BATCH:
+                v1_batch.check_plan(cmd, plan, stage_receipt)
             if cmd.get("_authorization") in DISPATCH_SCOPES:
                 expected_manifest=plan["manifest"]
             require(plan["manifest"]==expected_manifest and plan.get("result")=="planned",
@@ -661,7 +665,9 @@ def execute():
             require(command_live()==cmd and candidate(cmd)==files and
                     ledger(env)==history and batch_state(env,history,cmd)==before, "State changed before APPLY")
             super_ai1_expected=None
-            if cmd["batch"] in CATALOG_ADAPTERS:
+            if cmd["batch"] == v1_batch.BATCH:
+                v1_batch.verify_workspace(work/"supabase"/"migrations", files)
+            elif cmd["batch"] in CATALOG_ADAPTERS:
                 super_ai1_expected=CATALOG_ADAPTERS[cmd["batch"]].rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
             elif cmd["batch"] in autofeed5.REGISTRY:
                 autofeed5.rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
@@ -686,7 +692,10 @@ def execute():
             expected.update({n[:14]:n[15:-4] for n in pending})
             final=ledger(env)
             require(final==expected,"Unexpected history after APPLY: stop and reconcile")
-            after=batch_state(env,final,cmd)
+            if cmd["batch"] == v1_batch.BATCH:
+                after = v1_batch.installed(env, final, before)
+            else:
+                after=batch_state(env,final,cmd)
             if cmd["batch"] in CATALOG_ADAPTERS:
                 CATALOG_ADAPTERS[cmd["batch"]].preserve(super_ai1_expected,after)
             elif cmd["batch"] in autofeed5.REGISTRY:
@@ -708,6 +717,8 @@ def execute():
             history_count=len(final),created_at=datetime.now(timezone.utc).isoformat())
         if cmd["batch"] == v1_batch.BATCH:
             receipt.update(apply_authorized=False, staging_run=cmd["staging_run"], staging_digest=stage_receipt)
+            if cmd["mode"] == "apply":
+                receipt.update(plan_run=cmd["plan_run"], installed=after, pending=[])
         if cmd.get("_authorization") in DISPATCH_SCOPES:
             receipt["authorization"] = cmd["_authorization"]
         if cmd["batch"] in identity.REGISTRY:
@@ -721,7 +732,11 @@ def preflight():
     cmd=command_live();files=candidate(cmd)
     if cmd["batch"] == v1_batch.BATCH:
         with tempfile.TemporaryDirectory(prefix="v1-proof-") as tmp:
-            v1_plan_evidence(cmd, os.environ["GITHUB_SHA"], files, Path(tmp))
+            tooling = os.environ["GITHUB_SHA"]
+            stage = v1_plan_evidence(cmd, tooling, files, Path(tmp))
+            if cmd["mode"] == "apply":
+                plan = receipt_from(cmd["plan_run"], tooling, "plan", "production", cmd, Path(tmp))
+                v1_batch.check_plan(cmd, plan, stage)
     if cmd["batch"]==stock_production.BATCH:
         stock_production_evidence(cmd)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as out:

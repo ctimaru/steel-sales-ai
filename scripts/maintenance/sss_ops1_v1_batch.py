@@ -1,5 +1,6 @@
 """Reproducible V1 production package. Registration conveys no live execution authority."""
 import hashlib
+import re
 from datetime import datetime, timezone, timedelta
 
 BATCH = "super-ai1-v1-production"
@@ -15,8 +16,8 @@ FILES = (
     ("20261212144340_v1_production_private_runtime.sql", "5ce251324b380927b22c7dfe585d8038edb80212558728a092278e6daa29f7ff"),
     ("20261212144343_v1_production_protected_boundary.sql", "40b932645506600f477714ae12998cafa6baf07a39270d24722e88db4e678752"),
 )
-# Only the production dry run is admitted.
-ENTRY = dict(accepted_sha=QUALIFIED, pr=1784, targets=("production",), modes=("plan",), files=FILES,
+# No write without a separate original owner command and both protected receipts.
+ENTRY = dict(accepted_sha=QUALIFIED, pr=1784, targets=("production",), modes=("plan","apply"), files=FILES,
              package_run=PACKAGE_RUN, package_head=PACKAGE_HEAD, archive_sha256=PACKAGE_SHA256)
 
 
@@ -64,16 +65,34 @@ def staging_scope():
     return dict(batch=a.ops.V1_READBACK, mode="readback", target="staging", sha=a.QUALIFICATION_HEAD)
 
 
-def require_plan(cmd):
+def require_command(cmd):
     from net_de_staging_runner import require
-    require(cmd["batch"] == BATCH and cmd["target"] == "production" and cmd["mode"] == "plan"
-            and cmd["sha"] == QUALIFIED and type(cmd["staging_run"]) is int and cmd["staging_run"] > 0
-            and cmd["plan_run"] is None and cmd["manifest"] is None, "V1 requires production PLAN only")
+    stage = cmd["staging_run"]
+    plan = cmd["plan_run"]
+    require(cmd["batch"] == BATCH and cmd["target"] == "production"
+            and cmd["sha"] == QUALIFIED and type(stage) is int and stage > 0
+            and ((cmd["mode"] == "plan" and plan is None and cmd["manifest"] is None)
+                 or (cmd["mode"] == "apply" and type(plan) is int and plan > 0 and plan != stage
+                     and re.fullmatch(r"[a-f0-9]{64}", cmd["manifest"] or ""))),
+            "Invalid V1 production command")
+
+
+def check_plan(cmd, plan, staging_digest):
+    # receipt_from already authenticates the workflow, owner, run, tooling and age.
+    from net_de_staging_runner import require
+    require_command(cmd)
+    require(cmd["mode"] == "apply" and plan.get("mode") == "plan"
+            and plan.get("result") == "planned" and plan.get("apply_authorized") is False
+            and plan.get("manifest") == cmd["manifest"] and plan.get("run_id") == cmd["plan_run"]
+            and plan.get("staging_run") == cmd["staging_run"]
+            and plan.get("staging_digest") == staging_digest
+            and plan.get("versions") == [] and plan.get("pending") == [n[:14] for n,_ in FILES],
+            "V1 PLAN and staging evidence mismatch")
 
 
 def plan_sources(cmd, main, api, pinned_file):
     import sss_ops1_v1_production_adapter as a
-    require_plan(cmd)
+    require_command(cmd)
     repo = a.ops.REPO
     p = api(f"repos/{repo}/pulls/1784")
     merge = "f58cb62aeaccd5b979447e24b755bc7a944cc6e7"
@@ -94,7 +113,7 @@ def plan_sources(cmd, main, api, pinned_file):
 def production_state(cmd, env, history):
     import json
     import sss_ops1_v1_production_adapter as a
-    require_plan(cmd)
+    require_command(cmd)
     a.picker_history(history, "production")
     a.require(all(n[:14] not in history and n[15:-4] not in history.values() for n,_ in FILES),
               "V1 package already present or conflicting")
@@ -103,3 +122,37 @@ def production_state(cmd, env, history):
     probe = a.validate_production_probe(json.loads(a.ops.query(env, data.decode(), label="V1 production catalog")))
     readers = a.validate_readers(a.ops.read_json(env, a.reader_sql(), label="V1 reader permissions"))
     return dict(catalog=a.ops.digest(probe), readers=a.ops.digest(readers), package=PACKAGE_SHA256)
+
+def verify_workspace(directory, files):
+    from net_de_staging_runner import require
+    require(list(files) == [n for n,_ in FILES], "Unexpected V1 SQL order")
+    for name, digest in FILES:
+        path = directory / name
+        require(not path.is_symlink() and path.is_file() and path.read_bytes() == files[name]
+                and hashlib.sha256(files[name]).hexdigest() == digest, "V1 workspace SQL changed")
+
+
+def installed(env, history, before):
+    """Read-only final verification after the runner has matched the entire history delta."""
+    import sss_ops1_v1_production_adapter as a
+    a.picker_history(history, "production")
+    for name, _ in FILES:
+        version, logical = name[:14], name[15:-4]
+        a.require(history.get(version) == logical and list(history.values()).count(logical) == 1,
+                  "Partial or conflicting V1 installation")
+    readers = a.validate_readers(a.ops.read_json(env, a.reader_sql(), label="V1 final reader permissions"))
+    a.require(a.ops.digest(readers) == before["readers"], "V1 reader permissions changed")
+    # Use the frozen cutover contract, binding only the ledger identity to this package.
+    probe = a.cut.catalog_sql(True)
+    original, locked = a.SOURCES[3][0], FILES[3][0]
+    def predicate(name):
+        return f"version='{name[:14]}' and name='{name[15:-4]}'"
+    a.require(probe.count(predicate(original)) == 1, "V1 ledger predicate drift")
+    probe = probe.replace(predicate(original), predicate(locked))
+    catalog = a.ops.read_json(env, probe, label="V1 final runtime, boundary and closed admissions")
+    a.cut.validate(catalog, a.cut.frozen(), True)
+    a.require(a.ops.query(env, "SELECT count(*) FROM industrial_service_private.pilot_admissions;",
+                          label="V1 final service admissions") == "0", "Active V1 service admissions")
+    a.require(a.ops.ledger(env) == history, "V1 history changed during final readback")
+    return dict(catalog=a.ops.digest(catalog), readers=before["readers"], package=PACKAGE_SHA256,
+                exact_functions=49, core=25, triggers=11)

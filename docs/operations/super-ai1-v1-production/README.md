@@ -49,3 +49,24 @@ APPLY receipt. No selective CLI push or migration repair is executed.
 Future production adapter must explicitly validate a fresh same-tooling
 receipt, bind the production-specific pinned bytes and prove positive
 legacy RFQ/PO functional compatibility before any APPLY admission.
+
+## Production APPLY after a successful PLAN
+
+Use the merged protected runner on a single main revision. An owner READBACK
+on #1779 must finish before the owner PLAN on #1784. Both receipts must
+be successful originals from that exact revision and at most 24 hours old.
+A PLAN never grants write authority. After reviewing all six pending versions
+in order, the owner may issue a new single-line command on merged #1784:
+
+`SSS_OPS1_APPLY production super-ai1-v1-production c2c3711ad729f7a4895e9829f1b5344255ea7297 <plan_run_id> <plan_manifest_sha256> <staging_readback_run_id>`
+
+Replace all three fields from the authenticated receipts. Do not edit an
+earlier comment. A main change requires a fresh READBACK and PLAN. The live
+runner repeats the selective dry run and verifies the unchanged manifest,
+history, reader permissions and package before the CLI push. The six-file
+push is not a single atomic transaction. If a failure occurs during or after
+push, inspect the actual history and catalog before further action. Never
+retry automatically, delete history or replay a partial installation.
+The verified receipt requires the exact six-file delta, catalog and admission
+checks and no pending migrations in this batch. The operation does not enable
+commercial delivery, paid inference, the application release or a pilot.
