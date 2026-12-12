@@ -60,6 +60,30 @@ class Contract(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 m.owner_event(env,{**event,"issue":{**event["issue"],"state":state,"number":number}},now)
 
+    def test_v1_plan_only(self):
+        b = m.v1_batch
+        body = f"SSS_OPS1_PLAN production {b.BATCH} {b.QUALIFIED} 123"
+        cmd = m.parse_command(body)
+        self.assertEqual(cmd["staging_run"], 123)
+        b.require_plan(cmd)
+        for bad in (body.rsplit(" ",1)[0], body.replace("production ", "staging ",1),
+                    body.replace("PLAN","APPLY").replace(" 123"," 987 "+"a"*64+" 123"),
+                    body.replace("PLAN","READBACK"),body.replace(b.QUALIFIED,"0"*40)):
+            with self.assertRaises(RuntimeError):
+                m.parse_command(bad)
+        for change in (dict(mode="apply"), dict(target="staging"), dict(staging_run=None)):
+            with self.assertRaises(RuntimeError):
+                b.require_plan({**cmd,**change})
+        with patch.object(m,"receipt_from",return_value={"verified":True}) as receipt, \
+             patch.object(b,"plan_sources",return_value={"sources":1}), \
+             patch.object(b,"check_readback") as check, patch.object(b,"materialize",return_value={"files":1}):
+            root=Path("fixture")
+            self.assertEqual(m.v1_plan_evidence(cmd,"a"*40,{"files":1},root),m.digest({"verified":True}))
+            receipt.assert_called_once_with(123,"a"*40,"readback","staging",b.staging_scope(),root)
+            check.assert_called_once_with({"verified":True},"a"*40,123,{"sources":1})
+            with self.assertRaises(RuntimeError):
+                m.v1_plan_evidence(cmd,"a"*40,{"changed":1},root)
+
     def test_network_c1_staging_only_merged_owner_event(self):
         batch=m.REGISTRY["batches"][m.NETWORK_C1]
         sha=batch["accepted_sha"]

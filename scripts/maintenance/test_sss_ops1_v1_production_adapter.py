@@ -47,11 +47,11 @@ class SourceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     rehearsal_catalog(drift, new, True)
 
-    def test_offline_registration(self):
+    def test_plan_only_registration(self):
         self.assertEqual(len(set(a.ops.versions_for(batch.BATCH))), 6)
         for action in ("PLAN","APPLY","READBACK"):
             for target in ("staging","production"):
-                with self.assertRaisesRegex(RuntimeError, "Batch not authorized"):
+                with self.assertRaises(RuntimeError):
                     a.ops.parse_command(f"SSS_OPS1_{action} {target} {batch.BATCH} {batch.QUALIFIED}")
 
     def test_exact_variants(self):
