@@ -46,7 +46,7 @@ jobs:
   v1-production-rehearsal:
     # Same existing OPS1 workflow, one secret-free qualification lane.
     # This job cannot reach a hosted environment or generate an APPLY receipt.
-    if: github.event_name == 'pull_request' && github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'ops/super-ai1-v1-production-cutover' || github.head_ref == 'ops/super-ai1-v1-production-registration' || github.head_ref == 'ops/super-ai1-v1-locked-batch')
+    if: github.event_name == 'pull_request' && github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'ops/super-ai1-v1-production-cutover' || github.head_ref == 'ops/super-ai1-v1-production-registration' || (github.head_ref == 'ops/super-ai1-v1-locked-batch' || github.head_ref == 'ops/super-ai1-v1-protected-apply'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -99,7 +99,7 @@ jobs:
         env:
           SUPER_AI1_V1_PRODUCTION_LOCAL_TEST: "1"
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          SUPER_AI1_V1_LOCKED_BATCH: ${{ github.head_ref == 'ops/super-ai1-v1-locked-batch' && '1' || '0' }}
+          SUPER_AI1_V1_LOCKED_BATCH: ${{ (github.head_ref == 'ops/super-ai1-v1-locked-batch' || github.head_ref == 'ops/super-ai1-v1-protected-apply') && '1' || '0' }}
           SUPER_AI1_V1_RELEASE_PACKAGE: ${{ github.head_ref == 'ops/super-ai1-v1-production-registration' && '1' || '0' }}
         run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_v1_production_adapter.py -v
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -110,17 +110,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        if: github.head_ref == 'ops/super-ai1-v1-locked-batch'
+        if: (github.head_ref == 'ops/super-ai1-v1-locked-batch' || github.head_ref == 'ops/super-ai1-v1-protected-apply')
         with:
           ref: c2c3711ad729f7a4895e9829f1b5344255ea7297
           path: app
           persist-credentials: false
       - uses: actions/setup-node@v4
-        if: github.head_ref == 'ops/super-ai1-v1-locked-batch'
+        if: (github.head_ref == 'ops/super-ai1-v1-locked-batch' || github.head_ref == 'ops/super-ai1-v1-protected-apply')
         with:
           node-version: "22"
       - name: Locked package RFQ and independent PO Chrome acceptance
-        if: github.head_ref == 'ops/super-ai1-v1-locked-batch'
+        if: (github.head_ref == 'ops/super-ai1-v1-locked-batch' || github.head_ref == 'ops/super-ai1-v1-protected-apply')
         run: bash scripts/maintenance/sss_ops1_v1_chrome.sh
       - name: Destroy local rehearsal database
         if: always()
@@ -131,7 +131,7 @@ jobs:
     if: >-
       github.event_name == 'issue_comment' && github.repository == 'ctimaru/steel-sales-ai' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
-      github.event.action == 'created' && ((github.event.issue.number == 1784 && startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production super-ai1-v1-production ')) || (github.event.issue.number == 1779 && startsWith(github.event.comment.body, 'SSS_OPS1_READBACK staging super-ai1-v1-production-readback ')) || github.event.issue.number == 1676 || github.event.issue.number == 1690 || github.event.issue.number == 1712 || (github.event.issue.number == 1724 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging autofeed5-recovery-1724 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging autofeed5-recovery-1724 '))) || (github.event.issue.number == 1719 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production autofeed5-phase1-1719 '))) || (github.event.issue.number == 1774 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging autofeed5-phase2-1774 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging autofeed5-phase2-1774 ') || startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production autofeed5-phase2-1774 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production autofeed5-phase2-1774 '))) || ((github.event.issue.number == 1720 || github.event.issue.number == 1717) && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging identity-') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging identity-')))) &&
+      github.event.action == 'created' && ((github.event.issue.number == 1784 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production super-ai1-v1-production ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production super-ai1-v1-production '))) || (github.event.issue.number == 1779 && startsWith(github.event.comment.body, 'SSS_OPS1_READBACK staging super-ai1-v1-production-readback ')) || github.event.issue.number == 1676 || github.event.issue.number == 1690 || github.event.issue.number == 1712 || (github.event.issue.number == 1724 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging autofeed5-recovery-1724 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging autofeed5-recovery-1724 '))) || (github.event.issue.number == 1719 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production autofeed5-phase1-1719 '))) || (github.event.issue.number == 1774 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging autofeed5-phase2-1774 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging autofeed5-phase2-1774 ') || startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production autofeed5-phase2-1774 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production autofeed5-phase2-1774 '))) || ((github.event.issue.number == 1720 || github.event.issue.number == 1717) && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging identity-') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging identity-')))) &&
       github.event.issue.pull_request && github.event.comment.user.id == 22219219 &&
       github.event.comment.author_association == 'OWNER' && github.actor == 'ctimaru' &&
       github.triggering_actor == 'ctimaru' && github.run_attempt == '1' &&

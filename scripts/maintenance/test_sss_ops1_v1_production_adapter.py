@@ -47,7 +47,7 @@ class SourceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     rehearsal_catalog(drift, new, True)
 
-    def test_plan_only_registration(self):
+    def test_incomplete_registration_commands(self):
         self.assertEqual(len(set(a.ops.versions_for(batch.BATCH))), 6)
         for action in ("PLAN","APPLY","READBACK"):
             for target in ("staging","production"):
@@ -290,6 +290,16 @@ class LocalProductionShape(unittest.TestCase):
         if locked:
             self.assertEqual([ln,rn,bn], list(package)[3:])
             self.assertEqual(len(h)-len(start), 6)
+            batch.verify_workspace(directory, package)
+            result = batch.installed(env, h, {"readers":a.ops.digest(readers)})
+            self.assertEqual(result["catalog"], a.ops.digest(ac))
+            with self.assertRaises(RuntimeError):
+                batch.installed(env, {k:v for k,v in h.items() if k != bn[:14]}, {})
+            with self.assertRaises(RuntimeError):
+                batch.installed(env, {**h,"20000101000000":rn[15:-4]}, {})
+            with self.assertRaises(RuntimeError):
+                batch.verify_workspace(directory, {**package,ln:b"changed"})
+            print("V1_FINAL_READBACK_PASS", result)
             print("V1_LOCKED_BATCH_PASS", list(package))
         if release:
             head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
