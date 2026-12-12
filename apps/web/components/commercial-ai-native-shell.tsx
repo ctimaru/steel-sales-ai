@@ -91,7 +91,7 @@ function ContextContent({ topic }: { topic: CommercialAiNativeTopic }) {
  * already has one) and grows only when a conversation exists, so counters and
  * the deals table stay in the first viewport.
  */
-export function CommercialAiNativeShell({ canWrite, compact = false }: { canWrite: boolean; compact?: boolean }) {
+export function CommercialAiNativeShell({ canWrite, compact = false, privatePdfPilot = false }: { canWrite: boolean; compact?: boolean; privatePdfPilot?: boolean }) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [draft, setDraft] = useState("");
@@ -390,6 +390,9 @@ export function CommercialAiNativeShell({ canWrite, compact = false }: { canWrit
                 </button>
               </div>
             </form>
+            {canWrite && privatePdfPilot && process.env.NEXT_PUBLIC_SUPER_AI1_PRIVATE_PDF_ENABLED === "1" ? (
+              <Link href={newRequestHref() + "#commercial-ai-intake"} className="mx-auto mt-1 inline-flex min-h-9 items-center rounded-lg px-2 text-xs font-semibold text-[#175640] hover:bg-[#eff7f1]" data-testid="commercial-ai-native-private-pdf">＋ Allega PDF nella chat Distinta</Link>
+            ) : null}
             {compact ? (
               <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="commercial-ai-native-desk-shortcuts">
                 {shortcuts.map((shortcut, index) => (

@@ -24,6 +24,7 @@ export async function sendRegistrationOutcomeEmail(
   applicationId: string,
   kind: RegistrationOutcomeKind,
 ): Promise<RegistrationOutcomeEmailResult> {
+  if(process.env.VERCEL_ENV==="preview")return { sent: false, reason: "not_configured" };
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return { sent: false, reason: "not_configured" };
 
@@ -71,6 +72,7 @@ export async function deliverRegistrationOutcomeEmail(input: {
   countryCode: string;
   decidedAt: string;
 }): Promise<RegistrationOutcomeEmailResult> {
+  if(process.env.VERCEL_ENV==="preview")return { sent: false, reason: "not_configured" };
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return { sent: false, reason: "not_configured" };
   const { applicationId, kind } = input;

@@ -18,6 +18,7 @@ const buyerActions = fs.readFileSync(
   new URL("../app/(workspace)/marketplace/rfq-hub/[rfqId]/po-actions.ts", import.meta.url),
   "utf8",
 );
+const egress = fs.readFileSync(new URL("../lib/super-ai1-e1b2-commercial-egress.ts", import.meta.url), "utf8");
 const buyerPanel = fs.readFileSync(
   new URL("../components/rfqh9-purchase-order-panel.tsx", import.meta.url),
   "utf8",
@@ -101,7 +102,12 @@ test("RFQH9 buyer issuance sends a personal server-side email and retains fallba
   assert.match(helper, /createHmac\("sha256", secret\(\)\)/);
   assert.match(helper, /rfqh9-po/);
   assert.match(buyerActions, /RESEND_API_KEY/);
-  assert.match(buyerActions, /Idempotency-Key/);
+  assert.match(buyerActions, /postCommercialEmail\(\{/);
+  assert.match(buyerActions, /idempotencyKey: security\.idempotencyKey/);
+  assert.match(buyerActions, /to: \[recipient\]/);
+  assert.match(buyerActions, /rfqh9_delivery_preflight/);
+  assert.match(egress, /"Idempotency-Key":request\.idempotencyKey/);
+  assert.match(egress, /await authorize\(\)!==true/);
   assert.match(buyerActions, /buildRfqh9SupplierUrl/);
   assert.match(buyerPanel, /Copia link supplier/);
   assert.doesNotMatch(buyerPanel, /RESEND_API_KEY|RFQ_INVITE_SECRET|PO_CONFIRMATION_SECRET/);
