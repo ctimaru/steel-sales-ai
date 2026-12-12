@@ -163,7 +163,7 @@ def make_users(env,f,key):
 
 def public_browser_diagnostic(receipt):
     phases={"configuration","preview-preflight","signed-sessions","role-denial","profile-prerequisites","preview-login","stock-workspace","csv-import","duplicate-replay","xlsx-import"}
-    reasons={"browser-catalog-status-request-invalid","browser-catalog-status-limit","browser-cdp-intercept-failed","browser-document-limit","browser-unexpected-write","browser-foreign-origin-document","browser-foreign-origin-write","browser-same-origin-document-denied","browser-document-navigation","browser-document-401","browser-document-403","browser-document-404","browser-document-5xx","browser-profile-fragment-blocked","browser-network-document-blocked","browser-onboarding-document-blocked","browser-profile-rpc-state","browser-profile-rpc-identity","browser-profile-rpc-scope","browser-workspace-navigation","browser-stock-panel","browser-stock-import-open","browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-document-status","browser-document-origin","browser-document-marker","browser-document-language","browser-request-policy","browser-form","browser-visual","browser-login-submit","browser-legal-denial","browser-unexpected"}
+    reasons={"browser-dashboard-detour","browser-dashboard-post","browser-profile-action-unarmed","browser-profile-post-unexpected","browser-login-post-unexpected","browser-analytics-post","browser-notification-status-request-invalid","browser-notification-status-limit","browser-direct-login-target","browser-catalog-status-request-invalid","browser-catalog-status-limit","browser-cdp-intercept-failed","browser-document-limit","browser-unexpected-write","browser-foreign-origin-document","browser-foreign-origin-write","browser-same-origin-document-denied","browser-document-navigation","browser-document-401","browser-document-403","browser-document-404","browser-document-5xx","browser-profile-fragment-blocked","browser-network-document-blocked","browser-onboarding-document-blocked","browser-profile-rpc-state","browser-profile-rpc-identity","browser-profile-rpc-scope","browser-workspace-navigation","browser-stock-panel","browser-stock-import-open","browser-launch","edge-request","edge-401","edge-403","edge-status","edge-redirect","edge-cookie","edge-document","browser-login","browser-unauthenticated","browser-acceptance","browser-document-status","browser-document-origin","browser-document-marker","browser-document-language","browser-request-policy","browser-form","browser-visual","browser-login-submit","browser-legal-denial","browser-unexpected"}
     phase,reason=receipt.get("phase"),receipt.get("reason")
     return (phase if isinstance(phase,str) and phase in phases else "unknown")+" "+(reason if isinstance(reason,str) and reason in reasons else "unknown")
 
@@ -192,7 +192,9 @@ def verify_receipt(r):
          and isinstance(r.get("hashes"),list) and len(r["hashes"])==6
          and all(isinstance(h,str) and re.fullmatch(r"[a-f0-9]{64}",h) for h in r["hashes"])
          and type(r.get("catalog_status_aborted")) is int and 0<=r["catalog_status_aborted"]<=32
-         and set(r)=={"contract","status","viewports","csv","xlsx","replays","denials","archived","hashes","catalog_status_aborted"},
+         and type(r.get("notification_status_aborted")) is int and 0<=r["notification_status_aborted"]<=32
+         and type(r.get("direct_profile_logins")) is int and r["direct_profile_logins"]==4
+         and set(r)=={"contract","status","viewports","csv","xlsx","replays","denials","archived","hashes","catalog_status_aborted","notification_status_aborted","direct_profile_logins"},
          "Stock browser receipt incomplete")
 
 
