@@ -1,0 +1,64 @@
+name: SUPER-AI1.C.3.2 - real PDF bytes and private intake
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/super-ai1-c3-pdf.yml'
+      - 'services/worker/app/super_ai1_*.py'
+      - 'services/worker/app/net_pro_producers_catalog_b*.py'
+      - 'services/worker/app/extractor_v*.py'
+      - 'services/worker/tests/*super_ai1*c*.py'
+      - 'apps/web/lib/super-ai1-*.ts'
+      - 'apps/web/components/*pdf*.tsx'
+      - 'apps/web/components/rfq-ai-intake-ux.tsx'
+      - 'apps/web/components/distinta-smart-box.tsx'
+      - 'apps/web/components/commercial-ai-native-shell.tsx'
+      - 'apps/web/app/**/private-pdf-actions.ts'
+      - 'apps/web/tests/super-ai1-*.test.mjs'
+permissions:
+  contents: read
+jobs:
+  pdf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install existing parser and route test dependencies
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/super-ai1-pdf-venv"
+          "$RUNNER_TEMP/super-ai1-pdf-venv/bin/python" -m pip install 'pypdf==5.9.0' 'fastapi==0.115.14' 'httpx==0.28.1' 'pytest==8.3.5'
+          "$RUNNER_TEMP/super-ai1-pdf-venv/bin/python" -I -c 'import pypdf; assert pypdf.__version__ == "5.9.0"'
+          echo "$RUNNER_TEMP/super-ai1-pdf-venv/bin" >> "$GITHUB_PATH"
+      - name: Exercise actual PDF bytes and sealed worker route
+        working-directory: services/worker
+        env:
+          PYTHONPATH: .:tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p test_super_ai1_catalog_canary.py -v
+          python3 -m unittest discover -s tests -p test_super_ai1_c3_pdf.py -v
+          python3 - <<'PY'
+          import base64,json,os
+          from pathlib import Path
+          from super_ai1_c3_pdf_fixture import private_fixture
+          content,result=private_fixture()
+          assert result["status"]=="ready"
+          Path(os.environ["RUNNER_TEMP"],"super-ai1-private-pdf.json").write_text(json.dumps({"base64":base64.b64encode(content).decode(),"result":result}))
+          print("SUPER_AI1_C3_PDF_BYTES_PASS")
+          PY
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install pinned web dependencies
+        working-directory: apps/web
+        run: npm ci
+      - name: Check PDF server action and existing Distinta review contract
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/super-ai1-private-pdf.json"
+          SSS_C3_PDF_FIXTURE="$RUNNER_TEMP/super-ai1-private-pdf.json" node --require ./tests/i18n8-test-source-paths.cjs --test tests/super-ai1-private-pdf.test.mjs tests/super-ai1-private-document.test.mjs tests/rfqai1-unified-intake-contract.test.mjs tests/rfqai2-unified-intake-ux.test.mjs tests/distinta-smart1-single-box.test.mjs
+          echo SUPER_AI1_C3_PRIVATE_PDF_REVIEW_PASS

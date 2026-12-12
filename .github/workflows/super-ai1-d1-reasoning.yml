@@ -1,0 +1,139 @@
+name: SUPER-AI1.D.1-D.4.C2.B1 - authenticated pilot driver
+on:
+  pull_request:
+    branches:
+      - main
+      - docs/super-ai1-a-industrial-agent-foundation
+      - feat/super-ai1-d1-industrial-reasoning
+      - feat/super-ai1-d3-evidence-integration
+      - feat/super-ai1-d4-chat-experience
+      - feat/super-ai1-d4b-conversational-intelligence
+      - feat/super-ai1-d4c-generative-orchestration
+      - feat/super-ai1-d4c2-controlled-gateway
+    paths:
+      - '.github/workflows/super-ai1-d1-reasoning.yml'
+      - 'apps/web/lib/super-ai1-*.ts'
+      - 'apps/web/lib/international-tube-mass.ts'
+      - 'apps/web/lib/buyer-distinta*.ts'
+      - 'apps/web/lib/commercial-ai-native-intent.ts'
+      - 'apps/web/tests/super-ai1-*.test.mjs'
+      - 'apps/web/tests/super-ai1-d4-browser.mjs'
+      - 'apps/web/components/super-ai1-industrial-coverage-panel.tsx'
+      - 'apps/web/components/use-super-ai1-industrial-conversation.ts'
+      - 'apps/web/components/rfq-ai-intake-ux.tsx'
+      - 'apps/web/components/distinta-smart-box.tsx'
+      - 'apps/web/components/buyer-distinta-builder.tsx'
+      - 'apps/web/app/**/rfq-hub/distinta/**'
+      - 'apps/web/components/distinta-sheet.tsx'
+      - 'supabase/review/super_ai1_d4c2_pilot_ledger.sql'
+      - 'supabase/review/super_ai1_d4c2b_runtime_role.sql'
+      - 'apps/web/tests/super-ai1-hosted-pilot-postgres.mjs'
+      - 'apps/web/package*.json'
+      - 'scripts/maintenance/super_ai1_d4c2b_stage_package.py'
+      - 'scripts/maintenance/fixtures/super_ai1_d4c2_ledger_acceptance.sql'
+permissions:
+  contents: read
+jobs:
+  reasoning:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install existing locked web dependencies
+        working-directory: apps/web
+        run: npm ci --no-audit --no-fund
+      - name: Verify reasoning, authority, canonical math and evidence regressions
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          node --require ./tests/i18n8-test-source-paths.cjs --experimental-vm-modules --test tests/super-ai1-hosted-pilot.test.mjs tests/super-ai1-controlled-gateway.test.mjs tests/super-ai1-generative-orchestration.test.mjs tests/super-ai1-industrial-dialog.test.mjs tests/super-ai1-industrial-chat.test.mjs tests/comm-desk-ai1-coexistence.test.mjs tests/super-ai1-integrated-coverage.test.mjs tests/super-ai1-multi-item-reasoning.test.mjs tests/super-ai1-industrial-reasoning.test.mjs tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/rfqai1-unified-intake-contract.test.mjs
+          echo SUPER_AI1_D1_REASONING_PASS
+          echo SUPER_AI1_D2_MULTI_ITEM_PASS
+          echo SUPER_AI1_D3_INTEGRATED_COVERAGE_PASS
+          echo SUPER_AI1_D4_AUTHENTICATED_CONTRACT_PASS
+          echo SUPER_AI1_D4B_DIALOG_CONTRACT_PASS
+          echo SUPER_AI1_D4C1_OFFLINE_ORCHESTRATION_PASS
+          echo SUPER_AI1_D4C2_CONTROLLED_GATEWAY_FIXTURE_PASS
+      - name: Strict application TypeScript
+        working-directory: apps/web
+        run: npm run typecheck
+      - name: Install ephemeral browser fixture tooling
+        working-directory: apps/web
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1 esbuild@0.25.0
+          npx playwright install --with-deps chrome
+      - name: Real Chrome synthetic UI and conversational rehearsal (1440, 768, 390, 320)
+        working-directory: apps/web
+        run: node tests/super-ai1-d4-browser.mjs
+      - name: Save synthetic-only component screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: super-ai1-d4-synthetic-visual
+          path: ${{ runner.temp }}/super-ai1-d4-synthetic-screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+  isolated-planner-ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic-local-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Prepare CLI-named staging-only package, never apply remotely
+        run: python3 scripts/maintenance/super_ai1_d4c2b_stage_package.py
+      - name: Apply exact combined candidate only to disposable service and verify ledger and ACL
+        run: |
+          set -euo pipefail
+          db="${{ job.services.postgres.id }}"
+          test -n "$db"
+          docker exec "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN;"
+          package=("${RUNNER_TEMP}"/super-ai1-d4c2b-package/*_super_ai1_d4c2b_staging_pilot.sql)
+          test "${#package[@]}" = 1
+          test -f "${package[0]}"
+          docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "${package[0]}"
+          docker exec -i "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/maintenance/fixtures/super_ai1_d4c2_ledger_acceptance.sql
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Verify integrity against registry and install lockfile
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          test "$(npm view postgres@3.4.7 dist.integrity)" = "$(node -p "require('./package-lock.json').packages['node_modules/postgres'].integrity")"
+          npm ci --no-audit --no-fund
+      - name: Real isolated PostgreSQL transactions, concurrency and runtime ACL
+        working-directory: apps/web
+        env:
+          SUPER_AI1_ISOLATED_PG: "1"
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: node tests/super-ai1-hosted-pilot-postgres.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: super-ai1-d4c2b-staging-package
+          path: ${{ runner.temp }}/super-ai1-d4c2b-package/
+          if-no-files-found: error
+          retention-days: 7
