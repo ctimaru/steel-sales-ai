@@ -24,6 +24,7 @@ from net_de_staging_runner import (
     read_json, require, run, trusted_tooling, connection as staging_connection,
 )
 from net_geo4_staging_runner import pinned_file
+import sss_ops1_v1_batch as v1_batch
 import net_eu_engine1_c1_stage as eu_c1
 import net_eu_engine1_integrated_stage as eu_release
 import sss_ops1_identity_adapter as identity
@@ -69,6 +70,7 @@ NETWORK_C1 = "network-c1-1690"
 V1_READBACK = "super-ai1-v1-production-readback"
 V1_QUALIFICATION_SHA = "46b6d8d1c7f890d91f7be53c298581b8a8155d2a"
 V1_READBACK_VERSIONS = (*VERSIONS, "20261209195316", "20261210153524", "20261211092222")
+REGISTRY["batches"][v1_batch.BATCH] = v1_batch.ENTRY
 REGISTRY["batches"][V1_READBACK] = {
     "pr": 1779, "branch": "ops/super-ai1-v1-production-cutover",
     "accepted_sha": V1_QUALIFICATION_SHA, "targets": ["staging"], "modes": ["readback"],
@@ -76,6 +78,8 @@ REGISTRY["batches"][V1_READBACK] = {
 
 
 def versions_for(batch):
+    if batch == v1_batch.BATCH:
+        return tuple(n[:14] for n, _ in v1_batch.FILES)
     if batch == V1_READBACK:
         return V1_READBACK_VERSIONS
     if batch == stock.BATCH:

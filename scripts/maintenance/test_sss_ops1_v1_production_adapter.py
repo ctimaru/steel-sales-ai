@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import sss_ops1_v1_production_adapter as a
+import sss_ops1_v1_batch as batch
 
 def rehearsal_catalog(sql, ledger_file, release):
     """Bind the existing runtime probe to the exact CLI file in the disposable DB."""
@@ -44,6 +45,13 @@ class SourceTests(unittest.TestCase):
             for drift in ("SELECT 1", probe*2):
                 with self.assertRaises(ValueError):
                     rehearsal_catalog(drift, new, True)
+
+    def test_offline_registration(self):
+        self.assertEqual(len(set(a.ops.versions_for(batch.BATCH))), 6)
+        for action in ("PLAN","APPLY","READBACK"):
+            for target in ("staging","production"):
+                with self.assertRaisesRegex(RuntimeError, "Batch not authorized"):
+                    a.ops.parse_command(f"SSS_OPS1_{action} {target} {batch.BATCH} {batch.QUALIFIED}")
 
     def test_exact_variants(self):
         for kind,index in (("runtime",4),("boundary",5)):
@@ -148,6 +156,14 @@ class LocalProductionShape(unittest.TestCase):
             data=subprocess.check_output(["git","show","HEAD:supabase/migrations/"+name],cwd=candidate)
             dest.write_bytes(a.verify(data,blob))
         sources=a.pinned_sources(candidate)
+        locked = os.getenv("SUPER_AI1_V1_LOCKED_BATCH") == "1"
+        if locked:
+            package = batch.materialize(sources, start)
+            for collision in ({batch.FILES[3][0][:14]:"other"}, {"1":batch.FILES[5][0][15:-4]}):
+                with self.assertRaisesRegex(RuntimeError,"already installed"):
+                    batch.materialize(sources, collision)
+            for n, _ in batch.FILES[:3]:
+                self.assertEqual((directory/n).read_bytes(), package[n])
         # Model only the three known production ACLs in this empty local DB.
         # No live role grants are changed by the adapter.
         q=a.reader_sql()
@@ -172,6 +188,12 @@ class LocalProductionShape(unittest.TestCase):
         print("V1_PRODUCTION_SHAPE_COMMERCIAL_PASS: exact C3/D4 selective CLI, closed admissions, legacy guards")
         release=os.environ.get("SUPER_AI1_V1_RELEASE_PACKAGE")=="1"
         def new_local_file(name,data):
+            if locked:
+                filename, = [f for f in package if f[15:-4] == name]
+                self.assertEqual(data, package[filename])
+                with (directory/filename).open("xb") as file:
+                    file.write(data)
+                return filename
             before=set(directory.iterdir())
             cli(["migration","new",name])
             added=set(directory.iterdir())-before
@@ -183,7 +205,7 @@ class LocalProductionShape(unittest.TestCase):
         # Keep the accepted bytes in both modes. Only release uses a fresh CLI identity.
         ledger_name=a.SOURCES[3][0];ledger_bytes=sources[ledger_name]
         lb=a.ledger.validate(read(a.ledger.catalog_sql(False)),False)
-        if release:
+        if release or locked:
             ln=new_local_file("v1_production_inert_ledger",ledger_bytes)
         else:
             dest=directory/ledger_name;self.assertFalse(dest.exists());dest.write_bytes(ledger_bytes)
@@ -208,12 +230,12 @@ class LocalProductionShape(unittest.TestCase):
         core_data=sources[a.SOURCES[4][0]]
         runtime_sql=a.production_variant("runtime",core_data)
         want=a.runtime.expected_routines(core_data,a.cut.CORE_DIGEST)
-        runtime_catalog=rehearsal_catalog(a.runtime.catalog_sql(), ln, release)
+        runtime_catalog=rehearsal_catalog(a.runtime.catalog_sql(), ln, release or locked)
         rb=a.runtime.validate(read(runtime_catalog),want,False)
         rv=lambda x:a.runtime.validate(x,want,True)
         expected=rehearsal(runtime_sql,runtime_catalog,rv,a.runtime.preserve,rb)
         self.assertEqual(read(runtime_catalog),rb);self.assertEqual(history(),h)
-        rn=new_local_file("v1_production_private_runtime" if release else "v1_production_rehearsal_runtime",runtime_sql)
+        rn=new_local_file("v1_production_private_runtime" if release or locked else "v1_production_rehearsal_runtime",runtime_sql)
         cli(["db","push","--local","--include-all","--yes"])
         h={**h,rn[:14]:rn[15:-4]}
         self.assertEqual(history(),h)
@@ -223,13 +245,13 @@ class LocalProductionShape(unittest.TestCase):
         # Original boundary body/ACL validation stays unmodified.
         bd=sources[a.SOURCES[5][0]];bs=a.production_variant("boundary",bd)
         # Both boundary probes embed a second copy of the runtime query.
-        boundary_before = rehearsal_catalog(a.cut.catalog_sql(False), ln, release)
-        boundary_after = rehearsal_catalog(a.cut.catalog_sql(True), ln, release)
+        boundary_before = rehearsal_catalog(a.cut.catalog_sql(False), ln, release or locked)
+        boundary_after = rehearsal_catalog(a.cut.catalog_sql(True), ln, release or locked)
         bc=a.cut.validate(read(boundary_before),bd,False)
         bv=lambda x:a.cut.validate(x,bd,True)
         expected=rehearsal(bs,boundary_after,bv,a.cut.preserve,bc)
         self.assertEqual(read(boundary_before),bc);self.assertEqual(history(),h)
-        bn=new_local_file("v1_production_protected_boundary" if release else "v1_production_rehearsal_boundary",bs)
+        bn=new_local_file("v1_production_protected_boundary" if release or locked else "v1_production_rehearsal_boundary",bs)
         cli(["db","push","--local","--include-all","--yes"])
         h={**h,bn[:14]:bn[15:-4]}
         self.assertEqual(history(),h)
@@ -246,6 +268,10 @@ class LocalProductionShape(unittest.TestCase):
             runtime_sha256=hashlib.sha256(runtime_sql).hexdigest(),
             boundary_sha256=hashlib.sha256(bs).hexdigest()),sort_keys=True))
 
+        if locked:
+            self.assertEqual([ln,rn,bn], list(package)[3:])
+            self.assertEqual(len(h)-len(start), 6)
+            print("V1_LOCKED_BATCH_PASS", list(package))
         if release:
             head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
             self.assertEqual(head,os.environ["HEAD_SHA"])

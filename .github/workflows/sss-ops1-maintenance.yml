@@ -46,9 +46,9 @@ jobs:
   v1-production-rehearsal:
     # Same existing OPS1 workflow, one secret-free qualification lane.
     # This job cannot reach a hosted environment or generate an APPLY receipt.
-    if: github.event_name == 'pull_request' && github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'ops/super-ai1-v1-production-cutover' || github.head_ref == 'ops/super-ai1-v1-production-registration')
+    if: github.event_name == 'pull_request' && github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'ops/super-ai1-v1-production-cutover' || github.head_ref == 'ops/super-ai1-v1-production-registration' || github.head_ref == 'ops/super-ai1-v1-locked-batch')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -99,6 +99,7 @@ jobs:
         env:
           SUPER_AI1_V1_PRODUCTION_LOCAL_TEST: "1"
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SUPER_AI1_V1_LOCKED_BATCH: ${{ github.head_ref == 'ops/super-ai1-v1-locked-batch' && '1' || '0' }}
           SUPER_AI1_V1_RELEASE_PACKAGE: ${{ github.head_ref == 'ops/super-ai1-v1-production-registration' && '1' || '0' }}
         run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_v1_production_adapter.py -v
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -108,6 +109,19 @@ jobs:
           path: ${{ runner.temp }}/sss-v1-production-candidate/
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: github.head_ref == 'ops/super-ai1-v1-locked-batch'
+        with:
+          ref: c2c3711ad729f7a4895e9829f1b5344255ea7297
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: github.head_ref == 'ops/super-ai1-v1-locked-batch'
+        with:
+          node-version: "22"
+      - name: Locked package RFQ and independent PO Chrome acceptance
+        if: github.head_ref == 'ops/super-ai1-v1-locked-batch'
+        run: bash scripts/maintenance/sss_ops1_v1_chrome.sh
       - name: Destroy local rehearsal database
         if: always()
         working-directory: candidate
