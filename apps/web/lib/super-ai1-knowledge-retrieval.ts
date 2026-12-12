@@ -4,7 +4,7 @@ import { matchIndustrialEvidence, parseIndustrialTubeRequest, requestOk, type At
 // Internal dependency boundary. Only the server wrapper may supply live readers.
 // A directory result is a page of candidates, never proof of a combined SKU.
 type Denial = "locked" | "unavailable";
-export type ScopeRead = { status: "ready"; scope: AgentScope } | { status: Denial };
+export type ScopeRead = { status: "ready"; scope: AgentScope; writeRole?: "admin" | "member" } | { status: Denial };
 type Directory = { module: string; country: string; page: number; limit: number; total: number; items: { id: string; name: string; countryCode: string }[] };
 type DirectoryRead = { status: "ready"; data: Directory } | { status: Denial; data: null };
 export type CatalogLink = { id: string; companyId: string; title: string; sourceUrl: string; documentType: "official_pdf" | "official_catalog_page"; languageCodes: string[]; editionYear: number | null; rightsStatus: "link_only"; sourceStatus: "official_link_observed" };

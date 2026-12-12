@@ -31,11 +31,13 @@ async function readAuthenticatedScope(requireWriteRole = false): Promise<ScopeRe
     if (!selected || typeof selected.organization_id !== "string") return { status: "locked" };
     // D.4 uses the same explicit admin/member commercial-write roles as the
     // workspace, but never normalizes unknown roles to member. Re-read on each guard.
-    if (requireWriteRole && selected.role !== "admin" && selected.role !== "member") return { status: "locked" };
+    const writeRole = selected.role === "admin" || selected.role === "member" ? selected.role : undefined;
+    if (requireWriteRole && !writeRole) return { status: "locked" };
     const organization = await db.from("organizations").select("id,onboarding_status").eq("id", selected.organization_id).maybeSingle();
     if (organization.error) return { status: "unavailable" };
     if (!organization.data || organization.data.id !== selected.organization_id || organization.data.onboarding_status === "suspended") return { status: "locked" };
-    return { status: "ready", scope: { organizationId: selected.organization_id, userId: auth.user.id } };
+    return { status: "ready", scope: { organizationId: selected.organization_id, userId: auth.user.id },
+      ...(requireWriteRole && writeRole ? { writeRole } : {}) };
   } catch { return { status: "unavailable" }; }
 }
 

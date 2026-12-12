@@ -20,7 +20,7 @@ const countries=compile("network-eu-countries");
 const contract=compile("super-ai1-chat-coverage-input",{"./super-ai1-industrial-evidence":evidence,"./super-ai1-industrial-reasoning":d1,"./network-eu-countries":countries,"./super-ai1-multi-item-reasoning":d2});
 const pilot=compile("super-ai1-industrial-chat-pilot");
 const {projectCoverageDraft:project,normalizeCoverageDraft:normalize}=await import(contract);
-const {industrialChatPilotAllowed:allowed,industrialChatPilotConfigured:configured}=await import(pilot);
+const {industrialChatPilotAllowed:allowed,industrialChatPilotConfigured:configured,industrialChatV1Allowed:v1Allowed,industrialChatV1Configured:v1Configured,industrialChatAccessAllowed:accessAllowed,industrialChatAccessConfigured:accessConfigured}=await import(pilot);
 const uid=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const row=(id="A",patch={})=>({id,description:"Tubo rettangolare 200 × 100 × 6 mm",standard:"EN 10219",grade:"S355J2H",quantityMode:"bars",quantity:"40",barLengthM:"12",...patch});
 const input=(rows=[row()],country="IT",locale="it")=>({country,locale,rows});
@@ -54,6 +54,23 @@ test("pilot is isolated, default off and fail-closed for malformed actor pair li
  for(const patch of [{SUPER_AI1_INDUSTRIAL_CHAT_ENABLED:"0"},{VERCEL_ENV:"production"},{NEXT_PUBLIC_SUPABASE_URL:"https://production.example.test"},{SUPER_AI1_INDUSTRIAL_CHAT_ACTORS:"*"},{SUPER_AI1_INDUSTRIAL_CHAT_ACTORS:env.SUPER_AI1_INDUSTRIAL_CHAT_ACTORS+","+env.SUPER_AI1_INDUSTRIAL_CHAT_ACTORS}]){assert.equal(configured({...env,...patch}),false);assert.equal(allowed(s,{...env,...patch}),false);}
 });
 
+const v1Env=(scope,patch={})=>({SUPER_AI1_V1_ENABLED:"1",SUPER_AI1_V1_ACTORS:scope.organizationId+":"+scope.userId,VERCEL_ENV:"production",NEXT_PUBLIC_SUPABASE_URL:"https://ecrafjdummcdfycznitx.supabase.co",...patch});
+test("V1 admission is default-off, exact-target, exact-actor and explicit-write-role only",()=>{
+ const s={organizationId:uid(1),userId:uid(2),role:"admin"},e=v1Env(s);
+ assert.equal(v1Configured({}),false);assert.equal(v1Allowed(s,{}),false);
+ assert.equal(v1Configured(e),true);assert.equal(v1Allowed(s,e),true);assert.equal(accessAllowed(s,e),true);assert.equal(accessConfigured(e),true);
+ assert.equal(v1Allowed({...s,role:"member"},e),true);
+ for(const bad of [{role:undefined},{role:"viewer"},{role:"unknown"},{organizationId:uid(8)},{userId:uid(9)}])assert.equal(v1Allowed({...s,...bad},e),false);
+ for(const bad of [{SUPER_AI1_V1_ENABLED:"0"},{SUPER_AI1_V1_ENABLED:"true"},{VERCEL_ENV:undefined},{VERCEL_ENV:"development"},{VERCEL_ENV:"preview"},{NEXT_PUBLIC_SUPABASE_URL:"https://lwrrrphakpbjhbzljqhn.supabase.co"},{NEXT_PUBLIC_SUPABASE_URL:"http://127.0.0.1:54321"},{NEXT_PUBLIC_SUPABASE_URL:e.NEXT_PUBLIC_SUPABASE_URL+".example.test"},{SUPER_AI1_V1_ACTORS:"*"},{SUPER_AI1_V1_ACTORS:""},{SUPER_AI1_V1_ACTORS:e.SUPER_AI1_V1_ACTORS+","+e.SUPER_AI1_V1_ACTORS},{SUPER_AI1_V1_ACTORS:Array.from({length:11},(_,i)=>uid(i+50)+":"+uid(i+80)).join(",")}]) {
+   assert.equal(v1Configured({...e,...bad}),false);assert.equal(v1Allowed(s,{...e,...bad}),false);
+ }
+ const preview={...e,VERCEL_ENV:"preview",NEXT_PUBLIC_SUPABASE_URL:"https://lwrrrphakpbjhbzljqhn.supabase.co"};
+ assert.equal(v1Allowed(s,preview),true);
+ assert.equal(allowed(s,{...envFor(s),...e}),false);
+ assert.equal(allowed(s,preview),false);
+ assert.equal(v1Allowed(s,envFor(s)),false);
+});
+
 // Actual server composition, with mocked canonical Supabase/Auth readers.
 // No hosted authentication, no fixture credentials, no network/AI calls.
 const names=["createClient","isNetworkFrontendEnabled","isSupportedNetworkCountry","getNetworkProAccess","getNetworkProScopedDirectory","getProducerFilteredDirectory","getProducerTechnicalClaims","getNetworkProducerCatalogLinks"];
@@ -82,7 +99,8 @@ function fixture(){
   getNetworkProducerCatalogLinks:async()=>{calls.catalog++;return [];}
  };
  globalThis.__sssD4Fixture=f;
- const previous=Object.fromEntries(["SUPER_AI1_INDUSTRIAL_CHAT_ENABLED","NEXT_PUBLIC_SUPABASE_URL","SUPER_AI1_INDUSTRIAL_CHAT_ACTORS","VERCEL_ENV"].map(k=>[k,process.env[k]]));
+ const previous=Object.fromEntries(["SUPER_AI1_INDUSTRIAL_CHAT_ENABLED","NEXT_PUBLIC_SUPABASE_URL","SUPER_AI1_INDUSTRIAL_CHAT_ACTORS","VERCEL_ENV","SUPER_AI1_V1_ENABLED","SUPER_AI1_V1_ACTORS"].map(k=>[k,process.env[k]]));
+ delete process.env.SUPER_AI1_V1_ENABLED;delete process.env.SUPER_AI1_V1_ACTORS;
  Object.assign(process.env,envFor(scope,{VERCEL_ENV:"preview"}));
  return {scope,state,calls,f,restore:()=>{for(const [k,v] of Object.entries(previous))if(v===undefined)delete process.env[k];else process.env[k]=v;}};
 }
@@ -109,10 +127,19 @@ test("role revocation during evidence lookup withholds all results",async()=>wit
 test("invalid row or supplied tenant never reaches Auth",async()=>withFixture(async f=>{
  assert.equal((await execute({...input(),scope:f.scope})).reason,"invalid_input");assert.equal((await execute(input([row("A",{grade:"S355"})]))).reason,"review_lines");assert.equal(f.calls.auth,0);
 }));
-test("the canonical screen has one existing composer and sheet; pilot is server-derived and no RFQ writer added",()=>{
+const enableV1=f=>Object.assign(process.env,v1Env(f.scope,{SUPER_AI1_INDUSTRIAL_CHAT_ENABLED:"0"}));
+test("production V1 deterministic action retains canonical Auth, producer PRO and no-send result",async()=>{
+ await withFixture(async f=>{enableV1(f);const r=await execute(input([row(),row("B")]));assert.equal(r.ok,true);assert.equal(r.result.reasoning.items.length,2);assert.equal(r.result.dispatchAuthorized,false);assert.equal(r.result.purchaseAuthorized,false);assert.equal(r.result.trainingAuthorized,false);assert.equal(f.calls.directory,1);});
+ for(const patch of [{role:"viewer"},{role:"unrecognized"},{user:null},{active:false},{legal:false},{suspended:true},{user:uid(999)},{org:uid(998)},{italy:false}])await withFixture(async f=>{enableV1(f);Object.assign(f.state,patch);const r=await execute(input());assert.equal(r.ok,false);assert.equal(r.reason,"locked");assert.equal(f.calls.directory,0);});
+ await withFixture(async f=>{enableV1(f);f.state.europe=false;const r=await execute(input([row()],"RO","en"));assert.equal(r.reason,"locked");assert.equal(f.calls.directory,0);});
+ await withFixture(async f=>{enableV1(f);process.env.SUPER_AI1_V1_ENABLED="0";assert.equal((await execute(input())).reason,"disabled");assert.equal(f.calls.auth,0);});
+ await withFixture(async f=>{enableV1(f);const original=f.f.getProducerTechnicalClaims;f.f.getProducerTechnicalClaims=async(...a)=>{const v=await original(...a);process.env.SUPER_AI1_V1_ACTORS=uid(999)+":"+uid(998);return v;};assert.deepEqual(await execute(input()),{ok:false,reason:"locked",rows:[]});assert.equal(f.calls.catalog,0);});
+ await withFixture(async f=>{enableV1(f);const original=f.f.getProducerTechnicalClaims;f.f.getProducerTechnicalClaims=async(...a)=>{const v=await original(...a);f.state.role="viewer";return v;};assert.deepEqual(await execute(input()),{ok:false,reason:"locked",rows:[]});assert.equal(f.calls.catalog,0);});
+});
+test("the canonical screen has one existing composer and sheet; deterministic admission is server-derived and no RFQ writer added",()=>{
  const b=read("../components/buyer-distinta-builder.tsx"),p=read("../app/(italian)/(workspace)/rfq-hub/distinta/page.tsx"),a=read("../app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions.ts"),ui=read("../components/super-ai1-industrial-coverage-panel.tsx");
  assert.equal((b.match(/<IndustrialCoveragePanel/g)||[]).length,1);assert.equal((b.match(/<DistintaSheet/g)||[]).length,1);assert.equal((b.match(/<DistintaSmartBox/g)||[]).length,1);
- assert.match(b,/analyze=\{analyzeIndustrialDistinta\}/);assert.match(b,/industrialChatPilot && workspace && authenticated/);assert.match(p,/industrialChatPilot=\{industrialChatPilotAllowed\(context\)\}/);
+ assert.match(b,/analyze=\{analyzeIndustrialDistinta\}/);assert.match(b,/industrialChatPilot && workspace && authenticated/);assert.match(p,/industrialChatPilot=\{industrialChatAccessAllowed\(context\)\}/);assert.match(p,/generativeActions=\{hostedGenerativePilotAllowed\(context\)/);assert.match(p,/privatePdfPilot=\{privatePdfPilotAllowed\(context\)\}/);
  assert.match(a,/"use server"/);assert.match(a,/executeIndustrialChatCoverage\(input\)/);assert.doesNotMatch(a,/createBuyerRfq|saveBuyerDistinta|dispatch|\.insert\(/);
  assert.match(ui,/response\?\.key===key/);assert.match(ui,/projectCoverageDraft\(lines,requestedCountry,locale\)/);assert.match(ui,/rel="noopener noreferrer"/);assert.doesNotMatch(ui,/sessionStorage\.|localStorage\.|createBuyerRfqCampaign\(/);
 });

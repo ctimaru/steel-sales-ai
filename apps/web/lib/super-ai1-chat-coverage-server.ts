@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { createWorkspaceKnowledgeReaders } from "./super-ai1-knowledge-server";
-import { industrialChatPilotAllowed, industrialChatPilotConfigured } from "./super-ai1-industrial-chat-pilot";
+import { industrialChatAccessAllowed, industrialChatAccessConfigured } from "./super-ai1-industrial-chat-pilot";
 import { normalizeCoverageDraft } from "./super-ai1-chat-coverage-input";
 import { integrateSupplierCoverage, type IntegratedCoverageResult } from "./super-ai1-integrated-coverage";
 import type { AgentScope } from "./super-ai1-agent-core";
@@ -33,14 +33,15 @@ async function boundedScope(read: () => Promise<ScopeRead>): Promise<ScopeRead> 
  * This is not a durable agent or a commercial writer.
  */
 export async function executeIndustrialChatCoverage(input: unknown): Promise<ChatCoverageReply> {
-  if(!industrialChatPilotConfigured())return fail("disabled");
+  if(!industrialChatAccessConfigured())return fail("disabled");
   const parsed=normalizeCoverageDraft(input);
   if(!parsed.ok)return fail(parsed.reason,parsed.rows);
   const base=createWorkspaceKnowledgeReaders(true);
   const initial=await boundedScope(base.readScope);
   if(initial.status!=="ready")return fail(initial.status);
   const scope={...initial.scope};
-  if(!industrialChatPilotAllowed(scope))return fail("locked");
+  const admission={...scope,role:initial.writeRole};
+  if(!industrialChatAccessAllowed(admission))return fail("locked");
   const key=scope.organizationId+":"+scope.userId;
   const start=Date.now();
   // Per-instance backpressure only; no durable/global quota claim.
@@ -52,7 +53,7 @@ export async function executeIndustrialChatCoverage(input: unknown): Promise<Cha
     const country=parsed.batch.country;
     const mandateId=randomUUID(),expiresAtMs=start+30000;
     const readAuthority=():ReasoningAuthority=>{
-      const nowMs=Date.now(),allowed=industrialChatPilotAllowed(scope)&&nowMs<expiresAtMs;
+      const nowMs=Date.now(),allowed=industrialChatAccessAllowed(admission)&&nowMs<expiresAtMs;
       return {authority:{...scope,active:allowed,allowedTools:[...TOOLS],remainingSteps:5,nowMs},
         mandate:{...scope,id:mandateId,revoked:!allowed,expiresAtMs,allowedTools:[...TOOLS],maxSteps:5},
         // Requested territory limits the mission, never grants PRO. D.3 independently
@@ -60,14 +61,14 @@ export async function executeIndustrialChatCoverage(input: unknown): Promise<Cha
         allowedCountries:[country]};
     };
     const readers:KnowledgeReaders={...base,readScope:async()=>{
-      if(!industrialChatPilotAllowed(scope))return {status:"locked"};
+      if(!industrialChatAccessAllowed(admission))return {status:"locked"};
       const s=await base.readScope();
-      return s.status==="ready"&&(!scopeEqual(scope,s.scope)||!industrialChatPilotAllowed(s.scope))?{status:"locked"}:s;
+      return s.status==="ready"&&(!scopeEqual(scope,s.scope)||!industrialChatAccessAllowed({...s.scope,role:s.writeRole}))?{status:"locked"}:s;
     }};
     const result=await integrateSupplierCoverage(parsed.batch,readAuthority,readers);
     if(result.status==="blocked")return fail("locked");
     if(result.status==="unavailable"||!result.reasoning)return fail("unavailable");
-    if(!industrialChatPilotAllowed(scope)||Date.now()>=expiresAtMs)return fail("locked");
+    if(!industrialChatAccessAllowed(admission)||Date.now()>=expiresAtMs)return fail("locked");
     return {ok:true,result};
   }catch{return fail("unavailable");}
   finally{active.delete(key);}

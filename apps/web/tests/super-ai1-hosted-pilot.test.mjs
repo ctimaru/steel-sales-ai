@@ -117,6 +117,21 @@ test("D4C2B page gate only exact reviewed synthetic packet, dedicated actor, rol
  assert.equal(packet,plannerPacketDigest(req));assert.doesNotMatch(JSON.stringify(req),/pilot-A|pilot-B/);
  console.log("SUPER_AI1_D4C2B_SYNTHETIC_PACKET_SHA256="+packet);
 });
+test("V1 deterministic admission never substitutes for generative or private PDF pilot permission",async()=>{
+ const {industrialChatV1Allowed}=await import(pilot);
+ const {privatePdfPilotAllowed}=await import(compile("super-ai1-private-pdf-pilot"));
+ const actor={...scope,role:"member"},pair=scope.organizationId+":"+scope.userId;
+ const v1={...env,SUPER_AI1_V1_ENABLED:"1",SUPER_AI1_V1_ACTORS:pair};
+ const prod={...v1,VERCEL_ENV:"production",NEXT_PUBLIC_SUPABASE_URL:"https://ecrafjdummcdfycznitx.supabase.co",SUPER_AI1_PRIVATE_PDF_ENABLED:"1",NEXT_PUBLIC_SUPER_AI1_PRIVATE_PDF_ENABLED:"1",SUPER_AI1_PRIVATE_PDF_PILOT_ACTORS:pair};
+ assert.equal(industrialChatV1Allowed(actor,prod),true);
+ assert.equal(hosted.hostedGenerativePilotAllowed(actor,prod),false);
+ assert.equal(privatePdfPilotAllowed(actor,prod),false);
+ assert.equal(driver.createStagingPlannerQuery(prod),null);
+ const preview={...v1,SUPER_AI1_INDUSTRIAL_CHAT_ENABLED:"0",SUPER_AI1_PRIVATE_PDF_ENABLED:"0"};
+ assert.equal(industrialChatV1Allowed(actor,preview),true);
+ assert.equal(hosted.hostedGenerativePilotAllowed(actor,preview),false);
+ assert.equal(privatePdfPilotAllowed(actor,preview),false);
+});
 test("D4C2B arbitrary SQL and malformed parameters rejected before any connection",async()=>{
  let opens=0;const query=driver.committedPlannerPostgresQuery(()=>{opens++;throw Error("unreachable");});
  await assert.rejects(query("select * from auth.users",[]),/planner_statement_denied/);
