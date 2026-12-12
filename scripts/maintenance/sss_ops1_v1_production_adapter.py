@@ -173,3 +173,68 @@ def review_plan(sources,production,readers,staging):
                 variants={k:hashlib.sha256(v).hexdigest() for k,v in variants.items()},
                 production_digest=ops.digest(production),reader_digest=ops.digest(readers),
                 staging_digest=ops.digest(staging),decision="REQUIRES_ISOLATED_REHEARSAL_AND_PROTECTED_PLAN")
+
+
+# Protected staging evidence for the exact merged qualification. This scope
+# can only attest already-installed objects. It never writes migration history.
+QUALIFICATION_MERGE = "8060e6560cb28c6bc9549f96185e4870b09f84ca"
+QUALIFICATION_HEAD = "46b6d8d1c7f890d91f7be53c298581b8a8155d2a"
+READBACK_PROBE = "50c67b3140970de7321935afab116c4997d406b3"
+QUALIFICATION_RUNS = ((48829352884,438545245),(48829352852,358887567),
+                      (48829352992,442157659),(48829352868,441088555),
+                      (48829352949,440910513))
+
+def readback_candidate(cmd, main_sha, api, pinned_file):
+    require(cmd["batch"] == ops.V1_READBACK and cmd["mode"] == "readback"
+            and cmd["target"] == "staging" and cmd["sha"] == QUALIFICATION_HEAD,
+            "V1 installed readback scope mismatch")
+    repo=ops.REPO
+    p=api(f"repos/{repo}/pulls/1779")
+    require(p.get("state")=="closed" and p.get("merged") is True
+            and not p.get("draft") and p.get("merge_commit_sha")==QUALIFICATION_MERGE
+            and p["head"]["sha"]==QUALIFICATION_HEAD
+            and p["head"]["ref"]=="ops/super-ai1-v1-production-cutover"
+            and p["head"]["repo"]["full_name"]==repo and p["base"]["ref"]=="main"
+            and p["base"]["repo"]["full_name"]==repo,"V1 qualification changed")
+    require(api(f"repos/{repo}/compare/{QUALIFICATION_MERGE}...{main_sha}").get("status")
+            in ("identical","ahead"),"V1 qualification not on protected main")
+    for run_id,workflow_id in QUALIFICATION_RUNS:
+        run=api(f"repos/{repo}/actions/runs/{run_id}")
+        require(run.get("id")==run_id and run.get("workflow_id")==workflow_id
+                and run.get("head_sha")==QUALIFICATION_HEAD
+                and run.get("head_branch")=="ops/super-ai1-v1-production-cutover"
+                and run.get("event")=="pull_request" and run.get("status")=="completed"
+                and run.get("conclusion")=="success"
+                and (run.get("repository") or {}).get("full_name")==repo
+                and (run.get("head_repository") or {}).get("full_name")==repo,
+                "V1 exact qualification run invalid")
+    files={}
+    for i,(name,blob) in enumerate(SOURCES):
+        path=("supabase/migrations/" if i<3 else "supabase/staging-only/migrations/")+name
+        files[name]=verify(pinned_file(path,QUALIFIED,blob),blob)
+        if i>=3:
+            require(pinned_file(path,main_sha,blob)==files[name],"V1 staging source drift")
+    probe_path="docs/operations/super-ai1-v1-production/staging-installed.sql"
+    require(pinned_file(probe_path,main_sha,READBACK_PROBE)==(DOC/"staging-installed.sql").read_bytes(),
+            "V1 readback probe changed")
+    return files
+
+def installed_readback(env,files):
+    require(set(files)=={name for name,_ in SOURCES},"Unexpected installed readback source set")
+    for name,blob in SOURCES:
+        verify(files[name],blob)
+    history=ops.ledger(env)
+    picker_history(history,"staging")
+    for name,_ in SOURCES:
+        version,logical_name=name[:-4].split("_",1)
+        require(history.get(version)==logical_name
+                and [v for v,n in history.items() if n==logical_name]==[version],
+                "Installed staging migration identity changed")
+    data=(DOC/"staging-installed.sql").read_bytes()
+    verify(data,READBACK_PROBE)
+    probe=validate_staging_probe(json.loads(ops.query(env,data.decode("utf-8"),label="V1 installed staging readback")))
+    require(ops.ledger(env)==history,"V1 staging history changed during readback")
+    return dict(history_count=len(history),history_digest=ops.digest(history),
+                catalog_digest=ops.digest(probe),source=QUALIFIED,
+                source_digests={n:hashlib.sha256(files[n]).hexdigest() for n,_ in SOURCES},
+                exact_functions=49,core=25,triggers=11,apply_authorized=False)

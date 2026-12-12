@@ -7,10 +7,44 @@ from pathlib import Path
 import re
 import subprocess
 import unittest
+from unittest.mock import patch
 
 import sss_ops1_v1_production_adapter as a
 
+def rehearsal_catalog(sql, ledger_file, release):
+    """Bind the existing runtime probe to the exact CLI file in the disposable DB."""
+    original = a.SOURCES[3][0]
+    if not release:
+        if ledger_file != original:
+            raise ValueError("Unexpected historical ledger")
+        return sql
+    match = re.fullmatch(r"([0-9]{14})_v1_production_inert_ledger[.]sql", ledger_file)
+    if not match or match[1] in {name[:14] for name, _ in a.SOURCES}:
+        raise ValueError("Invalid production ledger identity")
+    historical = f"version='{original[:14]}' and name='{original[15:-4]}'"
+    if sql.count(historical) != 1:
+        raise ValueError("Runtime ledger predicate drift")
+    return sql.replace(historical, f"version='{match[1]}' and name='v1_production_inert_ledger'")
+
+
 class SourceTests(unittest.TestCase):
+    def test_exact_rehearsal_ledger(self):
+        old = a.SOURCES[3][0]
+        new = "20261212120000_v1_production_inert_ledger.sql"
+        for probe in (a.runtime.catalog_sql(), a.cut.catalog_sql(False), a.cut.catalog_sql(True)):
+            sql = rehearsal_catalog(probe, new, True)
+            self.assertEqual(sql.count("version='20261212120000' and name='v1_production_inert_ledger'"), 1)
+            self.assertNotIn(old[:14], sql)
+            self.assertEqual(rehearsal_catalog(probe, old, False), probe)
+            for name in (old, old[:14]+new[14:], new+"x", new[1:], new.replace("ledger", "other")):
+                with self.assertRaises(ValueError):
+                    rehearsal_catalog(probe, name, True)
+            with self.assertRaises(ValueError):
+                rehearsal_catalog(probe, new, False)
+            for drift in ("SELECT 1", probe*2):
+                with self.assertRaises(ValueError):
+                    rehearsal_catalog(drift, new, True)
+
     def test_exact_variants(self):
         for kind,index in (("runtime",4),("boundary",5)):
             name,blob=a.SOURCES[index]
@@ -46,6 +80,35 @@ class SourceTests(unittest.TestCase):
                         ("acl",a.EXACT_ACL[:-1]+[["service_role","postgres","EXECUTE",True]])):
             bad=copy.deepcopy(expected);bad[a.READERS[0]][key]=val
             with self.assertRaises(RuntimeError):a.validate_readers(bad)
+
+    def test_installed_readback_rejects_drift(self):
+        files={name:("fixture "+name).encode() for name,_ in a.SOURCES}
+        sources=tuple((name,a.ledger.git_blob(data)) for name,data in files.items())
+        history={name[:14]:name[15:-4] for name,_ in sources}
+        history[a.PICKER_STAGE]=a.picker.NAME
+        probe=dict(contract="super-ai1-v1-staging-installed-v1",
+                   decision="INSTALLED_READBACK_ONLY_NOT_OPS1_RECEIPT",
+                   apply_authorized=False,read_only=True,db_identity=True,chain_exact=6,
+                   staging_picker=1,functions_exact=49,functions_mismatched=0,
+                   core_functions=25,boundary_triggers=11,assisted_closed=1)
+        for k in ("service_admissions","assisted_admissions","assisted_confirmations","assisted_intents",
+                  "boundary_admissions","confirmations","claims","verified_events","result_receipts","verified_intents"):
+            probe[k]=0
+        with patch.object(a,"SOURCES",sources),patch.object(a.ops,"ledger",return_value=history) as l,patch.object(a.ops,"query",return_value=json.dumps(probe)) as q:
+            result=a.installed_readback({},files)
+            self.assertEqual(result["exact_functions"],49)
+            self.assertFalse(result["apply_authorized"])
+            self.assertEqual(l.call_count,2)
+            self.assertTrue(q.call_args.args[1].startswith("-- SUPER-AI1 V1 installed-staging attestation"))
+            self.assertIn("BEGIN READ ONLY;",q.call_args.args[1])
+            self.assertTrue(q.call_args.args[1].endswith("ROLLBACK;\n"))
+            q.return_value=json.dumps({**probe,"functions_mismatched":1})
+            with self.assertRaises(RuntimeError):a.installed_readback({},files)
+            q.return_value=json.dumps(probe)
+            l.return_value={**history,"20261201000000":next(iter(history.values()))}
+            with self.assertRaises(RuntimeError):a.installed_readback({},files)
+            l.return_value=history
+            with self.assertRaises(RuntimeError):a.installed_readback({}, {**files,sources[0][0]:b"changed"})
 
 @unittest.skipUnless(os.environ.get("SUPER_AI1_V1_PRODUCTION_LOCAL_TEST")=="1","isolated CI only")
 class LocalProductionShape(unittest.TestCase):
@@ -107,17 +170,7 @@ class LocalProductionShape(unittest.TestCase):
         self.assertTrue(commercial["c3_closed"] and commercial["d4_closed"])
         self.assertEqual(read(q),readers)
         print("V1_PRODUCTION_SHAPE_COMMERCIAL_PASS: exact C3/D4 selective CLI, closed admissions, legacy guards")
-        # Inert storage is byte-for-byte identical; retain its accepted
-        # historical identity in this disposable rehearsal.
-        ledger_name=a.SOURCES[3][0];ledger_bytes=sources[ledger_name]
-        lb=a.ledger.validate(read(a.ledger.catalog_sql(False)),False)
-        dest=directory/ledger_name;self.assertFalse(dest.exists());dest.write_bytes(ledger_bytes)
-        cli(["db","push","--local","--include-all","--yes"])
-        h={**commercial_history,ledger_name[:14]:ledger_name[15:-4]}
-        self.assertEqual(history(),h)
-        la=a.ledger.validate(read(a.ledger.catalog_sql(True)),True)
-        a.ledger.preserve(lb,la)
-        self.assertEqual(read(q),readers)
+        release=os.environ.get("SUPER_AI1_V1_RELEASE_PACKAGE")=="1"
         def new_local_file(name,data):
             before=set(directory.iterdir())
             cli(["migration","new",name])
@@ -127,6 +180,20 @@ class LocalProductionShape(unittest.TestCase):
             self.assertTrue(p.is_file() and not p.is_symlink())
             self.assertNotIn(p.name[:14],history())
             p.write_bytes(data);return p.name
+        # Keep the accepted bytes in both modes. Only release uses a fresh CLI identity.
+        ledger_name=a.SOURCES[3][0];ledger_bytes=sources[ledger_name]
+        lb=a.ledger.validate(read(a.ledger.catalog_sql(False)),False)
+        if release:
+            ln=new_local_file("v1_production_inert_ledger",ledger_bytes)
+        else:
+            dest=directory/ledger_name;self.assertFalse(dest.exists());dest.write_bytes(ledger_bytes)
+            ln=ledger_name
+        cli(["db","push","--local","--include-all","--yes"])
+        h={**commercial_history,ln[:14]:ln[15:-4]}
+        self.assertEqual(history(),h)
+        la=a.ledger.validate(read(a.ledger.catalog_sql(True)),True)
+        a.ledger.preserve(lb,la)
+        self.assertEqual(read(q),readers)
         def rehearsal(data,catalog_sql,validate,preserve,prior):
             # Also prove failure on an incorrect pre-existing service grant.
             denial=query("BEGIN;\nREVOKE EXECUTE ON FUNCTION "+a.READERS[0]+" FROM service_role;\n"
@@ -141,12 +208,12 @@ class LocalProductionShape(unittest.TestCase):
         core_data=sources[a.SOURCES[4][0]]
         runtime_sql=a.production_variant("runtime",core_data)
         want=a.runtime.expected_routines(core_data,a.cut.CORE_DIGEST)
-        runtime_catalog=a.runtime.catalog_sql()
+        runtime_catalog=rehearsal_catalog(a.runtime.catalog_sql(), ln, release)
         rb=a.runtime.validate(read(runtime_catalog),want,False)
         rv=lambda x:a.runtime.validate(x,want,True)
         expected=rehearsal(runtime_sql,runtime_catalog,rv,a.runtime.preserve,rb)
         self.assertEqual(read(runtime_catalog),rb);self.assertEqual(history(),h)
-        rn=new_local_file("v1_production_rehearsal_runtime",runtime_sql)
+        rn=new_local_file("v1_production_private_runtime" if release else "v1_production_rehearsal_runtime",runtime_sql)
         cli(["db","push","--local","--include-all","--yes"])
         h={**h,rn[:14]:rn[15:-4]}
         self.assertEqual(history(),h)
@@ -155,19 +222,22 @@ class LocalProductionShape(unittest.TestCase):
         print("V1_PRODUCTION_SHAPE_RUNTIME_PASS: exact 25 routines, rollback equals local CLI, preserved three ACLs")
         # Original boundary body/ACL validation stays unmodified.
         bd=sources[a.SOURCES[5][0]];bs=a.production_variant("boundary",bd)
-        bc=a.cut.validate(read(a.cut.catalog_sql(False)),bd,False)
+        # Both boundary probes embed a second copy of the runtime query.
+        boundary_before = rehearsal_catalog(a.cut.catalog_sql(False), ln, release)
+        boundary_after = rehearsal_catalog(a.cut.catalog_sql(True), ln, release)
+        bc=a.cut.validate(read(boundary_before),bd,False)
         bv=lambda x:a.cut.validate(x,bd,True)
-        expected=rehearsal(bs,a.cut.catalog_sql(True),bv,a.cut.preserve,bc)
-        self.assertEqual(read(a.cut.catalog_sql(False)),bc);self.assertEqual(history(),h)
-        bn=new_local_file("v1_production_rehearsal_boundary",bs)
+        expected=rehearsal(bs,boundary_after,bv,a.cut.preserve,bc)
+        self.assertEqual(read(boundary_before),bc);self.assertEqual(history(),h)
+        bn=new_local_file("v1_production_protected_boundary" if release else "v1_production_rehearsal_boundary",bs)
         cli(["db","push","--local","--include-all","--yes"])
         h={**h,bn[:14]:bn[15:-4]}
         self.assertEqual(history(),h)
-        ac=bv(read(a.cut.catalog_sql(True)));a.cut.preserve(bc,ac);self.assertEqual(ac,expected)
+        ac=bv(read(boundary_after));a.cut.preserve(bc,ac);self.assertEqual(ac,expected)
         self.assertEqual(read(q),readers)
         # Exact replay is forbidden even in the disposable fixture.
         self.assertIn("55000",query("BEGIN;\n"+bs.decode()+"\nROLLBACK;",ok=False))
-        self.assertEqual(bv(read(a.cut.catalog_sql(True))),ac)
+        self.assertEqual(bv(read(boundary_after)),ac)
         self.assertEqual(history(),h)
         print("V1_PRODUCTION_SHAPE_BOUNDARY_PASS",json.dumps(dict(
             source=a.QUALIFIED,local_only=True,apply_authorized=False,
@@ -175,3 +245,26 @@ class LocalProductionShape(unittest.TestCase):
             history_delta=6,replay_denied=True,
             runtime_sha256=hashlib.sha256(runtime_sql).hexdigest(),
             boundary_sha256=hashlib.sha256(bs).hexdigest()),sort_keys=True))
+
+        if release:
+            head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
+            self.assertEqual(head,os.environ["HEAD_SHA"])
+            names=[ln,rn,bn]
+            self.assertEqual(len(set(n[:14] for n in names)),3)
+            self.assertEqual(names,sorted(names))
+            self.assertGreater(names[0][:14],a.SOURCES[2][0][:14])
+            out=Path(os.environ["RUNNER_TEMP"])/"sss-v1-production-candidate"
+            out.mkdir(mode=0o700)
+            rows=[]
+            for n,data in zip(names,(ledger_bytes,runtime_sql,bs)):
+                self.assertEqual((directory/n).read_bytes(),data)
+                (out/n).write_bytes(data)
+                rows.append(dict(name=n,git_blob=a.ledger.git_blob(data),sha256=hashlib.sha256(data).hexdigest()))
+            receipt=dict(schema=1,contract="v1-production-candidate-v1",local_only=True,
+                         apply_authorized=False,registered_batch=False,source=a.QUALIFIED,
+                         qualification=a.QUALIFICATION_HEAD,head=head,
+                         original_sources=[dict(name=n,git_blob=b) for n,b in a.SOURCES],
+                         candidate_migrations=rows,exact_functions=49,core=25,triggers=11,
+                         replay_denied=True)
+            (out/"manifest.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+            print("V1_PRODUCTION_CANDIDATE",json.dumps(receipt,sort_keys=True))
