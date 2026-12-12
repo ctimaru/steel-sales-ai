@@ -1,0 +1,124 @@
+name: SSS-OPS1 - Stock production selective release
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/sss-ops1-stock-production.yml'
+      - 'scripts/maintenance/sss_ops1_stock_production_adapter.py'
+      - 'scripts/maintenance/test_sss_ops1_stock_production.py'
+      - 'scripts/maintenance/sss_ops1_runner.py'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'PLAN first, then APPLY a fresh successful production PLAN'
+        type: choice
+        required: true
+        default: plan
+        options: [plan, apply]
+      batch:
+        description: 'Only the missing Stock import migration'
+        type: choice
+        required: true
+        options: [stock-1656-production]
+      plan_run_id:
+        description: 'APPLY only: numerical run ID of a successful PLAN from this workflow'
+        type: string
+        required: false
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 7b433902731d0bde6e1589ce0e4bebb6f63082c5
+          path: .stock-source
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Stock production scope, receipt, actual selective CLI and rollback on local PostgreSQL
+        env:
+          STOCK_PRODUCTION_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_stock_production.py -v
+  preflight:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'ctimaru/steel-sales-ai' &&
+      github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'ctimaru' &&
+      github.actor_id == '22219219' && github.triggering_actor == 'ctimaru' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      target: ${{ steps.validate.outputs.target }}
+      environment: ${{ steps.validate.outputs.environment }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_runner.py -v
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_stock_production.py -v
+      - id: validate
+        name: Validate protected owner, exact source and hosted receipt without database secrets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/maintenance/sss_ops1_runner.py --preflight
+  maintenance:
+    needs: preflight
+    if: needs.preflight.result == 'success' && needs.preflight.outputs.target == 'production' && needs.preflight.outputs.environment == 'sss-production-maintenance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: sss-production-maintenance
+    concurrency:
+      group: sss-maintenance-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Stock production selective maintenance only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPS1_TARGET: production
+          OPS1_ENABLED: ${{ vars.SSS_OPS1_PRODUCTION_ENABLED }}
+          OPS1_DB_URL: ${{ secrets.SSS_OPS1_PRODUCTION_DB_URL }}
+          OPS1_DB_CA_PEM: ${{ secrets.SSS_OPS1_PRODUCTION_DB_CA_PEM }}
+        run: python3 scripts/maintenance/sss_ops1_runner.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sss-ops1-receipt
+          path: ${{ runner.temp }}/sss-ops1-receipt/receipt.json
+          if-no-files-found: error
+          retention-days: 7
