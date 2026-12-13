@@ -7,7 +7,8 @@ import {buildRfqh3Email,type Rfqh3EmailLine} from "@/lib/rfqh3-dispatch";
 const UUID=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const record=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==="object"&&!Array.isArray(x);
 const string=(x:unknown,max:number):x is string=>typeof x==="string"&&x.length>0&&x.length<=max;
-const nullable=(x:unknown,max:number)=>x===null||string(x,max);
+// Match the SQL allowlist: optional textual fields may be null or empty strings.
+const nullable=(x:unknown,max:number)=>x===null||(typeof x==="string"&&x.length<=max);
 const number=(x:unknown)=>typeof x==="number"&&Number.isFinite(x);
 const validId=(x:unknown):x is string=>typeof x==="string"&&UUID.test(x);
 const safeMail=(x:unknown):x is string=>string(x,254)&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x);
@@ -34,7 +35,8 @@ export async function prepareStagingCommercialPreview(input:CommercialPreviewInp
     p_secret:process.env.SUPER_AI1_E1B2_REVIEW_SECRET!,p_rfq:input.rfqId,
     p_expected_supplier_ids:input.expectedSupplierIds});
   const p:unknown=data;
-  if(error||!record(p)||p.contract!=="tci-commercial-preview-v1"||p.mode!=="read_only_preview"||
+  if(error)throw Error("TCI_PREVIEW_RPC_DENIED");
+  if(!record(p)||p.contract!=="tci-commercial-preview-v1"||p.mode!=="read_only_preview"||
     p.sendAllowed!==false||p.confirmationAllowed!==false||p.rfqId!==input.rfqId||
     !string(p.title,400)||!string(p.buyerOrganizationName,400)||
     !Array.isArray(p.recipients)||p.recipients.length<1||p.recipients.length>100||
