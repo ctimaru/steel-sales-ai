@@ -106,6 +106,8 @@ jobs:
           retention-days: 7
       - name: Destroy disposable local database
         if: always()
-        working-directory: candidate
         run: |
-          if command -v supabase >/dev/null 2>&1; then supabase stop --no-backup; fi
+          if test -d candidate && command -v supabase >/dev/null 2>&1; then
+            cd candidate
+            supabase stop --no-backup
+          fi
