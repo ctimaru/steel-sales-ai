@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   rehearsal:
-    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/super-ai1-tci-e2-scoped-review'
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/super-ai1-tci-e2-scoped-review' || github.head_ref == 'review/tci-e2-staging-package')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -58,6 +58,38 @@ jobs:
         env:
           SUPER_AI1_TCI_E2_LOCAL_REHEARSAL: "1"
         run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_tci_e2_scoped_review.py -v
+      - name: Generate official staging-only migration from qualified source
+        if: github.head_ref == 'review/tci-e2-staging-package'
+        run: |
+          set -euo pipefail
+          test "$(git hash-object docs/operations/super-ai1-trusted-contact/scoped-review-candidate.sql)" = "ef82a113fe9470db9fb0208357bd1e69b88f2ed2"
+          test "$(git hash-object docs/operations/super-ai1-trusted-contact/scoped-review-candidate.sql)" = "$(git rev-parse HEAD:docs/operations/super-ai1-trusted-contact/scoped-review-candidate.sql)"
+          supabase migration new super_ai1_tci_e2_scoped_review
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          files = list(Path("supabase/migrations").glob("*_super_ai1_tci_e2_scoped_review.sql"))
+          assert len(files) == 1
+          p = files[0]
+          assert len(p.name[:14]) == 14 and p.name[:14].isdigit()
+          data = Path("docs/operations/super-ai1-trusted-contact/scoped-review-candidate.sql").read_bytes()
+          assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest() == "ef82a113fe9470db9fb0208357bd1e69b88f2ed2"
+          out = Path(os.environ["RUNNER_TEMP"]) / "tci-e2-staging-review"
+          out.mkdir()
+          (out / p.name).write_bytes(data)
+          p.unlink()
+          manifest = {"target":"staging","status":"review_only_not_registered_not_applied","source_pr":1802,"source_qualification_sha":"040bca63fa6d1c861f6a375971b2c212668b566f","source_qualification_run":49117446147,"source_merge_sha":"fa929014b616f5e14d8099900b5ffe64ef90f11e","package_sha":os.environ["CANDIDATE_SHA"],"filename":p.name,"version":p.name[:14],"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest(),"git_blob_sha":"ef82a113fe9470db9fb0208357bd1e69b88f2ed2","automatic_delivery_authorized":False,"hosted_customer_acceptance":False}
+          (out / "manifest.json").write_text(json.dumps(manifest,indent=2,sort_keys=True)+"\n")
+          print("TCI_E2_FROZEN_PACKAGE "+json.dumps(manifest,sort_keys=True))
+          PY
+      - name: Retain staging-only migration and manifest
+        if: github.head_ref == 'review/tci-e2-staging-package'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tci-e2-staging-review
+          path: ${{ runner.temp }}/tci-e2-staging-review/
+          if-no-files-found: error
+          retention-days: 7
       - name: Destroy disposable local database
         if: always()
         run: |
