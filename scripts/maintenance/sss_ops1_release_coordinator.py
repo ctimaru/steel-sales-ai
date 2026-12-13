@@ -52,10 +52,36 @@ def release_path(path):
                      ".github/workflows/sec-p0-staging-global-search-jwt.yml",
                      ".github/workflows/sec-p0-staging-worker-health.yml"))
 
-def active_releases(api):
+def workflow_inventory(api, main):
+    rows=api(endpoint("contents/.github/workflows",ref=main))
+    # GitHub contents directory API returns up to 1000 entries. Refuse an
+    # ambiguous inventory, and require the canonical autonomous workflow.
+    require(isinstance(rows,list) and 0<len(rows)<1000,"Incomplete workflow inventory")
+    paths=[r["path"] for r in rows if r.get("type")=="file" and release_path(r.get("path",""))]
+    require(a.WORKFLOW in paths and len(paths)==len(set(paths)) and
+            all(re.fullmatch(r"\.github/workflows/[a-zA-Z0-9._-]+\.ya?ml",p) for p in paths),
+            "Invalid release workflow inventory")
+    return sorted(paths)
+
+def active_releases(api, main):
     active = {}
+    inventory=None
     for status in STATUSES:
-        for r in complete(api(endpoint("actions/runs", branch="main", status=status, per_page=100)), "workflow_runs"):
+        try:
+            runs=complete(api(endpoint("actions/runs",branch="main",status=status,per_page=100)),"workflow_runs")
+        except RuntimeError:
+            # GitHub's aggregate endpoint can include dynamic/prebuild records
+            # in total_count without returning them in workflow_runs. Never
+            # treat a partial list as empty: obtain complete scoped results.
+            inventory=inventory if inventory is not None else workflow_inventory(api,main)
+            runs=[]
+            for path in inventory:
+                filename=path.rsplit("/",1)[1]
+                scoped=complete(api(endpoint("actions/workflows/"+filename+"/runs",branch="main",status=status,per_page=100)),"workflow_runs")
+                require(all(r.get("path","").split("@",1)[0]==path for r in scoped),
+                        "Scoped workflow run differs from inventory")
+                runs.extend(scoped)
+        for r in runs:
             if r.get("head_branch") == "main" and r.get("event") != "pull_request" and release_path(r.get("path", "")):
                 require(type(r.get("id")) is int and r["id"] > 0, "Invalid release run")
                 active[r["id"]] = dict(id=r["id"], status=r.get("status"), path=r["path"], sha=r.get("head_sha"))
@@ -150,12 +176,13 @@ def snapshot(api=github_api,pinned=github_file,now=None):
                 main=None,queue=[],active=[],next=None,state="hold",reason=None,
                 release_authorized=False,mutation_allowed=False,distributed_lock=False,
                 extra_budget_eur=0,actual_billed_cost=None)
+    stage="main"
     try:
         main=main_sha(api);result["main"]=main
-        result["active"]=active_releases(api)
-        result["queue"]=[slot(api,pinned,batch,entry,main,now) for batch,entry in a.SCOPES.items()]
-        result["active"]=active_releases(api)
-        require(main_sha(api)==main,"Main moved during queue inspection")
+        stage="active_before";result["active"]=active_releases(api,main)
+        stage="registered_permits";result["queue"]=[slot(api,pinned,batch,entry,main,now) for batch,entry in a.SCOPES.items()]
+        stage="active_after";result["active"]=active_releases(api,main)
+        stage="main_readback";require(main_sha(api)==main,"Main moved during queue inspection")
         states={x["state"] for x in result["queue"]}
         if "reconcile" in states:
             result["reason"]="Uncertain prior permit/run; reconcile ledger and catalog before next release"
@@ -172,7 +199,7 @@ def snapshot(api=github_api,pinned=github_file,now=None):
                 result["state"]="idle";result["reason"]="No qualified open permit"
     except (RuntimeError, ValueError, KeyError, TypeError, AttributeError) as error:
         # Never publish API responses, credentials or arbitrary exception strings.
-        result.update(state="hold",next=None,reason="Incomplete, changed or invalid release evidence",snapshot_error=True)
+        result.update(state="hold",next=None,reason="Incomplete, changed or invalid release evidence",snapshot_error=True,error_stage=stage)
     return result
 
 if __name__=="__main__":

@@ -47,6 +47,12 @@ class Fixture:
         if p=="branches/main":
             self.calls+=1
             return dict(protected=self.protected,commit=dict(sha=HEAD if self.drift and self.calls>1 else self.main))
+        if p=="contents/.github/workflows":
+            return [dict(path=a.WORKFLOW,type="file"),dict(path=".github/workflows/sss-ops1-stock-staging.yml",type="file")]
+        if p.startswith("actions/workflows/") and p.endswith("/runs"):
+            path=".github/workflows/"+p.split("/")[2]
+            values=[r for r in self.active if r.get("status")==q["status"][0] and r.get("path")==path]
+            return dict(total_count=len(values),workflow_runs=values)
         if p=="actions/runs":
             if "status" in q:
                 values=[r for r in self.active if r.get("status")==q["status"][0]]
@@ -111,6 +117,19 @@ class Queue(unittest.TestCase):
             if flag=="drift":x.drift=True
             else:x.protected=False
             s=x.snapshot();self.assertTrue(s["snapshot_error"]);self.assertIsNone(s["next"])
+    def test_incomplete_aggregate_uses_complete_scoped_inventory(self):
+        x=Fixture()
+        x.active=[dict(id=4,status="pending",event="push",head_branch="main",path=a.WORKFLOW,head_sha=MAIN)]
+        api=x.api
+        def incomplete(path):
+            result=api(path)
+            if "/actions/runs?" in path and "status=pending" in path:
+                return dict(total_count=2,workflow_runs=[])
+            return result
+        s=c.snapshot(incomplete,x.pinned,NOW)
+        self.assertEqual(s["state"],"hold");self.assertIsNone(s["next"])
+        self.assertEqual([r["id"] for r in s["active"]],[4])
+        self.assertFalse(s.get("snapshot_error",False))
     def test_ambiguous_evidence(self):
         x=Fixture();x.prs[a.SCOPES[BATCH][2]].append(copy.deepcopy(x.prs[a.SCOPES[BATCH][2]][0]))
         self.assertEqual(x.snapshot()["state"],"hold")
