@@ -220,7 +220,10 @@ def validate(c, present):
     # onto the previous contract. Never project an unverified body or ACL.
     b = copy.deepcopy(c["boundary"])
     commercial = b["commercial"]
-    for sig, hashes in (NEW if present else OLD).items():
+    # The scoped eligibility routine belongs to the separate private runtime
+    # inventory, not the 49-entry boundary inventory. Validate both catalogs.
+    for sig in (PICKER, SEARCH):
+        hashes = (NEW if present else OLD)[sig]
         require(commercial["functions"][sig]["body"] == hashes[0],
                 "TCI E1 inconsistent boundary body: " + sig)
     runtime = commercial["core"]["runtime"][RUNTIME_ELIGIBLE]
@@ -229,8 +232,8 @@ def validate(c, present):
     require(runtime["body"] == hashes[0] and runtime["definition"] == hashes[1]
             and storage["hash"] == hashes[1] and storage["safe"] is True,
             "TCI E1 inconsistent private runtime definition")
-    for sig, hashes in OLD.items():
-        commercial["functions"][sig]["body"] = hashes[0]
+    for sig in (PICKER, SEARCH):
+        commercial["functions"][sig]["body"] = OLD[sig][0]
     runtime["body"], runtime["definition"] = OLD[ELIGIBLE]
     storage["hash"] = OLD[ELIGIBLE][1]
     # The exact three pending records were added after D.1 installation.
