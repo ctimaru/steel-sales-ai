@@ -38,12 +38,13 @@ import sss_ops1_super_ai1_cutover_adapter as super_ai1_cutover
 import sss_ops1_super_ai1_tci_adapter as super_ai1_tci
 import sss_ops1_super_ai1_tci_e1_adapter as super_ai1_tci_e1
 import sss_ops1_super_ai1_tci_e2_adapter as super_ai1_tci_e2
+import sss_ops1_super_ai1_tci_e2c_adapter as super_ai1_tci_e2c
 import sss_ops1_b2c1_adapter as b2c1
 import sss_ops1_autonomous_admission as auto_staging
 import sss_ops1_stock_adapter as stock
 import sss_ops1_stock_production_adapter as stock_production
 
-SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime, super_ai1_cutover.BATCH:super_ai1_cutover, super_ai1_tci.BATCH:super_ai1_tci, super_ai1_tci_e1.BATCH:super_ai1_tci_e1, super_ai1_tci_e2.BATCH:super_ai1_tci_e2}
+SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime, super_ai1_cutover.BATCH:super_ai1_cutover, super_ai1_tci.BATCH:super_ai1_tci, super_ai1_tci_e1.BATCH:super_ai1_tci_e1, super_ai1_tci_e2.BATCH:super_ai1_tci_e2, super_ai1_tci_e2c.BATCH:super_ai1_tci_e2c}
 
 STAGING_ADAPTERS = {**SUPER_AI1_ADAPTERS, stock.BATCH: stock, b2c1.BATCH: b2c1}
 CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production}
@@ -64,7 +65,7 @@ DISPATCH_AUTH = "autofeed5-owner-workflow-dispatch-v1"
 DISPATCH_BATCHES = frozenset((autofeed5.RECOVERY, autofeed5.PHASE1))
 DISPATCH_SCOPES = {
     DISPATCH_AUTH: (DISPATCH_WORKFLOW, DISPATCH_BATCHES),
-    super_ai1.DISPATCH_AUTH: (super_ai1.DISPATCH_WORKFLOW, frozenset(SUPER_AI1_ADAPTERS) - {super_ai1_tci_e2.BATCH}),
+    super_ai1.DISPATCH_AUTH: (super_ai1.DISPATCH_WORKFLOW, frozenset(SUPER_AI1_ADAPTERS) - {super_ai1_tci_e2.BATCH, super_ai1_tci_e2c.BATCH}),
     stock.DISPATCH_AUTH: (stock.DISPATCH_WORKFLOW, frozenset((stock.BATCH,))),
     b2c1.DISPATCH_AUTH: (b2c1.DISPATCH_WORKFLOW, frozenset((b2c1.BATCH,))),
     stock_production.DISPATCH_AUTH: (stock_production.DISPATCH_WORKFLOW, frozenset((stock_production.BATCH,))),
