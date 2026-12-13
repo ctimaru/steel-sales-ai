@@ -5,6 +5,7 @@ import { createServerClient } from "@supabase/ssr";
 
 import { PENDING_SIGNUP_EMAIL_COOKIE, PENDING_SIGNUP_NEXT_COOKIE } from "@/lib/auth-email-verification";
 import { safeInternalNext } from "@/lib/auth-next";
+import { consumerPreviewOrigin, isConsumerEntry } from "@/lib/b2c1-consumer-policy";
 import { siteUrl } from "@/lib/site";
 
 function safeNext(value: string | null) {
@@ -22,6 +23,13 @@ function nextFromSignupRedirect(value: string | null, origin: string): string | 
     // behind a proxy. The signup callback itself uses the configured public
     // site origin; allow exactly either trusted origin, never arbitrary hosts.
     const canonicalOrigin = new URL(siteUrl).origin;
+    const consumerOrigin = consumerPreviewOrigin(process.env);
+    const consumerNext = target.searchParams.get("next");
+    if (isConsumerEntry(consumerNext)) {
+      return consumerOrigin && target.origin === consumerOrigin &&
+        target.pathname === "/auth/finish" && target.searchParams.get("signup") === "1"
+        ? consumerNext : null;
+    }
     if (
       (target.origin !== origin && target.origin !== canonicalOrigin) ||
       target.pathname !== "/auth/finish" ||
@@ -40,24 +48,30 @@ export async function GET(request: NextRequest) {
   const legacyNext = safeNext(request.nextUrl.searchParams.get("next"));
   const cookieStore = await cookies();
   const pendingNext = safeInternalNext(cookieStore.get(PENDING_SIGNUP_NEXT_COOKIE)?.value, "/register");
-  const cookieFallback = legacyNext === "/register" && pendingNext.startsWith("/en/register") ? pendingNext : legacyNext;
+  const consumerOrigin = consumerPreviewOrigin(process.env);
+  const cookieFallback = legacyNext === "/register" && (pendingNext.startsWith("/en/register") ||
+      (consumerOrigin !== null && isConsumerEntry(pendingNext))) ? pendingNext : legacyNext;
   const redirectParam = request.nextUrl.searchParams.get("redirect_to");
   const trustedSignupNext = nextFromSignupRedirect(redirectParam, request.nextUrl.origin);
-  const next = trustedSignupNext ?? cookieFallback;
+  const requestedNext = trustedSignupNext ?? cookieFallback;
+  const next = isConsumerEntry(requestedNext) && !consumerOrigin ? "/register" : requestedNext;
 
   // The request's internal NextURL may have a proxy-normalized hostname
   // (e.g. localhost instead of 127.0.0.1). The cookie is scoped to the
   // hostname used by the user in the original email. Preserve the origin
   // from the callback ONLY after verifying its origin and exact path above.
-  const redirectOrigin = trustedSignupNext && redirectParam
-    ? new URL(redirectParam).origin
-    : new URL(siteUrl).origin;
+  const redirectOrigin = isConsumerEntry(next) && consumerOrigin
+    ? consumerOrigin
+    : trustedSignupNext && redirectParam
+      ? new URL(redirectParam).origin
+      : new URL(siteUrl).origin;
   // A claim reference belongs in the query string, not the URL pathname.
   const successUrl = new URL(next, redirectOrigin);
   const errorUrl = new URL(
-    next.startsWith("/en/register") ? "/en/verify-email" : "/verify-email",
+    isConsumerEntry(next) ? next : next.startsWith("/en/register") ? "/en/verify-email" : "/verify-email",
     redirectOrigin,
   );
+  if (isConsumerEntry(next)) errorUrl.searchParams.set("verify", "1");
   errorUrl.searchParams.set(
     "error",
     "Il link di verifica non è valido o è scaduto. Richiedi un nuovo link.",
