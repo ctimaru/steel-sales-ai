@@ -63,7 +63,8 @@ test("BD13: dispatch still requires an explicit real-send click and an owner wit
   assert.match(dispatch, /2 · Verifica e invia/);
   assert.match(dispatch, /onClick=\{launch\}/);
   assert.match(dispatch, /launchBuyerRfq\(/);
-  assert.match(dispatch, /disabled=\{launchPending \|\| suppliers.length < 1 \|\| missingEmail > 0\}/);
+  assert.match(dispatch, /disabled=\{launchPending \|\| suppliers\.length < 1 \|\| missingEmail > 0 \|\| \(commercialPreviewOnly && !previewReady\)\}/);
+  assert.match(dispatch, /disabled=\{launchPending \|\| count < 1 \|\| missingEmail > 0 \|\| \(commercialPreviewOnly && !previewReady\)\}/);
   assert.match(dispatch, /canExecute/);
   assert.match(dispatch, /Nessuna email parte finché non premi/);
   assert.match(dispatch, /Riprova/);
