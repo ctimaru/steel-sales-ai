@@ -6,6 +6,9 @@ on:
       - '.github/workflows/sss-ops1-release-coordinator.yml'
       - 'scripts/maintenance/sss_ops1_release_coordinator.py'
       - 'scripts/maintenance/test_sss_ops1_release_coordinator.py'
+      - 'scripts/maintenance/sss_ops1_legacy_ledger_guard.py'
+      - 'scripts/maintenance/test_sss_ops1_legacy_ledger_guard.py'
+      - 'docs/operations/sss-ops1-legacy-ledger-guard.md'
 permissions:
   contents: read
   actions: read
@@ -20,6 +23,8 @@ jobs:
           persist-credentials: false
       - name: Deterministic queue and fail-closed contracts
         run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_release_coordinator.py -v
+      - name: Legacy ledger prequalification contracts
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_legacy_ledger_guard.py -v
       - name: Read-only live release window double observation
         env:
           GH_TOKEN: ${{ github.token }}
