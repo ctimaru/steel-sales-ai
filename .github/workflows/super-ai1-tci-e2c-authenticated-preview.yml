@@ -33,6 +33,7 @@ env:
   ANTHROPIC_API_KEY: ""
   RESEND_API_KEY: ""
   SUPABASE_SERVICE_ROLE_KEY: ""
+jobs:
   acceptance:
     if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/tci-e2c-authenticated-preview'
     runs-on: ubuntu-24.04
