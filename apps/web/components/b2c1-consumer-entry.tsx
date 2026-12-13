@@ -1,12 +1,13 @@
 import Link from "next/link";
+import { PersonalProjectWorkspace } from "@/components/b2c1-personal-project-workspace";
 import { ProductBrand } from "@/components/product-brand";
 import { Input } from "@/components/ui/input";
 import { PendingSubmitButton } from "@/components/pending-submit-button";
 import { consumerPath, type ConsumerLocale } from "@/lib/b2c1-consumer-policy";
 import { consumerContext } from "@/lib/b2c1-consumer-server";
-import { loginConsumer, signupConsumer, resendConsumerVerification, createPersonalProject } from "@/app/(italian)/progetti/actions";
+import { loginConsumer, signupConsumer, resendConsumerVerification, createPersonalProject, logoutConsumer } from "@/app/(italian)/progetti/actions";
 
-export type ConsumerSearch = { error?: string; verify?: string; saved?: string };
+export type ConsumerSearch = { error?: string; verify?: string; saved?: string; project?: string; materialSaved?: string };
 const copy = {
   it: {
     preview: "Anteprima riservata · solo test", title: "Dall’idea all’acciaio.", lead: "Il tuo spazio personale per progettare con l’acciaio. Nessuna azienda necessaria.",
@@ -17,7 +18,7 @@ const copy = {
     unavailable: "Non è possibile verificare l’accesso. Riprova.", storage: "L’archivio personale non è ancora disponibile. Nessun progetto è stato salvato.",
     projects: "I miei progetti", projectsBody: "I tuoi progetti sono personali e separati dall’area aziendale.", newProject: "Nuovo progetto in acciaio", placeholder: "Es. Fioriera in acciaio", create: "Crea progetto",
     empty: "Non hai ancora progetti. Inizia da un’idea.", saved: "Progetto creato.", error: "Non è stato possibile completare l’operazione. Verifica i dati e riprova.",
-    tools: "Strumenti tecnici", toolsBody: "Gli strumenti pubblici si aprono separatamente. La distinta del progetto personale sarà collegata nella prossima fase: nessun trasferimento automatico verso l’azienda.",
+    tools: "Strumenti tecnici", toolsBody: "Apri un progetto per usare la calcolatrice integrata e salvare la sua distinta personale. Gli strumenti pubblici restano separati.",
     calc: "Calcolatrice", bill: "Distinta tecnica", noTrade: "Solo acciaio. Acquisti, offerte e consegne non sono attivi in questa anteprima.", pending: "Operazione in corso…",
   },
   en: {
@@ -29,7 +30,7 @@ const copy = {
     unavailable: "Access could not be verified. Please try again.", storage: "Personal storage is not available yet. No project has been saved.",
     projects: "My projects", projectsBody: "Your projects are personal and separate from your company workspace.", newProject: "New steel project", placeholder: "e.g. Steel planter", create: "Create project",
     empty: "No projects yet. Start with an idea.", saved: "Project created.", error: "The operation could not be completed. Check your details and try again.",
-    tools: "Technical tools", toolsBody: "Public tools open separately. The personal project's bill of materials will be connected in the next phase; no automatic transfer to a company.",
+    tools: "Technical tools", toolsBody: "Open a project to use the integrated calculator and save its personal bill of materials. Public tools stay separate.",
     calc: "Calculator", bill: "Technical bill of materials", noTrade: "Steel only. Purchases, offers and deliveries are not active in this preview.", pending: "Working…",
   },
 };
@@ -55,6 +56,7 @@ export async function ConsumerEntry({ locale, search }: { locale: ConsumerLocale
           <nav className="flex flex-wrap items-center gap-3 text-sm font-semibold text-[var(--brand-deep)]">
             <Link href={consumerPath(locale === "it" ? "en" : "it")} hrefLang={locale === "it" ? "en" : "it"} className="underline underline-offset-4">{c.lang}</Link>
             <Link href="/dashboard" className="underline underline-offset-4">{c.pro}</Link>
+            {context.state!=="anonymous"?<form action={logoutConsumer}><input type="hidden" name="locale" value={locale}/><button type="submit" className="min-h-11 px-2 underline underline-offset-4">{locale==="it"?"Esci":"Sign out"}</button></form>:null}
           </nav>
         </header>
         <section className="mt-8 max-w-3xl sm:mt-12">
@@ -109,12 +111,13 @@ export async function ConsumerEntry({ locale, search }: { locale: ConsumerLocale
                   <PendingSubmitButton pendingLabel={c.pending} className={button}>{c.create}</PendingSubmitButton>
                 </form>
                 {rows.length ? <ul className="mt-5 divide-y divide-[var(--border-strong)]">{rows.map(row => (
-                  <li key={row.id} className="break-words py-3 font-medium text-[var(--brand-deep)]">{row.title}</li>
+                  <li key={row.id}><Link href={path+"?project="+row.id} aria-current={search.project===row.id?"page":undefined} className="block min-h-11 break-words py-3 font-medium text-[var(--brand-deep)] underline underline-offset-4">{row.title} →</Link></li>
                 ))}</ul> : <p className="mt-5 text-sm text-[var(--text-secondary)]">{c.empty}</p>}
               </>
             )}
           </section>
         ) : null}
+        {search.project && context.state==="ready"?<PersonalProjectWorkspace locale={locale} project={search.project} materialSaved={search.materialSaved}/>:null}
         <section className={panel + " mt-4"}>
           <h2 className="text-lg font-semibold text-[var(--brand-deep)]">{c.tools}</h2>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">{c.toolsBody}</p>

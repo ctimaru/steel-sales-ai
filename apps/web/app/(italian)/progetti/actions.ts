@@ -9,6 +9,7 @@ import {
 } from "@/lib/auth-email-verification";
 import { consumerEmailAllowed, consumerLocale, consumerPath, personalProjectTitle } from "@/lib/b2c1-consumer-policy";
 import { consumerContext, requireConsumerPreview } from "@/lib/b2c1-consumer-server";
+import { normalizePersonalTube, personalUuid } from "@/lib/b2c1-personal-material";
 
 async function pendingVerification(email: string, path: string) {
   const jar = await cookies();
@@ -84,4 +85,44 @@ export async function createPersonalProject(form: FormData) {
     .insert({ owner_user_id: context.userId, title });
   if (error) redirect(path + "?error=storage");
   redirect(path + "?saved=1");
+}
+
+export async function logoutConsumer(form:FormData){
+ requireConsumerPreview();
+ const path=consumerPath(consumerLocale(form.get("locale")));
+ const supabase=await createClient();
+ const {error}=await supabase.auth.signOut({scope:"local"});
+ redirect(path+(error?"?error=access":""));
+}
+export async function addPersonalTube(form:FormData){
+ const path=consumerPath(consumerLocale(form.get("locale")));
+ const project=personalUuid(form.get("project")),id=personalUuid(form.get("request"));
+ if(!project||!id)redirect(path+"?error=project");
+ const destination=path+"?project="+project;
+ const tube=normalizePersonalTube({shape:form.get("shape"),method:form.get("method"),side_a_mm:form.get("side_a_mm"),side_b_mm:form.get("side_b_mm"),thickness_mm:form.get("thickness_mm"),length_m:form.get("length_m"),pieces:form.get("pieces")});
+ if(!tube)redirect(destination+"&error=material");
+ const context=await consumerContext();
+ if(context.state!=="ready"||!("userId" in context))redirect(path+"?error=access");
+ const owner=await context.supabase.from("b2c1_personal_projects").select("id").eq("id",project).eq("owner_user_id",context.userId).maybeSingle();
+ if(owner.error||!owner.data)redirect(path+"?error=project");
+ const row={id,project_id:project,owner_user_id:context.userId,...tube};
+ const {error}=await context.supabase.from("b2c1_personal_materials").insert(row);
+ if(error){
+   if(error.code!=="23505")redirect(destination+"&error=storage");
+   // Exact same-owner, same-payload replay only; never overwrite existing rows.
+   const old=await context.supabase.from("b2c1_personal_materials").select("id,project_id,owner_user_id,shape,method,side_a_mm,side_b_mm,thickness_mm,length_m,pieces").eq("id",id).eq("project_id",project).eq("owner_user_id",context.userId).maybeSingle();
+   if(old.error||!old.data||!Object.entries(row).every(([key,value])=>(old.data as Record<string,unknown>)[key]===value))redirect(destination+"&error=storage");
+ }
+ redirect(destination+"&materialSaved=1");
+}
+export async function removePersonalTube(form:FormData){
+ const path=consumerPath(consumerLocale(form.get("locale")));
+ const project=personalUuid(form.get("project")),id=personalUuid(form.get("material"));
+ if(!project||!id)redirect(path+"?error=project");
+ const destination=path+"?project="+project;
+ const context=await consumerContext();
+ if(context.state!=="ready"||!("userId" in context))redirect(path+"?error=access");
+ const {data,error}=await context.supabase.from("b2c1_personal_materials").delete().eq("id",id).eq("project_id",project).eq("owner_user_id",context.userId).select("id").maybeSingle();
+ if(error||!data)redirect(destination+"&error=storage");
+ redirect(destination);
 }
