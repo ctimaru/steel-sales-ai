@@ -1,0 +1,111 @@
+name: SUPER-AI1 TCI.E.1 trusted supplier admission
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/operations/super-ai1-trusted-contact/admission-candidate.sql'
+      - 'scripts/maintenance/test_super_ai1_tci_e1_admission.py'
+      - '.github/workflows/super-ai1-tci-e1-disposable.yml'
+permissions:
+  contents: read
+concurrency:
+  group: super-ai1-tci-e1-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  rehearsal:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/super-ai1-tci-e1-trusted-contact-admission'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: "true"
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact candidate scope and source checks
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_tci_e1_admission.py -v
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          path: candidate
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Disposable historical staging baseline
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+      - name: Reproduce frozen commercial boundary
+        env:
+          SUPER_AI1_CUTOVER_SOURCE_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_e1b2_cutover_source.py -v
+      - name: Verify installed canonical mailbox dependencies and rollback
+        env:
+          SUPER_AI1_TCI_LOCAL_REHEARSAL: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_tci_rehearsal.py -v
+      - name: Exact shared contact criterion, relational negative cases and rollback
+        env:
+          SUPER_AI1_TCI_E1_LOCAL_REHEARSAL: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_tci_e1_admission.py -v
+      - name: Materialize reviewed staging-only SQL for protected registration
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          supabase migration new --help >/dev/null
+          test -z "$(find supabase/migrations -maxdepth 1 -name '*_super_ai1_tci_e1_trusted_contact.sql' -print)"
+          supabase migration new super_ai1_tci_e1_trusted_contact
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          from pathlib import Path
+          paths = list(Path("supabase/migrations").glob("*_super_ai1_tci_e1_trusted_contact.sql"))
+          assert len(paths) == 1
+          p = paths[0]
+          assert re.fullmatch(r"[0-9]{14}_super_ai1_tci_e1_trusted_contact[.]sql",p.name)
+          assert not p.read_bytes()
+          data = (Path(os.environ["GITHUB_WORKSPACE"]) / "docs/operations/super-ai1-trusted-contact/admission-candidate.sql").read_bytes()
+          out = Path(os.environ["RUNNER_TEMP"]) / "tci-e1-staging-review"
+          out.mkdir()
+          (out / p.name).write_bytes(data)
+          manifest = {
+              "target": "staging",
+              "status": "review_only_not_registered_not_applied",
+              "source_sha": os.environ["CANDIDATE_SHA"],
+              "version": p.name[:14],
+              "name": p.name[15:-4],
+              "filename": p.name,
+              "bytes": len(data),
+              "sha256": hashlib.sha256(data).hexdigest(),
+              "git_blob_sha": hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest(),
+              "automatic_delivery_authorized": False,
+              "hosted_customer_acceptance": False,
+          }
+          (out / "manifest.json").write_text(json.dumps(manifest,indent=2,sort_keys=True)+"\n")
+          print("TCI_E1_REVIEW_PACKAGE "+json.dumps(manifest,sort_keys=True))
+          p.unlink()
+          PY
+      - name: Retain immutable reviewed SQL and manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tci-e1-staging-review
+          path: ${{ runner.temp }}/tci-e1-staging-review/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Destroy disposable local database
+        if: always()
+        working-directory: candidate
+        run: |
+          if command -v supabase >/dev/null 2>&1; then supabase stop --no-backup; fi
