@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "authorization": "b2c1-registered-main-release-v1",
+  "batch": "b2c1-consumer-staging-1792",
+  "target": "staging",
+  "source_pr": 1792,
+  "source_sha": "03db141a182778a7ae7f26a0fbc27e492cd7aebb",
+  "migration": "20261213120251_b2c1_personal_consumer_preview.sql",
+  "migration_sha256": "b22caf9d1c3c4b07de3741702d449cdbcb329027ef2539662b6274c1d26ab9d0",
+  "operations": [
+    "plan",
+    "apply"
+  ],
+  "max_apply": 1,
+  "extra_budget_eur": 0,
+  "expires_at": "2026-12-19T13:00:00Z"
+}
