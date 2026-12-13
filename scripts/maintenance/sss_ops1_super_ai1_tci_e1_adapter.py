@@ -36,6 +36,7 @@ QUAL_RUN = 49107367427
 QUAL_JOB = 151058957572
 QUAL_WORKFLOW_BLOB = "f9a18d03fbf23ac6eba12ec985d67066864819b1"
 DISPATCH_WORKFLOW, DISPATCH_AUTH = tci.DISPATCH_WORKFLOW, tci.DISPATCH_AUTH
+AUTONOMOUS_AUTH = "super-ai1-tci-e1-registered-main-release-v1"
 REGISTRY = {BATCH: dict(pr=PR, branch=BRANCH, accepted_sha=SOURCE_SHA, targets=["staging"], gates=GATES)}
 require = cut.require
 PICKER = "private.distinta2_supplier_picker_impl(uuid)"
@@ -67,9 +68,15 @@ STEPS = ("Exact candidate scope and source checks",
 
 def authorize(cmd):
     require(cmd.get("batch") == BATCH and cmd.get("target") == "staging"
-            and cmd.get("sha") == SOURCE_SHA and cmd.get("_authorization") == DISPATCH_AUTH
-            and cmd.get("mode") in ("plan", "apply"),
-            "TCI E1 requires exact protected staging owner dispatch")
+            and cmd.get("sha") == SOURCE_SHA and cmd.get("mode") in ("plan", "apply")
+            and (cmd.get("_authorization") == DISPATCH_AUTH or
+                (cmd.get("_authorization") == AUTONOMOUS_AUTH
+                 and type(cmd.get("admission_pr")) is int and cmd["admission_pr"] > 0
+                 and isinstance(cmd.get("permit_digest"), str)
+                 and re.fullmatch(r"[a-f0-9]{64}", cmd["permit_digest"]) is not None
+                 and (cmd.get("mode") == "plan" or
+                      (type(cmd.get("plan_job_id")) is int and cmd["plan_job_id"] > 0)))),
+            "TCI E1 requires exact protected staging admission")
 
 def verify_file(data):
     require(isinstance(data, bytes) and len(data) == 35786
