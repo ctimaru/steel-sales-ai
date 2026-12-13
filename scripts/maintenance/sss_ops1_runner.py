@@ -35,10 +35,11 @@ import sss_ops1_super_ai1_picker_adapter as super_ai1_picker
 import sss_ops1_super_ai1_ledger_adapter as super_ai1_ledger
 import sss_ops1_super_ai1_runtime_adapter as super_ai1_runtime
 import sss_ops1_super_ai1_cutover_adapter as super_ai1_cutover
+import sss_ops1_super_ai1_tci_adapter as super_ai1_tci
 import sss_ops1_stock_adapter as stock
 import sss_ops1_stock_production_adapter as stock_production
 
-SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime, super_ai1_cutover.BATCH:super_ai1_cutover}
+SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime, super_ai1_cutover.BATCH:super_ai1_cutover, super_ai1_tci.BATCH:super_ai1_tci}
 
 STAGING_ADAPTERS = {**SUPER_AI1_ADAPTERS, stock.BATCH: stock}
 CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production}
