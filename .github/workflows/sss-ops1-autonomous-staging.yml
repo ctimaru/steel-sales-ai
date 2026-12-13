@@ -1,0 +1,164 @@
+name: SSS-OPS1 - Autonomous staging admission
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/sss-ops1-autonomous-staging.yml'
+      - 'scripts/maintenance/sss_ops1_autonomous_admission.py'
+      - 'scripts/maintenance/test_sss_ops1_autonomous_admission.py'
+      - 'scripts/maintenance/sss_ops1_runner.py'
+      - 'scripts/maintenance/sss_ops1_b2c1_adapter.py'
+      - 'scripts/maintenance/authorizations/b2c1-consumer-staging-1792.json'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/maintenance/authorizations/b2c1-consumer-staging-1792.json'
+
+permissions:
+  contents: read
+
+# One existing shared staging mutex across both hosted jobs. PR fixtures never
+# acquire it. Do not duplicate this mutex inside PLAN/APPLY (deadlock).
+concurrency:
+  group: ${{ github.event_name == 'push' && 'sss-maintenance-staging' || format('sss-ops1-autonomous-pr-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: false
+
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 03db141a182778a7ae7f26a0fbc27e492cd7aebb
+          path: .b2c1-source
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Admission, receipt and legacy contracts
+        run: |
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_autonomous_admission.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_runner.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_autofeed5_dispatch.py -v
+      - name: Existing B2C1 isolated rollback and catalog readback
+        env:
+          B2C1_OPS1_DISPOSABLE: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_b2c1.py -v
+
+  preflight:
+    if: >-
+      github.event_name == 'push' && github.repository == 'ctimaru/steel-sales-ai' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'ctimaru' && github.actor_id == '22219219' &&
+      github.triggering_actor == 'ctimaru' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate owner-merged permit, source and exact CI without database secrets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/maintenance/sss_ops1_runner.py --preflight
+
+  plan:
+    needs: preflight
+    if: github.event_name == 'push' && needs.preflight.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: staging
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      receipt_sha256: ${{ steps.receipt.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Exact autonomous PLAN (no durable SQL changes)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPS1_TARGET: staging
+          OPS1_ENABLED: '1'
+          OPS1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          OPS1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
+        run: python3 scripts/maintenance/sss_ops1_runner.py
+      - name: Bind redacted PLAN receipt to trusted job output
+        id: receipt
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/sss-ops1-receipt/receipt.json"
+          test -f "$file" && test ! -L "$file"
+          test "$(wc -c < "$file")" -le 32768
+          printf 'sha256=%s\n' "$(sha256sum "$file" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sss-ops1-autonomous-plan
+          path: ${{ runner.temp }}/sss-ops1-receipt/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+
+  apply:
+    needs: [preflight, plan]
+    if: github.event_name == 'push' && needs.preflight.result == 'success' && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: staging
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Verify same-run PLAN artifact, rehearse and selectively APPLY
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPS1_TARGET: staging
+          OPS1_ENABLED: '1'
+          OPS1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          OPS1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
+          OPS1_AUTO_PLAN_DIGEST: ${{ needs.plan.outputs.receipt_sha256 }}
+        run: python3 scripts/maintenance/sss_ops1_runner.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sss-ops1-autonomous-verified
+          path: ${{ runner.temp }}/sss-ops1-receipt/receipt.json
+          if-no-files-found: error
+          retention-days: 1

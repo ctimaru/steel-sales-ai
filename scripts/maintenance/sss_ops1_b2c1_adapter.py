@@ -22,6 +22,7 @@ BLOB = "faa95ea5da6aae6a00d27efa34218b4c47253d78"
 DIGEST = "b22caf9d1c3c4b07de3741702d449cdbcb329027ef2539662b6274c1d26ab9d0"
 DISPATCH_WORKFLOW = ".github/workflows/sss-ops1-b2c1-staging.yml"
 DISPATCH_AUTH = "b2c1-owner-workflow-dispatch-v1"
+AUTONOMOUS_AUTH = "b2c1-registered-main-release-v1"
 GATES = [
     [358887567, "P0 Required Gate", ".github/workflows/p0-required-gate.yml", "7ed61385dce2e63be3ce8ba47a4687d837191cc3"],
     [452235404, "B2C1 preview schema - generate exact migration", ".github/workflows/b2c1-preview-schema-generate.yml", "6b60057572ca936ec2a324312e9f8a335ff50a3c"],
@@ -54,8 +55,13 @@ def require(ok, message):
 
 def authorize(cmd):
     require(cmd.get("batch") == BATCH and cmd.get("target") == "staging"
-            and cmd.get("sha") == SOURCE_SHA and cmd.get("_authorization") == DISPATCH_AUTH
-            and cmd.get("mode") in ("plan","apply"), "B2C1 requires exact protected staging owner dispatch")
+            and cmd.get("sha") == SOURCE_SHA and cmd.get("mode") in ("plan","apply")
+            and (cmd.get("_authorization") == DISPATCH_AUTH or
+                (cmd.get("_authorization") == AUTONOMOUS_AUTH
+                 and type(cmd.get("admission_pr")) is int and cmd["admission_pr"]>0
+                 and isinstance(cmd.get("permit_digest"),str) and len(cmd["permit_digest"])==64
+                 and all(x in "0123456789abcdef" for x in cmd["permit_digest"]))),
+            "B2C1 requires exact protected staging admission")
 
 
 def verify_file(data):

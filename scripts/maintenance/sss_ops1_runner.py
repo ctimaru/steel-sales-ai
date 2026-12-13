@@ -38,6 +38,7 @@ import sss_ops1_super_ai1_cutover_adapter as super_ai1_cutover
 import sss_ops1_super_ai1_tci_adapter as super_ai1_tci
 import sss_ops1_super_ai1_tci_e1_adapter as super_ai1_tci_e1
 import sss_ops1_b2c1_adapter as b2c1
+import sss_ops1_autonomous_admission as auto_staging
 import sss_ops1_stock_adapter as stock
 import sss_ops1_stock_production_adapter as stock_production
 
@@ -240,6 +241,9 @@ def dispatch_run_matches(r, run_id, tooling, auth=DISPATCH_AUTH):
 
 
 def command_live():
+    if os.environ.get("GITHUB_EVENT_NAME") == "push":
+        event=json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+        return auto_staging.command(os.environ,event,api,pinned_file,verify_runs)
     if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
         cmd = dispatch_command()
         run_id = int(os.environ["GITHUB_RUN_ID"])
@@ -532,6 +536,10 @@ def selective_workspace(url, env, history, files, pending, workspace):
     return cli
 
 def receipt_from(run_id, tooling, mode, target, cmd, directory):
+    if cmd.get("_authorization")==auto_staging.AUTH:
+        require(mode=="plan" and target=="staging" and run_id==cmd.get("plan_run"),
+                "Autonomous receipt scope differs")
+        return auto_staging.load_plan(cmd,tooling,directory,api,run,BASE_ENV)
     r = api(f"repos/{REPO}/actions/runs/{run_id}")
     auth=cmd.get("_authorization")
     dispatch = auth in DISPATCH_SCOPES
@@ -586,6 +594,9 @@ def manifest(cmd,tooling,ca,history,status,files,pending,stage_receipt):
         pending=pending,staging_receipt=stage_receipt)
     if cmd["batch"] in identity.REGISTRY:
         data["acceptance"] = identity.acceptance_reference(cmd)
+    if cmd.get("_authorization")==auto_staging.AUTH:
+        data.update(authorization=auto_staging.AUTH,permit_digest=cmd["permit_digest"],
+                    admission_pr=cmd["admission_pr"],plan_job_id=cmd["plan_job_id"])
     return digest(data)
 
 def stock_production_evidence(cmd):
@@ -647,7 +658,7 @@ def execute():
             plan=receipt_from(cmd["plan_run"],tooling,"plan",cmd["target"],cmd,root)
             if cmd["batch"] == v1_batch.BATCH:
                 v1_batch.check_plan(cmd, plan, stage_receipt)
-            if cmd.get("_authorization") in DISPATCH_SCOPES:
+            if cmd.get("_authorization") in DISPATCH_SCOPES or cmd.get("_authorization")==auto_staging.AUTH:
                 expected_manifest=plan["manifest"]
             require(plan["manifest"]==expected_manifest and plan.get("result")=="planned",
                     "APPLY requires the actual successful PLAN receipt")
@@ -728,6 +739,8 @@ def execute():
                 receipt.update(plan_run=cmd["plan_run"], installed=after, pending=[])
         if cmd.get("_authorization") in DISPATCH_SCOPES:
             receipt["authorization"] = cmd["_authorization"]
+        if cmd.get("_authorization")==auto_staging.AUTH:
+            receipt.update(auto_staging.receipt_fields(cmd))
         if cmd["batch"] in identity.REGISTRY:
             receipt["acceptance"] = identity.acceptance_reference(cmd)
         out=Path(os.environ["RUNNER_TEMP"])/"sss-ops1-receipt"
