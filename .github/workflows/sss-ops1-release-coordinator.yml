@@ -1,0 +1,26 @@
+name: SSS-OPS1 - Release coordinator read-only
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/sss-ops1-release-coordinator.yml'
+      - 'scripts/maintenance/sss_ops1_release_coordinator.py'
+      - 'scripts/maintenance/test_sss_ops1_release_coordinator.py'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+jobs:
+  coordinator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Deterministic queue and fail-closed contracts
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_release_coordinator.py -v
+      - name: Read-only live release queue snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/maintenance/sss_ops1_release_coordinator.py

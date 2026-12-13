@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""OPS1.F.3.A: read-only queue admission for registered autonomous releases.
+
+A recommendation is NOT a merge authorization or a distributed lock. Consume a
+fresh snapshot immediately before the existing owner-authenticated merge. The
+canonical autonomous admission/PLAN/APPLY guards remain the write authority.
+"""
+from datetime import datetime, timezone
+import json
+import re
+from urllib.parse import urlencode
+
+from net_de_maintenance_candidate import api as github_api
+from net_geo4_staging_runner import pinned_file as github_file
+import sss_ops1_autonomous_admission as a
+from sss_ops1_runner import verify_runs
+
+REPO = a.REPO
+WF_ID = 452287750
+STATUSES = ("queued", "in_progress", "waiting", "requested", "pending")
+SHA = a.SHA
+require = a.require
+
+def endpoint(path, **params):
+    return "repos/" + REPO + "/" + path + ("?" + urlencode(params) if params else "")
+
+def main_sha(api):
+    m = api(endpoint("branches/main"))
+    sha = m.get("commit", {}).get("sha", "")
+    require(m.get("protected") is True and re.fullmatch(SHA, sha), "Protected main unavailable")
+    return sha
+
+def complete(result, key):
+    values = result.get(key)
+    require(isinstance(values, list) and result.get("total_count") == len(values)
+            and len(values) < 100, "Incomplete or ambiguous GitHub evidence")
+    return values
+
+def exact_list(values):
+    require(isinstance(values, list) and len(values) < 100, "Incomplete GitHub list")
+    return values
+
+def release_path(path):
+    path = path.split("@", 1)[0]
+    return (path.startswith(".github/workflows/sss-ops1-") or
+            path.startswith(".github/workflows/staging-ready") or
+            path in (".github/workflows/sss-maintenance-staging.yml",
+                     ".github/workflows/net-de-staging-first-cycle.yml",
+                     ".github/workflows/net-geo4-staging-maintenance.yml",
+                     ".github/workflows/net-it-autofeed5-staging-baseline.yml",
+                     ".github/workflows/crawl-it68-approved-source-staging.yml",
+                     ".github/workflows/sec-p0-staging-global-search-jwt.yml",
+                     ".github/workflows/sec-p0-staging-worker-health.yml"))
+
+def active_releases(api):
+    active = {}
+    for status in STATUSES:
+        for r in complete(api(endpoint("actions/runs", branch="main", status=status, per_page=100)), "workflow_runs"):
+            if r.get("head_branch") == "main" and r.get("event") != "pull_request" and release_path(r.get("path", "")):
+                require(type(r.get("id")) is int and r["id"] > 0, "Invalid release run")
+                active[r["id"]] = dict(id=r["id"], status=r.get("status"), path=r["path"], sha=r.get("head_sha"))
+    return sorted(active.values(), key=lambda r:r["id"])
+
+def exact_identity(p, branch):
+    h, b = p.get("head", {}), p.get("base", {})
+    return (type(p.get("number")) is int and p["number"] > 0 and
+            a.owner(p.get("user")) and not p.get("draft") and h.get("ref")==branch and
+            re.fullmatch(SHA, h.get("sha", "")) and h.get("repo",{}).get("full_name")==REPO and
+            b.get("ref")=="main" and b.get("repo",{}).get("full_name")==REPO)
+
+def gate_runs(api, p, branch):
+    sha=p["head"]["sha"]
+    runs=complete(api(endpoint("actions/runs",head_sha=sha,per_page=100)), "workflow_runs")
+    latest={}
+    for r in runs:
+        if (r.get("head_sha")==sha and r.get("head_branch")==branch and r.get("event")=="pull_request"
+            and r.get("repository",{}).get("full_name")==REPO and r.get("head_repository",{}).get("full_name")==REPO):
+            key=r.get("workflow_id")
+            require(type(key) is int and type(r.get("id")) is int,"Invalid CI identity")
+            order=(r.get("created_at",""),r.get("run_attempt",0),r["id"])
+            if key not in latest or order>latest[key][0]:
+                latest[key]=(order,r)
+    gates=[a.b.GATES[0],[WF_ID,a.WORKFLOW_NAME,a.WORKFLOW,None]]
+    try:
+        verify_runs(runs,dict(accepted_sha=sha,branch=branch,gates=gates))
+    except RuntimeError:
+        return False
+    return all(r.get("status")=="completed" and r.get("conclusion")=="success"
+               for _,r in latest.values())
+
+def prior_result(api, p):
+    sha=p.get("merge_commit_sha","")
+    require(a.owner(p.get("merged_by")) and re.fullmatch(SHA,sha), "Untrusted permit merge")
+    result=complete(api(endpoint("actions/runs",head_sha=sha,per_page=100)), "workflow_runs")
+    matches=[r for r in result if r.get("workflow_id")==WF_ID and r.get("head_sha")==sha
+        and r.get("head_branch")=="main" and r.get("event")=="push"
+        and r.get("path","").split("@",1)[0]==a.WORKFLOW and r.get("name")==a.WORKFLOW_NAME
+        and r.get("repository",{}).get("full_name")==REPO and r.get("head_repository",{}).get("full_name")==REPO]
+    if len(matches)!=1:
+        return "reconcile",None
+    r=matches[0]
+    rid=r.get("id")
+    require(type(rid) is int and rid>0,"Invalid prior run ID")
+    if r.get("status")!="completed":
+        return "running",rid
+    if r.get("conclusion")!="success" or r.get("run_attempt")!=1 or not a.owner(r.get("actor")) or not a.owner(r.get("triggering_actor")):
+        return "reconcile",rid
+    try:
+        a.one_job(api,rid,"preflight",sha,"completed","success")
+        a.one_job(api,rid,"plan",sha,"completed","success")
+        a.one_job(api,rid,"apply",sha,"completed","success")
+    except RuntimeError:
+        return "reconcile",rid
+    return "verified_by_runner",rid
+
+def slot(api, pinned, batch, entry, main, now):
+    adapter,path,branch=entry
+    rows=exact_list(api(endpoint("pulls",state="all",head=a.OWNER+":"+branch,base="main",per_page=100)))
+    row=dict(batch=batch, target="staging", source_pr=adapter.PR, source_sha=adapter.SOURCE_SHA,
+             migration=adapter.FILE, permit_path=path, state="not_requested", pr=None, head=None, run=None)
+    if not rows:return row
+    if len(rows)!=1:return {**row,"state":"reconcile"}
+    p=api(endpoint("pulls/"+str(rows[0]["number"])))
+    row.update(pr=p.get("number"),head=p.get("head",{}).get("sha"),created=p.get("created_at",""))
+    if not exact_identity(p,branch):return {**row,"state":"reconcile"}
+    if p.get("merged") is True:
+        state,run=prior_result(api,p)
+        return {**row,"state":state,"run":run}
+    if p.get("state")!="open":return {**row,"state":"closed_without_release"}
+    changes=exact_list(api(endpoint("pulls/"+str(p["number"])+"/files",per_page=100)))
+    if (p.get("changed_files")!=1 or len(changes)!=1 or changes[0].get("filename")!=path
+        or changes[0].get("status")!="added" or not re.fullmatch(SHA,changes[0].get("sha",""))):
+        return {**row,"state":"invalid_permit"}
+    try:
+        data=pinned(path,p["head"]["sha"],changes[0]["sha"])
+        # A proposed merge must be within its own bounded validity window.
+        row["permit_digest"]=a.parse_permit(data,now.isoformat(),now,batch)
+    except RuntimeError:
+        return {**row,"state":"invalid_permit"}
+    compare=api(endpoint("compare/"+main+"..."+p["head"]["sha"]))
+    if p.get("base",{}).get("sha")!=main or compare.get("status")!="ahead" or compare.get("behind_by")!=0:
+        return {**row,"state":"base_drift"}
+    if not gate_runs(api,p,branch):return {**row,"state":"ci_pending"}
+    if p.get("mergeable_state")!="clean":return {**row,"state":"merge_blocked"}
+    return {**row,"state":"ready"}
+
+def snapshot(api=github_api,pinned=github_file,now=None):
+    now=now or datetime.now(timezone.utc)
+    result=dict(schema=1,repository=REPO,target="staging",observed_at=now.isoformat(),
+                main=None,queue=[],active=[],next=None,state="hold",reason=None,
+                release_authorized=False,mutation_allowed=False,distributed_lock=False,
+                extra_budget_eur=0,actual_billed_cost=None)
+    try:
+        main=main_sha(api);result["main"]=main
+        result["active"]=active_releases(api)
+        result["queue"]=[slot(api,pinned,batch,entry,main,now) for batch,entry in a.SCOPES.items()]
+        result["active"]=active_releases(api)
+        require(main_sha(api)==main,"Main moved during queue inspection")
+        states={x["state"] for x in result["queue"]}
+        if "reconcile" in states:
+            result["reason"]="Uncertain prior permit/run; reconcile ledger and catalog before next release"
+        elif result["active"] or "running" in states:
+            result["reason"]="A protected release is active; keep main stable"
+        else:
+            ready=sorted((x for x in result["queue"] if x["state"]=="ready"),
+                         key=lambda x:(x.get("created",""),x["pr"]))
+            if ready:
+                result["state"]="recommendation"
+                result["next"]={k:ready[0][k] for k in ("batch","pr","head","permit_digest")}
+                result["reason"]="Recheck immediately before the existing authorized merge"
+            else:
+                result["state"]="idle";result["reason"]="No qualified open permit"
+    except (RuntimeError, ValueError, KeyError, TypeError, AttributeError) as error:
+        # Never publish API responses, credentials or arbitrary exception strings.
+        result.update(state="hold",next=None,reason="Incomplete, changed or invalid release evidence",snapshot_error=True)
+    return result
+
+if __name__=="__main__":
+    data=snapshot()
+    print(json.dumps(data,sort_keys=True,indent=2))
+    raise SystemExit(1 if data.get("snapshot_error") else 0)
