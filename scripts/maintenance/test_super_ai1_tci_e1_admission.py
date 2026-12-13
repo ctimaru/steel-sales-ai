@@ -45,7 +45,7 @@ def catalog():
         where p.prokind='f' and n.nspname in ('private','public','rfqh_secure','rfqh_assisted_private')
         and p.oid not in(select to_regprocedure(s) from unnest(array["""+targets+"""]) s where to_regprocedure(s) is not null)),
       'triggers',(select md5(coalesce(string_agg(pg_get_triggerdef(t.oid)||':'||t.tgenabled::text,'|' order by t.oid),'')) from pg_trigger t where not t.tgisinternal),
-      'policies',(select md5(coalesce(string_agg(to_jsonb(p)::text,'|' order by schemaname,tablename,policyname),'')) from pg_policies),
+      'policies',(select md5(coalesce(string_agg(to_jsonb(p)::text,'|' order by p.schemaname,p.tablename,p.policyname),'')) from pg_policies p),
       'history',(select jsonb_object_agg(version,name) from supabase_migrations.schema_migrations),
       'auth_users',(select count(*) from auth.users),
       'counts',jsonb_build_array(
