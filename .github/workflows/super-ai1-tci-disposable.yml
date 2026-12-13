@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/maintenance/test_super_ai1_tci_rehearsal.py'
       - 'docs/operations/super-ai1-trusted-contact/**'
+      - 'supabase/staging-only/migrations/20261213103236_super_ai1_tci_staging_dependencies.sql'
       - '.github/workflows/super-ai1-tci-disposable.yml'
 permissions:
   contents: read
@@ -54,27 +55,22 @@ jobs:
         env:
           SUPER_AI1_TCI_LOCAL_REHEARSAL: "1"
         run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_tci_rehearsal.py -v
-      - name: Materialize exact reviewed staging-only migration
-        working-directory: candidate
+      - name: Validate immutable staging-only migration against qualified source
         run: |
           set -euo pipefail
-          supabase migration new --help >/dev/null
-          test -z "$(find supabase/migrations -maxdepth 1 -name '*_super_ai1_tci_staging_dependencies.sql' -print)"
-          supabase migration new super_ai1_tci_staging_dependencies
           export PYTHONPATH="$GITHUB_WORKSPACE/scripts/maintenance"
           python3 - <<'PY'
           import hashlib
           import json
           import os
           from pathlib import Path
-          import re
           import test_super_ai1_tci_rehearsal as t
-          paths = list(Path("supabase/migrations").glob("*_super_ai1_tci_staging_dependencies.sql"))
-          assert len(paths) == 1
-          p = paths[0]
-          assert re.fullmatch(r"[0-9]{14}_super_ai1_tci_staging_dependencies[.]sql", p.name)
-          assert not p.read_bytes(), "CLI-created migration must be empty"
-          data = t.candidate().encode("utf-8")
+          p = Path("supabase/staging-only/migrations/20261213103236_super_ai1_tci_staging_dependencies.sql")
+          data = p.read_bytes()
+          assert data == t.candidate().encode("utf-8"), "migration must equal the rehearsed canonical package"
+          assert len(data) == 24023
+          assert hashlib.sha256(data).hexdigest() == "4af0757b9429cb7af16c227d22227c0afc012750ed85341646162eb029a1bb9f"
+          assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == "8c3de4c70fbf8927661f439d8b057465d35adff1"
           out = Path(os.environ["RUNNER_TEMP"]) / "tci-staging-review"
           out.mkdir()
           (out / p.name).write_bytes(data)
@@ -82,7 +78,8 @@ jobs:
               "target": "staging",
               "status": "review_only_not_registered_not_applied",
               "source_sha": os.environ["QUALIFIED_SOURCE_SHA"],
-              "source_qualification_sha": "880a09f7847cbd3630c2a4f2cf45d36dafbb663e",
+              "source_qualification_sha": "03c2728ce0dd42377f9f02babd8572694271d76b",
+              "source_qualification_run": 49098577041,
               "version": p.name[:14],
               "name": p.name[15:-4],
               "filename": p.name,
@@ -94,8 +91,7 @@ jobs:
               "commercial_admission_authorized": False,
           }
           (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-          print("TCI_D1_REVIEW_PACKAGE " + json.dumps(manifest, sort_keys=True))
-          p.unlink()
+          print("TCI_D1_FROZEN_PACKAGE " + json.dumps(manifest, sort_keys=True))
           PY
       - name: Retain only reviewed migration bytes and manifest
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
