@@ -78,6 +78,62 @@ class TrustedAdmissionRegistration(unittest.TestCase):
             v=self.target_fixture(True);v[e1.HELPER][key]=bad
             with self.assertRaises(RuntimeError):
                 e1.validate_targets(v,True)
+    def test_validate_separate_boundary_and_runtime_catalogs(self):
+        # The real 49-signature frozen inventory does NOT include producer
+        # eligibility; the private runtime and storage inventories do.
+        boundary = e1.cut.expected(e1.cut.frozen())
+        self.assertEqual(len(boundary),49)
+        self.assertIn(e1.PICKER,boundary)
+        self.assertIn(e1.SEARCH,boundary)
+        self.assertNotIn(e1.ELIGIBLE,boundary)
+        for present in (False,True):
+            hashes=e1.NEW if present else e1.OLD
+            functions=copy.deepcopy(boundary)
+            for sig in (e1.PICKER,e1.SEARCH):
+                functions[sig]["body"]=hashes[sig][0]
+            c=dict(targets=self.target_fixture(present),
+                pilot=dict(matched=3,companies=3,first_party=2,third_party=1),
+                unaffected="1"*32,policies="2"*32,triggers="3"*32,
+                data_fingerprints=["4"*32]*4,
+                boundary=dict(registry=dict(rows=3),unchanged_functions="5"*32,
+                    commercial=dict(functions=functions,core=dict(
+                        runtime={e1.RUNTIME_ELIGIBLE:dict(body=hashes[e1.ELIGIBLE][0],
+                            definition=hashes[e1.ELIGIBLE][1])},
+                        storage=dict(legacy_hash="6"*32,routines={
+                            e1.RUNTIME_ELIGIBLE:dict(hash=hashes[e1.ELIGIBLE][1],safe=True)})))))
+            saved=copy.deepcopy(c)
+            def prior_validator(projected,installed):
+                self.assertTrue(installed)
+                self.assertEqual(projected["registry"]["rows"],0)
+                self.assertEqual(projected["commercial"]["functions"],boundary)
+                core=projected["commercial"]["core"]
+                self.assertEqual(core["runtime"][e1.RUNTIME_ELIGIBLE],
+                    dict(body=e1.OLD[e1.ELIGIBLE][0],definition=e1.OLD[e1.ELIGIBLE][1]))
+                self.assertEqual(core["storage"]["routines"][e1.RUNTIME_ELIGIBLE],
+                    dict(hash=e1.OLD[e1.ELIGIBLE][1],safe=True))
+                return projected
+            with patch.object(e1.tci,"validate",side_effect=prior_validator) as prior:
+                accepted=e1.validate(c,present)
+                prior.assert_called_once()
+            self.assertEqual(accepted["targets"],saved["targets"])
+            self.assertEqual(c,saved)
+            for sig in (e1.PICKER,e1.SEARCH):
+                bad=copy.deepcopy(c)
+                bad["boundary"]["commercial"]["functions"][sig]["body"]="0"*32
+                with patch.object(e1.tci,"validate") as prior:
+                    with self.assertRaises(RuntimeError):
+                        e1.validate(bad,present)
+                    prior.assert_not_called()
+            for group,key in (("runtime","body"),("runtime","definition"),
+                              ("storage","hash"),("storage","safe")):
+                bad=copy.deepcopy(c)
+                core=bad["boundary"]["commercial"]["core"]
+                target=core[group] if group=="runtime" else core[group]["routines"]
+                target[e1.RUNTIME_ELIGIBLE][key]=False if key=="safe" else "0"*32
+                with patch.object(e1.tci,"validate") as prior:
+                    with self.assertRaises(RuntimeError):
+                        e1.validate(bad,present)
+                    prior.assert_not_called()
     def test_file_tamper_and_apply_mismatch_rejected(self):
         with self.assertRaises(RuntimeError):
             e1.verify_file(b" " * 35786)
