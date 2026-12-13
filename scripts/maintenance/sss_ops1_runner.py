@@ -536,7 +536,7 @@ def selective_workspace(url, env, history, files, pending, workspace):
     return cli
 
 def receipt_from(run_id, tooling, mode, target, cmd, directory):
-    if cmd.get("_authorization")==auto_staging.AUTH:
+    if auto_staging.is_autonomous(cmd):
         require(mode=="plan" and target=="staging" and run_id==cmd.get("plan_run"),
                 "Autonomous receipt scope differs")
         return auto_staging.load_plan(cmd,tooling,directory,api,run,BASE_ENV)
@@ -594,9 +594,8 @@ def manifest(cmd,tooling,ca,history,status,files,pending,stage_receipt):
         pending=pending,staging_receipt=stage_receipt)
     if cmd["batch"] in identity.REGISTRY:
         data["acceptance"] = identity.acceptance_reference(cmd)
-    if cmd.get("_authorization")==auto_staging.AUTH:
-        data.update(authorization=auto_staging.AUTH,permit_digest=cmd["permit_digest"],
-                    admission_pr=cmd["admission_pr"],plan_job_id=cmd["plan_job_id"])
+    if auto_staging.is_autonomous(cmd):
+        data.update(auto_staging.receipt_fields(cmd))
     return digest(data)
 
 def stock_production_evidence(cmd):
@@ -658,7 +657,7 @@ def execute():
             plan=receipt_from(cmd["plan_run"],tooling,"plan",cmd["target"],cmd,root)
             if cmd["batch"] == v1_batch.BATCH:
                 v1_batch.check_plan(cmd, plan, stage_receipt)
-            if cmd.get("_authorization") in DISPATCH_SCOPES or cmd.get("_authorization")==auto_staging.AUTH:
+            if cmd.get("_authorization") in DISPATCH_SCOPES or auto_staging.is_autonomous(cmd):
                 expected_manifest=plan["manifest"]
             require(plan["manifest"]==expected_manifest and plan.get("result")=="planned",
                     "APPLY requires the actual successful PLAN receipt")
@@ -739,7 +738,7 @@ def execute():
                 receipt.update(plan_run=cmd["plan_run"], installed=after, pending=[])
         if cmd.get("_authorization") in DISPATCH_SCOPES:
             receipt["authorization"] = cmd["_authorization"]
-        if cmd.get("_authorization")==auto_staging.AUTH:
+        if auto_staging.is_autonomous(cmd):
             receipt.update(auto_staging.receipt_fields(cmd))
         if cmd["batch"] in identity.REGISTRY:
             receipt["acceptance"] = identity.acceptance_reference(cmd)
