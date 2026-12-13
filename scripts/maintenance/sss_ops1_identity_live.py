@@ -348,11 +348,43 @@ def connect(directory):
     _,env=ops.connection("staging",os.environ.get("STAGING_READY1_DB_URL"),ca)
     return env
 
+def reconcile_previous_browser_fixture(env):
+    # First hosted attempt succeeded through signed Auth, failed before any
+    # Identity proposal, and was actually retired (run 47843004404).
+    # Preserve its immutable evidence and fail closed on any residual access.
+    previous=layout(47843004404)
+    users=fixture_users(env,previous)
+    need(set(users)==set(ROLES) and all(u["banned"] for u in users.values()),
+         "Previous browser fixture users are not fully retired")
+    p=scope(previous)
+    u=",".join(sql_uuid(x["id"]) for x in users.values())
+    marker=sql_text(previous["marker"])
+    state=ops.read_json(env,f"""SELECT jsonb_build_object(
+      'retired_company',(SELECT count(*) FROM public.network_companies
+         WHERE id={p['company']} AND description='SYNTHETIC QA ONLY '||{marker}
+           AND publication_status='archived' AND archived_at IS NOT NULL AND claimed_status='revoked' AND vat_id IS NULL),
+      'revoked_claim',(SELECT count(*) FROM public.network_company_claims
+         WHERE id={p['claim']} AND network_company_id={p['company']} AND organization_id={p['org']}
+           AND status='revoked' AND revoked_at IS NOT NULL AND proof_reference={marker}),
+      'revoked_link',(SELECT count(*) FROM public.organization_network_company_links
+         WHERE id={p['link']} AND network_company_id={p['company']} AND organization_id={p['org']} AND link_status='revoked'),
+      'active_memberships',(SELECT count(*) FROM public.organization_memberships
+         WHERE (organization_id IN ({p['org']},{p['other']}) OR user_id IN ({u})) AND status='active'),
+      'active_sessions',(SELECT count(*) FROM auth.sessions WHERE user_id IN ({u})),
+      'prior_corrections',(SELECT count(*) FROM private.company_identity_owner_corrections WHERE network_company_id={p['company']}),
+      'active_qa_users',(SELECT count(*) FROM auth.users WHERE raw_app_meta_data->>'qa_marker' LIKE 'identity-b6c3-%'
+          AND (banned_until IS NULL OR banned_until<=clock_timestamp())));""")
+    need(state==dict(retired_company=1,revoked_claim=1,revoked_link=1,
+                     active_memberships=0,active_sessions=0,prior_corrections=0,active_qa_users=0),
+         "Previous browser retirement reconciliation failed")
+    print("IDENTITY_B6C3_PREVIOUS_RETIREMENT_PASS prior fixture retained, zero active access")
+
 def db_preflight(env,f):
     history=ops.ledger(env)
     state=identity.state(env,history,dict(batch=identity.ENGINE,target="staging",mode="plan"),ops.read_json)
     need(state["identity"]=="installed" and state["recovery"]=="present",
          "Staging Identity is not installed")
+    reconcile_previous_browser_fixture(env)
     clean_start(env,f)
     names=[f["legal_name"]]+[f"DEMO Identity B6C3 {f['run_id']} R{w} S.r.l." for w in (1440,390,320)]
     quality=ops.read_json(env,"SELECT jsonb_build_object('names',"
