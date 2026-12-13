@@ -131,9 +131,17 @@ begin
   if private.super_ai1_tci_auto_company_contact(cgood,good,good_email) then raise exception 'stale evidence admitted'; end if;
   update private.netcontact1_verified_company_mailboxes set verified_at=old_verified where company_id=cgood and email=good_email;
   select privacy_reviewed_at,privacy_review_expires_at into old_reviewed,old_expires from public.network_contacts where id=good;
-  update public.network_contacts set privacy_reviewed_at=now()-interval '2 days',privacy_review_expires_at=now()-interval '1 day' where id=good;
-  if private.super_ai1_tci_auto_company_contact(cgood,good,good_email) then raise exception 'expired review admitted'; end if;
-  update public.network_contacts set privacy_reviewed_at=old_reviewed,privacy_review_expires_at=old_expires where id=good;
+  -- A published contact cannot be backdated into an already expired state.
+  -- Assert the existing LR4 guard, rather than disabling it for a fixture.
+  begin
+    update public.network_contacts set privacy_reviewed_at=now()-interval '2 days',privacy_review_expires_at=now()-interval '1 day' where id=good;
+    raise exception 'LR4 accepted an expired published contact';
+  exception when insufficient_privilege then
+    if sqlerrm <> 'LR4 privacy governance blocks contact disclosure' then raise; end if;
+  end;
+  if not exists(select 1 from public.network_contacts where id=good
+       and privacy_reviewed_at=old_reviewed and privacy_review_expires_at=old_expires)
+    then raise exception 'denied expiry mutation changed contact state'; end if;
   update public.network_contacts set privacy_review_expires_at=old_expires-interval '1 day' where id=good;
   if private.super_ai1_tci_auto_company_contact(cgood,good,good_email) then raise exception 'mismatched governance event admitted'; end if;
   update public.network_contacts set privacy_review_expires_at=old_expires where id=good;
@@ -155,6 +163,90 @@ begin
     then raise exception 'unexpected transport'; end if;
 end
 $tci_e1$;
+"""
+
+# Separate natural-time expiry case. The first relational transaction above
+# still rolls back completely. This case commits only a synthetic .invalid
+# contact and candidate DDL to the already pinned disposable local CI DB,
+# then observes the legitimate lapse in a new transaction. Its short review
+# is backed by a synthetic system audit event; no existing guard is disabled.
+# The workflow always destroys the entire disposable database.
+EXPIRY_FIXTURE = r"""
+do $tci_expiry$
+declare
+  cid constant uuid := 'b0000000-0000-4000-8000-0000000000ee';
+  addr constant text := 'sales@tci-e1-expiry.invalid';
+  src constant text := 'https://tci-e1-expiry.invalid/contact';
+  contact_id uuid;
+  v jsonb; s jsonb; a jsonb;
+  expiry timestamptz := now()+interval '5 seconds';
+  n integer;
+begin
+  if (select count(*) from auth.users)<>0
+     or (select count(*) from private.netcontact1_verified_company_mailboxes)<>0
+     or (select count(*) from private.super_ai1_c1_admissions)<>0
+     or (select count(*) from industrial_service_private.pilot_admissions)<>0
+    then raise exception 'not an empty disposable expiry fixture'; end if;
+  insert into public.network_companies(id,legal_name,country_code,website_domain,website_url,publication_status)
+    values(cid,'Synthetic natural expiry fixture','IT','tci-e1-expiry.invalid','https://tci-e1-expiry.invalid','published');
+  v:=private.netcontact1_verify_company_mailbox(cid,addr,src);
+  s:=private.netcontact1_stage_verified_company_mailbox(cid,addr);
+  if v->>'status' is distinct from 'verified' or s->>'status' is distinct from 'staged'
+    then raise exception 'expiry fixture staging mismatch'; end if;
+  contact_id:=(s->>'contact_id')::uuid;
+  a:=private.netcontact1_auto_review_verified_company_mailboxes(1,'IT',false);
+  if (a->>'eligible_total')::integer is distinct from 1 then raise exception 'expiry fixture review scope'; end if;
+  a:=private.netcontact1_auto_review_verified_company_mailboxes(1,'IT',true);
+  if (a->>'published')::integer is distinct from 1 then raise exception 'expiry fixture review incomplete'; end if;
+  -- Still-current expiry is allowed by the actual LR4 publication guard.
+  update public.network_contacts set privacy_review_expires_at=expiry where id=contact_id;
+  insert into public.network_data_governance_events
+    (subject_type,subject_id,action,actor_user_id,actor_type,before_state,after_state,note,occurred_at)
+  select g.subject_type,g.subject_id,g.action,null,'system',g.before_state,
+    jsonb_set(g.after_state,'{privacy_review_expires_at}',to_jsonb(expiry)),
+    'Disposable short-lived review test fixture',g.occurred_at
+  from public.network_data_governance_events g
+  where g.subject_type='network_contact' and g.subject_id=contact_id
+    and g.action='contact_privacy_reviewed' and g.actor_type='system'
+    and g.actor_user_id is null;
+  get diagnostics n = row_count;
+  if n<>1 then raise exception 'expiry fixture governance event cardinality'; end if;
+  if private.super_ai1_tci_auto_company_contact(cid,contact_id,addr) is distinct from true
+    then raise exception 'current short-lived contact not admitted'; end if;
+end
+$tci_expiry$;
+"""
+EXPIRY_READBACK = r"""
+-- This SELECT is its own transaction. The following DO sees a fresh now().
+select pg_sleep(greatest(0,extract(epoch from (
+  (select privacy_review_expires_at from public.network_contacts
+   where company_id='b0000000-0000-4000-8000-0000000000ee' and email='sales@tci-e1-expiry.invalid')
+   -clock_timestamp()))::double precision)+0.2);
+begin read only;
+do $tci_expired$
+declare
+  c public.network_contacts%rowtype;
+begin
+  select * into strict c from public.network_contacts
+    where company_id='b0000000-0000-4000-8000-0000000000ee' and email='sales@tci-e1-expiry.invalid';
+  if c.publication_status<>'published' or c.archived_at is not null or c.privacy_review_expires_at>now()
+    then raise exception 'natural expiration fixture is not a still-published expired contact'; end if;
+  if not exists(select 1 from public.network_data_governance_events g
+      where g.subject_type='network_contact' and g.subject_id=c.id
+        and g.action='contact_privacy_reviewed' and g.actor_type='system'
+        and g.actor_user_id is null and g.occurred_at=c.privacy_reviewed_at
+        and g.after_state->'privacy_review_expires_at'=to_jsonb(c.privacy_review_expires_at))
+    then raise exception 'expiry fixture lost its bound governance event'; end if;
+  if private.super_ai1_tci_auto_company_contact(c.company_id,c.id,c.email) is distinct from false
+    then raise exception 'naturally expired published contact admitted'; end if;
+  if exists(select 1 from public.buyer_rfq_dispatches where status='queued')
+     or exists(select 1 from public.buyer_rfq_dispatch_messages where status='queued')
+     or exists(select 1 from rfqh_assisted_private.transport_intents)
+    then raise exception 'unexpected transport'; end if;
+end
+$tci_expired$;
+rollback;
+select 'TCI_E1_NATURAL_EXPIRY_PASS';
 """
 
 class AdmissionRehearsal(unittest.TestCase):
@@ -209,6 +301,12 @@ class AdmissionRehearsal(unittest.TestCase):
         self.assertEqual(h["volatility"],"s")
         self.assertEqual(read(),before)
         print("TCI_E1_RELATIONAL_PASS: two official role contacts, third-party/personal/privacy/path/pending/stale/suppressed/revoked/changed recipient denials, exact 3 consumer deltas, no hosted effects")
+        # Separate genuine elapsed-time test; only the disposable local DB
+        # is committed, never the hosted staging database or a release ledger.
+        query("BEGIN;\nSET LOCAL search_path=public,pg_catalog;\n"+SOURCE.read_text()
+              +"\n"+EXPIRY_FIXTURE+"\nCOMMIT;")
+        self.assertEqual(query(EXPIRY_READBACK).splitlines()[-1],"TCI_E1_NATURAL_EXPIRY_PASS")
+        print("TCI_E1_NATURAL_EXPIRY_PASS: still-published contact with matching governance event denied after real expiry")
 
 if __name__=="__main__":
     unittest.main()
