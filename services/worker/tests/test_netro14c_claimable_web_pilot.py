@@ -83,14 +83,32 @@ def test_claim_entry_is_immediately_visible_but_existing_auth_guards_remain():
     assert "Rivendica questa azienda" in cta
     assert 'mode==="published"' in cta
     assert '"/network/"+encodeURIComponent(companyId)+"/claim"' in cta
-    assert 'data-testid="network-unclaimed-company-claim"' in profile
-    assert "Rappresenti questa azienda? Rivendica il profilo" in profile
-    assert '(!adminOrganizationId || !claimState' in profile
-    assert 'adminOrganizationId ? (' in profile
-    assert 'data-testid="network-company-claim-registration"' in profile
-    assert 'href={"/register?company=" + encodeURIComponent(displayName) +' in profile
-    assert '"&return_to=" + encodeURIComponent("/network/" + profile.company.id + "/claim") + "#company-check"}' in profile
-    assert '<NetworkActivationCta mode="published"' in profile
+    # A4 centralizes the claim entry in one component shared by both profile
+    # readers. Check the actual header composition and fail-closed routing,
+    # not the removed duplicate CTA/registration markup.
+    journey = (ROOT / "apps/web/components/network-company-identity-journey.tsx").read_text(encoding="utf-8")
+    routing = (ROOT / "apps/web/lib/company-identity-journey.ts").read_text(encoding="utf-8")
+    free = (ROOT / "apps/web/components/free-network-profile.tsx").read_text(encoding="utf-8")
+    overview = (ROOT / "apps/web/components/network-profile-overview.tsx").read_text(encoding="utf-8")
+    for reader in (profile, free):
+        assert reader.count("ownershipContent={<NetworkCompanyIdentityJourney") == 1
+        assert "<NetworkActivationCta" not in reader
+    assert re.search(r"\{ownershipContent\}\s*</header>\s*<NetworkProfileHub", overview)
+    assert 'isWorkspaceAdmin={Boolean(adminOrganizationId)}' in profile
+    assert 'claimedStatus={profile.company.claimed_status} claim={claimState}' in profile
+    assert 'state === "request" || state === "admin_required" ? "network-unclaimed-company-claim"' in journey
+    assert "Rappresenti questa azienda?" in journey
+    assert 'state === "request" ? <NetworkActivationCta mode="published"' in journey
+    assert 'state === "manage" ? <Link href="/network/manage"' in journey
+    assert 'if (input.provisional) return "source"' in routing
+    assert 'if (!input.isWorkspaceAdmin) return claimable ? "admin_required" : "other"' in routing
+    assert 'input.claim === undefined' in routing
+    assert 'own.network_company_id !== input.companyId.toLowerCase()' in routing
+    assert 'own.organization_id !== input.organizationId.toLowerCase()' in routing
+    assert 'if (own.status === "approved") return input.claimedStatus === "claimed" ? "manage" : "unavailable"' in routing
+    assert 'return claimable ? "request" : "other"' in routing
+    assert "service_role" not in journey
+    assert ".rpc(" not in journey
     assert "requireWorkspaceAdmin" in claim
     assert "getCompanyClaimExperience" in claim
     assert "requestNetworkClaim" in claim

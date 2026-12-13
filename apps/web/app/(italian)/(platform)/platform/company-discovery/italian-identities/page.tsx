@@ -1,12 +1,13 @@
 import Link from "next/link";
 import {createClient} from "@/lib/supabase/server";
-import {requirePlatformPermission} from "@/lib/platform-admin";
+import {hasPlatformPermission, requirePlatformPermission} from "@/lib/platform-admin";
+import {exactIdentityPair} from "@/lib/company-identity-journey";
 import {safeNetworkWebsiteUrl} from "@/lib/network-free";
 
 export const dynamic="force-dynamic";
 const PAGE_SIZE=25;
 type LinkCandidate={
- id:string;name_a:string;domain_a:string;name_b:string;domain_b:string;
+ id:string;entity_a_id?:unknown;entity_b_id?:unknown;name_a:string;domain_a:string;name_b:string;domain_b:string;
  relation_hint:"possible_alias"|"possible_brand_alias"|"shared_group_signal";
  proposal_status:"candidate";source_url:string;source_note:string;
  source_reuse_rights:"not_assessed";legal_identity_verified:false;
@@ -25,6 +26,7 @@ export default async function ItalianIdentityReviewPage({searchParams}:{
  searchParams:Promise<{page?:string}>
 }){
  await requirePlatformPermission("discovery.read");
+ const canReadClaims=await hasPlatformPermission("claims.read");
  const {page:queryPage}=await searchParams;
  const requested=pageValue(queryPage);
  const supabase=await createClient();
@@ -55,6 +57,10 @@ export default async function ItalianIdentityReviewPage({searchParams}:{
     Le schede rimangono distinte. Nessuna proposta è una verifica della persona giuridica,
     una decisione di fusione o un&apos;autorizzazione a riutilizzare i contenuti.
    </p>
+   <div className="mt-3 flex flex-wrap items-center gap-3">
+    <p className="text-xs leading-5 text-[#52615b]">La gestione passa dal claim del profilo canonico pubblicato, non dalla relazione candidata.</p>
+    {canReadClaims?<Link href="/platform/company-claims" className="ui-action ui-action-secondary inline-flex min-h-10 items-center rounded-lg px-3 text-xs font-semibold">Apri Company Claims →</Link>:null}
+   </div>
   </header>
   {!current?<p role="alert" className="rounded-xl border border-[#e5c8a4] bg-white p-4 text-sm text-[#7b4b1b]">
    Registro temporaneamente non disponibile. Nessun conteggio viene interpretato come zero.
@@ -81,7 +87,7 @@ export default async function ItalianIdentityReviewPage({searchParams}:{
      <h2 className="text-base font-bold text-[#173f35]">Profili da confrontare</h2>
      <span className="text-xs font-semibold text-[#52615b]">Pagina {page}/{pages} · {current.total} relazioni</span>
     </div>
-    {items.map(item=><article key={item.id} className="rounded-2xl border border-[#d7e3dc] bg-white p-4 sm:p-5" data-testid="net-it-identity-pair">
+    {items.map(item=>{const pair=exactIdentityPair(item.entity_a_id,item.entity_b_id);return <article key={item.id} className="rounded-2xl border border-[#d7e3dc] bg-white p-4 sm:p-5" data-testid="net-it-identity-pair">
      <div className="flex flex-wrap items-center gap-2">
       <span className="rounded-full border border-[#c5dcd0] bg-[#eef7f1] px-2.5 py-1 text-[11px] font-bold text-[#175640]">{relationLabel(item.relation_hint)}</span>
       <span className="rounded-full border border-[#ecdab6] bg-[#fff6e8] px-2.5 py-1 text-[11px] font-bold text-[#7b4b1b]">Solo candidata</span>
@@ -90,11 +96,13 @@ export default async function ItalianIdentityReviewPage({searchParams}:{
       <div className="min-w-0 rounded-xl border border-[#dce8e0] bg-[#f8fbf9] p-3">
        <h3 className="break-words text-sm font-bold text-[#173f35]">{item.name_a}</h3>
        <p className="mt-1 break-all text-xs text-[#52615b]">{item.domain_a}</p>
+       {pair?<Link href={"/network/"+encodeURIComponent(pair.a)} className="mt-2 inline-flex min-h-10 items-center text-xs font-semibold text-[#175640] underline">Apri scheda A →</Link>:null}
       </div>
       <div aria-hidden="true" className="flex items-center justify-center text-lg text-[#597467]">↔</div>
       <div className="min-w-0 rounded-xl border border-[#dce8e0] bg-[#f8fbf9] p-3">
        <h3 className="break-words text-sm font-bold text-[#173f35]">{item.name_b}</h3>
        <p className="mt-1 break-all text-xs text-[#52615b]">{item.domain_b}</p>
+       {pair?<Link href={"/network/"+encodeURIComponent(pair.b)} className="mt-2 inline-flex min-h-10 items-center text-xs font-semibold text-[#175640] underline">Apri scheda B →</Link>:null}
       </div>
      </div>
      <p className="mt-3 text-sm leading-6 text-[#43524c]">{item.source_note}</p>
@@ -105,7 +113,7 @@ export default async function ItalianIdentityReviewPage({searchParams}:{
        <span className="text-xs text-[#7b4b1b]">Fonte non utilizzabile in sicurezza</span>}
       <p className="text-[11px] text-[#52615b]">Identità e diritti non verificati · Nessuna fusione</p>
      </div>
-    </article>)}
+    </article>})}
     {items.length===0?<p className="rounded-xl border border-[#d7e3dc] bg-white p-5 text-sm text-[#52615b]">Nessun collegamento in questa pagina.</p>:null}
    </section>
    <nav aria-label="Paginazione coppie" className="flex items-center justify-between gap-2 text-sm">
