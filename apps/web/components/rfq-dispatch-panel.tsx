@@ -2,11 +2,25 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import { defaultOfferDeadline, toDateTimeLocalValue } from "@/lib/distinta-defaults";
-import {prepareTrustedBuyerRfqReview,confirmTrustedBuyerRfqReview} from "@/app/(workspace)/marketplace/rfq-hub/trusted-review-actions";
+import {prepareTrustedBuyerRfqReview,confirmTrustedBuyerRfqReview,prepareCommercialBuyerRfqPreview} from "@/app/(workspace)/marketplace/rfq-hub/trusted-review-actions";
 import type {TrustedStagingReview} from "@/lib/rfqh3-staging-review.server";
+import type {TrustedCommercialPreview} from "@/lib/rfqh3-commercial-preview.server";
+
+function CommercialPreviewDetails({preview,onClose}:{preview:TrustedCommercialPreview;onClose:()=>void}){
+  return <section data-testid="rfq-commercial-preview" aria-label="Anteprima commerciale" className="mt-3 min-w-0 space-y-3 rounded-xl border border-[#bfd0c5] bg-[#f6faf7] p-3 text-xs text-[#173f35]">
+    <h3 className="font-bold">Anteprima commerciale verificata</h3>
+    <p className="leading-5">Solo lettura. Nessuna email sarà inviata, nessun link personale è stato generato.</p>
+    {preview.recipients.map((recipient,index)=><details key={recipient.id} open={index===0?true:undefined} className="min-w-0 rounded-lg border border-[#d3e0d7] bg-white p-2.5">
+      <summary className="min-h-10 cursor-pointer break-all font-semibold">{recipient.email}</summary>
+      <p className="mt-1 break-words font-bold">{recipient.subject}</p>
+      <pre className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs leading-5">{recipient.text}</pre>
+    </details>)}
+    <button type="button" onClick={onClose} className="min-h-10 w-full rounded-xl border border-[#bfd0c5] bg-white px-3 font-semibold">Chiudi anteprima</button>
+  </section>;
+}
 
 function VerifiedReviewDetails({review}:{review:TrustedStagingReview}){
   return (
@@ -54,6 +68,7 @@ export function RfqDispatchPanel({
   defaultMessage = null,
   editRecipientsHref = null,
   protectedTrustedReview = false,
+  commercialPreviewOnly = false,
 }: {
   rfqId: string;
   campaignStatus: string;
@@ -73,6 +88,7 @@ export function RfqDispatchPanel({
   editRecipientsHref?: string | null;
   /** Protected preview review, determined on the server. */
   protectedTrustedReview?: boolean;
+  commercialPreviewOnly?: boolean;
 }) {
   const router = useRouter();
   // Empty on the server: local time (and the default) are only known in the browser.
@@ -82,6 +98,24 @@ export function RfqDispatchPanel({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmChecked, setConfirmChecked] = useState(false);
   const [trustedReview,setTrustedReview]=useState<TrustedStagingReview|null>(null);
+  const [previewReady,setPreviewReady]=useState(false);
+  const [previewResult,setPreviewResult]=useState<{scope:string;preview:TrustedCommercialPreview}|null>(null);
+  const previewScope=JSON.stringify([rfqId,campaignStatus,canExecute,commercialPreviewOnly,deadline,message,
+    suppliers.map(s=>[s.id,s.email,s.status,s.deliveryChannel,s.hasEmail])]);
+  const activePreviewScope=useRef(previewScope);
+  const previewEpoch=useRef(0);
+  // A render/refresh cannot invalidate the response for an unchanged scope.
+  // Synchronize changed scope before a browser interaction, not in a delayed effect.
+  useLayoutEffect(()=>{
+    if(activePreviewScope.current!==previewScope){
+      activePreviewScope.current=previewScope;previewEpoch.current++;
+      setPreviewResult(current=>current?.scope===previewScope?current:null);
+    }
+  },[previewScope]);
+  useEffect(()=>{setPreviewReady(true);},[]);
+  const commercialPreview=previewResult?.scope===previewScope&&commercialPreviewOnly&&canExecute
+    ?previewResult.preview:null;
+  function clearCommercialPreview(){previewEpoch.current++;setPreviewResult(null);}
   const launchLock = useRef(false);
   const reviewTrackedRef = useRef(false);
   const [launchPending, startLaunchTransition] = useTransition();
@@ -115,7 +149,7 @@ export function RfqDispatchPanel({
   }, [suppliers]);
 
   function launch() {
-    if (!confirmOpen || !confirmChecked || !isDraft || !canExecute ||
+    if (commercialPreviewOnly || !confirmOpen || !confirmChecked || !isDraft || !canExecute ||
         suppliers.length < 1 || missingEmail > 0 || launchLock.current) return;
     launchLock.current = true;
     setFeedback(null);
@@ -161,9 +195,23 @@ export function RfqDispatchPanel({
   }
 
   function reviewRecipients() {
-    if (!isDraft || !canExecute || launchPending || suppliers.length < 1 || missingEmail > 0) return;
+    if (!isDraft || !canExecute || launchPending || suppliers.length < 1 || missingEmail > 0 || (commercialPreviewOnly && !previewReady)) return;
     setConfirmChecked(false);
     setFeedback(null);
+    if(commercialPreviewOnly){
+      setTrustedReview(null);setConfirmOpen(false);setPreviewResult(null);
+      const epoch=++previewEpoch.current,scope=previewScope;
+      startLaunchTransition(async()=>{
+        try{
+          const result=await prepareCommercialBuyerRfqPreview({rfqId,dueAt:deadline?new Date(deadline).toISOString():null,
+            buyerMessage:message,expectedSupplierIds:suppliers.map(supplier=>supplier.id)});
+          if(epoch!==previewEpoch.current||scope!==activePreviewScope.current)return;
+          if(!result.ok){setFeedback(result.error);return;}
+          setPreviewResult({scope,preview:result.preview});
+        }catch{if(epoch===previewEpoch.current&&scope===activePreviewScope.current)setFeedback("Anteprima non disponibile. Aggiorna la RFQ. (TCI_PREVIEW_ACTION)");}
+      });
+      return;
+    }
     if(protectedTrustedReview){
       setTrustedReview(null);setConfirmOpen(false);
       startLaunchTransition(async()=>{
@@ -184,6 +232,7 @@ export function RfqDispatchPanel({
   }
 
   function retry() {
+    if(commercialPreviewOnly)return;
     setFeedback(null);
     startRetryTransition(async () => {
       const result = await retryFailedBuyerRfq(rfqId);
@@ -203,6 +252,7 @@ export function RfqDispatchPanel({
   }
 
   function remind() {
+    if(commercialPreviewOnly)return;
     setFeedback(null);
     startReminderTransition(async () => {
       const result = await sendBuyerRfqReminders(rfqId);
@@ -248,8 +298,8 @@ export function RfqDispatchPanel({
                   type="datetime-local"
                   aria-label="Scadenza offerta"
                   value={deadline}
-                  disabled={protectedTrustedReview && launchPending}
-                  onChange={(event) => { setDeadline(event.target.value); setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); }}
+                  disabled={(protectedTrustedReview || commercialPreviewOnly) && launchPending}
+                  onChange={(event) => { setDeadline(event.target.value); setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); clearCommercialPreview(); }}
                   className="mt-1.5 h-11 w-full rounded-xl border border-[#bfd0c5] bg-white px-3 text-sm text-[#1d2824] outline-none focus:border-[#175640] focus:ring-2 focus:ring-[#175640]/15"
                 />
               </label>
@@ -258,8 +308,8 @@ export function RfqDispatchPanel({
                 <textarea
                   aria-label="Messaggio ai fornitori"
                   value={message}
-                  disabled={protectedTrustedReview && launchPending}
-                  onChange={(event) => { setMessage(event.target.value); setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); }}
+                  disabled={(protectedTrustedReview || commercialPreviewOnly) && launchPending}
+                  onChange={(event) => { setMessage(event.target.value); setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); clearCommercialPreview(); }}
                   rows={10}
                   maxLength={4000}
                   placeholder="Es. Vi chiediamo la vostra migliore offerta e disponibilità."
@@ -312,18 +362,18 @@ export function RfqDispatchPanel({
                 <button
                   type="button"
                   onClick={reviewRecipients}
-                  disabled={launchPending || count < 1 || missingEmail > 0}
+                  disabled={launchPending || count < 1 || missingEmail > 0 || (commercialPreviewOnly && !previewReady)}
                   className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#175640] px-4 text-sm font-bold text-white hover:bg-[#104632] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {launchPending ? "Invio in corso…" : "Controlla " + String(count) + " " + recipientsWord + " →"}
+                  {launchPending ? "Verifica in corso…" : commercialPreviewOnly ? "Apri anteprima commerciale" : "Controlla " + String(count) + " " + recipientsWord + " →"}
                 </button>
                 <p className="mt-2 text-[11px] leading-4 text-[#3f564a]">
-                  Prima dell&apos;invio controlli destinatari e indirizzi. Nulla parte senza la tua conferma.
+                  {commercialPreviewOnly ? "Anteprima in sola lettura. Trasmissione disabilitata." : "Prima dell’invio controlli destinatari e indirizzi. Nulla parte senza la tua conferma."}
                 </p>
               </>
             ) : null}
 
-            {canExecute && confirmOpen ? (
+            {canExecute && confirmOpen && !commercialPreviewOnly ? (
               <div role="region" aria-label="Conferma finale invio RFQ"
                 className="mt-3 rounded-xl border-2 border-[#174b3d] bg-white p-3">
                 <h3 className="text-sm font-extrabold text-[#173f35]">
@@ -355,7 +405,7 @@ export function RfqDispatchPanel({
                   className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#175640] px-4 text-sm font-bold text-white hover:bg-[#104632] disabled:cursor-not-allowed disabled:opacity-50">
                   {launchPending ? "Elaborazione…" : protectedTrustedReview ? "Conferma e accoda (collaudo)" : "Conferma e invia a " + String(count) + (count === 1 ? " fornitore" : " fornitori")}
                 </button>
-                <button type="button" onClick={() => { setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); }}
+                <button type="button" onClick={() => { setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); clearCommercialPreview(); }}
                   disabled={launchPending}
                   className="mt-2 inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-[#bfd0c5] bg-white px-4 text-xs font-semibold text-[#174b3d] disabled:opacity-50">
                   Annulla, modifica la RFQ
@@ -363,6 +413,7 @@ export function RfqDispatchPanel({
               </div>
             ) : null}
 
+            {commercialPreviewOnly && commercialPreview ? <CommercialPreviewDetails preview={commercialPreview} onClose={()=>{clearCommercialPreview();}}/> : null}
             {feedback ? (
               <p role="status" className="mt-3 rounded-lg bg-[#f6f9f7] px-3 py-2 text-[11px] font-semibold leading-4 text-[#3f564a]">
                 {feedback}
@@ -425,8 +476,8 @@ export function RfqDispatchPanel({
               type="datetime-local"
               aria-label="Scadenza offerta"
               value={deadline}
-                  disabled={protectedTrustedReview && launchPending}
-              onChange={(event) => { setDeadline(event.target.value); setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); }}
+                  disabled={(protectedTrustedReview || commercialPreviewOnly) && launchPending}
+              onChange={(event) => { setDeadline(event.target.value); setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); clearCommercialPreview(); }}
               className="mt-1.5 h-11 w-full rounded-xl border border-[#bfd0c5] bg-white px-3 text-sm text-[#1d2824] outline-none focus:border-[#438d7a]"
             />
           </label>
@@ -436,8 +487,8 @@ export function RfqDispatchPanel({
             <textarea
               aria-label="Messaggio ai fornitori"
               value={message}
-                  disabled={protectedTrustedReview && launchPending}
-              onChange={(event) => { setMessage(event.target.value); setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); }}
+                  disabled={(protectedTrustedReview || commercialPreviewOnly) && launchPending}
+              onChange={(event) => { setMessage(event.target.value); setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); clearCommercialPreview(); }}
               rows={side ? 2 : 3}
               maxLength={4000}
               placeholder="Es. Vi chiediamo la vostra migliore offerta e disponibilità."
@@ -448,17 +499,18 @@ export function RfqDispatchPanel({
           <button
             type="button"
             onClick={reviewRecipients}
-            disabled={launchPending || suppliers.length < 1 || missingEmail > 0}
+            disabled={launchPending || suppliers.length < 1 || missingEmail > 0 || (commercialPreviewOnly && !previewReady)}
             className="platform-primary inline-flex min-h-11 items-center justify-center rounded-xl px-5 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
           >
             {launchPending
-              ? "Invio in corso…"
-              : "Controlla " + String(suppliers.length) + (suppliers.length === 1 ? " destinatario →" : " destinatari →")}
+              ? "Verifica in corso…"
+              : commercialPreviewOnly ? "Apri anteprima commerciale" : "Controlla " + String(suppliers.length) + (suppliers.length === 1 ? " destinatario →" : " destinatari →")}
           </button>
         </div>
       ) : null}
 
-      {isDraft && canExecute && confirmOpen ? (
+      {commercialPreviewOnly && commercialPreview ? <CommercialPreviewDetails preview={commercialPreview} onClose={()=>{clearCommercialPreview();}}/> : null}
+      {isDraft && canExecute && confirmOpen && !commercialPreviewOnly ? (
         <div role="region" aria-label="Conferma finale invio RFQ"
           className="mt-4 rounded-2xl border-2 border-[#174b3d] bg-white p-4 sm:p-5">
           <h3 className="text-base font-extrabold text-[#173f35]">Conferma l&apos;invio a {suppliers.length} fornitori</h3>
@@ -489,7 +541,7 @@ export function RfqDispatchPanel({
               className="platform-primary min-h-11 rounded-xl px-4 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50">
               {launchPending ? "Elaborazione…" : protectedTrustedReview ? "Conferma e accoda (collaudo)" : "Conferma e invia a " + suppliers.length + " fornitori"}
             </button>
-            <button type="button" onClick={() => { setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); }}
+            <button type="button" onClick={() => { setConfirmOpen(false); setConfirmChecked(false); setTrustedReview(null); clearCommercialPreview(); }}
               disabled={launchPending} className="min-h-11 rounded-xl border border-[#bfd0c5] bg-white px-4 text-sm font-semibold text-[#174b3d] disabled:opacity-50">
               Annulla, modifica la RFQ
             </button>
