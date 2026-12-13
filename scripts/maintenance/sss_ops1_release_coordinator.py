@@ -181,7 +181,7 @@ def snapshot(api=github_api,pinned=github_file,now=None):
         main=main_sha(api);result["main"]=main
         stage="active_before";result["active"]=active_releases(api,main)
         stage="registered_permits";result["queue"]=[slot(api,pinned,batch,entry,main,now) for batch,entry in a.SCOPES.items()]
-        stage="active_after";result["active"]=active_releases(api,main)
+        stage="active_after";result["active"]=sorted({r["id"]:r for r in result["active"]+active_releases(api,main)}.values(), key=lambda r:r["id"])
         stage="main_readback";require(main_sha(api)==main,"Main moved during queue inspection")
         states={x["state"] for x in result["queue"]}
         if "reconcile" in states:
@@ -202,7 +202,91 @@ def snapshot(api=github_api,pinned=github_file,now=None):
         result.update(state="hold",next=None,reason="Incomplete, changed or invalid release evidence",snapshot_error=True,error_stage=stage)
     return result
 
+SAFE_IDLE_STATES = frozenset(("verified_by_runner","not_requested","closed_without_release"))
+MAX_WINDOW_SECONDS = 120
+
+def window(observe=snapshot, clock=None, expected=None, ordinary_main=None):
+    """Double-read gate for cooperating callers, not a merge grant or lock."""
+    clock=clock or (lambda:datetime.now(timezone.utc))
+    out=dict(schema=1,repository=REPO,target="staging",state="hold",main=None,
+             next=None,merge_window_clear=False,release_authorized=False,
+             mutation_allowed=False,distributed_lock=False,reason=None)
+    try:
+        require(expected is None or ordinary_main is None,"Choose one mode")
+        started=clock()
+        first=observe()
+        second=observe()
+        finished=clock()
+        require(0<=(finished-started).total_seconds()<=MAX_WINDOW_SECONDS,
+                "Observation exceeded the time limit")
+        for s in (first,second):
+            require(s.get("schema")==1 and s.get("repository")==REPO and s.get("target")=="staging"
+                    and s.get("mutation_allowed") is False and s.get("release_authorized") is False
+                    and s.get("distributed_lock") is False and not s.get("snapshot_error")
+                    and s.get("active")==[] and isinstance(s.get("queue"),list)
+                    and re.fullmatch(SHA,s.get("main") or "")
+                    and started<=a.utc(s["observed_at"])<=finished,
+                    "Uncertain or stale release observation")
+        require(first["main"]==second["main"] and first["state"]==second["state"]
+                and first["next"]==second["next"] and first["queue"]==second["queue"],
+                "Release queue changed during observation")
+        out["main"]=second["main"]
+        out["observed_at"]=finished.isoformat()
+        require(ordinary_main is None or ordinary_main==second["main"],"Ordinary base differs")
+        if second["state"]=="recommendation":
+            pick=second["next"]
+            require(isinstance(pick,dict) and set(pick)=={"batch","pr","head","permit_digest"}
+                    and pick["batch"] in a.SCOPES and type(pick["pr"]) is int and pick["pr"]>0
+                    and re.fullmatch(SHA,pick["head"]) and re.fullmatch(a.DIGEST,pick["permit_digest"]),
+                    "Invalid recommendation")
+            out.update(state="reserved_for_permit",next=pick,
+                       reason="Only the exact first queued permit can be considered")
+            if expected is not None:
+                require(expected=={"main":second["main"],**pick},"Requested permit or base differs")
+                out.update(state="permit_window_clear",merge_window_clear=True,
+                           reason="Fresh exact recommendation; existing authorized merge only")
+        elif second["state"]=="idle":
+            require(expected is None,"Requested permit no longer ready")
+            require(len(second["queue"])==len(a.SCOPES)
+                    and {row.get("batch") for row in second["queue"]}==set(a.SCOPES)
+                    and all(row.get("state") in SAFE_IDLE_STATES for row in second["queue"]),
+                    "Registered permit is pending or uncertain")
+            out.update(state="ordinary_window_clear",merge_window_clear=True,
+                       reason="No registered release reserved; independent merge gates still required")
+        else:
+            out["reason"]="Protected release is active or uncertain"
+    except (RuntimeError, ValueError, KeyError, TypeError, AttributeError):
+        out.update(state="hold",next=None,merge_window_clear=False,
+                   reason="Incomplete, stale, changed or ineligible window evidence")
+    return out
+
 if __name__=="__main__":
-    data=snapshot()
+    import argparse
+    parser=argparse.ArgumentParser(description="Read-only OPS1 release coordination")
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument("--window",action="store_true",help="Observe current release window")
+    modes.add_argument("--check-permit",action="store_true",help="Check exact reserved permit")
+    modes.add_argument("--check-ordinary",action="store_true",help="Check unreserved window on exact main")
+    parser.add_argument("--main")
+    parser.add_argument("--batch")
+    parser.add_argument("--pr",type=int)
+    parser.add_argument("--head")
+    parser.add_argument("--digest")
+    args=parser.parse_args()
+    fields=(args.batch,args.pr,args.head,args.digest)
+    if args.check_permit:
+        if args.main is None or not all(x is not None for x in fields):
+            parser.error("--check-permit requires --main --batch --pr --head --digest")
+        data=window(expected=dict(main=args.main,batch=args.batch,pr=args.pr,
+                                  head=args.head,permit_digest=args.digest))
+    elif args.check_ordinary:
+        if args.main is None or any(x is not None for x in fields):
+            parser.error("--check-ordinary requires only --main")
+        data=window(ordinary_main=args.main)
+    elif args.main is not None or any(x is not None for x in fields):
+        parser.error("Exact arguments require a check mode")
+    else:
+        data=window() if args.window else snapshot()
     print(json.dumps(data,sort_keys=True,indent=2))
-    raise SystemExit(1 if data.get("snapshot_error") else 0)
+    raise SystemExit(1 if data.get("snapshot_error") or
+                     ((args.check_permit or args.check_ordinary) and not data["merge_window_clear"]) else 0)
