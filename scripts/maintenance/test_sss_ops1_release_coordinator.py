@@ -140,4 +140,54 @@ class Queue(unittest.TestCase):
             return result
         self.assertTrue(c.snapshot(incomplete,x.pinned,NOW)["snapshot_error"])
 
+class Window(unittest.TestCase):
+    def evaluate(self, first, second=None, expected=None, seconds=10, ordinary_main=None):
+        snapshots=iter([first,copy.deepcopy(first) if second is None else second])
+        times=iter([NOW,NOW+timedelta(seconds=seconds)])
+        return c.window(lambda:next(snapshots),lambda:next(times),expected,ordinary_main)
+    def test_exact_permit_reserved_and_bound(self):
+        s=Fixture().snapshot()
+        self.assertEqual(self.evaluate(s)["state"],"reserved_for_permit")
+        self.assertFalse(self.evaluate(s,ordinary_main=MAIN)["merge_window_clear"])
+        expected={"main":s["main"],**s["next"]}
+        result=self.evaluate(s,expected=expected)
+        self.assertEqual(result["state"],"permit_window_clear")
+        self.assertTrue(result["merge_window_clear"])
+        for flag in ("release_authorized","mutation_allowed","distributed_lock"):
+            self.assertFalse(result[flag])
+        for key,value in (("main","e"*40),("pr",77),("head","e"*40),("permit_digest","e"*64),("batch","unknown")):
+            self.assertEqual(self.evaluate(s,expected={**expected,key:value})["state"],"hold")
+    def test_no_permit_ordinary_window(self):
+        f=Fixture();f.prs.clear()
+        s=f.snapshot()
+        self.assertEqual(self.evaluate(s,ordinary_main=MAIN)["state"],"ordinary_window_clear")
+        self.assertEqual(self.evaluate(s,ordinary_main=HEAD)["state"],"hold")
+    def test_pending_permit_holds_ordinary_window(self):
+        f=Fixture();f.behind=True
+        s=f.snapshot()
+        self.assertEqual(s["state"],"idle")
+        self.assertEqual(self.evaluate(s)["state"],"hold")
+    def test_changed_main_queue_or_active_hold(self):
+        s=Fixture().snapshot()
+        for key,value in (("main","e"*40),("queue",[]),("next",None),
+                          ("active",[dict(id=12)]),("snapshot_error",True)):
+            self.assertEqual(self.evaluate(s,{**copy.deepcopy(s),key:value})["state"],"hold")
+    def test_stale_and_slow_evidence_holds(self):
+        s=Fixture().snapshot()
+        stale={**s,"observed_at":(NOW-timedelta(seconds=1)).isoformat()}
+        self.assertEqual(self.evaluate(stale)["state"],"hold")
+        self.assertEqual(self.evaluate(s,seconds=121)["state"],"hold")
+    def test_active_release_seen_before_only_still_holds(self):
+        f=Fixture()
+        f.active=[dict(id=9,status="in_progress",event="push",head_branch="main",path=a.WORKFLOW,head_sha=MAIN)]
+        old=f.api
+        def api(path):
+            result=old(path)
+            if "/pulls?" in path:
+                f.active=[]
+            return result
+        s=c.snapshot(api,f.pinned,NOW)
+        self.assertEqual(s["state"],"hold")
+        self.assertEqual([x["id"] for x in s["active"]],[9])
+
 if __name__=="__main__":unittest.main()
