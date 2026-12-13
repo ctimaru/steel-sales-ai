@@ -15,5 +15,12 @@ export async function confirmTrustedBuyerRfqReview(operationId:string,revision:s
 
 export async function prepareCommercialBuyerRfqPreview(input:CommercialPreviewInput):Promise<{ok:true;preview:TrustedCommercialPreview}|{ok:false;error:string}>{
   try{return {ok:true,preview:await prepareStagingCommercialPreview(input)};}
-  catch{return {ok:false,error:"Anteprima non disponibile. Verifica sessione, autorizzazione temporanea e destinatari. Nessuna richiesta è stata inviata."};}
+  catch(error){
+    // Report only a fixed category. Never expose raw database errors, input,
+    // identifiers, addresses, tokens or secrets to the browser or CI log.
+    const allowed=["TCI_PREVIEW_DISABLED","TCI_PREVIEW_INPUT","TCI_PREVIEW_AUTH","TCI_PREVIEW_RPC_DENIED",
+      "TCI_PREVIEW_REJECTED","TCI_PREVIEW_PROJECTION","TCI_PREVIEW_SIZE"];
+    const code=error instanceof Error&&allowed.includes(error.message)?error.message:"TCI_PREVIEW_ACTION";
+    return {ok:false,error:"Anteprima non disponibile. Verifica sessione, autorizzazione temporanea e destinatari. Nessuna richiesta è stata inviata. ("+code+")"};
+  }
 }
