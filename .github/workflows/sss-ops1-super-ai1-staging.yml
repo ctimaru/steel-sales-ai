@@ -13,6 +13,9 @@ on:
       - 'scripts/maintenance/sss_ops1_super_ai1_runtime_adapter.py'
       - 'scripts/maintenance/sss_ops1_super_ai1_cutover_adapter.py'
       - 'scripts/maintenance/sss_ops1_super_ai1_tci_adapter.py'
+      - 'scripts/maintenance/sss_ops1_super_ai1_tci_e1_adapter.py'
+      - 'scripts/maintenance/test_sss_ops1_super_ai1_tci_e1.py'
+      - 'supabase/staging-only/migrations/20261213120804_super_ai1_tci_e1_trusted_contact.sql'
       - 'scripts/maintenance/test_sss_ops1_super_ai1_tci.py'
       - 'scripts/maintenance/test_sss_ops1_super_ai1_cutover.py'
       - 'scripts/maintenance/super_ai1_e1b2_cutover_*'
@@ -43,7 +46,7 @@ on:
         description: 'Exact registered SUPER-AI1 staging-only package'
         type: choice
         required: true
-        options: [super-ai1-pilot-1745, super-ai1-reader-recovery-1733, super-ai1-picker-recovery-1428, super-ai1-ledger-1754, super-ai1-runtime-1758, super-ai1-cutover-1763, super-ai1-tci-staging-1789]
+        options: [super-ai1-pilot-1745, super-ai1-reader-recovery-1733, super-ai1-picker-recovery-1428, super-ai1-ledger-1754, super-ai1-runtime-1758, super-ai1-cutover-1763, super-ai1-tci-staging-1789, super-ai1-tci-e1-staging-1791]
       plan_run_id:
         description: 'APPLY only: numerical run ID of a successful PLAN for this batch'
         type: string
@@ -118,6 +121,7 @@ jobs:
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_runtime.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_cutover.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_tci.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_tci_e1.py -v
 
   reader-offline:
     if: github.event_name == 'pull_request'
@@ -223,6 +227,7 @@ jobs:
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_runtime.py -v
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_cutover.py -v
       - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_tci.py -v
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_tci_e1.py -v
       - id: validate
         name: Validate protected owner dispatch and immutable batch without database secrets
         env:
