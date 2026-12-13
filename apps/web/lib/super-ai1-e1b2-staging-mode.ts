@@ -29,3 +29,8 @@ export function trustedReviewEnabled(env:Env=process.env):boolean{
     hosts.some(h=>env.NEXT_PUBLIC_SITE_URL==="https://"+h);
   return local||preview;
 }
+
+/** Explicit display-only pilot switch; invalid configuration cannot fall back to send. */
+export function commercialPreviewMode(env:Env=process.env):boolean{
+  return isProtectedReviewMode(env)&&env.SUPER_AI1_TCI_COMMERCIAL_PREVIEW==="1";
+}
