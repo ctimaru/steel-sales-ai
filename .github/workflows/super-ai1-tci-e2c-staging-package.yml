@@ -19,10 +19,10 @@ jobs:
     timeout-minutes: 10
     env:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
-      QUALIFIED_V1_SHA: c179c2d9c41d0016eca700a27ea75e821eec48e1
+      QUALIFIED_V1_SHA: a7706a524fae254df48c5c7870912dfed51028a6
       SOURCE_PR: "1810"
-      SOURCE_RUN: "49122787804"
-      SOURCE_JOB: "151107672476"
+      SOURCE_RUN: "49123676732"
+      SOURCE_JOB: "151110476516"
       C1_MERGE: 39d111861a947b5f7b72805f656b0aa64b262285
       C1_BLOB: dd0ae4f5b3717da9b0917d73bfe80aea05204bee
       C2_BLOB: c8965a463d98366ce4c9f2304f73c40a557870ca
@@ -70,10 +70,10 @@ jobs:
           c=api("compare/"+os.environ["C1_MERGE"]+"..."+current)
           assert c["status"] in ("identical","ahead") and c["behind_by"]==0
           gates={
-              49122787804:"SUPER-AI1 TCI.E.2.C.2 authenticated commercial preview acceptance",
-              49122787830:"UI-SYSTEM2 Action Contrast Guard",
-              49122787796:"DEMOTEST2.3 Chrome Real Multi-Account Acceptance",
-              49122787806:"FLOW1 Search to Supplier Response Acceptance",
+              49123676732:"SUPER-AI1 TCI.E.2.C.2 authenticated commercial preview acceptance",
+              49123676740:"UI-SYSTEM2 Action Contrast Guard",
+              49123676731:"DEMOTEST2.3 Chrome Real Multi-Account Acceptance",
+              49123676733:"FLOW1 Search to Supplier Response Acceptance",
           }
           for rid,name in gates.items():
               r=api("actions/runs/"+str(rid))
@@ -81,10 +81,10 @@ jobs:
               assert r["head_sha"]==sha and r["head_branch"]==p["head"]["ref"]
               assert r["repository"]["full_name"]==repo and r["head_repository"]["full_name"]==repo
               assert r["run_attempt"]==1 and r["status"]=="completed" and r["conclusion"]=="success"
-              if rid==49122787804:
+              if rid==49123676732:
                   assert r["workflow_id"]==452374004 and r["path"].split("@")[0]==".github/workflows/super-ai1-tci-e2c-authenticated-preview.yml"
           j=api("actions/jobs/"+os.environ["SOURCE_JOB"])
-          assert j["id"]==int(os.environ["SOURCE_JOB"]) and j["run_id"]==49122787804
+          assert j["id"]==int(os.environ["SOURCE_JOB"]) and j["run_id"]==49123676732
           assert j["name"]=="acceptance" and j["status"]=="completed" and j["conclusion"]=="success"
           checks={s["name"]:s["conclusion"] for s in j["steps"]}
           for step in ("Verify actual application checkout",
@@ -96,7 +96,7 @@ jobs:
                        "Destroy disposable DB and remove temporary credentials"):
               assert checks.get(step)=="success",step
           receipt={"source_pr":1810,"source_sha":sha,"source_merge_sha":merged,
-                   "source_run":49122787804,"source_job":151107672476,
+                   "source_run":49123676732,"source_job":151110476516,
                    "gate_runs":sorted(gates),"c1_merge":os.environ["C1_MERGE"]}
           with open(os.path.join(os.environ["RUNNER_TEMP"],"tci-e2c-source-proof.json"),"x") as f:
               json.dump(receipt,f,sort_keys=True)
