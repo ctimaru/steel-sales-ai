@@ -12,6 +12,7 @@ import re
 import sss_ops1_b2c1_adapter as b
 import sss_ops1_super_ai1_tci_e1_adapter as e1
 import sss_ops1_super_ai1_tci_e2_adapter as e2
+import sss_ops1_super_ai1_tci_e2c_adapter as e2c
 
 REPO = b.REPO
 OWNER = "ctimaru"
@@ -35,6 +36,8 @@ SCOPES = {
                "ops/ops1-f2-authorize-super-ai1-tci-e1"),
     e2.BATCH: (e2, "scripts/maintenance/authorizations/super-ai1-tci-e2-staging-1802.json",
                "ops/ops1-f2-authorize-super-ai1-tci-e2"),
+    e2c.BATCH: (e2c, "scripts/maintenance/authorizations/super-ai1-tci-e2c-staging-1811.json",
+               "ops/ops1-f2-authorize-super-ai1-tci-e2c"),
 }
 AUTHORIZATIONS = frozenset(adapter.AUTONOMOUS_AUTH for adapter, _, _ in SCOPES.values())
 

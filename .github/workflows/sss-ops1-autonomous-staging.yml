@@ -12,16 +12,21 @@ on:
       - 'scripts/maintenance/test_sss_ops1_super_ai1_tci_e1.py'
       - 'scripts/maintenance/sss_ops1_super_ai1_tci_e2_adapter.py'
       - 'scripts/maintenance/test_sss_ops1_super_ai1_tci_e2.py'
+      - 'scripts/maintenance/sss_ops1_super_ai1_tci_e2c_adapter.py'
+      - 'scripts/maintenance/test_sss_ops1_super_ai1_tci_e2c.py'
+      - 'supabase/staging-only/migrations/20261213145946_super_ai1_tci_commercial_preview.sql'
       - 'supabase/staging-only/migrations/20261213135605_super_ai1_tci_e2_scoped_review.sql'
       - 'scripts/maintenance/authorizations/b2c1-consumer-staging-1792.json'
       - 'scripts/maintenance/authorizations/super-ai1-tci-e1-staging-1791.json'
       - 'scripts/maintenance/authorizations/super-ai1-tci-e2-staging-1802.json'
+      - 'scripts/maintenance/authorizations/super-ai1-tci-e2c-staging-1811.json'
   push:
     branches: [main]
     paths:
       - 'scripts/maintenance/authorizations/b2c1-consumer-staging-1792.json'
       - 'scripts/maintenance/authorizations/super-ai1-tci-e1-staging-1791.json'
       - 'scripts/maintenance/authorizations/super-ai1-tci-e2-staging-1802.json'
+      - 'scripts/maintenance/authorizations/super-ai1-tci-e2c-staging-1811.json'
 
 permissions:
   contents: read
@@ -70,6 +75,7 @@ jobs:
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_autofeed5_dispatch.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_tci_e1.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_tci_e2.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_tci_e2c.py -v
       - name: Existing B2C1 isolated rollback and catalog readback
         env:
           B2C1_OPS1_DISPOSABLE: "1"

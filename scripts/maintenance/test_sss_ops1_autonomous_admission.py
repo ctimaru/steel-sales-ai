@@ -11,6 +11,7 @@ import sss_ops1_autonomous_admission as a
 import sss_ops1_b2c1_adapter as b
 import sss_ops1_super_ai1_tci_e1_adapter as e1
 import sss_ops1_super_ai1_tci_e2_adapter as e2
+import sss_ops1_super_ai1_tci_e2c_adapter as e2c
 import sss_ops1_runner as r
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -223,7 +224,7 @@ class Admission(unittest.TestCase):
         self.assertNotIn("production",w)
         self.assertNotIn("workflow_dispatch:",w)
         self.assertNotIn("actions: write",w)
-        self.assertEqual(set(a.SCOPES),{b.BATCH,e1.BATCH,e2.BATCH})
+        self.assertEqual(set(a.SCOPES),{b.BATCH,e1.BATCH,e2.BATCH,e2c.BATCH})
         for adapter,permit,branch in a.SCOPES.values():
             self.assertEqual(w.count(permit),2)
             self.assertNotIn(adapter.AUTONOMOUS_AUTH,r.DISPATCH_SCOPES)
