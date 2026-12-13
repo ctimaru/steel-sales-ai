@@ -9,7 +9,8 @@ import {getReviewedCompanyEvidence,summarizeReviewedCompanyEvidence} from "@/lib
 import {getNetworkProducerOfficialPages} from "@/lib/network-producer-official-pages";
 import { notFound } from "next/navigation";
 import { FocusPage } from "@/components/focus-ui";
-import { NetworkActivationCta, NetworkActivationHelp } from "@/components/network-activation-cta";
+import { NetworkCompanyIdentityJourney } from "@/components/network-company-identity-journey";
+import { getMyCompanyClaim } from "@/lib/company-claims";
 import {getNetworkRecipientReadiness} from "@/lib/network-recipient-readiness";
 import {getWorkspaceContext} from "@/lib/workspace-context";
 import { getNetworkCompanyVat } from "@/lib/network-vat";
@@ -48,11 +49,12 @@ export async function FreeNetworkProfileView({
   // Request-cached: the layout already resolved the workspace.
   const workspace = await getWorkspaceContext();
   const canConnect=canInteractWithNetwork(workspace.role);
+  const claimAdmin = isWorkspaceAdmin && workspace.role === "admin";
   // Saved companies are private and already supported by the existing
   // Network server action; never expose the control on provisional entries.
   const canSave=!provisional && canWriteWorkspace(workspace.role);
   // NET-PROFILE-FAST1: the remaining reads are independent, so they run together.
-  const [reviewedEvidence, officialProductPages, readiness, savedIds, inventory, companyVat, research] = await Promise.all([
+  const [reviewedEvidence, officialProductPages, readiness, savedIds, inventory, companyVat, research, claimState] = await Promise.all([
     getReviewedCompanyEvidence(organizationId,companyId,accessMode).catch(()=>[]),
     provisional ? Promise.resolve([] as string[]) : getNetworkProducerOfficialPages(organizationId,companyId,accessMode).catch(()=>[]),
     provisional ? Promise.resolve(null) : getNetworkRecipientReadiness(organizationId,[companyId]).catch(()=>null),
@@ -61,6 +63,7 @@ export async function FreeNetworkProfileView({
     // NET-VAT1: only confirmed, published profiles carry a P.IVA.
     provisional ? Promise.resolve(null) : getNetworkCompanyVat(companyId),
     provisional ? Promise.resolve(null) : getNetworkCompanyResearch(companyId),
+    !provisional && claimAdmin ? getMyCompanyClaim(companyId, organizationId).catch(()=>undefined) : Promise.resolve(null),
   ]);
   const status=provisional?"unavailable":readiness?.get(companyId);
   const isSaved=savedIds.includes(companyId);
@@ -106,6 +109,9 @@ export async function FreeNetworkProfileView({
           primaryConnectionAvailable={Boolean(status==="available"&&canConnect)}
           hasTechnicalDetails={Boolean(reviewedEvidence.length || provisional || profile.products.length || profile.facilities.length)}
           detailsTargetId="network-profile-free-evidence"
+          ownershipContent={<NetworkCompanyIdentityJourney companyId={companyId} companyName={profile.company.legal_name}
+            countryCode={profile.company.country_code} organizationId={organizationId} provisional={provisional}
+            isWorkspaceAdmin={claimAdmin} claimedStatus={profile.company.claimed_status} claim={claimState} />}
           actions={<>
             {status==="available"&&canConnect ? (
               <Link href={"/network/"+companyId+"/connect"}
@@ -129,22 +135,6 @@ export async function FreeNetworkProfileView({
           </>}
         />
       </div>
-
-      {(provisional || isWorkspaceAdmin && ["unclaimed","revoked"].includes(profile.company.claimed_status)) ? (
-        <details className="mt-4 rounded-2xl border border-[#dce6e0] bg-white p-4 text-sm">
-          <summary className="cursor-pointer font-semibold text-[#175640]">Rappresenti questa azienda? Rivendica il profilo</summary>
-          <div className="mt-3 space-y-3">
-            <NetworkActivationHelp mode={provisional?"discovered":"published"}/>
-            {provisional ? (
-              <NetworkActivationCta mode="discovered" companyId={companyId}
-                companyName={profile.company.legal_name} source="network_profile"/>
-            ) : (
-              <NetworkActivationCta mode="published" companyId={companyId}
-                companyName={profile.company.legal_name} source="network_profile"/>
-            )}
-          </div>
-        </details>
-      ) : null}
 
       {(reviewedEvidence.length>0 || provisional || profile.products.length>0 || profile.facilities.length>0) ? (
         <details id="network-profile-free-evidence" data-testid="network-profile-free-evidence" className="mt-4 hidden open:block rounded-2xl border border-[#dce6e0] bg-white p-4 sm:p-5">
@@ -188,7 +178,6 @@ export async function FreeNetworkProfileView({
             <div className="mt-3 flex flex-wrap gap-4">
               {source?<a href={source} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#176647] underline">Vedi fonte aziendale ↗</a>:null}
               {license?<a href={license} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#176647] underline">Licenza e attribuzione dati ↗</a>:null}
-              <Link href="/company-data" className="font-semibold text-[#176647] underline">Segnala una correzione o chiedi la rimozione</Link>
             </div>
           </section>:null}
         </details>
