@@ -36,12 +36,13 @@ import sss_ops1_super_ai1_ledger_adapter as super_ai1_ledger
 import sss_ops1_super_ai1_runtime_adapter as super_ai1_runtime
 import sss_ops1_super_ai1_cutover_adapter as super_ai1_cutover
 import sss_ops1_super_ai1_tci_adapter as super_ai1_tci
+import sss_ops1_b2c1_adapter as b2c1
 import sss_ops1_stock_adapter as stock
 import sss_ops1_stock_production_adapter as stock_production
 
 SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime, super_ai1_cutover.BATCH:super_ai1_cutover, super_ai1_tci.BATCH:super_ai1_tci}
 
-STAGING_ADAPTERS = {**SUPER_AI1_ADAPTERS, stock.BATCH: stock}
+STAGING_ADAPTERS = {**SUPER_AI1_ADAPTERS, stock.BATCH: stock, b2c1.BATCH: b2c1}
 CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production}
 
 REPO = "ctimaru/steel-sales-ai"
@@ -62,6 +63,7 @@ DISPATCH_SCOPES = {
     DISPATCH_AUTH: (DISPATCH_WORKFLOW, DISPATCH_BATCHES),
     super_ai1.DISPATCH_AUTH: (super_ai1.DISPATCH_WORKFLOW, frozenset(SUPER_AI1_ADAPTERS)),
     stock.DISPATCH_AUTH: (stock.DISPATCH_WORKFLOW, frozenset((stock.BATCH,))),
+    b2c1.DISPATCH_AUTH: (b2c1.DISPATCH_WORKFLOW, frozenset((b2c1.BATCH,))),
     stock_production.DISPATCH_AUTH: (stock_production.DISPATCH_WORKFLOW, frozenset((stock_production.BATCH,))),
 }
 ARTIFACT = "sss-ops1-receipt"
@@ -86,6 +88,8 @@ def versions_for(batch):
         return tuple(n[:14] for n, _ in v1_batch.FILES)
     if batch == V1_READBACK:
         return V1_READBACK_VERSIONS
+    if batch == b2c1.BATCH:
+        return (b2c1.VERSION,)
     if batch == stock.BATCH:
         return stock.VERSIONS
     if batch == stock_production.BATCH:
@@ -122,6 +126,7 @@ def parse_command(body):
     require(REGISTRY["batches"][batch]["accepted_sha"] == sha, "Release SHA not registered")
     require(batch not in SUPER_AI1_ADAPTERS,"SUPER-AI1 requires dedicated workflow dispatch")
     require(batch not in (stock.BATCH,stock_production.BATCH),"Stock requires dedicated workflow dispatch")
+    require(batch != b2c1.BATCH,"B2C1 requires dedicated workflow dispatch")
     if batch == v1_batch.BATCH:
         require(action in ("SSS_OPS1_PLAN","SSS_OPS1_APPLY") and target == "production", "V1 production only")
     apply = action == "SSS_OPS1_APPLY"
