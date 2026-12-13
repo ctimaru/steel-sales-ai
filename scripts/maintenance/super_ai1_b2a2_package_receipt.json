@@ -1,0 +1,24 @@
+{
+  "blob": "987f001e9707e7a82d84e5263bed34e59424f597",
+  "cli_version": "2.118.0",
+  "contract": "super-ai1-b2a2-offline-package-v1",
+  "filename": "20261208141703_super_ai1_b2a1_staging_reader_baseline.sql",
+  "hosted_apply": false,
+  "hosted_plan": false,
+  "known_non_idempotent_collisions": [
+    "20261118190000_net_producers_structured_autopublish_owner_moderation.sql",
+    "20261118193000_net_producers_c3_pdf_real_size_rows.sql"
+  ],
+  "legacy_files_checked": 13,
+  "manifest_blob": "c150508aa6023fd020b2f4b95f16e51195071d8f",
+  "registered": false,
+  "sha256": "5fd301c4cb6559d52aac90bd03819fb53065ddb870d5f8349c50978a0cb21e0b",
+  "source_blob": "7ab06e63476bce187d783c2fb5e7d9c063fda01d",
+  "target": "staging",
+  "generation_head": "f47e2ebb591a6cb8f50058421b96a7baf7a303d8",
+  "generation_run": 48079492161,
+  "generation_job": 147523321480,
+  "artifact_id": 16176317973,
+  "artifact_digest": "sha256:711915e864d5eea1036aac1af69b9a0c1f039f94b005593b341386581f829690",
+  "disposition": "pinned_candidate_only_no_ops1_registration"
+}

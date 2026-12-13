@@ -1,0 +1,675 @@
+{
+  "contract": "super-ai1-b2a1-review-v1",
+  "baseline": "7e32213ad0cfd0d1801f76fcfb7f0afd6be5ed0b",
+  "scope": "disposable_rehearsal_only",
+  "production_reference": "schema_metadata_only",
+  "tables": [
+    {
+      "name": "private.network_producer_catalog_links",
+      "columns": 11,
+      "constraints": 9,
+      "indexes": 0,
+      "triggers": 0,
+      "rls": true,
+      "grant_profile": "owner_only"
+    },
+    {
+      "name": "private.network_producer_technical_claims",
+      "columns": 10,
+      "constraints": 10,
+      "indexes": 2,
+      "triggers": 1,
+      "rls": true,
+      "grant_profile": "owner_only"
+    },
+    {
+      "name": "private.network_producer_auto1_sources",
+      "columns": 16,
+      "constraints": 11,
+      "indexes": 1,
+      "triggers": 0,
+      "rls": true,
+      "grant_profile": "owner_only"
+    },
+    {
+      "name": "private.network_producer_auto1_candidates",
+      "columns": 14,
+      "constraints": 10,
+      "indexes": 1,
+      "triggers": 0,
+      "rls": true,
+      "grant_profile": "owner_only"
+    },
+    {
+      "name": "private.network_producer_auto1_product_pages",
+      "columns": 20,
+      "constraints": 13,
+      "indexes": 2,
+      "triggers": 0,
+      "rls": true,
+      "grant_profile": "owner_only"
+    },
+    {
+      "name": "private.network_producer_structured_facts",
+      "columns": 23,
+      "constraints": 14,
+      "indexes": 1,
+      "triggers": 0,
+      "rls": true,
+      "grant_profile": "owner_only"
+    },
+    {
+      "name": "private.network_producer_structured_fact_events",
+      "columns": 6,
+      "constraints": 4,
+      "indexes": 0,
+      "triggers": 1,
+      "rls": true,
+      "grant_profile": "owner_only"
+    },
+    {
+      "name": "private.network_producer_pdf_size_rows",
+      "columns": 17,
+      "constraints": 14,
+      "indexes": 1,
+      "triggers": 0,
+      "rls": true,
+      "grant_profile": "owner_only"
+    },
+    {
+      "name": "private.net_eu_tubifici1_identity_evidence",
+      "columns": 16,
+      "constraints": 10,
+      "indexes": 2,
+      "triggers": 0,
+      "rls": true,
+      "grant_profile": "owner_only"
+    },
+    {
+      "name": "private.net_eu_tubifici1_manufacturing_proofs",
+      "columns": 12,
+      "constraints": 13,
+      "indexes": 0,
+      "triggers": 0,
+      "rls": true,
+      "grant_profile": "owner_only"
+    },
+    {
+      "name": "private.net_eu_tubifici1_publication_ledger",
+      "columns": 6,
+      "constraints": 5,
+      "indexes": 0,
+      "triggers": 0,
+      "rls": true,
+      "grant_profile": "owner_only"
+    },
+    {
+      "name": "private.net_eu_tubifici1_d5_operator_sources",
+      "columns": 15,
+      "constraints": 12,
+      "indexes": 1,
+      "triggers": 0,
+      "rls": true,
+      "grant_profile": "owner_only"
+    }
+  ],
+  "routines": [
+    {
+      "signature": "private.netpro1b_europe_country(text)",
+      "body_md5": "50683aba38557125f6b3d8dd92f60608",
+      "volatility": "i",
+      "security_definer": false,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netpro1b_module_role(text)",
+      "body_md5": "38885f6a2f29f379f9aca6467b23733c",
+      "volatility": "i",
+      "security_definer": false,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netpro1b_allowed_for(uuid,text,text)",
+      "body_md5": "6cb56d82f27e3164fffc4e23a96dc6b9",
+      "volatility": "s",
+      "security_definer": true,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netpro1b_access_state_impl(uuid)",
+      "body_md5": "12700fbff7a44ab466303df74263f650",
+      "volatility": "s",
+      "security_definer": true,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netpro1b_scoped_directory_impl(uuid,text,text,text,integer,integer)",
+      "body_md5": "8ba629c8de08fe99e3001bcf1acf6d53",
+      "volatility": "s",
+      "security_definer": true,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netproducers2_norm_standard(text)",
+      "body_md5": "a63cef086a14438847cba4bf9c9f66b1",
+      "volatility": "i",
+      "security_definer": false,
+      "authenticated_execute": false,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netproducers2_norm_value(text,text)",
+      "body_md5": "d89188b0c1fda1277e17aca370acd743",
+      "volatility": "i",
+      "security_definer": false,
+      "authenticated_execute": false,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netproducers2_evidence_impl(text)",
+      "body_md5": "001f9ef47bf40e388f78a0fa2a88673e",
+      "volatility": "s",
+      "security_definer": true,
+      "authenticated_execute": false,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netproducers2_directory_impl(uuid,text,text,text[],text[],text[],text,boolean,boolean,text,integer,integer)",
+      "body_md5": "ec4865b884c8956b9e958e158756893b",
+      "volatility": "s",
+      "security_definer": true,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netproducers1_technical_claims_impl(uuid,uuid[])",
+      "body_md5": "565046afea97af7baa92557d668cbe5e",
+      "volatility": "s",
+      "security_definer": true,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "private.net_eu_tubifici1_c2_factory_claims_impl(uuid,text,uuid[])",
+      "body_md5": "6f263774b0d78fc2a69dd591e40d4ec3",
+      "volatility": "s",
+      "security_definer": true,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "private.net_eu_tubifici1_d5d_technical_claims_impl(uuid,text,uuid[])",
+      "body_md5": "85b2c67558dfa1fcbf2a2011518b7903",
+      "volatility": "s",
+      "security_definer": true,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netproducers1_catalog_index_impl(uuid,uuid[])",
+      "body_md5": "15b277d8907bbc630caa2e5c81ab38df",
+      "volatility": "s",
+      "security_definer": true,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netproducers1_structure_dimension(text)",
+      "body_md5": "2e71bca3d25298fdf8d5f4f4fd4815e7",
+      "volatility": "i",
+      "security_definer": false,
+      "authenticated_execute": false,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netproducers1_structured_sync_claim(uuid)",
+      "body_md5": "65a406c22449b457599d0e7f41cb5802",
+      "volatility": "v",
+      "security_definer": true,
+      "authenticated_execute": false,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netproducers1_structured_claim_trigger()",
+      "body_md5": "7fc3c4ac1cf045006149da71fa05f308",
+      "volatility": "v",
+      "security_definer": true,
+      "authenticated_execute": false,
+      "service_execute": false
+    },
+    {
+      "signature": "private.netproducers1_structured_events_immutable()",
+      "body_md5": "bc294c01d1d7347c8e8bb9c7196b232f",
+      "volatility": "v",
+      "security_definer": false,
+      "authenticated_execute": false,
+      "service_execute": false
+    },
+    {
+      "signature": "public.netpro1b_access_state(uuid)",
+      "body_md5": "52f27a27ec84c5155c0d48b33adc5734",
+      "volatility": "s",
+      "security_definer": false,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "public.netpro1b_scoped_directory(uuid,text,text,text,integer,integer)",
+      "body_md5": "7be3df2b9d6dd1fe17e3d56870c6a1ca",
+      "volatility": "s",
+      "security_definer": false,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "public.netproducers2_directory(uuid,text,text,text[],text[],text[],text,boolean,boolean,text,integer,integer)",
+      "body_md5": "f6db17bacc44a63c963367d310a29f2f",
+      "volatility": "s",
+      "security_definer": false,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "public.netproducers1_technical_claims(uuid,uuid[])",
+      "body_md5": "8500ca327efd873ed659a56346081db9",
+      "volatility": "s",
+      "security_definer": false,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "public.net_eu_tubifici1_d5d_technical_claims(uuid,text,uuid[])",
+      "body_md5": "3b1d3a0e65037c5d4e060c9c5c3d163e",
+      "volatility": "s",
+      "security_definer": false,
+      "authenticated_execute": true,
+      "service_execute": false
+    },
+    {
+      "signature": "public.netproducers1_catalog_index(uuid,uuid[])",
+      "body_md5": "b6758303962107676b30e971116bbe28",
+      "volatility": "s",
+      "security_definer": false,
+      "authenticated_execute": true,
+      "service_execute": false
+    }
+  ],
+  "base_columns": [
+    {
+      "table_name": "network_companies",
+      "column_name": "archived_at",
+      "type": "timestamp with time zone",
+      "notnull": false,
+      "rls": true
+    },
+    {
+      "table_name": "network_companies",
+      "column_name": "country_code",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_companies",
+      "column_name": "id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_companies",
+      "column_name": "legal_name",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_companies",
+      "column_name": "publication_status",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_companies",
+      "column_name": "trading_name",
+      "type": "text",
+      "notnull": false,
+      "rls": true
+    },
+    {
+      "table_name": "network_companies",
+      "column_name": "website_domain",
+      "type": "text",
+      "notnull": false,
+      "rls": true
+    },
+    {
+      "table_name": "network_companies",
+      "column_name": "website_url",
+      "type": "text",
+      "notnull": false,
+      "rls": true
+    },
+    {
+      "table_name": "network_company_discovery_candidates",
+      "column_name": "id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_company_discovery_runs",
+      "column_name": "id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_company_products",
+      "column_name": "company_id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_company_products",
+      "column_name": "product_family_id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_company_products",
+      "column_name": "relationship_type",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_company_role_assignments",
+      "column_name": "company_id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_company_role_assignments",
+      "column_name": "role_id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_company_roles",
+      "column_name": "canonical_key",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_company_roles",
+      "column_name": "id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_company_roles",
+      "column_name": "status",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_data_assertions",
+      "column_name": "asserted_value",
+      "type": "jsonb",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_data_assertions",
+      "column_name": "captured_at",
+      "type": "timestamp with time zone",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_data_assertions",
+      "column_name": "entity_id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_data_assertions",
+      "column_name": "entity_type",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_data_assertions",
+      "column_name": "field_path",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_data_assertions",
+      "column_name": "id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_data_assertions",
+      "column_name": "ownership_type",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_data_assertions",
+      "column_name": "review_state",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_data_assertions",
+      "column_name": "source_reference",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_data_assertions",
+      "column_name": "source_type",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_facilities",
+      "column_name": "archived_at",
+      "type": "timestamp with time zone",
+      "notnull": false,
+      "rls": true
+    },
+    {
+      "table_name": "network_facilities",
+      "column_name": "company_id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_facilities",
+      "column_name": "country_code",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_facilities",
+      "column_name": "publication_status",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_facilities",
+      "column_name": "region",
+      "type": "text",
+      "notnull": false,
+      "rls": true
+    },
+    {
+      "table_name": "network_product_families",
+      "column_name": "canonical_key",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_product_families",
+      "column_name": "id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "network_product_families",
+      "column_name": "status",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "organization_memberships",
+      "column_name": "organization_id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "organization_memberships",
+      "column_name": "status",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "organization_memberships",
+      "column_name": "user_id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "organization_product_entitlement_events",
+      "column_name": "effective_at",
+      "type": "timestamp with time zone",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "organization_product_entitlement_events",
+      "column_name": "event_order",
+      "type": "bigint",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "organization_product_entitlement_events",
+      "column_name": "event_type",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "organization_product_entitlement_events",
+      "column_name": "expires_at",
+      "type": "timestamp with time zone",
+      "notnull": false,
+      "rls": true
+    },
+    {
+      "table_name": "organization_product_entitlement_events",
+      "column_name": "organization_id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "organization_product_entitlement_events",
+      "column_name": "product_key",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "organizations",
+      "column_name": "id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "organizations",
+      "column_name": "onboarding_status",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "platform_user_roles",
+      "column_name": "role",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "platform_user_roles",
+      "column_name": "status",
+      "type": "text",
+      "notnull": true,
+      "rls": true
+    },
+    {
+      "table_name": "platform_user_roles",
+      "column_name": "user_id",
+      "type": "uuid",
+      "notnull": true,
+      "rls": true
+    }
+  ],
+  "helpers": [
+    {
+      "signature": "auth.uid()",
+      "body_md5": "cdef18c69c4f4cbbced2eaf81e628b49"
+    },
+    {
+      "signature": "private.is_platform_superadmin()",
+      "body_md5": "ffb06535df004d784f6b6f582773bb8f"
+    },
+    {
+      "signature": "private.pa1_3_network_access_allowed_for(uuid)",
+      "body_md5": "55a1fb7056ee7f36826fdb9b2fb4ed03"
+    }
+  ],
+  "limitations": [
+    "No historical migration replay or ledger repair",
+    "No public writer, service_role grants, seeds, backfill, cron or crawler activation",
+    "Do not register as an ordinary migration; OPS1 acceptance and staging reconciliation required",
+    "Do not apply to a partially populated or drifted baseline",
+    "Guard requires named disposable database and transaction-local rehearsal marker; hosted recovery requires separate exact candidate"
+  ]
+}

@@ -1,0 +1,131 @@
+name: SUPER-AI1.B.2.A.3 and C.1 - adapter and catalog acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/super-ai1-b2a3-c1-acceptance.yml'
+      - 'scripts/maintenance/super_ai1_b2a3_*'
+      - 'scripts/maintenance/super_ai1_c2_*'
+      - 'scripts/maintenance/fixtures/super_ai1_c2_*'
+      - 'scripts/maintenance/test_super_ai1_b2a3_adapter.py'
+      - 'scripts/maintenance/fixtures/super_ai1_b2a1_*'
+      - 'supabase/staging-only/migrations/20261208141703_super_ai1_b2a1_staging_reader_baseline.sql'
+      - 'apps/web/lib/super-ai1-*.ts'
+      - 'apps/web/tests/super-ai1-*.test.mjs'
+permissions:
+  contents: read
+jobs:
+  adapter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_b2a3_adapter.py -v
+      - name: Validate actual catalog snapshot before/after rollback-only recovery
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          pg() { docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"; }
+          cat scripts/maintenance/fixtures/super_ai1_b2a1_base.sql scripts/maintenance/fixtures/super_ai1_b2a1_lifecycle.sql | pg
+          python3 -c 'import sys; sys.path.insert(0,"scripts/maintenance"); import super_ai1_b2a2_release as r; print(r.fixture_ledger())' | pg
+          cat scripts/maintenance/super_ai1_b2a3_catalog.sql | pg -At > "$RUNNER_TEMP/b2a3-before.json"
+          {
+            printf 'BEGIN;\n'
+            cat supabase/staging-only/migrations/20261208141703_super_ai1_b2a1_staging_reader_baseline.sql
+            cat scripts/maintenance/super_ai1_b2a3_catalog.sql scripts/maintenance/super_ai1_b2a3_empty.sql
+            printf 'ROLLBACK;\n'
+          } | pg -qAt > "$RUNNER_TEMP/b2a3-after.jsonl"
+          cat scripts/maintenance/super_ai1_b2a3_catalog.sql | pg -At > "$RUNNER_TEMP/b2a3-rollback.json"
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0,"scripts/maintenance")
+          import super_ai1_b2a3_adapter as m
+          import super_ai1_b2a2_release as r
+          root=Path(os.environ["RUNNER_TEMP"])
+          before=json.loads((root/"b2a3-before.json").read_text())
+          after,empty=[json.loads(line) for line in (root/"b2a3-after.jsonl").read_text().splitlines() if line.startswith("{")]
+          rollback=json.loads((root/"b2a3-rollback.json").read_text())
+          assert before==rollback
+          payload=Path(m.PATH).read_bytes()
+          m.validate_plan("staging",r.ANCHORS,[m.FILENAME],before,payload)
+          # Ledger is a synthetic receipt for this rollback-only fixture, not a CLI push.
+          m.validate_apply("staging",r.ANCHORS,r.ANCHORS|{m.VERSION:m.NAME},before,after,empty,payload)
+          print("SUPER_AI1_B2A3_CATALOG_ROLLBACK_PASS")
+          PY
+  catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_DB: super_ai1_c2_fixture
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d super_ai1_c2_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install pinned web dependencies
+        working-directory: apps/web
+        run: npm ci
+      - name: Catalog and evidence focused tests
+        working-directory: apps/web
+        run: node --test tests/super-ai1-agent-core.test.mjs tests/super-ai1-industrial-evidence.test.mjs tests/super-ai1-knowledge-retrieval.test.mjs tests/super-ai1-catalog-learning.test.mjs tests/super-ai1-catalog-source.test.mjs
+      - name: Verify canonical SQL snapshot and inventory on disposable PostgreSQL
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          pg() { docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d super_ai1_c2_fixture "$@"; }
+          cat scripts/maintenance/fixtures/super_ai1_c2_catalog_fixture.sql | pg
+          query=scripts/maintenance/super_ai1_c2_catalog_snapshot.sql
+          pdf=00000000-0000-4000-8000-000000000003
+          csv=00000000-0000-4000-8000-000000000006
+          company=00000000-0000-4000-8000-000000000004
+          { printf 'BEGIN READ ONLY;\n'; cat "$query"; printf 'COMMIT;\n'; } | pg -qAt -v catalog_id="$pdf" -v company_id="$company" > "$RUNNER_TEMP/c2-pdf.json"
+          { printf 'BEGIN READ ONLY;\n'; cat "$query"; printf 'COMMIT;\n'; } | pg -qAt -v catalog_id="$csv" -v company_id="$company" > "$RUNNER_TEMP/c2-csv.json"
+          { printf 'BEGIN READ ONLY;\n'; cat "$query"; printf 'COMMIT;\n'; } | pg -qAt -v catalog_id="$pdf" -v company_id=00000000-0000-4000-8000-000000000099 > "$RUNNER_TEMP/c2-denied.json"
+          cat scripts/maintenance/super_ai1_c2_catalog_inventory.sql | pg -qAt > "$RUNNER_TEMP/c2-inventory.txt"
+          # Only fixture database is altered for negative testing.
+          printf "UPDATE private.network_producer_catalog_grants SET status='revoked',revoked_at=now() WHERE document_format='pdf';\n" | pg
+          { printf 'BEGIN READ ONLY;\n'; cat "$query"; printf 'COMMIT;\n'; } | pg -qAt -v catalog_id="$pdf" -v company_id="$company" > "$RUNNER_TEMP/c2-revoked.json"
+          printf "UPDATE public.organization_memberships SET status='inactive';\n" | pg
+          { printf 'BEGIN READ ONLY;\n'; cat "$query"; printf 'COMMIT;\n'; } | pg -qAt -v catalog_id="$csv" -v company_id="$company" > "$RUNNER_TEMP/c2-owner-lost.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path(os.environ["RUNNER_TEMP"])
+          read=lambda f:json.loads((p/f).read_text())
+          assert read("c2-pdf.json")["rows"][0]["source_line_sha256"]=="b"*64
+          assert read("c2-csv.json")["rows"][0]["verification"]["verification_method"]=="licensed_csv_exact_row_v1"
+          for name in ("c2-denied.json","c2-revoked.json","c2-owner-lost.json"):
+              assert read(name)=={"contract":"super-ai1-c2-canonical-snapshot-v1","status":"ineligible"}
+          assert (p/"c2-inventory.txt").read_text().strip()=="1|1|2|2|2|1|1"
+          print("SUPER_AI1_C2_CANONICAL_SQL_PASS")
+          PY
+      - name: Project actual disposable SQL snapshots through C.2
+        working-directory: apps/web
+        run: SSS_C2_SQL_FIXTURES="$RUNNER_TEMP" node --test tests/super-ai1-catalog-source.test.mjs

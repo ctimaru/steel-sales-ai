@@ -31,6 +31,7 @@ from .repository import (
     WorkerRepository,
 )
 from .storage import StorageConfigurationError, upload_private_object
+from .super_ai1_private_pdf_route import router as private_pdf_router
 from .shared_reference import validate_parser_observations_with_shared_reference
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -131,6 +132,7 @@ app = FastAPI(
     version="0.1.0",
     description="Upload and asynchronous processing boundary for commercial documents.",
 )
+app.include_router(private_pdf_router)
 
 
 def durable_mode() -> bool:

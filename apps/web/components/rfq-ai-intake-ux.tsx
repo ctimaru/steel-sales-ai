@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } 
 import { consumeCommercialAiTextHandoff } from "@/lib/commercial-ai-intake-handoff";
 import { analyzeRfqAiFreeText } from "@/app/(workspace)/rfq-hub/distinta/ai-actions";
 import { RfqAiTextReview } from "@/components/rfq-ai-text-review";
+import { SuperAi1PrivatePdfInput } from "@/components/super-ai1-private-pdf-input";
 import type { RfqAiTextDraftResult } from "@/lib/rfq-ai-free-text";
 import type { BuyerDistintaDraftLine } from "@/lib/buyer-distinta";
 import { parseCommercialRfqLineCorrection, type CommercialRfqLineCorrection } from "@/lib/commercial-rfq-line-correction";
@@ -44,6 +45,7 @@ export type FocusedAiControls = {
   error: string;
   hasProposals: boolean;
   review: ReactNode;
+  documentInput?: ReactNode;
 };
 const SAMPLE_RFQ_TEXT = "Cerco 40 tubi quadri 100×100×5 S355J2H EN 10219, lunghezza 6 m ciascuno.";
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -57,10 +59,11 @@ const options: { mode: RfqAiIntakeMode; name: string; meta: string }[] = [
 
 export function RfqAiIntakeUx({
   mode, focused = false, onModeChange, workspace, authenticated, children, onInsertTextLines, onPreviewChange,
-  focusedView,
+  focusedView, privatePdfPilot = false,
 }: {
   mode: RfqAiIntakeMode;
   focused?: boolean;
+  privatePdfPilot?: boolean;
   onModeChange: (mode: RfqAiIntakeMode) => void;
   /** Can only be true on the route guarded by requireWorkspaceWriteRole. */
   workspace: boolean;
@@ -228,6 +231,24 @@ export function RfqAiIntakeUx({
       pending: textPending,
       error: textError,
       hasProposals: Boolean(textResult),
+      documentInput: <SuperAi1PrivatePdfInput enabled={privatePdfPilot} disabled={textPending || Boolean(textResult)}
+        onStart={() => {
+          if (textPending || textResult) return false;
+          extractionVersion.current += 1;
+          setTextPending(true); setTextError(""); setPendingCorrection(null);
+          onPreviewChange?.(null);
+          appendConversationTurn("user", "Interpreta il PDF della richiesta");
+          return true;
+        }}
+        onResult={(result) => {
+          setTextPending(false); setTextResult(result); setTextDraft("");
+          onPreviewChange?.(result);
+          appendConversationTurn("assistant", "Ho individuato " + result.candidates.length + " articoli nel PDF. Controlla ogni riga prima di aggiungerla alla Distinta.", "result");
+        }}
+        onError={(message) => {
+          setTextPending(false); setTextError(message);
+          appendConversationTurn("assistant", "Non ho importato articoli dal PDF. Puoi riprovare o scrivere la richiesta.", "error");
+        }}/>,
       review: textResult ? (
         <RfqAiTextReview
           result={textResult}

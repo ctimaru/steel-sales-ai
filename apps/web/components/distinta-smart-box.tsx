@@ -399,6 +399,7 @@ export function DistintaSmartBox({
                 : "Scegli la misura con le frecce e Invio."}
           </p>
         ) : <span />}
+        {!selected && !disabled && aiEnabled && ai.documentInput ? <div className="min-w-0">{ai.documentInput}</div> : null}
         {corner ? <div className="ml-auto shrink-0">{corner}</div> : null}
       </div>
 

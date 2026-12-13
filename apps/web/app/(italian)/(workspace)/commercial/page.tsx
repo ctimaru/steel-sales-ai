@@ -29,6 +29,7 @@ import { getNetworkAccessState } from "@/lib/network-access";
 import { confirmCommercialNetworkProspect, removeCommercialNetworkProspect } from "./network-prospect-actions";
 import { loadCompanyDirectory } from "@/app/(workspace)/customers/actions";
 import { createClient } from "@/lib/supabase/server";
+import { privatePdfPilotAllowed } from "@/lib/super-ai1-private-pdf-pilot";
 import { getWorkspaceContext } from "@/lib/workspace-context";
 import { canWriteOffice } from "@/lib/office-profiles";
 import { industrialServicePreviewEnabled,readProcessorServiceWorkspace } from "@/lib/industrial-service-server";
@@ -48,6 +49,7 @@ export default async function CommercialHomePage({
   if (params.compose === "1") redirect(legacyComposeRedirect(params));
   const context = await getWorkspaceContext();
   const canWrite = canWriteWorkspace(context.role);
+  const privatePdfPilot = canWrite && privatePdfPilotAllowed(context);
   // COMM-DEALS1: la pagina Commerciale è l'elenco delle trattative, una riga per
   // trattativa (da COMM-CLIENTS1: solo vendite, «Richieste d'offerta»). I vecchi parametri (view, focus, item, tab) vengono tradotti, così
   // sidebar, dashboard, chat e segnalibri restano validi. Composizione, contesto
@@ -73,7 +75,7 @@ export default async function CommercialHomePage({
     return (
       <FocusPage compact className="max-w-[1480px]">
         <PilotEvent eventName="commercial_home_viewed" metadata={{ surface: "commercial_deals_desk" }} />
-        <CommercialDealsDesk data={deals} state={deskState} canWrite={canWrite} calculatorReferences={references} />
+        <CommercialDealsDesk data={deals} state={deskState} canWrite={canWrite} calculatorReferences={references} privatePdfPilot={privatePdfPilot} />
         {serviceInbox&&<IndustrialServiceProcessorInbox initial={serviceInbox} canWrite={canWriteOffice(context.role,context.businessRole,"commercial")}/>}
         {industrialServicePreviewEnabled()&&!serviceInbox?<p role="status" className="text-xs text-[#566b5f]">Richieste lavorazioni non verificabili.</p>:null}
       </FocusPage>
@@ -182,7 +184,7 @@ export default async function CommercialHomePage({
       />
 
       {aiNativeEnabled ? (
-        <CommercialAiNativeShell canWrite={canWrite} compact />
+        <CommercialAiNativeShell canWrite={canWrite} compact privatePdfPilot={privatePdfPilot} />
       ) : (
       <section data-testid="comm-cine13-first-workspace" aria-labelledby="commercial-create-heading"
         className={"relative z-10 " + cinematic.hero}>

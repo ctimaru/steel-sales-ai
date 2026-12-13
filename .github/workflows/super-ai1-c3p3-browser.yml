@@ -1,0 +1,149 @@
+name: SUPER-AI1.C.3.P.3 - isolated authenticated PDF browser pilot
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/super-ai1-c3p3-browser.yml'
+      - 'apps/web/lib/super-ai1-private-*.ts'
+      - 'apps/web/app/**/private-pdf-actions.ts'
+      - 'apps/web/components/super-ai1-private-pdf-input.tsx'
+      - 'apps/web/tests/super-ai1-private-pdf-chrome.mjs'
+      - 'services/worker/app/super_ai1_private_pdf*.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: super-ai1-c3p3-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: "true"
+      DEMOTEST23_WEB_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPER_AI1_PRIVATE_PDF_ENABLED: "1"
+      SUPER_AI1_PRIVATE_PDF_ENABLED: "1"
+      SUPER_AI1_PRIVATE_PDF_WORKER_URL: https://127.0.0.1:8443/
+      RESEND_API_KEY: ""
+      AI_GATEWAY_API_KEY: ""
+      VERCEL_OIDC_TOKEN: ""
+      RFQAI3_ENABLED: "false"
+      COMM_AI_NATIVE1C_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.0
+      - name: Start disposable local Supabase with existing baseline
+        run: |
+          set -euo pipefail
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+          umask 077
+          supabase status -o env > "$RUNNER_TEMP/demotest23-local.env"
+          source "$RUNNER_TEMP/demotest23-local.env"
+          test -n "$ANON_KEY"
+          test -n "$SERVICE_ROLE_KEY"
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$ANON_KEY" >> "$GITHUB_ENV"
+      - name: Install existing web and Chrome test dependencies
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chrome
+      - name: Create genuine LOCAL GoTrue sessions and pilot allowlist
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/demotest23-local.env"
+          DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" SUPABASE_URL=http://127.0.0.1:54321 node tests/demotest23-seed-auth.mjs
+          node -e 'const p=require(process.env.RUNNER_TEMP+"/demotest23-personas.json").find(x=>x.id==="buyer");if(!p)process.exit(1);require("fs").appendFileSync(process.env.GITHUB_ENV,"SUPER_AI1_PRIVATE_PDF_PILOT_ACTORS="+p.org+":"+p.userId+"\n")'
+      - name: Seed only disposable synthetic tenants
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f "$RUNNER_TEMP/demotest23-psql-vars.sql" -f supabase/tests/demotest2_3_chrome_seed.sql
+      - name: Prepare isolated PDF worker and short-lived local TLS
+        working-directory: services/worker
+        env:
+          PYTHONPATH: .:tests
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -m venv "$RUNNER_TEMP/super-ai1-pdf-pilot-venv"
+          p="$RUNNER_TEMP/super-ai1-pdf-pilot-venv/bin/python"
+          "$p" -m pip install 'pypdf==5.9.0' 'fastapi==0.115.14' 'httpx==0.28.1' 'pytest==8.3.5' 'uvicorn==0.34.3'
+          "$p" -I -c 'import pypdf'
+          "$p" - <<'PY'
+          import os
+          from pathlib import Path
+          from super_ai1_c3_pdf_fixture import pdf_bytes, REQUEST
+          p=Path(os.environ["RUNNER_TEMP"])
+          (p/"super-ai1-pdf-request.pdf").write_bytes(pdf_bytes([REQUEST]))
+          (p/"super-ai1-pdf-offer.pdf").write_bytes(pdf_bytes(["Offerta",REQUEST]))
+          PY
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$RUNNER_TEMP/pdf-pilot.key" -out "$RUNNER_TEMP/pdf-pilot.crt" >/dev/null 2>&1
+          token="$(openssl rand -hex 32)"
+          echo "::add-mask::$token"
+          echo "SUPER_AI1_PRIVATE_PDF_TOKEN=$token" >> "$GITHUB_ENV"
+          echo "NODE_EXTRA_CA_CERTS=$RUNNER_TEMP/pdf-pilot.crt" >> "$GITHUB_ENV"
+          SUPER_AI1_PRIVATE_PDF_TOKEN="$token" nohup "$p" -m uvicorn app.super_ai1_private_pdf_pilot:app --host 127.0.0.1 --port 8443 \
+            --ssl-keyfile "$RUNNER_TEMP/pdf-pilot.key" --ssl-certfile "$RUNNER_TEMP/pdf-pilot.crt" --no-access-log > "$RUNNER_TEMP/pdf-pilot.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/pdf-pilot.pid"
+          for i in $(seq 1 30); do
+            if curl -fsS --cacert "$RUNNER_TEMP/pdf-pilot.crt" https://127.0.0.1:8443/health | grep -q 'super-ai1-private-pdf-pilot-v1'; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Run real Next against local Auth and TLS worker
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          nohup npm run dev -- --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/pdf-pilot-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/pdf-pilot-next.pid"
+          for i in $(seq 1 60); do
+            if curl -fsS --location --max-time 8 http://127.0.0.1:3000/login >/dev/null 2>&1; then exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - name: Chrome real Auth, private PDF, review and manual insert (desktop/mobile)
+        working-directory: apps/web
+        timeout-minutes: 12
+        run: node tests/super-ai1-private-pdf-chrome.mjs
+      - name: Assert no persisted Distinta or RFQ from PDF preview
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          r="$(psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -tA -v ON_ERROR_STOP=1 -c "select (select count(*) from public.buyer_distintas where organization_id in (select id from public.organizations where slug like 'dt23-%'))=4 and (select count(*) from public.buyer_rfq_campaigns where organization_id in (select id from public.organizations where slug like 'dt23-%'))=4 and (select count(*) from public.buyer_distinta_lines where distinta_id in (select id from public.buyer_distintas where organization_id in (select id from public.organizations where slug like 'dt23-%')))=5")"
+          test "$r" = "t"
+          echo SUPER_AI1_C3P3_NO_PERSISTENCE_PASS
+      - name: Save synthetic-only review screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: super-ai1-private-pdf-synthetic-visual
+          path: ${{ runner.temp }}/super-ai1-private-pdf-synthetic-screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop disposable processes and remove local credentials
+        if: always()
+        run: |
+          for f in "$RUNNER_TEMP/pdf-pilot.pid" "$RUNNER_TEMP/pdf-pilot-next.pid"; do
+            if [ -f "$f" ]; then kill "$(cat "$f")" || true; fi
+          done
+          supabase stop --no-backup || true
+          rm -f "$RUNNER_TEMP/demotest23-local.env" "$RUNNER_TEMP/demotest23-personas.json" "$RUNNER_TEMP/demotest23-psql-vars.sql" "$RUNNER_TEMP/pdf-pilot.key" "$RUNNER_TEMP/pdf-pilot.crt"

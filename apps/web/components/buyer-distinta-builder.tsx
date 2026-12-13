@@ -96,6 +96,7 @@ export function BuyerDistintaBuilder({
   locale = "it",
   compactLanding = false,
   defaultTitle = null,
+  privatePdfPilot = false,
 }: {
   authenticated: boolean;
   catalogOptions: BuyerDistintaCatalogOption[];
@@ -122,6 +123,7 @@ export function BuyerDistintaBuilder({
   compactLanding?: boolean;
   /** DISTINTA-DEFAULTS1: suggested «RDO <anno>/<nnnn>» name (workspace only). */
   defaultTitle?: string | null;
+  privatePdfPilot?: boolean;
 }) {
   const router = useRouter();
   const [uiLocale,setUiLocale]=useState<BuyerUiLocale>(safeBuyerUiLocale(locale));
@@ -853,6 +855,7 @@ export function BuyerDistintaBuilder({
       <RfqAiIntakeUx
         mode={intakeMode}
         focused
+        privatePdfPilot={privatePdfPilot}
         onModeChange={setIntakeMode}
         workspace={workspace}
         authenticated={authenticated}
