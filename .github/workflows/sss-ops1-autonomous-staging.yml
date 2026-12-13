@@ -8,11 +8,15 @@ on:
       - 'scripts/maintenance/test_sss_ops1_autonomous_admission.py'
       - 'scripts/maintenance/sss_ops1_runner.py'
       - 'scripts/maintenance/sss_ops1_b2c1_adapter.py'
+      - 'scripts/maintenance/sss_ops1_super_ai1_tci_e1_adapter.py'
+      - 'scripts/maintenance/test_sss_ops1_super_ai1_tci_e1.py'
       - 'scripts/maintenance/authorizations/b2c1-consumer-staging-1792.json'
+      - 'scripts/maintenance/authorizations/super-ai1-tci-e1-staging-1791.json'
   push:
     branches: [main]
     paths:
       - 'scripts/maintenance/authorizations/b2c1-consumer-staging-1792.json'
+      - 'scripts/maintenance/authorizations/super-ai1-tci-e1-staging-1791.json'
 
 permissions:
   contents: read
@@ -59,6 +63,7 @@ jobs:
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_autonomous_admission.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_runner.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_autofeed5_dispatch.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_super_ai1_tci_e1.py -v
       - name: Existing B2C1 isolated rollback and catalog readback
         env:
           B2C1_OPS1_DISPOSABLE: "1"

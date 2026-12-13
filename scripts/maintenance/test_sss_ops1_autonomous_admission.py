@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 import sss_ops1_autonomous_admission as a
 import sss_ops1_b2c1_adapter as b
+import sss_ops1_super_ai1_tci_e1_adapter as e1
 import sss_ops1_runner as r
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -22,7 +23,8 @@ def job(id,name,run,head,status,conclusion):
     return dict(id=id,name=name,run_id=run,head_sha=head,run_attempt=1,status=status,conclusion=conclusion)
 
 class Fixture:
-    def __init__(self):
+    def __init__(self, batch=b.BATCH):
+        self.adapter,self.permit,self.branch=a.scope(batch)
         self.env=dict(GITHUB_EVENT_NAME="push",GITHUB_REPOSITORY=a.REPO,GITHUB_REF="refs/heads/main",
             GITHUB_REF_PROTECTED="true",GITHUB_ACTOR=a.OWNER,GITHUB_ACTOR_ID=str(a.OWNER_ID),
             GITHUB_TRIGGERING_ACTOR=a.OWNER,GITHUB_RUN_ATTEMPT="1",GITHUB_SHA=MAIN,
@@ -30,20 +32,20 @@ class Fixture:
             GITHUB_WORKFLOW_REF=f"{a.REPO}/{a.WORKFLOW}@refs/heads/main")
         self.event=dict(repository=REPO,sender=OWNER,ref="refs/heads/main",after=MAIN,before=BEFORE,
                         forced=False,deleted=False,created=False)
-        self.data=json.dumps(a.exact_permit(stamp(NOW+timedelta(days=2)))).encode()
+        self.data=json.dumps(a.exact_permit(stamp(NOW+timedelta(days=2)),batch)).encode()
         self.pr=dict(number=PR,state="closed",draft=False,merged=True,merge_commit_sha=MAIN,
             merged_at=stamp(NOW-timedelta(minutes=2)),merged_by=OWNER,user=OWNER,changed_files=1,
-            head=dict(sha=HEAD,ref=a.PERMIT_BRANCH,repo=dict(full_name=a.REPO)),
+            head=dict(sha=HEAD,ref=self.branch,repo=dict(full_name=a.REPO)),
             base=dict(ref="main",repo=dict(full_name=a.REPO)))
         self.run=dict(id=RID,event="push",head_branch="main",head_sha=MAIN,run_attempt=1,
             path=a.WORKFLOW,name=a.WORKFLOW_NAME,workflow_id=WF,status="in_progress",
             actor=OWNER,triggering_actor=OWNER,repository=REPO,head_repository=REPO,created_at=stamp())
         self.jobs=[job(PLAN,"plan",RID,MAIN,"in_progress",None),job(APPLY,"apply",RID,MAIN,"queued",None)]
-        self.gates=[dict(id=id,event="pull_request",head_branch=a.PERMIT_BRANCH,head_sha=HEAD,
+        self.gates=[dict(id=id,event="pull_request",head_branch=self.branch,head_sha=HEAD,
             run_attempt=1,path=g[2],name=g[1],workflow_id=g[0],status="completed",conclusion="success",
             repository=REPO,head_repository=REPO,created_at=stamp(NOW-timedelta(minutes=5)))
             for id,g in ((P0,b.GATES[0]),(CI,[WF,a.WORKFLOW_NAME,a.WORKFLOW,None]))]
-        self.files=[dict(filename=a.PERMIT,status="added",sha=BLOB)]
+        self.files=[dict(filename=self.permit,status="added",sha=BLOB)]
         self.main=dict(protected=True,commit=dict(sha=MAIN))
         self.parents=[dict(sha=BEFORE),dict(sha=HEAD)]
         self.assoc=[dict(number=PR,merge_commit_sha=MAIN)]
@@ -63,7 +65,7 @@ class Fixture:
         if suffix==f"actions/runs/{RID}/artifacts?per_page=100":return dict(total_count=len(self.artifacts),artifacts=self.artifacts)
         raise AssertionError(suffix)
     def pinned(self,path,sha,blob):
-        if path==a.PERMIT:
+        if path==self.permit:
             assert sha in (MAIN,HEAD) and blob==BLOB
             return self.data
         return b"pinned"
@@ -74,8 +76,8 @@ class Fixture:
         self.jobs[1].update(status="in_progress",conclusion=None)
         return self.command()
     def receipt(self,cmd):
-        return dict(schema=1,run_id=RID,tooling=MAIN,mode="plan",target="staging",batch=b.BATCH,
-            sha=b.SOURCE_SHA,result="planned",pending=[b.VERSION],versions=[],history_count=500,
+        return dict(schema=1,run_id=RID,tooling=MAIN,mode="plan",target="staging",batch=self.adapter.BATCH,
+            sha=self.adapter.SOURCE_SHA,result="planned",pending=[self.adapter.VERSION],versions=[],history_count=501,
             manifest="f"*64,created_at=stamp(),**a.receipt_fields(cmd))
 
 class Admission(unittest.TestCase):
@@ -160,6 +162,55 @@ class Admission(unittest.TestCase):
             self.assertEqual(m(plan),m(apply))
             self.assertNotEqual(m(plan),m({**plan,"permit_digest":"0"*64}))
             self.assertNotEqual(m(plan),m({**plan,"plan_job_id":APPLY}))
+    def test_tci_closed_scope_and_exact_pending(self):
+        x=Fixture(e1.BATCH);plan=x.command();apply=x.apply()
+        self.assertEqual(plan["batch"],e1.BATCH)
+        self.assertEqual(plan["sha"],e1.SOURCE_SHA)
+        self.assertEqual(apply["plan_run"],RID)
+        self.assertEqual(plan["permit_digest"],apply["permit_digest"])
+        self.assertEqual(apply["_authorization"],e1.AUTONOMOUS_AUTH)
+        self.assertTrue(a.is_autonomous(apply))
+        e1.authorize(plan);e1.authorize(apply)
+        e1.verify_file((ROOT/e1.PATH).read_bytes())
+        with patch.object(e1.tci,"installed",return_value=True):
+            e1.expected_pending(apply,{},[e1.FILE])
+            with self.assertRaises(RuntimeError):
+                e1.expected_pending(apply,{e1.VERSION:e1.NAME},[e1.FILE])
+        with tempfile.TemporaryDirectory() as t:
+            ca=Path(t,"ca");ca.write_bytes(b"synthetic")
+            def m(cmd):
+                return r.manifest(cmd,MAIN,ca,{}, {},{e1.FILE:b"x"},[e1.FILE],None)
+            self.assertEqual(m(plan),m(apply))
+        for bad in (dict(_authorization=b.AUTONOMOUS_AUTH),dict(batch=b.BATCH),
+                    dict(target="production"),dict(sha=b.SOURCE_SHA),
+                    dict(plan_job_id=None),dict(admission_pr=None),dict(permit_digest="bad")):
+            with self.subTest(bad=bad),self.assertRaises(RuntimeError):
+                e1.authorize({**apply,**bad})
+        e1.authorize(dict(batch=e1.BATCH,sha=e1.SOURCE_SHA,target="staging",
+                          mode="plan",_authorization=e1.DISPATCH_AUTH))
+    def test_permit_and_receipt_cross_batch_denied(self):
+        x=Fixture(e1.BATCH);cmd=x.apply()
+        y=Fixture()
+        with self.assertRaises(RuntimeError):
+            a.parse_permit(y.data,stamp(NOW-timedelta(minutes=2)),NOW,e1.BATCH)
+        x.data=y.data
+        with self.assertRaises(RuntimeError):x.command()
+        x=Fixture(e1.BATCH);x.files[0]["filename"]=a.PERMIT
+        with self.assertRaises(RuntimeError):x.command()
+        x=Fixture(e1.BATCH);x.pr["head"]["ref"]=a.PERMIT_BRANCH
+        with self.assertRaises(RuntimeError):x.command()
+        with self.assertRaises(RuntimeError):a.exact_permit(stamp(),"stock-1656-production")
+        x=Fixture(e1.BATCH);cmd=x.apply();p=x.receipt(cmd)
+        def verify(v,command=cmd):
+            data=json.dumps(v).encode()
+            return a.verify_plan(data,hashlib.sha256(data).hexdigest(),command,MAIN,RID,NOW)
+        self.assertEqual(verify(p),p)
+        for change in (dict(batch=b.BATCH),dict(sha=b.SOURCE_SHA),dict(pending=[b.VERSION]),
+                       dict(authorization=b.AUTONOMOUS_AUTH),dict(admission_pr=PR+1),
+                       dict(plan_job_id=APPLY),dict(target="production")):
+            with self.subTest(change=change),self.assertRaises(RuntimeError):verify({**p,**change})
+        with self.assertRaises(RuntimeError):verify(p,{**cmd,"_authorization":b.AUTONOMOUS_AUTH})
+        with self.assertRaises(RuntimeError):verify(p,{**cmd,"batch":b.BATCH})
     def test_workflow_and_legacy_boundary(self):
         w=(ROOT/a.WORKFLOW).read_text()
         self.assertIn("push:\n    branches: [main]",w)
@@ -171,6 +222,9 @@ class Admission(unittest.TestCase):
         self.assertNotIn("production",w)
         self.assertNotIn("workflow_dispatch:",w)
         self.assertNotIn("actions: write",w)
-        self.assertNotIn(a.AUTH,r.DISPATCH_SCOPES)
+        self.assertEqual(set(a.SCOPES),{b.BATCH,e1.BATCH})
+        for adapter,permit,branch in a.SCOPES.values():
+            self.assertEqual(w.count(permit),2)
+            self.assertNotIn(adapter.AUTONOMOUS_AUTH,r.DISPATCH_SCOPES)
 
 if __name__=="__main__":unittest.main()

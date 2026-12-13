@@ -1,7 +1,7 @@
-"""OPS1.F.1: protected-main, one-batch staging admission; no dispatch impersonation.
+"""OPS1.F.2: protected-main, explicitly allowlisted staging admission.
 
-This module never writes to GitHub or the database. A separate permit-only
-protected merge admits the first B2C1 PLAN/APPLY, not the infrastructure PR.
+This module never writes to GitHub or the database. Each batch requires a
+separate permit-only protected merge. No arbitrary SQL, target or dispatch.
 """
 from datetime import datetime, timezone
 import hashlib
@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import sss_ops1_b2c1_adapter as b
+import sss_ops1_super_ai1_tci_e1_adapter as e1
 
 REPO = b.REPO
 OWNER = "ctimaru"
@@ -25,6 +26,29 @@ DIGEST = r"[a-f0-9]{64}"
 RUNID = r"[1-9][0-9]{0,15}"
 require = b.require
 
+# Closed registration; keep the already-consumed B2C1 permit unchanged.
+# A new module requires an explicit code review and a distinct permit PR.
+SCOPES = {
+    b.BATCH: (b, PERMIT, PERMIT_BRANCH),
+    e1.BATCH: (e1, "scripts/maintenance/authorizations/super-ai1-tci-e1-staging-1791.json",
+               "ops/ops1-f2-authorize-super-ai1-tci-e1"),
+}
+AUTHORIZATIONS = frozenset(adapter.AUTONOMOUS_AUTH for adapter, _, _ in SCOPES.values())
+
+def scope(batch):
+    require(isinstance(batch, str) and batch in SCOPES, "Unregistered autonomous batch")
+    return SCOPES[batch]
+
+def is_autonomous(cmd):
+    return cmd.get("_authorization") in AUTHORIZATIONS
+
+def command_adapter(cmd):
+    adapter, _, _ = scope(cmd.get("batch"))
+    require(cmd.get("_authorization") == adapter.AUTONOMOUS_AUTH
+            and cmd.get("target") == "staging" and cmd.get("sha") == adapter.SOURCE_SHA,
+            "Autonomous command scope differs")
+    return adapter
+
 def owner(value):
     return isinstance(value,dict) and value.get("login")==OWNER and value.get("id")==OWNER_ID
 
@@ -37,13 +61,14 @@ def utc(value):
     except ValueError:
         raise RuntimeError("Invalid autonomous timestamp") from None
 
-def exact_permit(expires_at):
-    return dict(schema=1,authorization=AUTH,batch=b.BATCH,target="staging",
-                source_pr=b.PR,source_sha=b.SOURCE_SHA,migration=b.FILE,
-                migration_sha256=b.DIGEST,operations=["plan","apply"],
+def exact_permit(expires_at, batch=b.BATCH):
+    adapter, _, _ = scope(batch)
+    return dict(schema=1,authorization=adapter.AUTONOMOUS_AUTH,batch=adapter.BATCH,target="staging",
+                source_pr=adapter.PR,source_sha=adapter.SOURCE_SHA,migration=adapter.FILE,
+                migration_sha256=adapter.DIGEST,operations=["plan","apply"],
                 max_apply=1,extra_budget_eur=0,expires_at=expires_at)
 
-def parse_permit(data, merged_at, now):
+def parse_permit(data, merged_at, now, batch=b.BATCH):
     require(isinstance(data,bytes) and 0<len(data)<=4096,"Invalid autonomous permit size")
     def unique(pairs):
         obj={}
@@ -55,7 +80,7 @@ def parse_permit(data, merged_at, now):
         p=json.loads(data,object_pairs_hook=unique)
     except (ValueError,UnicodeError):
         raise RuntimeError("Invalid autonomous permit JSON") from None
-    require(isinstance(p,dict) and p==exact_permit(p.get("expires_at"))
+    require(isinstance(p,dict) and p==exact_permit(p.get("expires_at"), batch)
             and type(p.get("schema")) is int and type(p.get("max_apply")) is int
             and type(p.get("extra_budget_eur")) is int,"Autonomous permit is outside the registered scope")
     start,end=utc(merged_at),utc(p["expires_at"])
@@ -116,10 +141,13 @@ def command(env, event, api, pinned_file, verify_runs, now=None):
     require(len(pr_ids)==1,"Autonomous run requires a unique merged permit PR")
     pr_id=next(iter(pr_ids)); p=api(f"repos/{REPO}/pulls/{pr_id}")
     ph=p.get("head",{}); pb=p.get("base",{})
+    matches=[entry for entry in SCOPES.values() if ph.get("ref")==entry[2]]
+    require(len(matches)==1, "Unregistered autonomous permit branch")
+    adapter, permit, permit_branch = matches[0]
     require(p.get("number")==pr_id and p.get("state")=="closed" and p.get("merged") is True
             and p.get("draft") is False and p.get("merge_commit_sha")==sha
             and owner(p.get("merged_by")) and owner(p.get("user"))
-            and ph.get("repo",{}).get("full_name")==REPO and ph.get("ref")==PERMIT_BRANCH
+            and ph.get("repo",{}).get("full_name")==REPO and ph.get("ref")==permit_branch
             and re.fullmatch(SHA,ph.get("sha",""))
             and pb.get("repo",{}).get("full_name")==REPO and pb.get("ref")=="main"
             and p.get("changed_files")==1,"Permit PR is not the exact owner-merged authorization")
@@ -127,13 +155,13 @@ def command(env, event, api, pinned_file, verify_runs, now=None):
     require(commit.get("sha")==sha and [x.get("sha") for x in commit.get("parents",[])]==[before,ph["sha"]],
             "Permit requires an ordinary two-parent protected merge")
     changes=api(f"repos/{REPO}/pulls/{pr_id}/files?per_page=100")
-    require(isinstance(changes,list) and len(changes)==1 and changes[0].get("filename")==PERMIT
+    require(isinstance(changes,list) and len(changes)==1 and changes[0].get("filename")==permit
             and changes[0].get("status")=="added" and re.fullmatch(SHA,changes[0].get("sha","")),
             "Only a new one-time permit may trigger autonomous staging")
     blob=changes[0]["sha"]
-    data=pinned_file(PERMIT,sha,blob)
-    require(data==pinned_file(PERMIT,ph["sha"],blob),"Permit changed during merge")
-    permit_hash=parse_permit(data,p.get("merged_at"),now)
+    data=pinned_file(permit,sha,blob)
+    require(data==pinned_file(permit,ph["sha"],blob),"Permit changed during merge")
+    permit_hash=parse_permit(data,p.get("merged_at"),now,adapter.BATCH)
 
     # Qualification of the permit PR is separate from application qualification.
     # Require the normal P0 and this workflow's unprivileged offline gate.
@@ -141,8 +169,8 @@ def command(env, event, api, pinned_file, verify_runs, now=None):
     result=api(f"repos/{REPO}/actions/runs?head_sha={ph['sha']}&per_page=100")
     require(result.get("total_count",101)<=100 and result.get("total_count")==len(result.get("workflow_runs",[])),
             "Ambiguous permit CI history")
-    verify_runs(result["workflow_runs"],dict(accepted_sha=ph["sha"],branch=PERMIT_BRANCH,gates=gates))
-    # Existing P0 workflow is immutable for this pilot. Permit changes no executable file.
+    verify_runs(result["workflow_runs"],dict(accepted_sha=ph["sha"],branch=permit_branch,gates=gates))
+    # Existing P0 workflow remains pinned for both registered batches. Permit changes no executable file.
     pinned_file(b.GATES[0][2],ph["sha"],b.GATES[0][3])
     workflow_meta=api(f"repos/{REPO}/contents/{WORKFLOW}?ref={sha}")
     require(re.fullmatch(SHA,workflow_meta.get("sha","")),"Missing autonomous workflow identity")
@@ -150,7 +178,7 @@ def command(env, event, api, pinned_file, verify_runs, now=None):
             pinned_file(WORKFLOW,ph["sha"],workflow_meta["sha"]),"Permit CI workflow differs")
     # Require the successful offline job on the most recent exact-head workflow.
     eligible=[r for r in result["workflow_runs"] if r.get("workflow_id")==run["workflow_id"]
-              and r.get("head_sha")==ph["sha"] and r.get("head_branch")==PERMIT_BRANCH
+              and r.get("head_sha")==ph["sha"] and r.get("head_branch")==permit_branch
               and r.get("event")=="pull_request" and r.get("name")==WORKFLOW_NAME
               and r.get("path","").split("@",1)[0]==WORKFLOW
               and r.get("repository",{}).get("full_name")==REPO
@@ -168,18 +196,22 @@ def command(env, event, api, pinned_file, verify_runs, now=None):
     elif job=="apply":
         plan_id=one_job(api,rid,"plan",sha,"completed","success")
         one_job(api,rid,"apply",sha,"in_progress",None)
-    return dict(mode=mode,target="staging",batch=b.BATCH,sha=b.SOURCE_SHA,
+    return dict(mode=mode,target="staging",batch=adapter.BATCH,sha=adapter.SOURCE_SHA,
                 plan_run=rid if mode=="apply" else None,manifest=None,staging_run=None,
-                _authorization=AUTH,permit_digest=permit_hash,admission_pr=pr_id,
+                _authorization=adapter.AUTONOMOUS_AUTH,permit_digest=permit_hash,admission_pr=pr_id,
                 plan_job_id=plan_id)
 
 def receipt_fields(cmd):
-    require(cmd.get("_authorization")==AUTH and type(cmd.get("plan_job_id")) is int
-            and cmd["plan_job_id"]>0,"Autonomous receipt requires actual PLAN job")
-    return dict(authorization=AUTH,permit_digest=cmd["permit_digest"],
+    adapter = command_adapter(cmd)
+    require(type(cmd.get("plan_job_id")) is int and cmd["plan_job_id"]>0
+            and type(cmd.get("admission_pr")) is int and cmd["admission_pr"]>0
+            and isinstance(cmd.get("permit_digest"),str) and re.fullmatch(DIGEST,cmd["permit_digest"]),
+            "Autonomous receipt requires actual PLAN job and permit")
+    return dict(authorization=adapter.AUTONOMOUS_AUTH,permit_digest=cmd["permit_digest"],
                 admission_pr=cmd["admission_pr"],plan_job_id=cmd["plan_job_id"])
 
 def verify_plan(data, expected_digest, cmd, tooling, run_id, now):
+    adapter = command_adapter(cmd)
     require(isinstance(data,bytes) and 0<len(data)<=32768
             and re.fullmatch(DIGEST,expected_digest or "")
             and hashlib.sha256(data).hexdigest()==expected_digest,"Autonomous PLAN artifact digest differs")
@@ -189,9 +221,9 @@ def verify_plan(data, expected_digest, cmd, tooling, run_id, now):
         raise RuntimeError("Invalid autonomous PLAN receipt") from None
     require(isinstance(p,dict) and p.get("schema")==1 and p.get("run_id")==run_id
             and p.get("tooling")==tooling and p.get("mode")=="plan"
-            and p.get("target")=="staging" and p.get("batch")==b.BATCH
-            and p.get("sha")==b.SOURCE_SHA and p.get("result")=="planned"
-            and p.get("pending")==[b.VERSION] and p.get("versions")==[]
+            and p.get("target")=="staging" and p.get("batch")==adapter.BATCH
+            and p.get("sha")==adapter.SOURCE_SHA and p.get("result")=="planned"
+            and p.get("pending")==[adapter.VERSION] and p.get("versions")==[]
             and type(p.get("history_count")) is int and p["history_count"]>0
             and re.fullmatch(DIGEST,p.get("manifest",""))
             and all(p.get(k)==v for k,v in receipt_fields(cmd).items())
