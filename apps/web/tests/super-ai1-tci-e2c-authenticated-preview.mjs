@@ -3,6 +3,10 @@
  */
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import * as crypto from "node:crypto";
+import {readFileSync} from "node:fs";
+import {createRequire} from "node:module";
+import vm from "node:vm";
 import {chromium} from "playwright";
 import {createClient} from "@supabase/supabase-js";
 import {app,origin,sql,login,people,IT,access,uuid,revokeItaly} from "./super-ai1-entitlement-evidence-local.mjs";
@@ -24,6 +28,51 @@ const counts=()=>db("SELECT jsonb_build_object('campaign',(SELECT to_jsonb(c) FR
 const supplier=()=>db("SELECT to_jsonb(s.id) FROM public.buyer_rfq_suppliers s WHERE rfq_id="+id(rfq)+" AND supplier_network_company_id="+id(company)+";");
 const raw=(client,ids=[supplier()],key=secret)=>client.rpc("super_ai1_tci_commercial_preview",{p_secret:key,p_rfq:rfq,p_expected_supplier_ids:ids});
 async function deny(p){const r=await p;assert.ok(r.error&&r.data===null,"Expected denial");}
+// Execute the actual server adapter and canonical renderer using the real
+// authenticated local RPC client. Only the Next cookies/workspace adapter is
+// substituted here; the subsequent Chrome test covers the actual server action.
+const require=createRequire(import.meta.url),ts=require("typescript");
+function load(path,modules={}){
+ const source=readFileSync(new URL("../"+path,import.meta.url),"utf8");
+ const out=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,strict:true},reportDiagnostics:true});
+ assert.equal((out.diagnostics??[]).filter(d=>d.category===ts.DiagnosticCategory.Error).length,0);
+ const m={exports:{}};
+ vm.runInNewContext(out.outputText,{module:m,exports:m.exports,process:{env:process.env},Buffer,Date,JSON,Uint8Array,AbortSignal,
+   fetch:()=>{throw Error("NETWORK_FORBIDDEN");},require:name=>{if(name==="node:crypto")return crypto;if(Object.hasOwn(modules,name))return modules[name];throw Error("Unexpected module: "+name);}});
+ return m.exports;
+}
+async function adapterCheck(client,rawProjection){
+ const mode=load("lib/super-ai1-e1b2-staging-mode.ts");
+ const site=load("lib/site.ts"),legal=load("lib/legal.ts");
+ const renderer=load("lib/rfqh3-dispatch.ts",{"./site.ts":site,"./legal.ts":legal});
+ const calls=[];
+ const wrapped={auth:client.auth,rpc:async(name,args)=>{
+   calls.push(name);assert.equal(name,"super_ai1_tci_commercial_preview");
+   return client.rpc(name,args);
+ }};
+ const modules={"@/lib/supabase/server":{createClient:async()=>wrapped},
+   "@/lib/office-profile-guard":{officeWriteDenied:async area=>{assert.equal(area,"purchasing");return null;}},
+   "@/lib/super-ai1-e1b2-staging-mode":mode,"@/lib/rfqh3-dispatch":renderer};
+ const adapter=load("lib/rfqh3-commercial-preview.server.ts",modules);
+ const input={rfqId:rfq,dueAt:new Date(Date.now()+86400000).toISOString(),buyerMessage:"Synthetic adapter check",expectedSupplierIds:[supplier()]};
+ const p=await adapter.prepareStagingCommercialPreview(input);
+ assert.equal(p.mode,"read_only_preview");assert.equal(p.sendAllowed,false);assert.equal(p.confirmationAllowed,false);
+ assert.equal(p.recipients.length,1);assert.equal(p.recipients[0].email,email);
+ assert.match(p.recipients[0].text,/RHS 200x100x6/);assert.match(p.recipients[0].text,/Synthetic adapter check/);
+ assert.match(p.recipients[0].text,/link personale non generato/);
+ assert.equal(calls.join(","),"super_ai1_tci_commercial_preview");
+ // SQL permits empty optional strings; preserve that exact contract, not
+ // caller addresses or additional output fields. Test renderer on that shape.
+ const variant=JSON.parse(JSON.stringify(rawProjection));
+ variant.lines[0].finishCode="";variant.lines[0].note="";
+ const variantAdapter=load("lib/rfqh3-commercial-preview.server.ts",{...modules,
+   "@/lib/supabase/server":{createClient:async()=>({auth:client.auth,rpc:async name=>{
+     assert.equal(name,"super_ai1_tci_commercial_preview");return {data:variant,error:null};
+   }})}});
+ const v=await variantAdapter.prepareStagingCommercialPreview(input);
+ assert.equal(v.recipients[0].email,email);
+ console.log("TCI_E2C_ADAPTER_PASS: actual renderer, real authenticated RPC, exact read-only payload, optional empty text");
+}
 async function prepare(){
  assert.equal(db("SELECT to_jsonb(count(*)) FROM private.super_ai1_c1_admissions;"),0);
  assert.equal(db("SELECT to_jsonb(count(*)) FROM public.buyer_rfq_dispatches WHERE rfq_id="+id(rfq)+";"),0);
@@ -50,6 +99,7 @@ async function prepare(){
   assert.ok(p.data.lines.some(x=>x.description==="RHS 200x100x6"));
   for(const k of ["operationId","revision","materialSha256","token","intents"])assert.ok(!Object.hasOwn(p.data,k));
   assert.ok(!JSON.stringify(p.data).includes("target_eur"));
+  await adapterCheck(b,p.data);
   for(const c of [f,v,free,expired])await deny(raw(c));
   await deny(raw(b,[supplier()],"0".repeat(64)));
   await deny(raw(b,[]));await deny(raw(b,[supplier(),supplier()]));
@@ -71,6 +121,9 @@ async function browser(){
  const ctx=await b.newContext({locale:"it-IT",viewport:{width:1440,height:900},reducedMotion:"reduce"});
  await ctx.route("**/*",route=>{const u=new URL(route.request().url());return u.origin===app||u.origin===origin?route.continue():route.abort();});
  const page=await ctx.newPage();
+ const actionStatuses=[];let pageErrors=0;
+ page.on("pageerror",()=>{pageErrors++;});
+ page.on("response",response=>{if(response.request().method()==="POST"&&new URL(response.url()).origin===app&&new URL(response.url()).pathname.includes("/rfq-hub/"))actionStatuses.push(response.status());});
  try{
   await page.goto(app+"/login",{waitUntil:"domcontentloaded"});
   await page.locator('input[name="email"]').fill(people.buyer.email);
@@ -81,10 +134,23 @@ async function browser(){
   const cookie=page.getByTestId("mobile-cookie-consent");
   if(await cookie.isVisible())await cookie.getByRole("button",{name:"Accetta necessari"}).click();
   const step=page.getByTestId("rfq-step3");await step.waitFor({timeout:60000});
+  const previewButton=step.getByRole("button",{name:"Apri anteprima commerciale",exact:true});
+  await previewButton.waitFor({timeout:60000});
+  await page.waitForFunction(()=>{const b=Array.from(document.querySelectorAll("button")).find(x=>x.textContent?.trim()==="Apri anteprima commerciale");return b&&!b.disabled;},{},{timeout:60000});
   const message=step.getByLabel("Messaggio ai fornitori",{exact:true});
   await message.fill("Richiesta sintetica C2: nessun invio esterno.");
   await step.getByRole("button",{name:"Apri anteprima commerciale",exact:true}).click();
-  const view=step.getByTestId("rfq-commercial-preview");await view.waitFor({timeout:60000});
+  const view=step.getByTestId("rfq-commercial-preview"),failure=step.getByText(/Anteprima non disponibile/);
+  const waitPreview=async()=>{
+    try{await view.or(failure).first().waitFor({timeout:60000});}
+    catch{throw Error("TCI_E2C_BROWSER_NO_RESULT action_statuses="+actionStatuses.join(",")+" page_errors="+pageErrors);}
+    if(await failure.isVisible()){
+      const detail=await failure.innerText(),code=detail.match(/\bTCI_PREVIEW_[A-Z_]+\b/)?.[0]??"unknown";
+      throw Error("TCI_E2C_BROWSER_REJECTED "+code+" action_statuses="+actionStatuses.join(",")+" page_errors="+pageErrors);
+    }
+    assert.ok(await view.isVisible(),"Preview not visible");
+  };
+  await waitPreview();
   const text=await view.innerText();assert.ok(text.includes(email));assert.match(text,/RHS 200x100x6/);
   assert.match(text,/Richiesta sintetica C2/);assert.match(text,/link personale non generato/);
   assert.equal(await step.getByRole("button",{name:/Conferma e (accoda|invia)/}).count(),0);
@@ -96,7 +162,7 @@ async function browser(){
   await message.fill("Modifica anteprima");
   await view.waitFor({state:"detached"});
   await step.getByRole("button",{name:"Apri anteprima commerciale",exact:true}).click();
-  await view.waitFor({timeout:60000});assert.match(await view.innerText(),/Modifica anteprima/);
+  await waitPreview();assert.match(await view.innerText(),/Modifica anteprima/);
   await view.getByRole("button",{name:"Chiudi anteprima",exact:true}).click();
   await view.waitFor({state:"detached"});
   assert.deepEqual(counts(),before);
