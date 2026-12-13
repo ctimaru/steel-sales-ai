@@ -14,6 +14,8 @@ MERGE_SHA = "fa929014b616f5e14d8099900b5ffe64ef90f11e"
 PACKAGE_PR = 1804
 PACKAGE_BRANCH = "review/tci-e2-staging-package"
 PACKAGE_SHA = "35028847de3001e0642a7e7b146c80a5e4a9b2e6"
+# Keep original generation and current aligned package qualification distinct.
+PACKAGE_MERGE_HEAD = "975af7d2efbace1aa1226838be5f55e762c4563b"
 VERSION = "20261213135605"
 NAME = "super_ai1_tci_e2_scoped_review"
 FILE = VERSION + "_" + NAME + ".sql"
@@ -33,6 +35,8 @@ GATES = [
 PACKAGE_GATES = [[*GATES[0][:3], "2e7f6a4645e4b9fbe53d800abadebc3ee4d898b4"], GATES[1]]
 RUNS = (49117446147, 49117445962)
 PACKAGE_RUNS = (49118003779, 49118003736)
+PACKAGE_ALIGNED_GATES = [[*GATES[0][:3], "54e18214445c38f41d171f8046c1fac3647fa433"], GATES[1]]
+PACKAGE_ALIGNED_RUNS = (49118994816, 49118994769)
 ARTIFACT = 16678280961
 ARCHIVE_DIGEST = "sha256:fac15b7dc2448089f9913e1aa325ec29dddff20cd392592ce796c33b6d49a24e"
 AUTONOMOUS_AUTH = "super-ai1-tci-e2-registered-main-release-v1"
@@ -93,9 +97,16 @@ def candidate(cmd, main_sha, api, pinned_file, verify_runs):
     authorize(cmd)
     merged = merged_pr(api, PR, BRANCH, SOURCE_SHA, main_sha)
     require(merged == MERGE_SHA, "TCI E2 source merge identity differs")
-    pkg_merge = merged_pr(api, PACKAGE_PR, PACKAGE_BRANCH, PACKAGE_SHA, main_sha)
+    pkg_merge = merged_pr(api, PACKAGE_PR, PACKAGE_BRANCH, PACKAGE_MERGE_HEAD, main_sha)
+    lineage = api(f"repos/{REPO}/compare/{PACKAGE_SHA}...{PACKAGE_MERGE_HEAD}")
+    require(lineage.get("status") == "ahead" and lineage.get("behind_by") == 0,
+            "TCI E2 aligned package lost original generator ancestry")
     qualify(api, pinned_file, verify_runs, SOURCE_SHA, BRANCH, GATES, RUNS)
     qualify(api, pinned_file, verify_runs, PACKAGE_SHA, PACKAGE_BRANCH, PACKAGE_GATES, PACKAGE_RUNS)
+    qualify(api, pinned_file, verify_runs, PACKAGE_MERGE_HEAD, PACKAGE_BRANCH,
+            PACKAGE_ALIGNED_GATES, PACKAGE_ALIGNED_RUNS)
+    proof.exact_job(api, PACKAGE_ALIGNED_RUNS[0], "rehearsal", STEPS + (
+        "Requalify original immutable staging package after base alignment",))
     proof.exact_job(api, RUNS[0], "rehearsal", STEPS, 151090863873)
     proof.exact_job(api, PACKAGE_RUNS[0], "rehearsal",
         STEPS + ("Generate official staging-only migration from qualified source",
@@ -106,11 +117,11 @@ def candidate(cmd, main_sha, api, pinned_file, verify_runs):
             and artifact.get("workflow_run", {}).get("id") == PACKAGE_RUNS[0]
             and artifact["workflow_run"].get("head_sha") == PACKAGE_SHA,
             "TCI E2 exact CI artifact provenance missing")
-    for sha in (SOURCE_SHA, PACKAGE_SHA, merged, pkg_merge, main_sha):
+    for sha in (SOURCE_SHA, PACKAGE_SHA, PACKAGE_MERGE_HEAD, merged, pkg_merge, main_sha):
         pinned_file(TEST_PATH, sha, TEST_BLOB)
     data = verify_file(pinned_file(PATH, main_sha, BLOB))
     require(all(data == pinned_file(SOURCE_PATH, sha, BLOB)
-                for sha in (SOURCE_SHA, PACKAGE_SHA, merged, pkg_merge, main_sha))
+                for sha in (SOURCE_SHA, PACKAGE_SHA, PACKAGE_MERGE_HEAD, merged, pkg_merge, main_sha))
             and data == (cut.ROOT / PATH).read_bytes()
             and not (cut.ROOT / "supabase/migrations" / FILE).exists(),
             "TCI E2 frozen source or staging-only location differs")
