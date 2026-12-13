@@ -35,12 +35,18 @@ import sss_ops1_super_ai1_picker_adapter as super_ai1_picker
 import sss_ops1_super_ai1_ledger_adapter as super_ai1_ledger
 import sss_ops1_super_ai1_runtime_adapter as super_ai1_runtime
 import sss_ops1_super_ai1_cutover_adapter as super_ai1_cutover
+import sss_ops1_super_ai1_tci_adapter as super_ai1_tci
+import sss_ops1_super_ai1_tci_e1_adapter as super_ai1_tci_e1
+import sss_ops1_super_ai1_tci_e2_adapter as super_ai1_tci_e2
+import sss_ops1_super_ai1_tci_e2c_adapter as super_ai1_tci_e2c
+import sss_ops1_b2c1_adapter as b2c1
+import sss_ops1_autonomous_admission as auto_staging
 import sss_ops1_stock_adapter as stock
 import sss_ops1_stock_production_adapter as stock_production
 
-SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime, super_ai1_cutover.BATCH:super_ai1_cutover}
+SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime, super_ai1_cutover.BATCH:super_ai1_cutover, super_ai1_tci.BATCH:super_ai1_tci, super_ai1_tci_e1.BATCH:super_ai1_tci_e1, super_ai1_tci_e2.BATCH:super_ai1_tci_e2, super_ai1_tci_e2c.BATCH:super_ai1_tci_e2c}
 
-STAGING_ADAPTERS = {**SUPER_AI1_ADAPTERS, stock.BATCH: stock}
+STAGING_ADAPTERS = {**SUPER_AI1_ADAPTERS, stock.BATCH: stock, b2c1.BATCH: b2c1}
 CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production}
 
 REPO = "ctimaru/steel-sales-ai"
@@ -59,8 +65,9 @@ DISPATCH_AUTH = "autofeed5-owner-workflow-dispatch-v1"
 DISPATCH_BATCHES = frozenset((autofeed5.RECOVERY, autofeed5.PHASE1))
 DISPATCH_SCOPES = {
     DISPATCH_AUTH: (DISPATCH_WORKFLOW, DISPATCH_BATCHES),
-    super_ai1.DISPATCH_AUTH: (super_ai1.DISPATCH_WORKFLOW, frozenset(SUPER_AI1_ADAPTERS)),
+    super_ai1.DISPATCH_AUTH: (super_ai1.DISPATCH_WORKFLOW, frozenset(SUPER_AI1_ADAPTERS) - {super_ai1_tci_e2.BATCH, super_ai1_tci_e2c.BATCH}),
     stock.DISPATCH_AUTH: (stock.DISPATCH_WORKFLOW, frozenset((stock.BATCH,))),
+    b2c1.DISPATCH_AUTH: (b2c1.DISPATCH_WORKFLOW, frozenset((b2c1.BATCH,))),
     stock_production.DISPATCH_AUTH: (stock_production.DISPATCH_WORKFLOW, frozenset((stock_production.BATCH,))),
 }
 ARTIFACT = "sss-ops1-receipt"
@@ -85,6 +92,8 @@ def versions_for(batch):
         return tuple(n[:14] for n, _ in v1_batch.FILES)
     if batch == V1_READBACK:
         return V1_READBACK_VERSIONS
+    if batch == b2c1.BATCH:
+        return (b2c1.VERSION,)
     if batch == stock.BATCH:
         return stock.VERSIONS
     if batch == stock_production.BATCH:
@@ -121,6 +130,7 @@ def parse_command(body):
     require(REGISTRY["batches"][batch]["accepted_sha"] == sha, "Release SHA not registered")
     require(batch not in SUPER_AI1_ADAPTERS,"SUPER-AI1 requires dedicated workflow dispatch")
     require(batch not in (stock.BATCH,stock_production.BATCH),"Stock requires dedicated workflow dispatch")
+    require(batch != b2c1.BATCH,"B2C1 requires dedicated workflow dispatch")
     if batch == v1_batch.BATCH:
         require(action in ("SSS_OPS1_PLAN","SSS_OPS1_APPLY") and target == "production", "V1 production only")
     apply = action == "SSS_OPS1_APPLY"
@@ -233,6 +243,9 @@ def dispatch_run_matches(r, run_id, tooling, auth=DISPATCH_AUTH):
 
 
 def command_live():
+    if os.environ.get("GITHUB_EVENT_NAME") == "push":
+        event=json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+        return auto_staging.command(os.environ,event,api,pinned_file,verify_runs)
     if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
         cmd = dispatch_command()
         run_id = int(os.environ["GITHUB_RUN_ID"])
@@ -525,6 +538,10 @@ def selective_workspace(url, env, history, files, pending, workspace):
     return cli
 
 def receipt_from(run_id, tooling, mode, target, cmd, directory):
+    if auto_staging.is_autonomous(cmd):
+        require(mode=="plan" and target=="staging" and run_id==cmd.get("plan_run"),
+                "Autonomous receipt scope differs")
+        return auto_staging.load_plan(cmd,tooling,directory,api,run,BASE_ENV)
     r = api(f"repos/{REPO}/actions/runs/{run_id}")
     auth=cmd.get("_authorization")
     dispatch = auth in DISPATCH_SCOPES
@@ -579,6 +596,8 @@ def manifest(cmd,tooling,ca,history,status,files,pending,stage_receipt):
         pending=pending,staging_receipt=stage_receipt)
     if cmd["batch"] in identity.REGISTRY:
         data["acceptance"] = identity.acceptance_reference(cmd)
+    if auto_staging.is_autonomous(cmd):
+        data.update(auto_staging.receipt_fields(cmd))
     return digest(data)
 
 def stock_production_evidence(cmd):
@@ -640,7 +659,7 @@ def execute():
             plan=receipt_from(cmd["plan_run"],tooling,"plan",cmd["target"],cmd,root)
             if cmd["batch"] == v1_batch.BATCH:
                 v1_batch.check_plan(cmd, plan, stage_receipt)
-            if cmd.get("_authorization") in DISPATCH_SCOPES:
+            if cmd.get("_authorization") in DISPATCH_SCOPES or auto_staging.is_autonomous(cmd):
                 expected_manifest=plan["manifest"]
             require(plan["manifest"]==expected_manifest and plan.get("result")=="planned",
                     "APPLY requires the actual successful PLAN receipt")
@@ -721,6 +740,8 @@ def execute():
                 receipt.update(plan_run=cmd["plan_run"], installed=after, pending=[])
         if cmd.get("_authorization") in DISPATCH_SCOPES:
             receipt["authorization"] = cmd["_authorization"]
+        if auto_staging.is_autonomous(cmd):
+            receipt.update(auto_staging.receipt_fields(cmd))
         if cmd["batch"] in identity.REGISTRY:
             receipt["acceptance"] = identity.acceptance_reference(cmd)
         out=Path(os.environ["RUNNER_TEMP"])/"sss-ops1-receipt"

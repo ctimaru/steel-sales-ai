@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "authorization": "super-ai1-tci-e2-registered-main-release-v1",
+  "batch": "super-ai1-tci-e2-staging-1802",
+  "target": "staging",
+  "source_pr": 1802,
+  "source_sha": "040bca63fa6d1c861f6a375971b2c212668b566f",
+  "migration": "20261213135605_super_ai1_tci_e2_scoped_review.sql",
+  "migration_sha256": "6634b18da98a37a5c7c20d0902ee214b57fa7ef5b2cacb7b4ee2bd0d54622809",
+  "operations": [
+    "plan",
+    "apply"
+  ],
+  "max_apply": 1,
+  "extra_budget_eur": 0,
+  "expires_at": "2026-12-19T13:00:00Z"
+}

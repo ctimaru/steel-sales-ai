@@ -1,0 +1,90 @@
+name: SUPER-AI1 TCI.E.2 scoped official contact review
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/operations/super-ai1-trusted-contact/scoped-review-candidate.sql'
+      - 'scripts/maintenance/test_super_ai1_tci_e2_scoped_review.py'
+      - '.github/workflows/super-ai1-tci-e2-disposable.yml'
+permissions:
+  contents: read
+concurrency:
+  group: super-ai1-tci-e2-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  rehearsal:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/super-ai1-tci-e2-scoped-review' || github.head_ref == 'review/tci-e2-staging-package')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: "true"
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact candidate scope and source checks
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_tci_e2_scoped_review.py -v
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          path: candidate
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Disposable historical staging baseline
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+      - name: Reproduce frozen commercial boundary
+        env:
+          SUPER_AI1_CUTOVER_SOURCE_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_e1b2_cutover_source.py -v
+      - name: Verify installed canonical mailbox dependencies and rollback
+        env:
+          SUPER_AI1_TCI_LOCAL_REHEARSAL: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_tci_rehearsal.py -v
+      - name: Scoped first-party review, atomic denial and canonical resolver
+        env:
+          SUPER_AI1_TCI_E2_LOCAL_REHEARSAL: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_tci_e2_scoped_review.py -v
+      - name: Requalify original immutable staging package after base alignment
+        if: github.head_ref == 'review/tci-e2-staging-package'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git hash-object docs/operations/super-ai1-trusted-contact/scoped-review-candidate.sql)" = "ef82a113fe9470db9fb0208357bd1e69b88f2ed2"
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          data = Path("docs/operations/super-ai1-trusted-contact/scoped-review-candidate.sql").read_bytes()
+          assert len(data) == 9784
+          assert hashlib.sha256(data).hexdigest() == "6634b18da98a37a5c7c20d0902ee214b57fa7ef5b2cacb7b4ee2bd0d54622809"
+          name = "20261213135605_super_ai1_tci_e2_scoped_review.sql"
+          assert not (Path("supabase/migrations") / name).exists()
+          assert not list(Path("supabase/migrations").glob("*_super_ai1_tci_e2_scoped_review.sql"))
+          print("TCI_E2_ORIGINAL_PACKAGE_REQUALIFIED " + json.dumps({
+              "original_package_sha": "35028847de3001e0642a7e7b146c80a5e4a9b2e6",
+              "original_run": 49118003779, "original_artifact": 16678280961,
+              "filename": name, "sha256": hashlib.sha256(data).hexdigest(),
+              "target": "staging", "new_migration_generated": False,
+              "automatic_delivery_authorized": False
+          }, sort_keys=True))
+          PY
+      - name: Destroy disposable local database
+        if: always()
+        run: |
+          if test -d candidate && command -v supabase >/dev/null 2>&1; then
+            cd candidate
+            supabase stop --no-backup
+          fi
