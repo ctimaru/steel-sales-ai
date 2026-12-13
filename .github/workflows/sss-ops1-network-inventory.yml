@@ -1,0 +1,40 @@
+name: SSS-OPS1.E1 Network read-only inventory
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/sss-ops1-network-inventory.yml'
+      - 'scripts/maintenance/sss_ops1_network_inventory.*'
+      - 'scripts/maintenance/test_sss_ops1_network_inventory.py'
+      - 'supabase/migrations/20261202140313_net_de_auto1_private_intake.sql'
+      - 'supabase/migrations/20261202142311_net_de_auto1_cycle.sql'
+      - 'supabase/migrations/20261203124402_net_geo4_c1_attempt_budget.sql'
+      - 'supabase/migrations/20261204091029_net_eu_engine1_c1_private_queue.sql'
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate exact release pins, read-only catalog and drift detection
+        env:
+          OPS1_NETWORK_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_network_inventory.py -v
