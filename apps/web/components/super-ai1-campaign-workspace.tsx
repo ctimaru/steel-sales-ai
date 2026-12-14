@@ -11,7 +11,7 @@ import {IndustrialCoveragePanel} from "./super-ai1-industrial-coverage-panel";
 import {useIndustrialConversation} from "./use-super-ai1-industrial-conversation";
 import {analyzeIndustrialDistinta,analyzeIndustrialCandidates} from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
 import type {BuyerDistintaDraftLine} from "@/lib/buyer-distinta";
-import {parseCampaignDraftCommand,type CampaignDraftCommand,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
+import {candidateContactSearch,parseCampaignDraftCommand,type CampaignDraftCommand,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
 
 type Props={binding:ContinuityBinding;summary:CampaignSummary;document:CampaignDocumentData;step2Href:string;step3Href:string;children:ReactNode;producerLines?:readonly BuyerDistintaDraftLine[]|null};
 
@@ -55,6 +55,16 @@ export function SuperAi1CampaignWorkspace(props:Props){
     if(el&&follow.current)el.scrollTop=el.scrollHeight;
   },[lastId,props.summary.phase]);
   if(!context||!sameScope(context.scope,props.binding))return props.children;
+
+  function checkProducerContact(company:{companyId:string;name:string}){
+    if(!producerEnabled||producerLock.current||!context||!sameScope(context.scope,props.binding))return;
+    const command=candidateContactSearch(company);
+    const accepted=Boolean(command&&handler.current?.(command));
+    follow.current=true;
+    context.append(props.binding,locale,tr("Verifica contatto: ","Check contact: ")+company.name,
+      accepted?tr("Cerco questa identità aziendale nel selettore RFQ. Verifica i risultati: nessun destinatario viene aggiunto automaticamente.","Checking this company identity in the RFQ picker. Review the results: no recipient is added automatically."):
+      tr("La verifica commerciale non è disponibile in questo momento. Non ho aggiunto destinatari.","Commercial verification is unavailable right now. No recipients were added."));
+  }
 
   async function submit(raw:string){
     const text=raw.trim();
@@ -133,7 +143,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
                 onClick={()=>setProducerOpen(open=>!open)}>{producerOpen?tr("Chiudi ricerca tecnica","Hide technical search"):tr("Cerca produttori per la distinta","Find producers for the bill")}</button>
               <p className="mt-2 text-xs leading-5 text-[#52685b]">{tr("Evidenze tecniche e cataloghi, non disponibilità o autorizzazione al contatto. Nessun produttore viene aggiunto ai destinatari automaticamente.","Technical evidence and catalogues, not availability or contact permission. No producer is added as a recipient automatically.")}</p>
               <div id="campaign-producer-evidence" hidden={!producerOpen} className="mt-3">
-                <IndustrialCoveragePanel ref={coverageRef} lines={producerLines} locale={locale} ready={producerEnabled} analyze={analyzeIndustrialDistinta} analyzeCandidates={analyzeIndustrialCandidates} campaign commercialKeys={supplierDocument?.rfqId===props.binding.rfqId&&supplierDocument.state==="ready"?supplierDocument.rows.filter(row=>row.reachable).map(row=>row.key):[]} onReveal={()=>setProducerOpen(true)}/>
+                <IndustrialCoveragePanel ref={coverageRef} lines={producerLines} locale={locale} ready={producerEnabled} analyze={analyzeIndustrialDistinta} analyzeCandidates={analyzeIndustrialCandidates} campaign commercialCompanyIds={supplierDocument?.rfqId===props.binding.rfqId&&supplierDocument.state==="ready"?supplierDocument.rows.filter(row=>row.reachable).flatMap(row=>row.networkCompanyId?[row.networkCompanyId]:[]):[]} onCheckContact={checkProducerContact} onReveal={()=>setProducerOpen(true)}/>
               </div>
             </section>:props.summary.phase==="suppliers"?<p className="mb-3 text-xs text-[#52685b]">{tr("Ricerca tecnica non disponibile: la distinta salvata non è verificabile.","Technical search unavailable: the saved bill could not be verified.")}</p>:null}
             <div className={styles.campaignPreview}>{props.children}</div>
