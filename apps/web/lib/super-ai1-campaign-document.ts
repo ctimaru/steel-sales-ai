@@ -25,10 +25,10 @@ export type DispatchDocumentState={
 export function parseCampaignDraftCommand(input:string,phase:"suppliers"|"review"):CampaignDraftCommand|null{
   const s=input.trim();
   if(phase==="suppliers"){
-    const match=/^(?:cerca (?:il )?fornitore|cerca azienda|find supplier|search supplier)\s*:\s*([^\r\n\x00-\x1f]{2,120})$/i.exec(s);
+    const match=/^(?:cerca (?:il )?fornitore|cerca azienda|find supplier|search supplier)(?:\s*:\s*|\s+)([^\r\n\x00-\x1f]{2,120})$/i.exec(s);
     return match&&match[1].trim().length>=2?{kind:"search",value:match[1].trim()}:null;
   }
-  const message=/^(?:messaggio|message)\s*:\s*([\s\S]{1,4000})$/i.exec(s);
+  const message=/^(?:messaggio|message|scrivi ai fornitori|imposta il messaggio|set message)\s*:\s*([\s\S]{1,4000})$/i.exec(s);
   if(message&&message[1].trim()&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(message[1]))
     return {kind:"message",value:message[1].trim()};
   const deadline=/^(?:scadenza|deadline)\s*:\s*(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})$/i.exec(s);

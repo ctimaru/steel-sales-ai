@@ -491,7 +491,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
       return wrapPreparation(
         <div data-testid="rfq-step3" data-distinta-steps className="min-w-0 space-y-4 pb-8">
           {stepsHeader}
-          {!continuityBinding?distintaLine:null}
+          {distintaLine}
           <div id="rfq-review-send" className="scroll-mt-24">
             <RfqDispatchPanel protectedTrustedReview={isProtectedReviewMode()} commercialPreviewOnly={commercialPreviewMode()}
               layout="side"
@@ -525,7 +525,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
     return wrapPreparation(
       <div data-testid="rfq-step2" data-distinta-steps className="min-w-0 space-y-4 pb-8">
         {stepsHeader}
-        {!continuityBinding?distintaLine:null}
+        {distintaLine}
 
         <RfqSupplierPicker rfqId={campaign.id} selected={pickerSelected} canEdit={canExecuteCritical}
           pinned={pinnedNetwork ? { id: pinnedNetwork.id, name: pinnedNetwork.name, country: pinnedNetwork.country,

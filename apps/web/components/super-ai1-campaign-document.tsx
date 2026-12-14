@@ -23,8 +23,9 @@ export function SuperAi1CampaignDocument({data,summary,suppliers,dispatch,locale
         <p className="mt-1 text-xs text-[#52685b]">{summary.lineCount} {summary.lineCount===1?tr("articolo","item"):tr("articoli","items")}</p>
       </>}
       {data.materials?.length?<ul className="mt-2 divide-y divide-[#dce5df] border-t border-[#dce5df]">
-        {data.materials.map(line=><li key={line.id} className="py-2"><p className="text-xs font-semibold text-[#173f35]">{line.description}</p><p className="mt-0.5 text-xs text-[#52685b]">{line.detail}</p></li>)}
+        {data.materials.slice(0,3).map(line=><li key={line.id} className="py-2"><p className="text-xs font-semibold text-[#173f35]">{line.description}</p><p className="mt-0.5 text-xs text-[#52685b]">{line.detail}</p></li>)}
       </ul>:null}
+      {data.materials&&data.materials.length>3?<p className="mt-2 text-xs text-[#52685b]">{tr("Altri articoli nei dettagli della Distinta: ","More items in the bill details: ")}{data.materials.length-3}</p>:null}
     </div>
     {!review&&suppliers?<section className="space-y-2 px-2">
       <p className="text-sm font-semibold text-[#173f35]">{suppliers.query?tr("Risultati della ricerca","Search results"):suppliers.label}</p>
@@ -32,12 +33,12 @@ export function SuperAi1CampaignDocument({data,summary,suppliers,dispatch,locale
       {suppliers.state==="loading"?<p className="text-xs text-[#52685b]">{tr("Ricerca in corso…","Loading…")}</p>:suppliers.state==="unavailable"?<p className="text-xs text-[#79511e]">{tr("Risultati non disponibili","Results unavailable")}</p>:<>
         <p className="text-xs text-[#52685b]">{suppliers.count??"—"} {suppliers.count===1?tr("risultato","result"):tr("risultati","results")}</p>
         {suppliers.rows.length?<ul className="divide-y divide-[#dce5df] rounded-xl border border-[#d5e1d9] bg-white">
-          {suppliers.rows.map(row=><li key={row.key} className="px-3 py-2">
+          {suppliers.rows.slice(0,6).map(row=><li key={row.key} className="px-3 py-2">
             <div className="flex items-start justify-between gap-2"><p className="min-w-0 break-words text-sm font-medium text-[#173f35]">{row.name}</p><span className="text-[11px] text-[#52685b]">{row.country}</span></div>
             <p className="mt-1 text-[11px] text-[#52685b]">{row.checked?tr("Da aggiungere","Pending addition"):row.reachable?tr("Contattabile","Contactable"):tr("Contatto da verificare","Contact needs review")}</p>
           </li>)}
         </ul>:null}
-        {suppliers.count!==null&&suppliers.count>suppliers.rows.length?<p className="text-xs text-[#52685b]">{tr("Altri risultati nella conversazione: ","More results in the conversation: ")}{suppliers.count-suppliers.rows.length}</p>:null}
+        {suppliers.count!==null&&suppliers.count>Math.min(suppliers.rows.length,6)?<p className="text-xs text-[#52685b]">{tr("Altri risultati nella conversazione: ","More results in the conversation: ")}{suppliers.count-Math.min(suppliers.rows.length,6)}</p>:null}
       </>}
     </section>:null}
     <section className="px-2">

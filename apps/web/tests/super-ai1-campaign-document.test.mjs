@@ -9,8 +9,10 @@ const {parseCampaignDraftCommand:parse}=await import("data:text/javascript;base6
 test("A.6.4 explicit chat commands affect only the current preparation step",()=>{
   assert.deepEqual(parse("Cerca fornitore: Azienda Demo","suppliers"),{kind:"search",value:"Azienda Demo"});
   assert.equal(parse("Cerca fornitore: Azienda Demo","review"),null);
+  assert.deepEqual(parse("Cerca il fornitore Azienda Demo","suppliers"),{kind:"search",value:"Azienda Demo"});
   assert.deepEqual(parse("Messaggio: Buongiorno, richiedo la migliore offerta.","review"),{kind:"message",value:"Buongiorno, richiedo la migliore offerta."});
   assert.equal(parse("Messaggio: Test","suppliers"),null);
+  assert.deepEqual(parse("Scrivi ai fornitori: Richiedo disponibilità.","review"),{kind:"message",value:"Richiedo disponibilità."});
   assert.deepEqual(parse("Scadenza: 2027-01-20 12:00","review"),{kind:"deadline",value:"2027-01-20T12:00"});
   for(const s of ["Invia RFQ","Conferma invio","Aggiungi azienda X","Elimina destinatario","Scadenza: 2027-02-31 12:00","Scadenza: domani alle 12","Messaggio: ","Cerca fornitore: A"])for(const phase of ["suppliers","review"])assert.equal(parse(s,phase),null,s);
 });
