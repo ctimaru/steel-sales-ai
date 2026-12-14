@@ -32,10 +32,11 @@ test("COMM-RFQ-UX2.A / SUPER-AI1.UX2.A.1: one composer and canonical bill in bot
   assert.equal((builder.match(/<DistintaSmartBox/g) ?? []).length, 1, "One composer in both layouts");
   assert.equal((builder.match(/<DistintaSheet/g) ?? []).length, 1, "One canonical bill in both layouts");
   assert.equal((builder.match(/<IndustrialCoveragePanel/g) ?? []).length, 1, "One gated evidence panel");
-  assert.ok(builder.indexOf("{smartIntake}") < builder.indexOf("<DistintaSheet"));
+  assert.match(builder, /workspaceTools=\{industrialCoverageEnabled && proposalCount===null \? confirmedSheet : undefined\}/);
+  assert.match(builder, /industrialCoverageEnabled \? <SuperAi1BillPreview/);
   assert.doesNotMatch(builder, /CommercialRfqWorkspace|CommercialRfqLivePreview|role="tablist"/);
   // The Distinta appears only once there is an article; before, a one-line hint.
-  assert.match(builder, /\{activeLineCount > 0 \? \(\s*<DistintaSheet/);
+  assert.match(builder, /const confirmedSheet = activeLineCount > 0 \? \(\s*<DistintaSheet/);
   assert.match(builder, /data-testid="distinta-empty-hint"/);
   assert.equal((builder.match(/<BuyerDistintaBuilder/g) ?? []).length, 0, "Do not nest a second Distinta builder");
 });
@@ -85,10 +86,11 @@ test("UX2.A.2 dynamic workspace moves the existing reviewer without duplicate ed
   const css = read("../components/super-ai1-workspace.module.css");
   const coverage = read("../components/super-ai1-industrial-coverage-panel.tsx");
   assert.match(builder, /onPreviewChange=\{updateWorkspaceProposals\}/);
-  assert.match(builder, /if \(count !== null && previous === null\) showWorkspaceSection\("review"\)/);
-  assert.match(builder, /ref=\{setProposalHost\}/);
-  assert.match(builder, /reviewTarget=\{industrialCoverageEnabled \? proposalHost : null\}/);
-  assert.match(box, /reviewInPreview && reviewTarget \? createPortal\(review, reviewTarget\) : null/);
+  assert.match(builder, /if \(count !== null && previous === null\) showWorkspaceSection\("bill"\)/);
+  assert.match(builder, /proposals=\{liveProposals\}/);
+  assert.doesNotMatch(builder, /super-ai1-proposal-host|reviewTarget=/);
+  assert.match(box, /\{review\}\s*\{ai.billEditActions\}/);
+  assert.doesNotMatch(box, /createPortal\(review/);
   assert.equal((box.match(/data-testid="distinta-smart-review"/g) ?? []).length, 1);
   assert.match(builder, /if \(activeLineCount > previous\) showWorkspaceSection\("bill"\)/);
   assert.match(builder, /hidden=\{intelligentTab !== "producers"\}/);

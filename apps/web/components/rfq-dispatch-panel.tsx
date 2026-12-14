@@ -8,6 +8,7 @@ import { defaultOfferDeadline, toDateTimeLocalValue } from "@/lib/distinta-defau
 import {prepareTrustedBuyerRfqReview,confirmTrustedBuyerRfqReview,prepareCommercialBuyerRfqPreview} from "@/app/(workspace)/marketplace/rfq-hub/trusted-review-actions";
 import type {TrustedStagingReview} from "@/lib/rfqh3-staging-review.server";
 import type {TrustedCommercialPreview} from "@/lib/rfqh3-commercial-preview.server";
+import {useCampaignUiBridge} from "./super-ai1-campaign-ui-context";
 
 function CommercialPreviewDetails({preview,onClose}:{preview:TrustedCommercialPreview;onClose:()=>void}){
   return <section data-testid="rfq-commercial-preview" aria-label="Anteprima commerciale" className="mt-3 min-w-0 space-y-3 rounded-xl border border-[#bfd0c5] bg-[#f6faf7] p-3 text-xs text-[#173f35]">
@@ -91,6 +92,9 @@ export function RfqDispatchPanel({
   commercialPreviewOnly?: boolean;
 }) {
   const router = useRouter();
+  const bridge=useCampaignUiBridge();
+  const register=bridge?.rfqId===rfqId?bridge.register:undefined;
+  const publish=bridge?.rfqId===rfqId?bridge.publishDispatch:undefined;
   // Empty on the server: local time (and the default) are only known in the browser.
   const [deadline, setDeadline] = useState("");
   const [message, setMessage] = useState(buyerMessage?.trim() ? buyerMessage : (defaultMessage ?? ""));
@@ -123,6 +127,22 @@ export function RfqDispatchPanel({
   const [reminderPending, startReminderTransition] = useTransition();
 
   const isDraft = campaignStatus === "draft" || campaignStatus === "ready";
+  useEffect(()=>{
+    if(!register)return;
+    return register(command=>{
+      if(!isDraft||!canExecute||launchPending||command.kind==="search")return false;
+      if(command.kind==="deadline"){
+        const due=new Date(command.value);
+        if(!Number.isFinite(due.getTime())||due.getTime()<=Date.now())return false;
+        setDeadline(command.value);
+      }else setMessage(command.value);
+      // Same local invalidation as the manual inputs. No review or dispatch call.
+      setConfirmOpen(false);setConfirmChecked(false);setTrustedReview(null);
+      previewEpoch.current++;setPreviewResult(null);setFeedback(null);
+      return true;
+    });
+  },[register,isDraft,canExecute,launchPending]);
+  useEffect(()=>{if(publish)publish({rfqId,message,deadline,busy:launchPending});},[publish,rfqId,message,deadline,launchPending]);
 
   // DISTINTA-DEFAULTS1: show the saved deadline in local time (it was shown as UTC),
   // or 3 working days ahead at 12:00 for a draft that has none yet.
