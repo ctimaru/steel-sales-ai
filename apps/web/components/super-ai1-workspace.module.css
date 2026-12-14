@@ -134,3 +134,15 @@
   .thread { flex: 1 1 auto; max-height: 48dvh; }
   .preview { max-height: 48dvh; }
 }
+
+/* The existing picker/review already has an internal desktop split. In the
+   narrower contextual panel keep its canonical controls in a single column. */
+.campaignPreview :global([data-testid="rfq-supplier-picker"]),
+.campaignPreview :global([data-testid="rfq-step3-layout"]) {
+  grid-template-columns: minmax(0,1fr);
+}
+.campaignPreview :global([data-testid="rfq-supplier-picker"] > aside),
+.campaignPreview :global([data-testid="rfq-step3-layout"] > aside) {
+  position: static;
+}
+.campaignPreview { overflow-wrap: anywhere; }

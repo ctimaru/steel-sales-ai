@@ -22,7 +22,7 @@ import { appRoutes } from "@/lib/routes";
 export type RfqAiIntakeMode = "manual" | "text" | "file" | "email";
 const MAX_TEXT_CHARS = 12_000;
 
-/** Purely local presentation history: not synchronized, saved or sent to suppliers.
+/** Purely local presentation history: may follow the private same-tab RFQ route; never saved or sent to suppliers.
  * Each Analyze click sends ONLY the current message to the existing AI action.
  * No claim of backend conversational memory is made. */
 export type CommercialRfqTurn = {
@@ -63,7 +63,7 @@ const options: { mode: RfqAiIntakeMode; name: string; meta: string }[] = [
 
 export function RfqAiIntakeUx({
   mode, focused = false, onModeChange, workspace, authenticated, children, onInsertTextLines, onPreviewChange,
-  focusedView, privatePdfPilot = false, industrialDialog,
+  focusedView, privatePdfPilot = false, industrialDialog, onConversationChange,
 }: {
   mode: RfqAiIntakeMode;
   focused?: boolean;
@@ -76,6 +76,8 @@ export function RfqAiIntakeUx({
   onInsertTextLines: (lines: BuyerDistintaDraftLine[]) => boolean;
   /** UI-only suggestions; never persisted before explicit human approval. */
   onPreviewChange?: (result: RfqAiTextDraftResult | null) => void;
+  /** Optional same-tab private handoff; never sent to any server action. */
+  onConversationChange?: (turns:readonly CommercialRfqTurn[],ready:boolean)=>void;
   /** Required when focused && workspace: renders the single DISTINTA-SMART1 box. */
   focusedView?: (controls: FocusedAiControls) => ReactNode;
   children?: ReactNode;
@@ -88,6 +90,7 @@ export function RfqAiIntakeUx({
   // UX2.B transcript is private in-memory UI state; the server action sees
   // only the currently submitted message, never the conversation history.
   const [conversationTurns, setConversationTurns] = useState<CommercialRfqTurn[]>([]);
+  useEffect(()=>{if(focused&&workspace&&industrialDialog)onConversationChange?.(conversationTurns,!textPending&&!textResult);},[focused,workspace,industrialDialog,onConversationChange,conversationTurns,textPending,textResult]);
   const [pendingCorrection, setPendingCorrection] = useState<CommercialRfqLineCorrection | null>(null);
   const correctionSerial = useRef(0);
   const conversationSerial = useRef(0);
