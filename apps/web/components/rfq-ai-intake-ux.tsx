@@ -185,7 +185,7 @@ export function RfqAiIntakeUx({
             const count = response.result.candidates.length;
             const missing = describeRfqChatQuestions(response.result.candidates);
             appendConversationTurn("assistant", count
-              ? "Ho individuato " + count + (count === 1 ? " articolo. Verifica i dettagli qui sotto prima di aggiungerlo alla Distinta." : " articoli. Verifica i dettagli qui sotto prima di aggiungerli alla Distinta.") + (missing ? " " + missing : "")
+              ? "Ho individuato " + count + (count === 1 ? " articolo." : " articoli.") + (industrialDialog ? " Verifica le proposte nell\u0027anteprima prima di aggiungerle alla Distinta." : count === 1 ? " Verifica i dettagli qui sotto prima di aggiungerlo alla Distinta." : " Verifica i dettagli qui sotto prima di aggiungerli alla Distinta.") + (missing ? " " + missing : "")
               : "Non ho trovato articoli sufficientemente identificati. Puoi integrare la richiesta e riprovare.", "result");
           }
         } else {
@@ -291,7 +291,7 @@ export function RfqAiIntakeUx({
             onPreviewChange?.(null);
             setTextDraft("");
             appendConversationTurn("assistant", "Ho aggiunto " + items.length +
-              (items.length === 1 ? " articolo verificato alla distinta qui sotto." : " articoli verificati alla distinta qui sotto.") +
+              (industrialDialog ? (items.length === 1 ? " articolo verificato alla Distinta nell’anteprima." : " articoli verificati alla Distinta nell’anteprima.") : items.length === 1 ? " articolo verificato alla distinta qui sotto." : " articoli verificati alla distinta qui sotto.") +
               " Puoi continuare con altre misure.", "accepted");
             return true;
           }}

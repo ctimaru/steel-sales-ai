@@ -9,6 +9,7 @@ import { buildQuickAddIndex, parseQuickAddMeasure, suggestQuickAdd, type QuickAd
 import { readSmartBoxHints, smartBoxIntent, type SmartBoxHints } from "@/lib/distinta-smart-box";
 import type { FocusedAiControls } from "@/components/rfq-ai-intake-ux";
 import intelligentStyles from "./super-ai1-workspace.module.css";
+import { createPortal } from "react-dom";
 
 export const DISTINTA_SMART_BOX_ID = "distinta-smart-box";
 
@@ -46,7 +47,7 @@ function fmt(value: number, digits = 3) {
  */
 export function DistintaSmartBox({
   ai, aiEnabled, catalogOptions, onAdd, disabled = false, autoFocus = false,
-  initialQuery = "", initialStandard, corner, intelligentWorkspace = false,
+  initialQuery = "", initialStandard, corner, intelligentWorkspace = false, reviewTarget = null, onRevealReview,
 }: {
   ai: FocusedAiControls;
   /** The assistant reads Italian only: other languages search sizes. */
@@ -61,6 +62,8 @@ export function DistintaSmartBox({
   /** Small control at the end of the box footer (the bill language). */
   corner?: ReactNode;
   intelligentWorkspace?: boolean;
+  reviewTarget?: HTMLElement | null;
+  onRevealReview?: () => void;
 }) {
   const listId = useId();
   const boxRef = useRef<HTMLTextAreaElement>(null);
@@ -264,6 +267,10 @@ export function DistintaSmartBox({
   const optionsSummary = (quantityMode === "bars" ? "barre da " + (barLengthM.trim() || "12") + " m" : unitLabels[quantityMode]) +
     " · " + standard + (grade.trim() ? " · " + grade.trim() : "");
 
+  // The reviewer is mounted exactly once. Switching preview tabs only hides its host;
+  // it does not discard corrections or confirmations. Legacy callers keep inline review.
+  const review = ai.review ? <div data-testid="distinta-smart-review" className="min-w-0">{ai.review}</div> : null;
+  const reviewInPreview = Boolean(intelligentWorkspace && reviewTarget && review);
   const thread = (visibleTurns.length || ai.pending || ai.review || ai.error) ? (
         <div role="log" aria-label="Assistente della distinta" aria-live="polite" aria-relevant="additions"
           data-testid="distinta-smart-thread" className={intelligentWorkspace ? "space-y-4" : "mt-3 space-y-2 border-t border-[#d3e0d7] pt-3"}>
@@ -286,7 +293,11 @@ export function DistintaSmartBox({
               Sto leggendo la richiesta…
             </p>
           ) : null}
-          {ai.review ? <div data-testid="distinta-smart-review" className="min-w-0">{ai.review}</div> : null}
+          {reviewInPreview ? (
+            <button type="button" onClick={onRevealReview} className="ui-action ui-action-secondary min-h-11 max-w-full rounded-xl px-4 text-sm font-semibold">
+              {ai.industrialLocale === "en" ? "Review proposed items" : "Verifica le proposte nell'anteprima"} <span aria-hidden="true">↗</span>
+            </button>
+          ) : review}
           {ai.error ? (
             <p role="alert" className="rounded-lg border border-[#e8cbb4] bg-[#fff8f2] px-3 py-2 text-sm text-[#8c431e]">
               {ai.error} Il testo resta nella casella per correggerlo.
@@ -470,6 +481,7 @@ export function DistintaSmartBox({
 
       </div>
       {!intelligentWorkspace ? thread : null}
+      {reviewInPreview && reviewTarget ? createPortal(review, reviewTarget) : null}
     </section>
   );
 }

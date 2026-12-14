@@ -17,8 +17,9 @@ export type IndustrialDialogControls = {
 /** One local conversation context for the existing intake composer. It may
  * request the existing gated read-only evidence action, never commercial writes.
  * No transcript or pending clarification crosses the server boundary. */
-export function useIndustrialConversation({enabled,lines,locale,ready,allComplete,generative}:{
+export function useIndustrialConversation({enabled,lines,locale,ready,allComplete,generative,revealBill}:{
   enabled:boolean;lines:readonly BuyerDistintaDraftLine[];locale:CoverageLocale;ready:boolean;allComplete:boolean;generative?:GenerativeChatActions;
+  revealBill?:()=>void;
 }){
   const coverageRef=useRef<IndustrialCoverageHandle>(null);
   const pendingRef=useRef<IndustrialPending|null>(null);
@@ -92,7 +93,8 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       if(plan.kind==="reply")return plan.message;
       if(plan.kind==="rfq"){
         // Guide only. Never invoke createRfqHub or synthesize a click.
-        document.querySelector<HTMLElement>('[data-testid="distinta-choose-suppliers"]')?.focus();
+        const focusBill=()=>document.querySelector<HTMLElement>('[data-testid="distinta-choose-suppliers"]')?.focus();
+        if(revealBill){revealBill();window.requestAnimationFrame(focusBill);}else focusBill();
         return plan.message;
       }
       if(plan.kind==="sources")return coverageRef.current?.revealSources()?plan.message:

@@ -33,11 +33,41 @@
   padding: 0.625rem;
   background: #f5f8f6;
 }
-.preview > * + * { margin-top: 0.75rem; }
+.previewBody { min-width: 0; overflow-wrap: anywhere; }
+.previewBody[hidden] { display: none; }
+.previewNav {
+  position: sticky;
+  top: -0.625rem;
+  z-index: 5;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.25rem 0.625rem;
+  background: #f5f8f6;
+  border-bottom: 1px solid #d5e1d9;
+}
+.previewTabs { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.5rem; }
+.previewTabs button {
+  min-height: 44px;
+  min-width: 0;
+  border: 1px solid #8ca598;
+  border-radius: 0.625rem;
+  background: white;
+  padding: 0.4rem 0.7rem;
+  color: #173f35;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.previewTabs button[aria-pressed="true"] { background: #175640; color: white; border-color: #175640; }
+.previewTabs button:focus-visible { outline: 2px solid #175640; outline-offset: 2px; }
+.previewBody :global(.rfqai3-candidate-grid) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
+.previewBody :global(.rfqai3-candidate-grid) > * { min-width: 0; }
+.previewBody :global(.rfqai3-candidate) { min-width: 0; }
+.previewBody :global(.rfqai3-review-heading) { flex-wrap: wrap; }
 .workspace[data-preview-state="open"] {
   grid-template-areas: "toolbar" "preview" "chat";
-  grid-template-rows: auto minmax(0, 0.75fr) minmax(0, 1.25fr);
-  height: max(560px, calc(100dvh - 17.5rem - env(safe-area-inset-bottom, 0px)));
+  grid-template-rows: auto minmax(0, 0.85fr) minmax(12rem, 1.15fr);
+  height: max(420px, calc(100dvh - 17.5rem - env(safe-area-inset-bottom, 0px)));
 }
 .workspace[data-preview-state="open"] .preview { display: block; }
 .desktopToggle { display: none !important; }
@@ -88,6 +118,7 @@
     height: max(420px, calc(100dvh - 14rem));
   }
   .workspace .preview { display: block; }
+  .workspace[data-preview-width="wide"] { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.35fr); }
   .workspace[data-preview-state="closed"] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "toolbar" "chat";
