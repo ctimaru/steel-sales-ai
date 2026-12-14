@@ -986,7 +986,7 @@ export function BuyerDistintaBuilder({
             ai={controls}
             intelligentWorkspace={industrialCoverageEnabled}
             workspaceTools={industrialCoverageEnabled && proposalCount===null ? confirmedSheet : undefined}
-            aiEnabled={industrialCoverageEnabled || uiLocale === "it"}
+            aiEnabled={uiLocale === "it"}
             catalogOptions={catalogOptions}
             onAdd={addQuickArticle}
             disabled={!draftReady || Boolean(restoreCandidate)}

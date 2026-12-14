@@ -56,10 +56,11 @@ test("UX2.B the AI only interprets explicitly submitted individual text without 
   // Only a recognized, explicitly enabled industrial continuation can be
   // shorter than three characters. Both UI paths and the intake owner guard.
   assert.match(box, /const industrialIntent = ai\.isIndustrialTurn\?\.\(value\) === true;/);
-  assert.match(box, /if \(disabled \|\| ai\.pending \|\| \(!industrialIntent && value\.trim\(\)\.length < 3\)\) return;/);
-  assert.match(box, /onClick=\{analyze\} disabled=\{disabled \|\| ai\.pending \|\| \(!industrialIntent && value\.trim\(\)\.length < 3\)\}/);
-  assert.match(intake, /const industrial = focused && industrialDialog\?\.matches\(submitted\);/);
-  assert.match(intake, /if \(textPending \|\| !workspace \|\| \(!industrial && submitted\.length < 3\)\) return;/);
+  assert.match(box, /if \(disabled \|\| ai\.pending \|\| \(!industrialIntent && value\.trim\(\)\.length < minimumChars\)\) return;/);
+  assert.match(box, /const minimumChars=intelligentWorkspace&&ai.hasProposals\?1:3;/);
+  assert.match(box, /onClick=\{analyze\} disabled=\{disabled \|\| ai\.pending \|\| \(!industrialIntent && value\.trim\(\)\.length < minimumChars\)\}/);
+  assert.match(intake, /const industrial = focused && !contextual && industrialDialog\?\.matches\(submitted\);/);
+  assert.match(intake, /if \(textPending \|\| pendingCorrection \|\| !workspace \|\| \(!industrial && !contextual && submitted\.length < 3\)\) return;/);
   assert.ok(intake.includes("if (textResult && focused) {"));
   assert.ok(intake.includes("setPendingCorrection({"));
   assert.match(intake, /if \(focused && submitted\.length < 12\)/);

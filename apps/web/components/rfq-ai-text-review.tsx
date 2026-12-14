@@ -68,6 +68,7 @@ export function RfqAiTextReview({
   const [transferError, setTransferError] = useState("");
   const [quickAnswers, setQuickAnswers] = useState<Record<string, string>>({});
   const [quickErrors, setQuickErrors] = useState<Record<string, string>>({});
+  const [technicalOpen,setTechnicalOpen]=useState(false);
   const lastCorrectionSerial = useRef(0);
   const transferStarted = useRef(false);
 
@@ -164,12 +165,12 @@ export function RfqAiTextReview({
   );
   function insertConfirmed() {
     if (!selected.length || transferStarted.current) return;
-    if(conversational&&(busy||selected.length!==candidates.length))return;
+    if(conversational&&busy)return;
     transferRows(selected);
   }
   function transferRows(approved:RfqAiLineCandidate[]){
     if(transferStarted.current||!approved.length||approved.some(row=>!canConfirm(row)))return;
-    if(conversational&&(busy||approved.length!==candidates.length))return;
+    if(conversational&&busy)return;
     // A double click must not append the same verified batch twice.
     transferStarted.current = true;
     // The existing Distinta builder will create its own unique IDs and
@@ -417,8 +418,8 @@ export function RfqAiTextReview({
       })}
       {transferError ? <p role="alert" className="rfqai3-warning">{transferError}</p> : null}
       <div className="rfqai3-review-footer">
-        <span>{selected.length} articoli confermati</span>
-        <button type="button" className="rfqai2-primary-link" disabled={selected.length === 0 || (conversational && (busy || selected.length!==candidates.length))}
+        <span>{selected.length} articoli confermati{conversational&&selected.length>0&&selected.length<candidates.length?" · gli altri saranno scartati":""}</span>
+        <button type="button" className="rfqai2-primary-link" disabled={selected.length === 0 || (conversational && busy)}
           onClick={insertConfirmed}>
           Inserisci {selected.length} {selected.length === 1 ? "articolo" : "articoli"} nella distinta
         </button>
@@ -454,17 +455,20 @@ export function RfqAiTextReview({
             {confirmed[candidate.candidateId]?tr("Confermato ✓","Confirmed ✓"):tr("Conferma articolo","Confirm item")}
           </button>
         </div>:null)}
-        {selected.length>0?<button type="button" disabled={busy||selected.length!==candidates.length} onClick={insertConfirmed}
-          className="ui-action ui-action-primary min-h-11 rounded-xl px-4 text-sm font-semibold">
-          {tr("Aggiungi alla Distinta","Add to bill")} · {selected.length}/{candidates.length}
-        </button>:null}
+        {selected.length>0?<div className="space-y-1">
+          <button type="button" disabled={busy} onClick={insertConfirmed}
+            className="ui-action ui-action-primary min-h-11 rounded-xl px-4 text-sm font-semibold">
+            {selected.length===candidates.length?tr("Aggiungi alla Distinta","Add to bill"):tr("Aggiungi solo i confermati","Add confirmed items only")} · {selected.length}/{candidates.length}
+          </button>
+          {selected.length<candidates.length?<p className="text-xs text-[#52685b]">{tr("Le altre proposte saranno scartate con questa azione.","This action will discard the other proposals.")}</p>:null}
+        </div>:null}
       </div>:null}
     {transferError?<p role="alert" className="text-xs text-[#8c431e]">{transferError}</p>:null}
     {result.warnings.map((warning,i)=><p key={i} className="text-xs leading-5 text-[#52685b]">{warning}</p>)}
     <div className="flex flex-wrap items-center gap-3">
-      <details className="w-full text-xs text-[#52685b]">
+      <details className="w-full text-xs text-[#52685b]" onToggle={event=>setTechnicalOpen(event.currentTarget.open)}>
         <summary className="cursor-pointer rounded-md py-2 font-medium focus-visible:outline-2 focus-visible:outline-[#175640]">{tr("Dettagli tecnici e correzione manuale","Technical details and manual correction")}</summary>
-        <fieldset disabled={busy} className="mt-2 min-w-0 border-0 p-0">{detailedReview}</fieldset>
+        {technicalOpen?<fieldset disabled={busy} className="mt-2 min-w-0 border-0 p-0">{detailedReview}</fieldset>:null}
       </details>
       <button type="button" disabled={busy} onClick={onDismiss} className="min-h-9 rounded-md px-1 text-xs font-semibold text-[#52685b] underline underline-offset-2">{tr("Scarta proposte","Discard proposals")}</button>
     </div>
