@@ -7,8 +7,11 @@ export type BillEditCommand =
   | {kind:"quantity";row:number;amount:string;unit:BuyerQuantityMode|null}
   | {kind:"thickness";row:number;amount:string}
   | {kind:"remove";row:number}
-  | {kind:"double"|"summary"|"confirm"|"cancel"};
-type BillMutation = Extract<BillEditCommand,{kind:"quantity"|"thickness"|"remove"}> | {kind:"double"};
+  | {kind:"double"}
+  | {kind:"summary"}
+  | {kind:"confirm"}
+  | {kind:"cancel"};
+type BillMutation = Extract<BillEditCommand,{kind:"quantity"|"thickness"|"remove"|"double"}>;
 type Totals = ReturnType<typeof calculateBuyerDistintaTotals> & {rowCount:number;complete:boolean};
 export type BillEditReview = {
   revision:string;
