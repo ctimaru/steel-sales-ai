@@ -54,12 +54,13 @@ export type IndustrialCoverageHandle = {
   showReviewedCoverage: (country:string,result:IntegratedCoverageResult)=>boolean;
 };
 
-export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal}: {
+export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal,campaign=false}: {
   lines: readonly BuyerDistintaDraftLine[]; locale: CoverageLocale; ready: boolean;
   analyze: (input: CoverageDraftInput) => Promise<ChatCoverageReply>;
   ref?: Ref<IndustrialCoverageHandle>;
   /** Local presentation callback only; it never grants access or starts a search. */
   onReveal?: () => void;
+  campaign?: boolean;
 }) {
   const t=copy[locale];
   const [country,setCountry]=useState("");
@@ -228,7 +229,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
               })}
             </ul>
             {suppliers.length>8?<button type="button" onClick={()=>setExpanded(x=>!x)} aria-expanded={expanded} className="min-h-11 w-full rounded-lg border border-[#8da99a] px-3 text-sm font-semibold text-[#175640] focus-visible:outline-2">{expanded?t.fewer:t.more+" ("+suppliers.length+")"}</button>:null}
-            <p className="text-xs leading-5 text-[#52645a]">{t.theoretical} {t.next}</p>
+            <p className="text-xs leading-5 text-[#52645a]">{t.theoretical} {campaign?(locale==="it"?"I produttori osservati non diventano destinatari: usa la selezione commerciale della richiesta e verifica i contatti autorizzati.":"Observed producers do not become recipients: use the request supplier picker and verify authorised contacts."):t.next}</p>
           </div>
         ):null}
       </div>
