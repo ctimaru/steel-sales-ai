@@ -20,6 +20,7 @@ import { IndustrialCoveragePanel } from "@/components/super-ai1-industrial-cover
 import { useIndustrialConversation } from "@/components/use-super-ai1-industrial-conversation";
 import type { GenerativeChatActions } from "@/lib/super-ai1-generative-review-contract";
 import type { RfqAiTextDraftResult } from "@/lib/rfq-ai-free-text";
+import {billEditRevision,type BillEditReview} from "@/lib/super-ai1-bill-edit";
 import { analyzeIndustrialDistinta } from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
 import { isAutomaticDistintaTitle, LEGACY_DEFAULT_TITLE } from "@/lib/distinta-defaults";
 import { quickAddWeightText } from "@/lib/distinta-quick-add";
@@ -266,11 +267,12 @@ export function BuyerDistintaBuilder({
   }, [activeLineCount, industrialCoverageEnabled]);
   const allComplete =
     calculated.length > 0 && calculated.every((line) => line.complete);
-  const {coverageRef,industrialDialog}=useIndustrialConversation({
+  const {coverageRef,industrialDialog,billEditReview}=useIndustrialConversation({
     enabled:industrialCoverageEnabled,lines:activeLineCount>0?lines:[],locale:uiLocale==="en"?"en":"it",
     ready:draftReady&&!savePending&&!rfqPending&&!restoreCandidate,allComplete,
     generative:industrialCoverageEnabled?generativeActions:undefined,
     revealBill:industrialCoverageEnabled?()=>showWorkspaceSection("bill"):undefined,
+    applyBillEdit:industrialCoverageEnabled?applyConversationalBillEdit:undefined,
   });
   const discoveredBuyerDimensions = useMemo(() => dimensionsFromBuyerCatalog(catalogOptions), [catalogOptions]);
   const quickMatches = useMemo(
@@ -460,6 +462,25 @@ export function BuyerDistintaBuilder({
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
     });
   }, [lines, compactMode]);
+
+  function applyConversationalBillEdit(review:BillEditReview):boolean {
+    if(!industrialCoverageEnabled||!draftReady||restoreCandidate||savePending||rfqPending||rfqInFlightRef.current||lastProposalCount.current!==null)return false;
+    const current=activeLineCount>0?lines:[];
+    if(review.revision!==billEditRevision(current,uiLocale==="en"?"en":"it"))return false;
+    // The reviewed, immutable row snapshot is applied only to the same draft.
+    // Invalidate stale catalogue/guided geometry and saved IDs, not other rows.
+    const removed=new Set(review.changes.filter(x=>!x.after).map(x=>x.before.id));
+    const geometryChanged=new Set(review.changes.filter(x=>!x.after||x.after.description!==x.before.description).map(x=>x.before.id));
+    setSelectedCatalog(old=>Object.fromEntries(Object.entries(old).filter(([id])=>!geometryChanged.has(id))));
+    setGuidedSpecsByLine(old=>Object.fromEntries(Object.entries(old).filter(([id])=>!geometryChanged.has(id))));
+    setExpandedRows(old=>Object.fromEntries(Object.entries(old).filter(([id])=>!removed.has(id))));
+    setEditingRows(old=>Object.fromEntries(Object.entries(old).filter(([id])=>!removed.has(id))));
+    if(focusQuantityId.current&&removed.has(focusQuantityId.current))focusQuantityId.current=null;
+    setLines(review.rows.length?review.rows.map(row=>({...row})):[blankLine(newLineId())]);
+    setSavedId(null);setSaveMessage(null);setRfqMessage(null);setCopyState("idle");
+    showWorkspaceSection("bill");
+    return true;
+  }
 
   function updateLine(
     id: string,
@@ -828,6 +849,7 @@ export function BuyerDistintaBuilder({
   }
 
   function saveDistinta() {
+    if(billEditReview){setSaveMessage(uiLocale==="en"?"Apply or cancel the proposed edit first.":"Prima applica o annulla la modifica proposta.");return;}
     if (savedId) {
       setSaveMessage("Distinta già salvata: puoi creare la RFQ senza salvarla di nuovo.");
       return;
@@ -847,6 +869,7 @@ export function BuyerDistintaBuilder({
   }
 
   function createRfqHub() {
+    if(billEditReview){setRfqMessage(uiLocale==="en"?"Apply or cancel the proposed edit first.":"Prima applica o annulla la modifica proposta.");return;}
     // One deliberate click creates a private draft only: never send email, dispatch
     // supplier invitations or publish a marketplace listing from this action.
     if (!authenticated || !draftReady || restoreCandidate || !allComplete) {
@@ -1165,6 +1188,31 @@ export function BuyerDistintaBuilder({
             <div id={industrialCoverageEnabled ? "super-ai1-confirmed-bill" : undefined}
               hidden={industrialCoverageEnabled && (intelligentTab === "producers" || (intelligentTab === "review" && proposalCount !== null))}
               className={industrialCoverageEnabled ? intelligentStyles.previewBody : undefined}>
+            {industrialCoverageEnabled && billEditReview ? (
+              <section data-testid="super-ai1-bill-edit-review" className="mb-3 rounded-xl border border-[#9fbcae] bg-white p-3" aria-label={uiLocale==="en"?"Proposed bill edit":"Modifica proposta"}>
+                <p className="text-xs font-semibold text-[#52685b]">{uiLocale==="en"?"Review before applying":"Da confermare · Distinta invariata"}</p>
+                <h3 className="mt-1 text-sm font-bold text-[#173f35]">{uiLocale==="en"?"Proposed changes":"Modifica proposta"} · {billEditReview.changes.length}</h3>
+                <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-lg bg-[#f5f8f6] p-2"><p className="font-semibold">{uiLocale==="en"?"Before":"Prima"}</p>
+                    <p>{!billEditReview.before.complete?(uiLocale==="en"?"Partial · ":"Parziali · "):""}{formatNumber(billEditReview.before.totalMeters,2)} m</p>
+                    <p>{formatNumber(billEditReview.before.totalTonnes,3)} t</p></div>
+                  <div className="rounded-lg bg-[#e6f3eb] p-2 text-[#173f35]"><p className="font-semibold">{uiLocale==="en"?"After":"Dopo"}</p>
+                    <p>{!billEditReview.after.complete?(uiLocale==="en"?"Partial · ":"Parziali · "):""}{formatNumber(billEditReview.after.totalMeters,2)} m</p>
+                    <p>{formatNumber(billEditReview.after.totalTonnes,3)} t</p></div>
+                </div>
+                <div className="mt-2 space-y-2 break-words text-xs text-[#315345]">
+                  {billEditReview.changes.slice(0,8).map(change=>(
+                    <p key={change.before.id}><strong>{change.index}. {change.before.description}</strong><br/>
+                      {change.after ? change.after.description!==change.before.description ?
+                        change.after.description+" · "+change.before.weightKgM+" → "+change.after.weightKgM+" kg/m" :
+                        change.before.quantity+" → "+change.after.quantity+" "+(change.after.quantityMode==="bars"?(uiLocale==="en"?"bars":"barre"):change.after.quantityMode==="meters"?"m":"t")
+                        : (uiLocale==="en"?"Remove item":"Rimuovi articolo")}</p>
+                  ))}
+                  {billEditReview.changes.length>8?<p>{uiLocale==="en"?"Other affected items: ":"Altri articoli interessati: "}{billEditReview.changes.length-8}</p>:null}
+                </div>
+                <p className="mt-2 text-xs text-[#52685b]">{uiLocale==="en"?"Review the proposed changes, then confirm in chat.":"Controlla i valori proposti e conferma dalla chat."}</p>
+              </section>
+            ) : null}
           {activeLineCount > 0 ? (
             <DistintaSheet
               lines={lines}

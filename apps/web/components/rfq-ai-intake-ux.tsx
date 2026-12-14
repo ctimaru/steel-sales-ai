@@ -46,6 +46,7 @@ export type FocusedAiControls = {
   error: string;
   hasProposals: boolean;
   review: ReactNode;
+  billEditActions?: ReactNode;
   documentInput?: ReactNode;
   isIndustrialTurn?: (message:string)=>boolean;
   industrialLocale?: "it"|"en";
@@ -251,6 +252,18 @@ export function RfqAiIntakeUx({
       pending: textPending,
       error: textError,
       hasProposals: Boolean(textResult),
+      billEditActions: industrialDialog?.billEditPending && !textResult ? (
+        <div className="flex flex-wrap gap-2" data-testid="super-ai1-bill-edit-actions">
+          <button type="button" className="ui-action ui-action-primary min-h-11 rounded-xl px-4 text-sm font-semibold"
+            disabled={textPending} onClick={()=>void runTextAnalysis("conferma modifica")}>
+            {industrialDialog.locale==="en"?"Apply edit":"Applica modifica"}
+          </button>
+          <button type="button" className="ui-action ui-action-secondary min-h-11 rounded-xl px-4 text-sm font-semibold"
+            disabled={textPending} onClick={()=>void runTextAnalysis("annulla modifica")}>
+            {industrialDialog.locale==="en"?"Cancel":"Annulla"}
+          </button>
+        </div>
+      ) : null,
       documentInput: <SuperAi1PrivatePdfInput enabled={privatePdfPilot} disabled={textPending || Boolean(textResult)}
         onStart={() => {
           if (textPending || textResult) return false;
