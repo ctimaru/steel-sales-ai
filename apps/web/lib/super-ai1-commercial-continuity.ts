@@ -53,12 +53,16 @@ export function answerCampaignConversation(message:string,summary:CampaignSummar
   const count=selected?.length??null;
   if(/^(?:quanto pesa(?: adesso| ora)?(?: la)? distinta|peso(?: totale)?(?:(?: della)? distinta)?|riepilogo(?: della distinta)?|quanti articoli(?: ci sono)?|how much does the bill weigh(?: now)?|bill summary|total weight|how many items)$/.test(s)){
     if(summary.lineCount===null||summary.totalMeters===null||summary.totalTonnes===null)return reply(tr("I totali della Distinta salvata non sono disponibili. Controlla il riepilogo nell'anteprima.","Saved bill totals are unavailable. Review the summary in the preview."));
-    return reply(tr("Distinta associata a questa richiesta: ","Bill attached to this request: ")+summary.lineCount+tr(" articoli, "," items, ")+fmt(summary.totalMeters)+" m · "+fmt(summary.totalTonnes)+tr(" t. Valori della bozza, non pesi di consegna."," t. Draft values, not delivered weight."));
+    const items=summary.lineCount===1?tr(" articolo, "," item, "):tr(" articoli, "," items, ");
+    return reply(tr("Distinta associata a questa richiesta: ","Bill attached to this request: ")+summary.lineCount+items+fmt(summary.totalMeters)+" m · "+fmt(summary.totalTonnes)+tr(" t. Valori della bozza, non pesi di consegna."," t. Draft values, not delivered weight."));
   }
   if(/^(?:chi ho selezionato|(?:quali|quanti) fornitori(?: ho selezionato| sono stati scelti)?|fornitori scelti|destinatari(?: selezionati)?|selected suppliers|who have i selected|how many suppliers|recipients)$/.test(s)){
     if(count===null)return reply(tr("L'elenco dei destinatari non è disponibile. Controlla l'anteprima prima di continuare.","The recipient list is unavailable. Review the preview before continuing."));
     if(!count)return reply(tr("Non hai ancora aggiunto destinatari a questa bozza. Puoi sceglierli nell'anteprima.","No recipients have been added to this draft. Choose them in the preview."),"suppliers");
-    return reply(count+tr(" destinatari aggiunti alla bozza: "," recipients added to the draft: ")+selected!.slice(0,12).join("; ")+(count>12?tr("; altri ","; another ")+(count-12):"")+tr(". La selezione non equivale a un invio.",". Selection does not mean dispatch."));
+    const recipients=count===1
+      ?tr(" destinatario aggiunto alla bozza: "," recipient added to the draft: ")
+      :tr(" destinatari aggiunti alla bozza: "," recipients added to the draft: ");
+    return reply(count+recipients+selected!.slice(0,12).join("; ")+(count>12?tr("; altri ","; another ")+(count-12):"")+tr(". La selezione non equivale a un invio.",". Selection does not mean dispatch."));
   }
   if(/^(?:(?:mostra|apri|scegli|cerca(?:mi)?|trova(?:mi)?|modifica)(?: i| gli)? (?:fornitori|produttori)(?: italiani(?: compatibili)?| compatibili(?: in italia)?| in italia)?|(?:show|open|choose|find|search for|edit)(?: the)? (?:suppliers|producers)(?: in italy)?|fornitori|suppliers)$/.test(s))
     return reply(tr("Apri Fornitori nell'anteprima: qui puoi consultare i suggerimenti e cercare aziende attraverso il Network autorizzato. Non ho avviato ricerche né aggiunto destinatari dalla chat.","Open Suppliers in the preview to use suggestions and authorised Network search. I have not started a search or added recipients from chat."),"suppliers");
