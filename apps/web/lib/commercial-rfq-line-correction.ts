@@ -3,7 +3,7 @@ import type { RfqAiRawLine } from "@/lib/rfq-ai-intake-contract";
 /**
  * COMM-RFQ-UX3.A — deterministic, strictly scoped corrections of AI proposals.
  * No AI call, conversation history, tenant data, persistence or RFQ dispatch.
- * Only a numbered proposal may be changed, and its reviewer must reconfirm it.
+ * Only one unambiguously identified proposal may be changed; its reviewer must reconfirm it.
  */
 export type CommercialRfqLineCorrection = {
   serial: number;
@@ -35,12 +35,20 @@ export function parseCommercialRfqLineCorrection(
 ): CommercialRfqCorrectionResult {
   const text = message.trim().replace(/\s+/g, " ");
   const numbered = /^riga\s+([1-9]\d?)\s*[:,-]?\s*(.*)$/i.exec(text);
-  if (!numbered) return { ok: false, reason: HELP };
-  const index = Number(numbered[1]) - 1;
+  // A single pending proposal has exactly one referent. Accept explicit
+  // field answers; bare metres remain ambiguous between amount and length.
+  const only = candidateCount === 1 && !numbered;
+  let single = only ? text.replace(/[.!?]$/, "").trim() : "";
+  if (only && /^EN\s*102(?:10|19)$/i.test(single)) single = "norma " + single;
+  if (only && /^S(?:235|275|355|420|460)(?:(?:JR|J0|J2|K2)H?|NH|NL|MH|ML|H)?$/i.test(single)) single = "qualità " + single;
+  if (only && !/^(?:norma\s+EN|(?:grado|qualit[aà])\s+S|(?:lunghezza|spessore|quantit[aà])\s+|\d{1,6}\s*(?:barre?|pz|pezzi|pezzo)$)/i.test(single))
+    return { ok: false, reason: HELP };
+  if (!numbered && !only) return { ok: false, reason: HELP };
+  const index = numbered ? Number(numbered[1]) - 1 : 0;
   if (!Number.isInteger(candidateCount) || index < 0 || index >= candidateCount) {
     return { ok: false, reason: "Questa riga non è tra le proposte in attesa. Indica un numero da 1 a " + candidateCount + "." };
   }
-  const command = numbered[2].replace(/^(?:(?:imposta|cambia|modifica|correggi|metti)\s+)(?:la\s+|il\s+)?/i, "").trim();
+  const command = (numbered ? numbered[2] : single).replace(/^(?:(?:imposta|cambia|modifica|correggi|metti)\s+)(?:la\s+|il\s+)?/i, "").trim();
   const quantity = numberFirst.exec(command);
   if (quantity) {
     const number = validNumber(quantity[1], 1_000_000);

@@ -47,7 +47,11 @@ function command(message:string,pending:IndustrialPending|null):Command|null {
   if(/^(?:(?:mostra|consulta|show|view)\s+)?(?:(?:le|the)\s+)?(?:fonti|cataloghi|sources|catalogues|catalogs)$/.test(s))return {kind:"sources"};
   if(/^(?:prepara(?: la)? rfq|prepara(?: la| una)? richiesta di offerta|scegli(?: i)? fornitori|prepare(?: the)? rfq|choose(?: the)? suppliers|select(?: the)? suppliers)$/.test(s))return {kind:"rfq"};
   if(/^(?:invia|manda|spedisci|send|dispatch)(?: la| una| the)? (?:rfq|richiesta di offerta|offerta|request)$/.test(s))return {kind:"send"};
-  const search=/^(?:(?:cerca|cerco|cerchiamo|cercami|trova|trovami|individua|ricerca|mostra|confronta|find|search(?: for)?|show|compare)(?: i| gli| the)? (?:produttori|fornitori|producers|suppliers)(?: (?:per (?:tutta |l'intera )?(?:la |questa )?distinta|for (?:the |this )?(?:entire )?bill(?: of materials)?))?|(?:analizza|verifica)(?: la| questa)? distinta|(?:analyse|analyze|check)(?: the| this)? bill(?: of materials)?|chi puo (?:fornire|soddisfare) (?:tutta |l'intera )?(?:la )?distinta|who can supply (?:the )?(?:entire )?bill(?: of materials)?)(?: in (.+))?$/.exec(s);
+  // Common natural phrasing for Italy. Full-string match keeps mixed
+  // material requests and commercial send instructions outside this branch.
+  if(/^(?:cerca(?:mi)?|cerco|cerchiamo|trova(?:mi)?|individua|ricerca|find|search(?: for)?|show)(?: i| gli| the)? (?:produttori|fornitori|producers|suppliers) (?:italiani(?: compatibili)?|compatibili italiani|italian(?: suppliers)?|compatibili in italia)$/.test(s))
+    return {kind:"search",territory:"Italia"};
+  const search=/^(?:(?:cerca|cerco|cerchiamo|cercami|trova|trovami|individua|ricerca|mostra|confronta|find|search(?: for)?|show|compare)(?: i| gli| the)? (?:produttori|fornitori|producers|suppliers)(?: compatibili)?(?: (?:per (?:tutta |l'intera )?(?:la |questa )?distinta|for (?:the |this )?(?:entire )?bill(?: of materials)?))?|(?:analizza|verifica)(?: la| questa)? distinta|(?:analyse|analyze|check)(?: the| this)? bill(?: of materials)?|chi puo (?:fornire|soddisfare) (?:tutta |l'intera )?(?:la )?distinta|who can supply (?:the )?(?:entire )?bill(?: of materials)?)(?: in (.+))?$/.exec(s);
   if(search)return {kind:"search",territory:search[1]??""};
   const compare=/^(?:confronta|valuta|compare|evaluate)(?: la| the)? (?:riga|line) (\d{1,3}) (?:con(?: uno)?(?: spessore)?|with(?: a)?(?: wall)?(?: thickness)?) ([+-]?[0-9]+(?:[.,][0-9]+)?)(?:\s*mm)?$/.exec(s);
   if(compare)return {kind:"compare",row:Number(compare[1]),thickness:compare[2]};

@@ -60,7 +60,7 @@ export async function analyzeRfqAiFreeText(input: string): Promise<RfqAiTextActi
         rawById: Object.fromEntries(extracted.rows.map(row => [row.candidateId, row.raw])),
         warnings: extracted.warnings}};
     } catch {
-      return {ok: false, error: "La V1 gratuita richiede quantità, forma e misure esplicite per ogni articolo. Separa le righe con un punto e virgola o una nuova riga. Nessun dato importato; puoi correggere il testo."};
+      return {ok: false, error: "Non riesco ancora a distinguere tutti gli articoli con certezza. Indica forma e misure di ciascun tubo; se mancano quantità, norma, qualità o lunghezza posso chiederti di completarle. Nessun dato importato: il testo resta modificabile."};
     }
   }
   const token = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN;
