@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { verifiedRfqh3LifecycleFields } from "@/lib/rfqh3-trusted-envelope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -82,7 +83,8 @@ export async function POST(request: NextRequest) {
 
   let payload: {
     type?: string;
-    data?: { email_id?: string; id?: string };
+    data?: { email_id?: string; id?: string; tags?: unknown };
+    created_at?: unknown;
   };
 
   try {
@@ -91,9 +93,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false }, { status: 400 });
   }
 
-  const eventType = payload.type?.trim() || "";
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+      typeof payload.type !== "string" ||
+      (payload.data !== undefined && (!payload.data || typeof payload.data !== "object" || Array.isArray(payload.data)))) {
+    return NextResponse.json({ ok: false }, { status: 400 });
+  }
+  const eventType = payload.type.trim();
   const providerMessageId =
-    payload.data?.email_id?.trim() || payload.data?.id?.trim() || null;
+    (typeof payload.data?.email_id === "string" ? payload.data.email_id.trim() : "") ||
+    (typeof payload.data?.id === "string" ? payload.data.id.trim() : "") || null;
   const eventId = request.headers.get("svix-id") || "";
 
   const trackedEvents = new Set([
@@ -114,6 +122,76 @@ export async function POST(request: NextRequest) {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
+  // Signature already verified over the exact raw body. Assisted receipts
+  // are matched by the durable opaque correlation, NEVER by a latest
+  // dispatch or recipient. Unknown/malformed assisted tags cannot fall
+  // back to the legacy handler. During rollout a missing RPC fails closed.
+  const tags = payload.data?.tags;
+  // The trusted first-invite writer is staging-only and disabled by default.
+  // Tagged receipts never fall through to an ordinary or assisted writer.
+  if (tags && typeof tags === "object" && !Array.isArray(tags) &&
+      Object.prototype.hasOwnProperty.call(tags, "sss_rfq_invite_v1")) {
+    if (Object.prototype.hasOwnProperty.call(tags, "sss_negotiation_v1")) {
+      return NextResponse.json({ ok: false }, { status: 400 });
+    }
+    const correlation = (tags as Record<string, unknown>).sss_rfq_invite_v1;
+    if (typeof correlation !== "string" || !/^[0-9a-f]{64}$/.test(correlation)) {
+      return NextResponse.json({ ok: false }, { status: 400 });
+    }
+    const local = process.env.CI === "true" &&
+      supabaseUrl === "http://127.0.0.1:54321" &&
+      process.env.NEXT_PUBLIC_SITE_URL === "http://127.0.0.1:3000" &&
+      !process.env.VERCEL_ENV && !process.env.RESEND_API_KEY &&
+      !process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const staging = process.env.VERCEL_ENV === "preview" &&
+      supabaseUrl === "https://lwrrrphakpbjhbzljqhn.supabase.co" &&
+      process.env.CI !== "true";
+    if (process.env.SUPER_AI1_E1B2_STAGING_RECEIPTS !== "1" || (!local && !staging)) {
+      return NextResponse.json({ ok: false }, { status: 503 });
+    }
+    const fields = verifiedRfqh3LifecycleFields(eventId, payload, payloadText);
+    if (!fields || !/^[^@\s]+@[^@\s]+\.example\.test$/.test(fields.recipient)) {
+      return NextResponse.json({ ok: false }, { status: 400 });
+    }
+    const { data, error } = await supabase.rpc("super_ai1_e1b2_ingest_verified_receipt", {
+      p_db_secret: dbSecret, p_event: fields.event, p_event_hash: fields.event_hash,
+      p_provider: fields.provider, p_correlation: fields.correlation,
+      p_sender_hash: fields.sender_hash, p_recipient_hash: fields.recipient_hash,
+      p_subject_hash: fields.subject_hash, p_occurred: fields.occurred,
+      p_kind: fields.kind, p_recipient: fields.recipient,
+    });
+    if (error) {
+      // Preserve signed-event conflict and retry behavior; never log raw evidence.
+      return NextResponse.json({ ok: false }, { status: error.code === "42501" ? 403 : 500 });
+    }
+    if (data === "unmatched" || data === "not_authorized") {
+      return NextResponse.json({ ok: false, status: data }, { status: 409 });
+    }
+    if (typeof data !== "string" ||
+        !["accepted","delayed","delivered","bounced","complained","failed","suppressed","duplicate","conflict"].includes(data)) {
+      return NextResponse.json({ ok: false }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, status: data });
+  }
+  if (tags && typeof tags === "object" && !Array.isArray(tags) &&
+      Object.prototype.hasOwnProperty.call(tags, "sss_negotiation_v1")) {
+    const correlation = (tags as Record<string, unknown>).sss_negotiation_v1;
+    if (typeof correlation !== "string" || !/^[0-9a-f]{64}$/.test(correlation)) {
+      return NextResponse.json({ ok: false }, { status: 400 });
+    }
+    const { error: assistedError } = await supabase.rpc("rfqh6_assisted_ingest_resend_event", {
+      p_db_secret: dbSecret,
+      p_event_id: eventId,
+      p_event: payload,
+    });
+    if (assistedError) {
+      // No raw provider event, recipient, signature, capability or SQL
+      // exception text is emitted to logs.
+      console.error("Assisted negotiation webhook receipt failed:", assistedError.code);
+      return NextResponse.json({ ok: false }, { status: assistedError.code === "22023" ? 400 : 503 });
+    }
+    return NextResponse.json({ ok: true });
+  }
   const { error } = await supabase.rpc("rfqh3_ingest_resend_event", {
     p_db_secret: dbSecret,
     p_event_id: eventId,
@@ -123,7 +201,7 @@ export async function POST(request: NextRequest) {
   });
 
   if (error) {
-    console.error("RFQH3 Resend webhook ingest failed:", error.message);
+    console.error("RFQH3 Resend webhook ingest failed:", error.code);
     return NextResponse.json({ ok: false }, { status: 500 });
   }
 

@@ -87,3 +87,15 @@ test("NC3.3 both in-app centers expose explicit authenticated refresh",()=>{
  assert.match(refresh,/disabled=\{pending\}/);
  assert.doesNotMatch(hook,/net\.http_post|sendEmail|sendPush/);
 });
+
+
+test("NC3.3 workspace refresh uses the existing read-only RPC over GET without changing access or write actions",()=>{
+ const start=hook.indexOf('supabase.rpc("nc31_workspace_notifications_read"');
+ assert.ok(start>=0);
+ const call=hook.slice(start,hook.indexOf(";",start)+1);
+ assert.match(call,/p_organization_id: organizationId as string/);
+ assert.match(call,/p_filter:"all", p_limit:5, p_offset:0/);
+ assert.match(call,/\},\{get:true\}\)\.setHeader\("Cache-Control","no-store, no-cache"\)/);
+ assert.match(hook,/response\.error \? null/);
+ assert.doesNotMatch(hook,/notification_set_state/);
+});

@@ -11,6 +11,7 @@ const builder = read("../components/buyer-distinta-builder.tsx");
 const intake = read("../components/rfq-ai-intake-ux.tsx");
 const box = read("../components/distinta-smart-box.tsx");
 const reviewer = read("../components/rfq-ai-text-review.tsx");
+const industrialHook = read("../components/use-super-ai1-industrial-conversation.ts");
 
 test("UX2.B the focused view shows the recent turns under the box, not the legacy accordion", () => {
   assert.match(intake, /if \(focused && workspace && focusedView\) \{/);
@@ -18,7 +19,13 @@ test("UX2.B the focused view shows the recent turns under the box, not the legac
   assert.match(builder, /focusedView=\{\(controls\) => \(/);
   assert.match(box, /data-testid="distinta-smart-thread"/);
   assert.match(box, /role="log"/);
-  assert.match(box, /const recentTurns = ai\.turns\.slice\(-3\)/);
+  // Standard conversation keeps exactly three recent turns; the pilot may
+  // show five. The capability is absent (not a no-op function) when disabled.
+  assert.match(box, /const recentTurns = ai\.turns\.slice\(ai\.isIndustrialTurn \? -5 : -3\);/);
+  assert.match(intake, /isIndustrialTurn: industrialDialog\?\.matches,/);
+  assert.match(industrialHook, /const industrialDialog:IndustrialDialogControls\|undefined=enabled\?\{/);
+  assert.match(industrialHook, /\}:undefined;\s+return \{coverageRef,industrialDialog\};/);
+  assert.match(builder, /enabled:industrialCoverageEnabled/);
   assert.match(box, /role="combobox"/);
   // Enter analyses, Shift+Enter is a new line, IME composition is never submitted.
   assert.match(box, /if \(event\.nativeEvent\.isComposing\) return;/);
@@ -38,7 +45,13 @@ test("UX2.B the AI only interprets explicitly submitted individual text without 
   assert.match(intake, /const count = response\.result\.candidates\.length/);
   assert.match(intake, /setTextResult\(response\.result\)/);
   assert.doesNotMatch(intake, /analyzeRfqAiFreeText\((?:conversationTurns|messages|history)\)/);
-  assert.ok(box.includes("if (disabled || ai.pending || value.trim().length < 3) return;"));
+  // Only a recognized, explicitly enabled industrial continuation can be
+  // shorter than three characters. Both UI paths and the intake owner guard.
+  assert.match(box, /const industrialIntent = ai\.isIndustrialTurn\?\.\(value\) === true;/);
+  assert.match(box, /if \(disabled \|\| ai\.pending \|\| \(!industrialIntent && value\.trim\(\)\.length < 3\)\) return;/);
+  assert.match(box, /onClick=\{analyze\} disabled=\{disabled \|\| ai\.pending \|\| \(!industrialIntent && value\.trim\(\)\.length < 3\)\}/);
+  assert.match(intake, /const industrial = focused && industrialDialog\?\.matches\(submitted\);/);
+  assert.match(intake, /if \(textPending \|\| !workspace \|\| \(!industrial && submitted\.length < 3\)\) return;/);
   assert.ok(intake.includes("if (textResult && focused) {"));
   assert.ok(intake.includes("setPendingCorrection({"));
   assert.match(intake, /if \(focused && submitted\.length < 12\)/);

@@ -101,10 +101,13 @@ export function useNotificationFreshness<T extends NotificationSnapshot>({
           ? await supabase.rpc("nc32_platform_notifications_read",{
               p_filter:"all", p_limit:5, p_offset:0,
             })
+          // Workspace inbox refresh is a read, not a notification state change.
+          // GET enforces a read-only PostgREST transaction even if the historical
+          // function has default VOLATILE metadata. Keep private reads uncached.
           : await supabase.rpc("nc31_workspace_notifications_read",{
               p_organization_id: organizationId as string,
               p_filter:"all", p_limit:5, p_offset:0,
-            });
+            },{get:true}).setHeader("Cache-Control","no-store, no-cache");
         if (!active) return;
         const parsed = response.error ? null : (
           scope === "platform"

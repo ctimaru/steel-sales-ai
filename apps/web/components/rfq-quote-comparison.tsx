@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { CommercialOfferDecisionPanel } from "./commercial-offer-comparison";
+import type { CommercialOfferView } from "@/lib/commercial-offer-view";
 
 type Numeric = number | string | null;
 
@@ -164,7 +166,13 @@ function supplierLabel(supplier: RfqComparisonSupplier) {
   return supplier.supplier_name || supplier.supplier_email || "Fornitore";
 }
 
-export function RfqQuoteComparison({
+/** The canonical Buyer route passes one shared decision view; the legacy contract
+ * remains available to other callers without displaying a second comparison. */
+export function RfqQuoteComparison(props: { decisionView: CommercialOfferView; comparison?: never } | { comparison: RfqComparisonData | null; decisionView?: never }) {
+  return props.decisionView ? <CommercialOfferDecisionPanel view={props.decisionView} /> : <LegacyRfqQuoteComparison comparison={props.comparison ?? null} />;
+}
+
+function LegacyRfqQuoteComparison({
   comparison,
 }: {
   comparison: RfqComparisonData | null;
