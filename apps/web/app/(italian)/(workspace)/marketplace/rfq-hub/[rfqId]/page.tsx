@@ -424,10 +424,16 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
       ? {organizationId:workspace.organizationId,userId:workspace.userId,rfqId:campaign.id,distintaId:campaign.source_distinta_id}:null;
     const sourceAvailable=!distintaError&&!linesError&&distinta?.id===campaign.source_distinta_id&&Number(distinta?.line_count)===lineRows.length;
     const finite=(value:number|string|null|undefined)=>value===null||value===undefined||value===""||!Number.isFinite(Number(value))?null:Number(value);
+    const preparationTitle=campaign.title;
     function wrapPreparation(content:ReactNode){
       if(!continuityBinding)return content;
       return <SuperAi1CampaignWorkspace key={continuityBinding.rfqId} binding={continuityBinding}
-        step2Href={step2Href} step3Href={step3Href} summary={{
+        step2Href={step2Href} step3Href={step3Href} document={{
+          title:preparationTitle,
+          materials:sourceAvailable?lineRows.map(line=>({id:line.id,description:line.line_position+". "+line.description,
+            detail:[line.standard_code,line.grade_code,formatNumber(line.quantity,line.quantity_mode==="bars"?0:3)+" "+(line.quantity_mode==="bars"?"barre":line.quantity_mode==="tonnes"?"t":"m")].filter(Boolean).join(" · ")})):null,
+          recipients:suppliersError?null:pickerSelected.map(supplier=>({id:supplier.id,name:supplier.name,email:supplier.email}))
+        }} summary={{
           phase:currentStep===2?"review":"suppliers",
           lineCount:sourceAvailable?lineRows.length:null,
           totalMeters:sourceAvailable?finite(distinta?.total_meters):null,
@@ -485,7 +491,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
       return wrapPreparation(
         <div data-testid="rfq-step3" data-distinta-steps className="min-w-0 space-y-4 pb-8">
           {stepsHeader}
-          {distintaLine}
+          {!continuityBinding?distintaLine:null}
           <div id="rfq-review-send" className="scroll-mt-24">
             <RfqDispatchPanel protectedTrustedReview={isProtectedReviewMode()} commercialPreviewOnly={commercialPreviewMode()}
               layout="side"
@@ -519,7 +525,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
     return wrapPreparation(
       <div data-testid="rfq-step2" data-distinta-steps className="min-w-0 space-y-4 pb-8">
         {stepsHeader}
-        {distintaLine}
+        {!continuityBinding?distintaLine:null}
 
         <RfqSupplierPicker rfqId={campaign.id} selected={pickerSelected} canEdit={canExecuteCritical}
           pinned={pinnedNetwork ? { id: pinnedNetwork.id, name: pinnedNetwork.name, country: pinnedNetwork.country,

@@ -30,7 +30,7 @@ export function SuperAi1CampaignDocument({data,summary,suppliers,dispatch,locale
       <p className="text-sm font-semibold text-[#173f35]">{suppliers.query?tr("Risultati della ricerca","Search results"):suppliers.label}</p>
       {suppliers.query?<p className="text-xs text-[#52685b]">{suppliers.query}</p>:null}
       {suppliers.state==="loading"?<p className="text-xs text-[#52685b]">{tr("Ricerca in corso…","Loading…")}</p>:suppliers.state==="unavailable"?<p className="text-xs text-[#79511e]">{tr("Risultati non disponibili","Results unavailable")}</p>:<>
-        <p className="text-xs text-[#52685b]">{suppliers.count??0} {tr("risultati","results")}</p>
+        <p className="text-xs text-[#52685b]">{suppliers.count??"—"} {suppliers.count===1?tr("risultato","result"):tr("risultati","results")}</p>
         {suppliers.rows.length?<ul className="divide-y divide-[#dce5df] rounded-xl border border-[#d5e1d9] bg-white">
           {suppliers.rows.map(row=><li key={row.key} className="px-3 py-2">
             <div className="flex items-start justify-between gap-2"><p className="min-w-0 break-words text-sm font-medium text-[#173f35]">{row.name}</p><span className="text-[11px] text-[#52685b]">{row.country}</span></div>

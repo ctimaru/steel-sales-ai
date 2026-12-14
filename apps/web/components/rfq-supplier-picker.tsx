@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import { rfqNetworkScope, type RfqNetworkScope } from "@/lib/rfq-network-scope-display";
 import { NETWORK_PRO_MODULES } from "@/lib/network-pro-catalog";
+import {useCampaignUiBridge} from "./super-ai1-campaign-ui-context";
 
 import {
   addSupplierToBuyerRfq,
@@ -77,6 +78,9 @@ export function RfqSupplierPicker({
   continueHref: string;
 }) {
   const router = useRouter();
+  const bridge=useCampaignUiBridge();
+  const register=bridge?.rfqId===rfqId?bridge.register:undefined;
+  const publish=bridge?.rfqId===rfqId?bridge.publishSuppliers:undefined;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [networkEnabled, setNetworkEnabled] = useState(false);
@@ -85,6 +89,7 @@ export function RfqSupplierPicker({
   const [groups, setGroups] = useState<Row[]>([]);
   const [query, setQuery] = useState("");
   const [searchRows, setSearchRows] = useState<Row[] | null>(null);
+  const [searchReadback,setSearchReadback]=useState<{query:string;state:"ready"|"unavailable"}|null>(null);
   const [checked, setChecked] = useState<Record<string, Row>>({});
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -145,17 +150,22 @@ export function RfqSupplierPicker({
   // Search by name, email, VAT or domain across contacts, history and Network.
   useEffect(() => {
     const clean = query.trim();
-    if (clean.length < 2) { setSearchRows(null); return; }
     const seq = ++searchSeq.current;
+    if (clean.length < 2) { setSearchRows(null);setSearchReadback(null);return; }
+    setSearchReadback(null);
     const timer = window.setTimeout(() => {
       searchBuyerRfqSuppliers(rfqId, clean).then((result) => {
         if (seq !== searchSeq.current) return;
         setSearchRows(result.ok
           ? (result.candidates ?? []).map((candidate) => ({ ...candidate, group: "search" as const, reachable: true, reason: null }))
           : []);
+        setSearchReadback({query:clean,state:result.ok?"ready":"unavailable"});
+      }).catch(()=>{
+        if(seq!==searchSeq.current)return;
+        setSearchRows([]);setSearchReadback({query:clean,state:"unavailable"});
       });
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => {window.clearTimeout(timer);if(searchSeq.current===seq)searchSeq.current++;};
   }, [query, rfqId]);
 
   const sections = useMemo<Array<{ group: SupplierPickerGroup | "search"; rows: Row[] }>>(() => {
@@ -170,7 +180,7 @@ export function RfqSupplierPicker({
   const familyText = families.map((key) => familyLabels[key] ?? key).join(", ");
 
   function toggle(row: Row) {
-    if (!row.reachable || !canEdit) return;
+    if (!row.reachable || !canEdit || (publish&&query.trim().length>=2&&searchReadback?.query!==query.trim())) return;
     const isChecked = Boolean(checked[row.identity_key]);
     if (!isChecked && checkedRows.length >= MAX_BATCH) {
       setMessage({ tone: "error", text: "Puoi aggiungerne fino a " + MAX_BATCH + " per volta." });
@@ -260,11 +270,27 @@ export function RfqSupplierPicker({
     ? (sections[0]?.rows ?? [])
     : (sections.find((section) => section.group === activeTab)?.rows ?? []);
   const shownRows = expanded ? activeRows : activeRows.slice(0, ROWS_PER_PAGE);
+  useEffect(()=>{
+    if(!register)return;
+    return register(command=>{
+      if(command.kind!=="search"||!canEdit||pending)return false;
+      setQuery(command.value);setMessage(null);setExpanded(false);return true;
+    });
+  },[register,canEdit,pending]);
+  useEffect(()=>{
+    if(!publish)return;
+    const clean=query.trim(),isSearch=clean.length>=2;
+    const state=isSearch?(searchReadback?.query===clean?searchReadback.state:"loading"):
+      loading?"loading":loadError||activeTab==="recommended"&&!networkEnabled?"unavailable":"ready";
+    const rows=state==="ready"?activeRows.slice(0,12):[];
+    publish({rfqId,query:isSearch?clean:"",label:groupTitles[activeTab].title,state,count:state==="ready"?activeRows.length:null,
+      rows:rows.map(row=>({key:row.identity_key,name:row.company_name||row.email||"Fornitore",country:row.country_code??null,reachable:row.reachable,checked:Boolean(checked[row.identity_key])}))});
+  },[publish,rfqId,query,searchReadback,activeRows,activeTab,loading,loadError,networkEnabled,checked]);
 
   function renderRow(row: Row) {
     const name = row.company_name || row.email || "Fornitore";
     const isChecked = Boolean(checked[row.identity_key]);
-    const disabled = !row.reachable || !canEdit;
+    const disabled = !row.reachable || !canEdit || Boolean(publish&&query.trim().length>=2&&searchReadback?.query!==query.trim());
     return (
       <li key={row.group + ":" + row.identity_key}>
         <label className={"flex min-h-12 items-center gap-3 px-3 py-2 " +
@@ -396,7 +422,9 @@ export function RfqSupplierPicker({
         )}
 
         <div role={searchRows ? undefined : "tabpanel"} className="mt-2">
-          {loading && !searchRows ? <p className="px-1 py-3 text-sm text-[#3f564a]">Carico i fornitori…</p>
+          {publish&&query.trim().length>=2&&searchReadback?.query!==query.trim()?<p className="px-1 py-3 text-sm text-[#3f564a]">Ricerca in corso…</p>
+            : publish&&query.trim().length>=2&&searchReadback?.state==="unavailable"?<p role="alert" className="px-1 py-3 text-sm text-[#79511e]">Risultati non disponibili. Riprova.</p>
+            : loading && !searchRows ? <p className="px-1 py-3 text-sm text-[#3f564a]">Carico i fornitori…</p>
             : loadError && !searchRows ? <p role="alert" className="px-1 py-3 text-sm font-semibold text-[#8c431e]">{loadError}</p>
             : !searchRows && activeTab === "recommended" && !networkEnabled ? (
               <p className="rounded-xl border border-dashed border-[#d4c58f] bg-[#fffaf0] p-3 text-xs leading-5 text-[#6b5520]">
