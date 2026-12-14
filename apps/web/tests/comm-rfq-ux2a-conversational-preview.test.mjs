@@ -17,21 +17,26 @@ const sheet = read("../components/distinta-sheet.tsx");
 const intake = read("../components/rfq-ai-intake-ux.tsx");
 const review = read("../components/rfq-ai-text-review.tsx");
 
-test("COMM-RFQ-UX2.A / DISTINTA-SMART1 one column: single box, then the Distinta", () => {
+test("COMM-RFQ-UX2.A / SUPER-AI1.UX2.A.1: one composer and canonical bill in both layouts", () => {
   assert.match(read("../app/(italian)/(workspace)/rfq-hub/distinta/page.tsx"), /Nuova richiesta/);
   assert.doesNotMatch(page, /1 · Analizza il materiale/);
-  // The legacy one-column layout remains the default. Only the exact
-  // authenticated staging pilot may use the two-column evidence layout.
+  // UX2.A.1 changes presentation only for the already authorized industrial pilot.
   assert.match(builder, /const industrialCoverageEnabled = industrialChatPilot && workspace && authenticated && \(uiLocale === "it" \|\| uiLocale === "en"\);/);
-  assert.match(builder, /data-testid="distinta-one-screen" data-industrial-chat-layout=\{industrialCoverageEnabled \? "pilot" : undefined\}\s+className=\{industrialCoverageEnabled \? "mx-auto grid w-full max-w-7xl items-start gap-3 xl:grid-cols-\[minmax\(0,1fr\)_minmax\(0,1\.15fr\)\]" : "mx-auto w-full max-w-4xl space-y-3"\}/);
-  assert.match(builder, /\{industrialCoverageEnabled \? \(\s*<div className="min-w-0 space-y-3">\s*\{smartIntake\}\s*<IndustrialCoveragePanel[\s\S]*?<\/div>\s*\) : smartIntake\}/);
+  assert.match(builder, /data-testid="distinta-one-screen" data-industrial-chat-layout=\{industrialCoverageEnabled \? "pilot" : undefined\}/);
+  assert.match(builder, /className=\{industrialCoverageEnabled \? intelligentStyles\.workspace : "mx-auto w-full max-w-4xl space-y-3"\}/);
+  assert.match(builder, /industrialCoverageEnabled \? <div className=\{intelligentStyles\.chat\}>\{smartIntake\}<\/div> : smartIntake/);
+  assert.match(builder, /industrialWorkspace|intelligentWorkspace=\{industrialCoverageEnabled\}/);
+  assert.match(builder, /aria-controls="super-ai1-live-preview"/);
+  assert.match(builder, /className=\{industrialCoverageEnabled \? intelligentStyles\.preview : undefined\}/);
+  assert.match(builder, /<div id="super-ai1-producer-results"[\s\S]*?<IndustrialCoveragePanel/);
   assert.equal((builder.match(/<DistintaSmartBox/g) ?? []).length, 1, "One composer in both layouts");
   assert.equal((builder.match(/<DistintaSheet/g) ?? []).length, 1, "One canonical bill in both layouts");
   assert.equal((builder.match(/<IndustrialCoveragePanel/g) ?? []).length, 1, "One gated evidence panel");
-  assert.ok(builder.indexOf("{smartIntake}") < builder.indexOf("<DistintaSheet"));
+  assert.match(builder, /workspaceTools=\{industrialCoverageEnabled && proposalCount===null \? confirmedSheet : undefined\}/);
+  assert.match(builder, /industrialCoverageEnabled \? <SuperAi1BillPreview/);
   assert.doesNotMatch(builder, /CommercialRfqWorkspace|CommercialRfqLivePreview|role="tablist"/);
   // The Distinta appears only once there is an article; before, a one-line hint.
-  assert.match(builder, /\{activeLineCount > 0 \? \(\s*<DistintaSheet/);
+  assert.match(builder, /const confirmedSheet = activeLineCount > 0 \? \(\s*<DistintaSheet/);
   assert.match(builder, /data-testid="distinta-empty-hint"/);
   assert.equal((builder.match(/<BuyerDistintaBuilder/g) ?? []).length, 0, "Do not nest a second Distinta builder");
 });
@@ -75,4 +80,24 @@ test("COMM-RFQ-UX2.A all new or changed TSX parses without syntax errors", () =>
     const parsed = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     assert.deepEqual(parsed.parseDiagnostics.map(d => ts.flattenDiagnosticMessageText(d.messageText, "\n")), [], name);
   }
+});
+
+test("UX2.A.2 dynamic workspace moves the existing reviewer without duplicate editors or implicit approval", () => {
+  const css = read("../components/super-ai1-workspace.module.css");
+  const coverage = read("../components/super-ai1-industrial-coverage-panel.tsx");
+  assert.match(builder, /onPreviewChange=\{updateWorkspaceProposals\}/);
+  assert.match(builder, /if \(count !== null && previous === null\) showWorkspaceSection\("bill"\)/);
+  assert.match(builder, /proposals=\{liveProposals\}/);
+  assert.doesNotMatch(builder, /super-ai1-proposal-host|reviewTarget=/);
+  assert.match(box, /\{review\}\s*\{ai.billEditActions\}/);
+  assert.doesNotMatch(box, /createPortal\(review/);
+  assert.equal((box.match(/data-testid="distinta-smart-review"/g) ?? []).length, 1);
+  assert.match(builder, /if \(activeLineCount > previous\) showWorkspaceSection\("bill"\)/);
+  assert.match(builder, /hidden=\{intelligentTab !== "producers"\}/);
+  assert.match(builder, /onReveal=\{\(\) => showWorkspaceSection\("producers"\)\}/);
+  assert.match(coverage, /onReveal\?\.\(\);\s*const current=\+\+requestId.current/);
+  assert.match(css, /\.workspace\[data-preview-width="wide"\]/);
+  assert.match(css, /\.previewBody\[hidden\] \{ display: none; \}/);
+  assert.match(intake, /if \(!onInsertTextLines\(items\)\) return false/);
+  assert.doesNotMatch(builder, /localStorage.*proposal|sessionStorage.*proposal/i);
 });

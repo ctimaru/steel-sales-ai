@@ -5,6 +5,7 @@ import { calculatorItemToBuyerLine, consumeCalculatorRfqIds, readCalculatorRfqQu
 import { consumeUsPipeRfqIds, readUsPipeRfqQueue, usPipeRfqSpecification } from "@/lib/us-pipe-rfq-handoff";
 import { PublicTubeWeightCalculator } from "@/components/public-tube-weight-calculator";
 import styles from "./buyer-dense-builder.module.css";
+import intelligentStyles from "./super-ai1-workspace.module.css";
 import { dimensionsFromBuyerCatalog } from "@/lib/calculator-dimension-discovery";
 import { Bd17GuestRfqCta } from "@/components/bd17-guest-rfq-cta";
 import { trackProductEvent } from "@/lib/product-analytics-events.client";
@@ -12,12 +13,17 @@ import { createPrivateRfqOneStep } from "@/lib/buyer-distinta-rfq-one-step";
 
 import Link from "next/link";
 import { BuyerTubeGuidedCreator } from "@/components/buyer-tube-guided-creator";
-import { RfqAiIntakeUx, type RfqAiIntakeMode } from "@/components/rfq-ai-intake-ux";
+import { RfqAiIntakeUx, type RfqAiIntakeMode, type CommercialRfqTurn } from "@/components/rfq-ai-intake-ux";
+import {useSuperAi1Continuity} from "@/components/super-ai1-continuity-provider";
+import {sameScope} from "@/lib/super-ai1-commercial-continuity";
 import { DistintaSmartBox, DISTINTA_SMART_BOX_ID, type DistintaSmartArticle } from "@/components/distinta-smart-box";
 import { DistintaSheet } from "@/components/distinta-sheet";
 import { IndustrialCoveragePanel } from "@/components/super-ai1-industrial-coverage-panel";
 import { useIndustrialConversation } from "@/components/use-super-ai1-industrial-conversation";
 import type { GenerativeChatActions } from "@/lib/super-ai1-generative-review-contract";
+import type { RfqAiTextDraftResult } from "@/lib/rfq-ai-free-text";
+import {SuperAi1BillPreview} from "@/components/super-ai1-bill-preview";
+import {billEditRevision,type BillEditReview} from "@/lib/super-ai1-bill-edit";
 import { analyzeIndustrialDistinta } from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
 import { isAutomaticDistintaTitle, LEGACY_DEFAULT_TITLE } from "@/lib/distinta-defaults";
 import { quickAddWeightText } from "@/lib/distinta-quick-add";
@@ -134,9 +140,35 @@ export function BuyerDistintaBuilder({
   generativeActions?: GenerativeChatActions;
 }) {
   const router = useRouter();
+  const continuity=useSuperAi1Continuity();
+  const conversationSnapshot=useRef<{turns:readonly CommercialRfqTurn[];ready:boolean}>({turns:[],ready:true});
   const [uiLocale,setUiLocale]=useState<BuyerUiLocale>(safeBuyerUiLocale(locale));
   const t=(key:keyof typeof import("@/lib/buyer-ui-locale").buyerUiCopy)=>buyerUiText(key,uiLocale);
   const industrialCoverageEnabled = industrialChatPilot && workspace && authenticated && (uiLocale === "it" || uiLocale === "en");
+  const [intelligentPreview, setIntelligentPreview] = useState<"auto" | "open" | "closed">("auto");
+  const [intelligentTab, setIntelligentTab] = useState<"bill" | "producers">("bill");
+  const [intelligentWide, setIntelligentWide] = useState(false);
+  const [liveProposals,setLiveProposals]=useState<RfqAiTextDraftResult|null>(null);
+  const [manualEditorOpen,setManualEditorOpen]=useState(false);
+  const [proposalCount, setProposalCount] = useState<number | null>(null);
+  const lastProposalCount = useRef<number | null>(null);
+  const lastWorkspaceLineCount = useRef(0);
+
+  function showWorkspaceSection(section: "bill" | "producers") {
+    setIntelligentTab(section);
+    setIntelligentPreview(current=>section==="producers"?"open":current==="closed"?"auto":current);
+  }
+  function updateWorkspaceProposals(result: RfqAiTextDraftResult | null) {
+    // Track presentation only. The existing intake/reviewer owns every candidate.
+    const previous = lastProposalCount.current;
+    const count = result === null ? null : result.candidates.length;
+    lastProposalCount.current = count;
+    setProposalCount(count);
+    setLiveProposals(result);
+    if (!industrialCoverageEnabled) return;
+    if (count !== null && previous === null) showWorkspaceSection("bill");
+    if (count === null && previous !== null) setIntelligentTab("bill");
+  }
   const [title, setTitle] = useState(defaultTitle ?? LEGACY_DEFAULT_TITLE);
   const [documents, setDocuments] = useState<BuyerDistintaDocumentRequirements>(emptyBuyerDocumentRequirements);
   const [previewDraft, setPreviewDraft] = useState<GuidedTubeDraft | null>(null);
@@ -231,12 +263,21 @@ export function BuyerDistintaBuilder({
   // Explicitly added blank rows must still block copy until they are completed.
   const initialEmptyRow = lines.length === 1 && isUntouchedLine(lines[0]) && !editingRows[lines[0].id];
   const activeLineCount = initialEmptyRow ? 0 : lines.length;
+  useEffect(() => {
+    const previous = lastWorkspaceLineCount.current;
+    lastWorkspaceLineCount.current = activeLineCount;
+    if (!industrialCoverageEnabled) return;
+    if (lastProposalCount.current !== null) return;
+    if (activeLineCount > previous) showWorkspaceSection("bill");
+  }, [activeLineCount, industrialCoverageEnabled]);
   const allComplete =
     calculated.length > 0 && calculated.every((line) => line.complete);
-  const {coverageRef,industrialDialog}=useIndustrialConversation({
+  const {coverageRef,industrialDialog,billEditReview}=useIndustrialConversation({
     enabled:industrialCoverageEnabled,lines:activeLineCount>0?lines:[],locale:uiLocale==="en"?"en":"it",
     ready:draftReady&&!savePending&&!rfqPending&&!restoreCandidate,allComplete,
     generative:industrialCoverageEnabled?generativeActions:undefined,
+    revealBill:industrialCoverageEnabled?()=>showWorkspaceSection("bill"):undefined,
+    applyBillEdit:industrialCoverageEnabled?applyConversationalBillEdit:undefined,
   });
   const discoveredBuyerDimensions = useMemo(() => dimensionsFromBuyerCatalog(catalogOptions), [catalogOptions]);
   const quickMatches = useMemo(
@@ -426,6 +467,25 @@ export function BuyerDistintaBuilder({
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
     });
   }, [lines, compactMode]);
+
+  function applyConversationalBillEdit(review:BillEditReview):boolean {
+    if(!industrialCoverageEnabled||!draftReady||restoreCandidate||savePending||rfqPending||rfqInFlightRef.current||lastProposalCount.current!==null)return false;
+    const current=activeLineCount>0?lines:[];
+    if(review.revision!==billEditRevision(current,uiLocale==="en"?"en":"it"))return false;
+    // The reviewed, immutable row snapshot is applied only to the same draft.
+    // Invalidate stale catalogue/guided geometry and saved IDs, not other rows.
+    const removed=new Set(review.changes.filter(x=>!x.after).map(x=>x.before.id));
+    const geometryChanged=new Set(review.changes.filter(x=>!x.after||x.after.description!==x.before.description).map(x=>x.before.id));
+    setSelectedCatalog(old=>Object.fromEntries(Object.entries(old).filter(([id])=>!geometryChanged.has(id))));
+    setGuidedSpecsByLine(old=>Object.fromEntries(Object.entries(old).filter(([id])=>!geometryChanged.has(id))));
+    setExpandedRows(old=>Object.fromEntries(Object.entries(old).filter(([id])=>!removed.has(id))));
+    setEditingRows(old=>Object.fromEntries(Object.entries(old).filter(([id])=>!removed.has(id))));
+    if(focusQuantityId.current&&removed.has(focusQuantityId.current))focusQuantityId.current=null;
+    setLines(review.rows.length?review.rows.map(row=>({...row})):[blankLine(newLineId())]);
+    setSavedId(null);setSaveMessage(null);setRfqMessage(null);setCopyState("idle");
+    showWorkspaceSection("bill");
+    return true;
+  }
 
   function updateLine(
     id: string,
@@ -722,9 +782,16 @@ export function BuyerDistintaBuilder({
     if (focusAiIntake) {
       // DISTINTA-SMART1: incomplete rows are already open in the Distinta; no drawer.
       if (initialEmptyRow) { focusSmartBox(); return; }
-      const element = document.getElementById("buyer-row-" + row.id);
-      element?.focus({ preventScroll: true });
-      element?.scrollIntoView({ block: "center", behavior: "smooth" });
+      const reveal = () => {
+        const element = document.getElementById("buyer-row-" + row.id);
+        element?.focus({ preventScroll: true });
+        element?.scrollIntoView({ block: "center", behavior: "auto" });
+      };
+      if (industrialCoverageEnabled) {
+        setManualEditorOpen(true);
+        showWorkspaceSection("bill");
+        window.requestAnimationFrame(reveal);
+      } else reveal();
       return;
     }
     if (initialEmptyRow) {
@@ -788,6 +855,8 @@ export function BuyerDistintaBuilder({
   }
 
   function saveDistinta() {
+    if(industrialCoverageEnabled&&(lastProposalCount.current!==null||!conversationSnapshot.current.ready)){setSaveMessage("Completa o scarta le proposte prima di salvare.");return;}
+    if(billEditReview){setSaveMessage(uiLocale==="en"?"Apply or cancel the proposed edit first.":"Prima applica o annulla la modifica proposta.");return;}
     if (savedId) {
       setSaveMessage("Distinta già salvata: puoi creare la RFQ senza salvarla di nuovo.");
       return;
@@ -807,6 +876,8 @@ export function BuyerDistintaBuilder({
   }
 
   function createRfqHub() {
+    if(industrialCoverageEnabled&&(lastProposalCount.current!==null||!conversationSnapshot.current.ready)){setRfqMessage("Completa o scarta le proposte prima di scegliere i fornitori.");return;}
+    if(billEditReview){setRfqMessage(uiLocale==="en"?"Apply or cancel the proposed edit first.":"Prima applica o annulla la modifica proposta.");return;}
     // One deliberate click creates a private draft only: never send email, dispatch
     // supplier invitations or publish a marketplace listing from this action.
     if (!authenticated || !draftReady || restoreCandidate || !allComplete) {
@@ -815,6 +886,9 @@ export function BuyerDistintaBuilder({
       return;
     }
     if (rfqInFlightRef.current || rfqPending || savePending) return;
+    const conversationScope=industrialCoverageEnabled&&continuity&&organizationId&&userId&&sameScope(continuity.scope,{organizationId,userId})?{organizationId,userId}:null;
+    const snapshot=conversationSnapshot.current;
+    if(conversationScope&&!snapshot.ready){setRfqMessage(uiLocale==="en"?"Complete or discard the proposed items before continuing.":"Completa o scarta le proposte prima di scegliere i fornitori.");return;}
     rfqInFlightRef.current = true;
     setRfqMessage(null);
     startRfqTransition(async () => {
@@ -832,6 +906,8 @@ export function BuyerDistintaBuilder({
           setRfqMessage(result.error);
           return;
         }
+        // Transfer history only after the canonical private RFQ receipt.
+        if(conversationScope&&continuity)continuity.attach({...conversationScope,rfqId:result.rfqId,distintaId:result.distintaId},snapshot.turns,uiLocale==="en"?"en":"it");
         // DISTINTA-ONE1: every entry continues to the same step 2, choosing the suppliers.
         router.push(appRoutes.rfqHub.campaign(result.rfqId) +
           (stepTwoNetworkCompanyId ? "?dal=" + encodeURIComponent(stepTwoNetworkCompanyId) : ""));
@@ -864,6 +940,33 @@ export function BuyerDistintaBuilder({
     </label>
   );
 
+  const confirmedSheet = activeLineCount > 0 ? (
+            <DistintaSheet
+              lines={lines}
+              calculated={calculated}
+              totalMeters={totals.totalMeters}
+              totalTonnes={totals.totalTonnes}
+              title={title}
+              onTitleChange={(value) => { setTitle(value); setSavedId(null); }}
+              ready={draftReady}
+              onUpdateLine={updateLine}
+              onChangeStandard={changeLineStandard}
+              onDuplicate={duplicateLine}
+              onRemove={removeLine}
+              documents={documents}
+              onDocumentsChange={(next) => { setDocuments(next); setSavedId(null); }}
+              savedId={savedId}
+              savePending={savePending}
+              rfqPending={rfqPending}
+              saveMessage={saveMessage}
+              rfqMessage={rfqMessage}
+              onSave={saveDistinta}
+              onCreateRfq={createRfqHub}
+              compactChat={industrialCoverageEnabled}
+              editorOpen={manualEditorOpen}
+              onToggleEditor={()=>setManualEditorOpen(x=>!x)}
+            />
+          ) : null;
   const smartIntake = (
     <div id="commercial-ai-intake" className="scroll-mt-20">
       <RfqAiIntakeUx
@@ -875,11 +978,14 @@ export function BuyerDistintaBuilder({
         workspace={workspace}
         authenticated={authenticated}
         onInsertTextLines={insertRfqAiTextLines}
+        onPreviewChange={updateWorkspaceProposals}
+        onConversationChange={industrialCoverageEnabled?(turns,ready)=>{conversationSnapshot.current={turns,ready};}:undefined}
         focusedView={(controls) => (
           <DistintaSmartBox
             key={quickAddPrefill ? "prefill:" + quickAddPrefill.query : "default"}
             ai={controls}
-            // The AI assistant reads Italian; a bill in another language searches sizes.
+            intelligentWorkspace={industrialCoverageEnabled}
+            workspaceTools={industrialCoverageEnabled && proposalCount===null ? confirmedSheet : undefined}
             aiEnabled={uiLocale === "it"}
             catalogOptions={catalogOptions}
             onAdd={addQuickArticle}
@@ -1063,47 +1169,99 @@ export function BuyerDistintaBuilder({
       ) : null}
       {focusAiIntake && !restoreCandidate ? (
         <div data-testid="distinta-one-screen" data-industrial-chat-layout={industrialCoverageEnabled ? "pilot" : undefined}
-          className={industrialCoverageEnabled ? "mx-auto grid w-full max-w-7xl items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]" : "mx-auto w-full max-w-4xl space-y-3"}>
+          data-preview-state={industrialCoverageEnabled ? intelligentPreview : undefined}
+          data-preview-width={industrialCoverageEnabled && intelligentWide ? "wide" : undefined}
+          className={industrialCoverageEnabled ? intelligentStyles.workspace : "mx-auto w-full max-w-4xl space-y-3"}>
           {industrialCoverageEnabled ? (
-            <div className="min-w-0 space-y-3">
-              {smartIntake}
+            <header className={intelligentStyles.toolbar}>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#173f35]">Smart Steel Intelligence</p>
+                <p className="text-xs text-[#52685b]">{uiLocale === "en" ? "Private workspace" : "Area di lavoro privata"}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+              {intelligentPreview !== "closed" ? <button type="button"
+                className={intelligentStyles.desktopToggle + " ui-action ui-action-secondary min-h-11 rounded-xl px-3 text-xs font-semibold"}
+                aria-controls="super-ai1-live-preview" aria-pressed={intelligentWide}
+                onClick={() => setIntelligentWide(current => !current)}>
+                {intelligentWide ? (uiLocale === "en" ? "Restore width" : "Riduci anteprima") : (uiLocale === "en" ? "Expand width" : "Amplia anteprima")}
+              </button> : null}
+              <button type="button" className={intelligentStyles.desktopToggle + " ui-action ui-action-secondary min-h-11 rounded-xl px-3 text-xs font-semibold"}
+                aria-controls="super-ai1-live-preview" aria-expanded={intelligentPreview !== "closed"}
+                onClick={() => setIntelligentPreview(current => current === "closed" ? "open" : "closed")}>
+                {intelligentPreview === "closed" ? (uiLocale === "en" ? "Show workspace" : "Mostra anteprima") : (uiLocale === "en" ? "Hide workspace" : "Chiudi anteprima")}
+              </button>
+              <button type="button" className={intelligentStyles.mobileToggle + " ui-action ui-action-secondary min-h-11 rounded-xl px-3 text-xs font-semibold"}
+                aria-controls="super-ai1-live-preview" aria-expanded={intelligentPreview === "open"}
+                onClick={() => setIntelligentPreview(current => current === "open" ? "closed" : "open")}>
+                {intelligentPreview === "open" ? (uiLocale === "en" ? "Close workspace" : "Chiudi anteprima") : (uiLocale === "en" ? "Bill" : "Distinta") + " · " + activeLineCount}
+              </button>
+              </div>
+            </header>
+          ) : null}
+          {industrialCoverageEnabled ? <div className={intelligentStyles.chat}>{smartIntake}</div> : smartIntake}
+          <div id={industrialCoverageEnabled ? "super-ai1-live-preview" : undefined}
+            className={industrialCoverageEnabled ? intelligentStyles.preview : undefined}>
+            {industrialCoverageEnabled ? (
+              <nav className={intelligentStyles.previewNav} aria-label={uiLocale === "en" ? "Workspace sections" : "Sezioni anteprima"}>
+                <p className="text-xs font-medium text-[#52685b]">{uiLocale === "en" ? "Live document" : "Documento in tempo reale"}</p>
+                <div className={intelligentStyles.previewTabs}>
+                  <button type="button" aria-controls="super-ai1-confirmed-bill" aria-pressed={intelligentTab === "bill"}
+                    onClick={() => showWorkspaceSection("bill")}>
+                    {uiLocale === "en" ? "Bill" : "Distinta"} · {activeLineCount+(proposalCount??0)}
+                  </button>
+                  <button type="button" aria-controls="super-ai1-producer-results" aria-pressed={intelligentTab === "producers"}
+                    onClick={() => showWorkspaceSection("producers")}>
+                    {uiLocale === "en" ? "Producers" : "Produttori"}
+                  </button>
+                </div>
+              </nav>
+            ) : null}
+            <div id={industrialCoverageEnabled ? "super-ai1-confirmed-bill" : undefined}
+              hidden={industrialCoverageEnabled && intelligentTab === "producers"}
+              className={industrialCoverageEnabled ? intelligentStyles.previewBody : undefined}>
+            {industrialCoverageEnabled && billEditReview ? (
+              <section data-testid="super-ai1-bill-edit-review" className="mb-3 rounded-xl border border-[#9fbcae] bg-white p-3" aria-label={uiLocale==="en"?"Proposed bill edit":"Modifica proposta"}>
+                <p className="text-xs font-semibold text-[#52685b]">{uiLocale==="en"?"Review before applying":"Da confermare · Distinta invariata"}</p>
+                <h3 className="mt-1 text-sm font-bold text-[#173f35]">{uiLocale==="en"?"Proposed changes":"Modifica proposta"} · {billEditReview.changes.length}</h3>
+                <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-lg bg-[#f5f8f6] p-2"><p className="font-semibold">{uiLocale==="en"?"Before":"Prima"}</p>
+                    <p>{!billEditReview.before.complete?(uiLocale==="en"?"Partial · ":"Parziali · "):""}{formatNumber(billEditReview.before.totalMeters,2)} m</p>
+                    <p>{formatNumber(billEditReview.before.totalTonnes,3)} t</p></div>
+                  <div className="rounded-lg bg-[#e6f3eb] p-2 text-[#173f35]"><p className="font-semibold">{uiLocale==="en"?"After":"Dopo"}</p>
+                    <p>{!billEditReview.after.complete?(uiLocale==="en"?"Partial · ":"Parziali · "):""}{formatNumber(billEditReview.after.totalMeters,2)} m</p>
+                    <p>{formatNumber(billEditReview.after.totalTonnes,3)} t</p></div>
+                </div>
+                <div className="mt-2 space-y-2 break-words text-xs text-[#315345]">
+                  {billEditReview.changes.slice(0,8).map(change=>(
+                    <p key={change.before.id}><strong>{change.index}. {change.before.description}</strong><br/>
+                      {change.after ? change.after.description!==change.before.description ?
+                        change.after.description+" · "+change.before.weightKgM+" → "+change.after.weightKgM+" kg/m" :
+                        change.before.quantity+" → "+change.after.quantity+" "+(change.after.quantityMode==="bars"?(uiLocale==="en"?"bars":"barre"):change.after.quantityMode==="meters"?"m":"t")
+                        : (uiLocale==="en"?"Remove item":"Rimuovi articolo")}</p>
+                  ))}
+                  {billEditReview.changes.length>8?<p>{uiLocale==="en"?"Other affected items: ":"Altri articoli interessati: "}{billEditReview.changes.length-8}</p>:null}
+                </div>
+                <p className="mt-2 text-xs text-[#52685b]">{uiLocale==="en"?"Review the proposed changes, then confirm in chat.":"Controlla i valori proposti e conferma dalla chat."}</p>
+              </section>
+            ) : null}
+            {industrialCoverageEnabled ? <SuperAi1BillPreview title={title} lines={activeLineCount>0?lines:[]} proposals={liveProposals} locale={uiLocale==="en"?"en":"it"} saved={Boolean(savedId)&&proposalCount===null}/> : (confirmedSheet ?? (<p data-testid="distinta-empty-hint" className="px-1 text-center text-xs text-[#5c7063]">
+              Gli articoli che aggiungi compaiono qui. Poi scegli i fornitori: nessun invio parte senza la tua conferma.
+            </p>))}
+            </div>
+
+            {industrialCoverageEnabled ? (
+              <div id="super-ai1-producer-results" className={intelligentStyles.previewBody} hidden={intelligentTab !== "producers"}>
               <IndustrialCoveragePanel
                 ref={coverageRef}
                 lines={activeLineCount > 0 ? lines : []}
                 locale={uiLocale === "en" ? "en" : "it"}
                 ready={draftReady && !savePending && !rfqPending && !restoreCandidate}
                 analyze={analyzeIndustrialDistinta}
+                onReveal={() => showWorkspaceSection("producers")}
               />
-            </div>
-          ) : smartIntake}
-          {activeLineCount > 0 ? (
-            <DistintaSheet
-              lines={lines}
-              calculated={calculated}
-              totalMeters={totals.totalMeters}
-              totalTonnes={totals.totalTonnes}
-              title={title}
-              onTitleChange={(value) => { setTitle(value); setSavedId(null); }}
-              ready={draftReady}
-              onUpdateLine={updateLine}
-              onChangeStandard={changeLineStandard}
-              onDuplicate={duplicateLine}
-              onRemove={removeLine}
-              documents={documents}
-              onDocumentsChange={(next) => { setDocuments(next); setSavedId(null); }}
-              savedId={savedId}
-              savePending={savePending}
-              rfqPending={rfqPending}
-              saveMessage={saveMessage}
-              rfqMessage={rfqMessage}
-              onSave={saveDistinta}
-              onCreateRfq={createRfqHub}
-            />
-          ) : (
-            <p data-testid="distinta-empty-hint" className="px-1 text-center text-xs text-[#5c7063]">
-              Gli articoli che aggiungi compaiono qui. Poi scegli i fornitori: nessun invio parte senza la tua conferma.
-            </p>
-          )}
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : null}
       {/* COMM-RFQ-UX2.A uses one preview; the former duplicate card is gone. */}

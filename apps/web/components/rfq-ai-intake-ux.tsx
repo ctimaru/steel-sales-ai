@@ -11,6 +11,7 @@ import type { RfqAiTextDraftResult } from "@/lib/rfq-ai-free-text";
 import type { BuyerDistintaDraftLine } from "@/lib/buyer-distinta";
 import type { IndustrialDialogControls } from "@/components/use-super-ai1-industrial-conversation";
 import { parseCommercialRfqLineCorrection, type CommercialRfqLineCorrection } from "@/lib/commercial-rfq-line-correction";
+import {parseRfqReviewReply} from "@/lib/rfq-ai-conversational-review";
 
 import { appRoutes } from "@/lib/routes";
 
@@ -22,7 +23,7 @@ import { appRoutes } from "@/lib/routes";
 export type RfqAiIntakeMode = "manual" | "text" | "file" | "email";
 const MAX_TEXT_CHARS = 12_000;
 
-/** Purely local presentation history: not synchronized, saved or sent to suppliers.
+/** Purely local presentation history: may follow the private same-tab RFQ route; never saved or sent to suppliers.
  * Each Analyze click sends ONLY the current message to the existing AI action.
  * No claim of backend conversational memory is made. */
 export type CommercialRfqTurn = {
@@ -46,6 +47,7 @@ export type FocusedAiControls = {
   error: string;
   hasProposals: boolean;
   review: ReactNode;
+  billEditActions?: ReactNode;
   documentInput?: ReactNode;
   isIndustrialTurn?: (message:string)=>boolean;
   industrialLocale?: "it"|"en";
@@ -62,7 +64,7 @@ const options: { mode: RfqAiIntakeMode; name: string; meta: string }[] = [
 
 export function RfqAiIntakeUx({
   mode, focused = false, onModeChange, workspace, authenticated, children, onInsertTextLines, onPreviewChange,
-  focusedView, privatePdfPilot = false, industrialDialog,
+  focusedView, privatePdfPilot = false, industrialDialog, onConversationChange,
 }: {
   mode: RfqAiIntakeMode;
   focused?: boolean;
@@ -75,6 +77,8 @@ export function RfqAiIntakeUx({
   onInsertTextLines: (lines: BuyerDistintaDraftLine[]) => boolean;
   /** UI-only suggestions; never persisted before explicit human approval. */
   onPreviewChange?: (result: RfqAiTextDraftResult | null) => void;
+  /** Optional same-tab private handoff; never sent to any server action. */
+  onConversationChange?: (turns:readonly CommercialRfqTurn[],ready:boolean)=>void;
   /** Required when focused && workspace: renders the single DISTINTA-SMART1 box. */
   focusedView?: (controls: FocusedAiControls) => ReactNode;
   children?: ReactNode;
@@ -87,6 +91,7 @@ export function RfqAiIntakeUx({
   // UX2.B transcript is private in-memory UI state; the server action sees
   // only the currently submitted message, never the conversation history.
   const [conversationTurns, setConversationTurns] = useState<CommercialRfqTurn[]>([]);
+  useEffect(()=>{if(focused&&workspace&&industrialDialog)onConversationChange?.(conversationTurns,!textPending&&!textResult);},[focused,workspace,industrialDialog,onConversationChange,conversationTurns,textPending,textResult]);
   const [pendingCorrection, setPendingCorrection] = useState<CommercialRfqLineCorrection | null>(null);
   const correctionSerial = useRef(0);
   const conversationSerial = useRef(0);
@@ -116,8 +121,9 @@ export function RfqAiIntakeUx({
   }
   async function runTextAnalysis(source: string) {
     const submitted = source.trim();
-    const industrial = focused && industrialDialog?.matches(submitted);
-    if (textPending || !workspace || (!industrial && submitted.length < 3)) return;
+    const contextual=focused&&industrialDialog&&textResult?parseRfqReviewReply(submitted,textResult.candidates,textResult.rawById):null;
+    const industrial = focused && !contextual && industrialDialog?.matches(submitted);
+    if (textPending || pendingCorrection || !workspace || (!industrial && !contextual && submitted.length < 3)) return;
     if (industrial && industrialDialog) {
       const version=++extractionVersion.current;
       appendConversationTurn("user",submitted);
@@ -135,7 +141,7 @@ export function RfqAiIntakeUx({
       // The existing proposals remain mounted; only an explicit numbered
       // correction may change a pending row. No history is sent to the model.
       appendConversationTurn("user", submitted);
-      const correction = parseCommercialRfqLineCorrection(submitted, textResult.candidates.length);
+      const correction = contextual ?? parseCommercialRfqLineCorrection(submitted, textResult.candidates.length);
       if (!correction.ok) {
         appendConversationTurn("assistant", correction.reason);
         return;
@@ -148,7 +154,7 @@ export function RfqAiIntakeUx({
       });
       setTextDraft("");
       appendConversationTurn("assistant", correction.confirmation +
-        ". Ricontrolla i dati e conferma esplicitamente la riga: non è ancora in Distinta.");
+        (industrialDialog ? ". Ho aggiornato la proposta; resta da confermare." : ". Ricontrolla i dati e conferma esplicitamente la riga: non è ancora in Distinta."));
       return;
     }
     if (textResult) return;
@@ -184,8 +190,11 @@ export function RfqAiIntakeUx({
           if (focused) {
             const count = response.result.candidates.length;
             const missing = describeRfqChatQuestions(response.result.candidates);
-            appendConversationTurn("assistant", count
-              ? "Ho individuato " + count + (count === 1 ? " articolo. Verifica i dettagli qui sotto prima di aggiungerlo alla Distinta." : " articoli. Verifica i dettagli qui sotto prima di aggiungerli alla Distinta.") + (missing ? " " + missing : "")
+            if(industrialDialog&&count){
+              const it=industrialDialog.locale==="it";
+              appendConversationTurn("assistant",it?(count===1?"Ho individuato un articolo. Lo preparo nel documento.":"Ho individuato "+count+" articoli. Li preparo nel documento.")+" Completiamo solo i dati necessari.":(count===1?"I found one item.":"I found "+count+" items.")+" Let's complete the required details.","result");
+            }else appendConversationTurn("assistant", count
+              ? "Ho individuato " + count + (count === 1 ? " articolo." : " articoli.") + (industrialDialog ? " Verifica le proposte nell\u0027anteprima prima di aggiungerle alla Distinta." : count === 1 ? " Verifica i dettagli qui sotto prima di aggiungerlo alla Distinta." : " Verifica i dettagli qui sotto prima di aggiungerli alla Distinta.") + (missing ? " " + missing : "")
               : "Non ho trovato articoli sufficientemente identificati. Puoi integrare la richiesta e riprovare.", "result");
           }
         } else {
@@ -248,9 +257,21 @@ export function RfqAiIntakeUx({
       onAnalyze: analyzeText,
       isIndustrialTurn: industrialDialog?.matches,
       industrialLocale: industrialDialog?.locale,
-      pending: textPending,
+      pending: textPending || Boolean(pendingCorrection),
       error: textError,
       hasProposals: Boolean(textResult),
+      billEditActions: industrialDialog?.billEditPending && !textResult ? (
+        <div className="flex flex-wrap gap-2" data-testid="super-ai1-bill-edit-actions">
+          <button type="button" className="ui-action ui-action-primary min-h-11 rounded-xl px-4 text-sm font-semibold"
+            disabled={textPending} onClick={()=>void runTextAnalysis("conferma modifica")}>
+            {industrialDialog.locale==="en"?"Apply edit":"Applica modifica"}
+          </button>
+          <button type="button" className="ui-action ui-action-secondary min-h-11 rounded-xl px-4 text-sm font-semibold"
+            disabled={textPending} onClick={()=>void runTextAnalysis("annulla modifica")}>
+            {industrialDialog.locale==="en"?"Cancel":"Annulla"}
+          </button>
+        </div>
+      ) : null,
       documentInput: <SuperAi1PrivatePdfInput enabled={privatePdfPilot} disabled={textPending || Boolean(textResult)}
         onStart={() => {
           if (textPending || textResult) return false;
@@ -274,9 +295,14 @@ export function RfqAiIntakeUx({
         <RfqAiTextReview
           result={textResult}
           correction={pendingCorrection}
-          onCandidatesChange={(updated) => {
-            setTextResult((current) => current ? { ...current, candidates: updated } : null);
-            onPreviewChange?.({ ...textResult, candidates: updated });
+          conversational={Boolean(industrialDialog)}
+          locale={industrialDialog?.locale??"it"}
+          busy={textPending||Boolean(pendingCorrection)}
+          onReply={(message)=>void runTextAnalysis(message)}
+          onCandidatesChange={(updated,rawById) => {
+            setTextResult((current) => current ? { ...current, candidates: updated, rawById } : null);
+            setPendingCorrection(null);
+            onPreviewChange?.({ ...textResult, candidates: updated, rawById });
           }}
           onDismiss={() => {
             setTextResult(null);
@@ -286,12 +312,13 @@ export function RfqAiIntakeUx({
           }}
           onInsert={(items) => {
             if (!onInsertTextLines(items)) return false;
+            if(industrialDialog)appendConversationTurn("user",industrialDialog.locale==="en"?(items.length===1?"Confirm and add item":"Confirm and add checked items"):(items.length===1?"Conferma e aggiungi articolo":"Conferma e aggiungi gli articoli verificati"));
             setTextResult(null);
             setPendingCorrection(null);
             onPreviewChange?.(null);
             setTextDraft("");
             appendConversationTurn("assistant", "Ho aggiunto " + items.length +
-              (items.length === 1 ? " articolo verificato alla distinta qui sotto." : " articoli verificati alla distinta qui sotto.") +
+              (industrialDialog ? (items.length === 1 ? " articolo verificato alla Distinta nell’anteprima." : " articoli verificati alla Distinta nell’anteprima.") : items.length === 1 ? " articolo verificato alla distinta qui sotto." : " articoli verificati alla distinta qui sotto.") +
               " Puoi continuare con altre misure.", "accepted");
             return true;
           }}

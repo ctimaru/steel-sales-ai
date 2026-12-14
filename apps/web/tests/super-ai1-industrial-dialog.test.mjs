@@ -20,7 +20,7 @@ const {planIndustrialTurn:plan,isIndustrialDialogTurn:matches}=await import(comp
 const row=(id="A",patch={})=>({id,description:"Tubo rettangolare 200 × 100 × 6 mm",standard:"EN 10219",grade:"S355J2H",quantityMode:"bars",quantity:"40",barLengthM:"12",weightKgM:"26,402",targetEurT:"900",finish:"Nero",note:"private note",...patch});
 const ctx=(patch={})=>({lines:[row(),row("B",{description:"Tubo quadro 100x100x5",grade:"S235JRH",quantityMode:"meters",quantity:"100",barLengthM:""})],locale:"it",country:"",pending:null,allComplete:true,...patch});
 test("explicit supplier search routes the existing bill to one canonical country",()=>{
- for(const [text,code] of [["cerca produttori in Italia","IT"],["Cerco produttori in Italia.","IT"],["Trova i fornitori per tutta la distinta in Romania","RO"],["chi può fornire tutta la distinta in Germania?","DE"],["analizza la distinta in Francia","FR"],["find producers in Czech Republic","CZ"]]){
+ for(const [text,code] of [["cerca produttori in Italia","IT"],["Cerca produttori italiani compatibili.","IT"],["Trova fornitori compatibili in Italia","IT"],["Cerco produttori in Italia.","IT"],["Trova i fornitori per tutta la distinta in Romania","RO"],["chi può fornire tutta la distinta in Germania?","DE"],["analizza la distinta in Francia","FR"],["find producers in Czech Republic","CZ"]]){
   const p=plan(text,ctx());assert.equal(p.kind,"search",text);assert.equal(p.country,code);assert.equal(p.pending,null);
  }
  assert.equal(plan("cerca produttori",ctx({country:"RO"})).country,"RO");
@@ -102,7 +102,8 @@ test("canonical integration uses same transcript, gated panel, and no new commer
  const intake=read("../components/rfq-ai-intake-ux.tsx"),box=read("../components/distinta-smart-box.tsx"),builder=read("../components/buyer-distinta-builder.tsx"),hook=read("../components/use-super-ai1-industrial-conversation.ts"),panel=read("../components/super-ai1-industrial-coverage-panel.tsx");
  assert.match(intake,/industrialDialog\.turn\(submitted,Boolean\(textResult\)\)/);
  assert.match(intake,/industrialDialog\?\.reset\(\)/);
- assert.match(box,/industrialIntent \? "ai"/);assert.match(box,/!industrialIntent && value\.trim\(\)\.length < 3/);
+ assert.match(box,/industrialIntent \? "ai"/);assert.match(box,/!industrialIntent && value\.trim\(\)\.length < minimumChars/);
+ assert.match(box,/const minimumChars=intelligentWorkspace&&ai.hasProposals\?1:3;/);
  assert.equal((builder.match(/<DistintaSmartBox/g)||[]).length,1);assert.equal((builder.match(/<DistintaSheet/g)||[]).length,1);
  assert.match(builder,/enabled:industrialCoverageEnabled/);assert.match(builder,/industrialDialog=\{industrialDialog\}/);assert.match(builder,/ref=\{coverageRef\}/);
  assert.match(hook,/if\(hasProposals\)/);assert.match(hook,/coverageRef\.current\?\.search\(plan\.country\)/);

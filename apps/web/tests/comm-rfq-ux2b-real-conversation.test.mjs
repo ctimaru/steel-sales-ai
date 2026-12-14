@@ -19,12 +19,20 @@ test("UX2.B the focused view shows the recent turns under the box, not the legac
   assert.match(builder, /focusedView=\{\(controls\) => \(/);
   assert.match(box, /data-testid="distinta-smart-thread"/);
   assert.match(box, /role="log"/);
-  // Standard conversation keeps exactly three recent turns; the pilot may
-  // show five. The capability is absent (not a no-op function) when disabled.
+  // Legacy conversation remains short. The industrial workspace displays the entire bounded thread.
   assert.match(box, /const recentTurns = ai\.turns\.slice\(ai\.isIndustrialTurn \? -5 : -3\);/);
+  assert.match(box, /const visibleTurns = intelligentWorkspace \? ai\.turns : recentTurns;/);
+  assert.ok(box.indexOf("ref={threadRef}") < box.indexOf("super-ai1-bottom-composer"));
+  const css = read("../components/super-ai1-workspace.module.css");
+  assert.match(css, /\.conversation\s*\{[^}]*flex-direction: column/);
+  assert.match(css, /\.thread\s*\{[^}]*overflow-y: auto/);
+  assert.match(css, /\.composer\s*\{[^}]*flex: 0 0 auto/);
+  assert.match(css, /grid-template-areas: "toolbar toolbar" "chat preview"/);
+  assert.match(css, /\.workspace\[data-preview-state="closed"\] \.preview \{ display: none; \}/);
   assert.match(intake, /isIndustrialTurn: industrialDialog\?\.matches,/);
   assert.match(industrialHook, /const industrialDialog:IndustrialDialogControls\|undefined=enabled\?\{/);
-  assert.match(industrialHook, /\}:undefined;\s+return \{coverageRef,industrialDialog\};/);
+  assert.match(industrialHook, /\}:undefined;\s+return \{coverageRef,industrialDialog,billEditReview:currentBillReview\};/);
+  assert.match(industrialHook, /const currentBillReview=enabled&&billReview\?\.revision===billEditRevision\(lines,locale\)\?billReview:null;/);
   assert.match(builder, /enabled:industrialCoverageEnabled/);
   assert.match(box, /role="combobox"/);
   // Enter analyses, Shift+Enter is a new line, IME composition is never submitted.
@@ -48,10 +56,11 @@ test("UX2.B the AI only interprets explicitly submitted individual text without 
   // Only a recognized, explicitly enabled industrial continuation can be
   // shorter than three characters. Both UI paths and the intake owner guard.
   assert.match(box, /const industrialIntent = ai\.isIndustrialTurn\?\.\(value\) === true;/);
-  assert.match(box, /if \(disabled \|\| ai\.pending \|\| \(!industrialIntent && value\.trim\(\)\.length < 3\)\) return;/);
-  assert.match(box, /onClick=\{analyze\} disabled=\{disabled \|\| ai\.pending \|\| \(!industrialIntent && value\.trim\(\)\.length < 3\)\}/);
-  assert.match(intake, /const industrial = focused && industrialDialog\?\.matches\(submitted\);/);
-  assert.match(intake, /if \(textPending \|\| !workspace \|\| \(!industrial && submitted\.length < 3\)\) return;/);
+  assert.match(box, /if \(disabled \|\| ai\.pending \|\| \(!industrialIntent && value\.trim\(\)\.length < minimumChars\)\) return;/);
+  assert.match(box, /const minimumChars=intelligentWorkspace&&ai.hasProposals\?1:3;/);
+  assert.match(box, /onClick=\{analyze\} disabled=\{disabled \|\| ai\.pending \|\| \(!industrialIntent && value\.trim\(\)\.length < minimumChars\)\}/);
+  assert.match(intake, /const industrial = focused && !contextual && industrialDialog\?\.matches\(submitted\);/);
+  assert.match(intake, /if \(textPending \|\| pendingCorrection \|\| !workspace \|\| \(!industrial && !contextual && submitted\.length < 3\)\) return;/);
   assert.ok(intake.includes("if (textResult && focused) {"));
   assert.ok(intake.includes("setPendingCorrection({"));
   assert.match(intake, /if \(focused && submitted\.length < 12\)/);
@@ -61,9 +70,9 @@ test("UX2.B the AI only interprets explicitly submitted individual text without 
 test("UX2.B AI suggestions remain editable and separate from human approved Distinta", () => {
   assert.match(intake, /review: textResult \? \(/);
   assert.match(intake, /<RfqAiTextReview/);
-  assert.match(reviewer, /onCandidatesChange\?: \(updated: RfqAiLineCandidate\[\]\) => void/);
-  assert.match(reviewer, /onCandidatesChange\?\.\(candidates\)/);
-  assert.match(intake, /onPreviewChange\?\.\(\{ \.\.\.textResult, candidates: updated \}\)/);
+  assert.match(reviewer, /onCandidatesChange\?: \(updated: RfqAiLineCandidate\[\], rawById:Record<string,RfqAiRawLine>\) => void/);
+  assert.match(reviewer, /onCandidatesChange\?\.\(candidates,raw\)/);
+  assert.match(intake, /onPreviewChange\?\.\(\{ \.\.\.textResult, candidates: updated, rawById \}\)/);
   assert.match(intake, /if \(!onInsertTextLines\(items\)\) return false/);
   assert.match(intake, /setTextResult\(null\)/);
   assert.match(intake, /Proposte scartate/);
