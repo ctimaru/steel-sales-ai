@@ -118,6 +118,10 @@ test("RFQH9 supplier document can be printed or saved as PDF", () => {
   assert.match(supplierPortal, /window\.print\(\)/);
   assert.match(supplierPortal, /Snapshot SHA-256/);
   assert.match(supplierPortal, /Purchase Order/);
+  assert.match(supplierPortal, /print:min-w-0/);
+  assert.match(supplierPortal, /print:overflow-visible/);
+  assert.match(supplierPortal, /supplierNotes/);
+  assert.match(supplierPortal, /portal\.lead_time_days/);
 });
 
 test("RFQH9 direct issuance tables are owner-readable only through RLS", () => {
