@@ -8,6 +8,7 @@ import { guidedTubeGrades, type GuidedTubeStandard } from "@/lib/buyer-tube-guid
 import { buildQuickAddIndex, parseQuickAddMeasure, suggestQuickAdd, type QuickAddSuggestion } from "@/lib/distinta-quick-add";
 import { readSmartBoxHints, smartBoxIntent, type SmartBoxHints } from "@/lib/distinta-smart-box";
 import type { FocusedAiControls } from "@/components/rfq-ai-intake-ux";
+import intelligentStyles from "./super-ai1-workspace.module.css";
 
 export const DISTINTA_SMART_BOX_ID = "distinta-smart-box";
 
@@ -45,7 +46,7 @@ function fmt(value: number, digits = 3) {
  */
 export function DistintaSmartBox({
   ai, aiEnabled, catalogOptions, onAdd, disabled = false, autoFocus = false,
-  initialQuery = "", initialStandard, corner,
+  initialQuery = "", initialStandard, corner, intelligentWorkspace = false,
 }: {
   ai: FocusedAiControls;
   /** The assistant reads Italian only: other languages search sizes. */
@@ -59,10 +60,13 @@ export function DistintaSmartBox({
   initialStandard?: GuidedTubeStandard;
   /** Small control at the end of the box footer (the bill language). */
   corner?: ReactNode;
+  intelligentWorkspace?: boolean;
 }) {
   const listId = useId();
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const quantityRef = useRef<HTMLInputElement>(null);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const followThread = useRef(true);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [selected, setSelected] = useState<QuickAddSuggestion | null>(null);
@@ -156,6 +160,7 @@ export function DistintaSmartBox({
     if (disabled || ai.pending || (!industrialIntent && value.trim().length < 3)) return;
     setOpen(false);
     setMessage(null);
+    followThread.current = true;
     ai.onAnalyze();
   }
 
@@ -248,13 +253,66 @@ export function DistintaSmartBox({
     : aiEnabled ? "Cerca una misura o scrivi la richiesta: 40 barre quadro 100x100x5, S355, 12 m"
       : "Cerca una misura: quadro 100x100x5, tondo 60,3x3";
   const recentTurns = ai.turns.slice(ai.isIndustrialTurn ? -5 : -3);
+  const visibleTurns = intelligentWorkspace ? ai.turns : recentTurns;
+  const lastTurnId = visibleTurns[visibleTurns.length - 1]?.id;
+  useEffect(() => {
+    const thread = threadRef.current;
+    if (!intelligentWorkspace || !thread || !followThread.current) return;
+    thread.scrollTop = thread.scrollHeight;
+  }, [intelligentWorkspace, lastTurnId, ai.pending, ai.hasProposals, ai.error]);
   const industrialExamples=ai.isIndustrialTurn?(ai.industrialLocale==="en"?["Find producers","Technical alternatives"]:["Cerca produttori","Alternative tecniche"]):[];
   const optionsSummary = (quantityMode === "bars" ? "barre da " + (barLengthM.trim() || "12") + " m" : unitLabels[quantityMode]) +
     " · " + standard + (grade.trim() ? " · " + grade.trim() : "");
 
+  const thread = (visibleTurns.length || ai.pending || ai.review || ai.error) ? (
+        <div role="log" aria-label="Assistente della distinta" aria-live="polite" aria-relevant="additions"
+          data-testid="distinta-smart-thread" className={intelligentWorkspace ? "space-y-4" : "mt-3 space-y-2 border-t border-[#d3e0d7] pt-3"}>
+          {visibleTurns.map((turn) => (
+            <div key={turn.id} className={turn.role === "user" ? "flex justify-end" : "flex items-start gap-2"}
+              data-testid={turn.role === "user" ? "commercial-rfq-user-message" : "commercial-rfq-assistant-message"}>
+              {turn.role === "assistant" ? (
+                <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#175640] text-[11px] text-white">✦</span>
+              ) : null}
+              <p className={turn.role === "user"
+                ? "max-w-[88%] whitespace-pre-wrap break-words rounded-xl rounded-br-sm bg-[#eaf3ee] px-3 py-2 text-sm leading-5 text-[#173f35]"
+                : "max-w-[calc(100%-2rem)] whitespace-pre-wrap break-words text-sm leading-5 text-[#2c4738]"}>
+                {turn.content}
+              </p>
+            </div>
+          ))}
+          {ai.pending ? (
+            <p role="status" className="flex items-center gap-2 text-sm text-[#3f564a]">
+              <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-full bg-[#175640] text-[11px] text-white">✦</span>
+              Sto leggendo la richiesta…
+            </p>
+          ) : null}
+          {ai.review ? <div data-testid="distinta-smart-review" className="min-w-0">{ai.review}</div> : null}
+          {ai.error ? (
+            <p role="alert" className="rounded-lg border border-[#e8cbb4] bg-[#fff8f2] px-3 py-2 text-sm text-[#8c431e]">
+              {ai.error} Il testo resta nella casella per correggerlo.
+            </p>
+          ) : null}
+        </div>
+      ) : null;
+
   return (
     <section data-testid="distinta-smart-box" aria-label="Aggiungi articoli alla distinta"
-      className="rounded-2xl border border-[#bfd0c5] bg-white p-3 shadow-[0_1px_3px_rgba(15,46,35,0.08)] sm:p-4">
+      className={intelligentWorkspace ? intelligentStyles.conversation : "rounded-2xl border border-[#bfd0c5] bg-white p-3 shadow-[0_1px_3px_rgba(15,46,35,0.08)] sm:p-4"}>
+      {intelligentWorkspace ? (
+        <div ref={threadRef} className={intelligentStyles.thread} onScroll={event => {
+          const el = event.currentTarget;
+          followThread.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72;
+        }}>
+          {thread ?? (
+            <div className={intelligentStyles.welcome}>
+              <span aria-hidden="true" className="text-2xl text-[#175640]">✦</span>
+              <h2 className="text-xl font-semibold tracking-tight text-[#173f35]">{ai.industrialLocale === "en" ? "What are you working on?" : "Come posso aiutarti?"}</h2>
+              <p className="max-w-sm text-sm leading-6 text-[#52685b]">{ai.industrialLocale === "en" ? "Describe your requirements. Review the proposed items and build your bill in the workspace." : "Descrivi i materiali che ti servono. Verifica gli articoli proposti e costruisci la distinta nell'anteprima."}</p>
+            </div>
+          )}
+        </div>
+      ) : null}
+      <div data-testid={intelligentWorkspace ? "super-ai1-bottom-composer" : undefined} className={intelligentWorkspace ? intelligentStyles.composer : undefined}>
       <div className="relative">
         <label htmlFor={DISTINTA_SMART_BOX_ID} className="sr-only">
           {aiEnabled ? "Cerca una misura o scrivi la richiesta" : "Cerca una misura"}
@@ -301,7 +359,7 @@ export function DistintaSmartBox({
 
         {showList ? (
           <ul id={listId} role="listbox" aria-label="Articoli trovati"
-            className="absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-xl border border-[#bfd0c5] bg-white p-1 shadow-[0_14px_36px_rgba(19,65,43,0.16)]">
+            className={"absolute left-0 right-0 z-30 max-h-80 overflow-y-auto rounded-xl border border-[#bfd0c5] bg-white p-1 shadow-[0_14px_36px_rgba(19,65,43,0.16)] " + (intelligentWorkspace ? "bottom-full mb-1 max-h-[35dvh]" : "top-full mt-1")}>
             {items.map((item, i) => (
               <li key={item.key} id={listId + "-" + i} role="option" aria-selected={i === activeIndex}
                 onPointerDown={(event) => event.preventDefault()}
@@ -410,36 +468,8 @@ export function DistintaSmartBox({
         {message ? (message.tone === "ok" ? "✓ " : "") + message.text : ""}
       </p>
 
-      {recentTurns.length || ai.pending || ai.review || ai.error ? (
-        <div role="log" aria-label="Assistente della distinta" aria-live="polite" aria-relevant="additions"
-          data-testid="distinta-smart-thread" className="mt-3 space-y-2 border-t border-[#d3e0d7] pt-3">
-          {recentTurns.map((turn) => (
-            <div key={turn.id} className={turn.role === "user" ? "flex justify-end" : "flex items-start gap-2"}
-              data-testid={turn.role === "user" ? "commercial-rfq-user-message" : "commercial-rfq-assistant-message"}>
-              {turn.role === "assistant" ? (
-                <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#175640] text-[11px] text-white">✦</span>
-              ) : null}
-              <p className={turn.role === "user"
-                ? "max-w-[88%] whitespace-pre-wrap break-words rounded-xl rounded-br-sm bg-[#eaf3ee] px-3 py-2 text-sm leading-5 text-[#173f35]"
-                : "max-w-[calc(100%-2rem)] whitespace-pre-wrap break-words text-sm leading-5 text-[#2c4738]"}>
-                {turn.content}
-              </p>
-            </div>
-          ))}
-          {ai.pending ? (
-            <p role="status" className="flex items-center gap-2 text-sm text-[#3f564a]">
-              <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-full bg-[#175640] text-[11px] text-white">✦</span>
-              Sto leggendo la richiesta…
-            </p>
-          ) : null}
-          {ai.review ? <div data-testid="distinta-smart-review" className="min-w-0">{ai.review}</div> : null}
-          {ai.error ? (
-            <p role="alert" className="rounded-lg border border-[#e8cbb4] bg-[#fff8f2] px-3 py-2 text-sm text-[#8c431e]">
-              {ai.error} Il testo resta nella casella per correggerlo.
-            </p>
-          ) : null}
-        </div>
-      ) : null}
+      </div>
+      {!intelligentWorkspace ? thread : null}
     </section>
   );
 }

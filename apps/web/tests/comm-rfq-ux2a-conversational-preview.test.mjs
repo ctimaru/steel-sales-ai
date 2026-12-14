@@ -17,14 +17,18 @@ const sheet = read("../components/distinta-sheet.tsx");
 const intake = read("../components/rfq-ai-intake-ux.tsx");
 const review = read("../components/rfq-ai-text-review.tsx");
 
-test("COMM-RFQ-UX2.A / DISTINTA-SMART1 one column: single box, then the Distinta", () => {
+test("COMM-RFQ-UX2.A / SUPER-AI1.UX2.A.1: one composer and canonical bill in both layouts", () => {
   assert.match(read("../app/(italian)/(workspace)/rfq-hub/distinta/page.tsx"), /Nuova richiesta/);
   assert.doesNotMatch(page, /1 · Analizza il materiale/);
-  // The legacy one-column layout remains the default. Only the exact
-  // authenticated staging pilot may use the two-column evidence layout.
+  // UX2.A.1 changes presentation only for the already authorized industrial pilot.
   assert.match(builder, /const industrialCoverageEnabled = industrialChatPilot && workspace && authenticated && \(uiLocale === "it" \|\| uiLocale === "en"\);/);
-  assert.match(builder, /data-testid="distinta-one-screen" data-industrial-chat-layout=\{industrialCoverageEnabled \? "pilot" : undefined\}\s+className=\{industrialCoverageEnabled \? "mx-auto grid w-full max-w-7xl items-start gap-3 xl:grid-cols-\[minmax\(0,1fr\)_minmax\(0,1\.15fr\)\]" : "mx-auto w-full max-w-4xl space-y-3"\}/);
-  assert.match(builder, /\{industrialCoverageEnabled \? \(\s*<div className="min-w-0 space-y-3">\s*\{smartIntake\}\s*<IndustrialCoveragePanel[\s\S]*?<\/div>\s*\) : smartIntake\}/);
+  assert.match(builder, /data-testid="distinta-one-screen" data-industrial-chat-layout=\{industrialCoverageEnabled \? "pilot" : undefined\}/);
+  assert.match(builder, /className=\{industrialCoverageEnabled \? intelligentStyles\.workspace : "mx-auto w-full max-w-4xl space-y-3"\}/);
+  assert.match(builder, /industrialCoverageEnabled \? <div className=\{intelligentStyles\.chat\}>\{smartIntake\}<\/div> : smartIntake/);
+  assert.match(builder, /industrialWorkspace|intelligentWorkspace=\{industrialCoverageEnabled\}/);
+  assert.match(builder, /aria-controls="super-ai1-live-preview"/);
+  assert.match(builder, /className=\{industrialCoverageEnabled \? intelligentStyles\.preview : undefined\}/);
+  assert.match(builder, /\{industrialCoverageEnabled \? \(\s*<IndustrialCoveragePanel/);
   assert.equal((builder.match(/<DistintaSmartBox/g) ?? []).length, 1, "One composer in both layouts");
   assert.equal((builder.match(/<DistintaSheet/g) ?? []).length, 1, "One canonical bill in both layouts");
   assert.equal((builder.match(/<IndustrialCoveragePanel/g) ?? []).length, 1, "One gated evidence panel");
