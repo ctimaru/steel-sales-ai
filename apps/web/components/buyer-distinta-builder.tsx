@@ -873,7 +873,7 @@ export function BuyerDistintaBuilder({
   );
 
   const smartIntake = (
-    <div id="commercial-ai-intake" className={industrialCoverageEnabled ? intelligentStyles.intake : "scroll-mt-20"}>
+    <div id="commercial-ai-intake" className="scroll-mt-20">
       <RfqAiIntakeUx
         mode={intakeMode}
         focused
