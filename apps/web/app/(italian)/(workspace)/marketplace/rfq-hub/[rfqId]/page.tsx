@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type {ReactNode} from "react";
 import {SuperAi1CampaignWorkspace} from "@/components/super-ai1-campaign-workspace";
+import {projectSavedCampaignCoverage} from "@/lib/super-ai1-campaign-producer-search";
 import {industrialChatAccessAllowed} from "@/lib/super-ai1-industrial-chat-pilot";
 import { CommercialDealCycleActions } from "@/components/commercial-deal-cycle-actions";
 import { outcomesFromEvents } from "@/lib/commercial-cycle";
@@ -119,7 +120,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
       .maybeSingle(),
     supabase
       .from("buyer_distinta_lines")
-      .select("id,line_position,description,standard_code,grade_code,finish_code,quantity_mode,quantity,weight_kg_m,line_meters,line_tonnes,target_eur_t,target_eur_m,note")
+      .select("id,line_position,description,standard_code,grade_code,finish_code,quantity_mode,quantity,bar_length_m,weight_kg_m,line_meters,line_tonnes,target_eur_t,target_eur_m,note")
       .eq("distinta_id", campaign.source_distinta_id)
       .order("line_position", { ascending: true }),
     supabase
@@ -428,6 +429,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
     function wrapPreparation(content:ReactNode){
       if(!continuityBinding)return content;
       return <SuperAi1CampaignWorkspace key={continuityBinding.rfqId} binding={continuityBinding}
+        producerLines={currentStep===1&&sourceAvailable?projectSavedCampaignCoverage(lineRows):null}
         step2Href={step2Href} step3Href={step3Href} document={{
           title:preparationTitle,
           materials:sourceAvailable?lineRows.map(line=>({id:line.id,description:line.line_position+". "+line.description,

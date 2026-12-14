@@ -11,7 +11,8 @@ import type { RfqAiTextDraftResult } from "@/lib/rfq-ai-free-text";
 import type { BuyerDistintaDraftLine } from "@/lib/buyer-distinta";
 import type { IndustrialDialogControls } from "@/components/use-super-ai1-industrial-conversation";
 import { parseCommercialRfqLineCorrection, type CommercialRfqLineCorrection } from "@/lib/commercial-rfq-line-correction";
-import {parseRfqReviewReply} from "@/lib/rfq-ai-conversational-review";
+import {parseRfqReviewReply,nextRfqReviewQuestion} from "@/lib/rfq-ai-conversational-review";
+import {isNewRfqMaterialRequest,appendRfqTextProposals} from "@/lib/rfq-ai-conversation-intent";
 
 import { appRoutes } from "@/lib/routes";
 
@@ -122,7 +123,8 @@ export function RfqAiIntakeUx({
   async function runTextAnalysis(source: string) {
     const submitted = source.trim();
     const contextual=focused&&industrialDialog&&textResult?parseRfqReviewReply(submitted,textResult.candidates,textResult.rawById):null;
-    const industrial = focused && !contextual && industrialDialog?.matches(submitted);
+    const appendTo=focused&&industrialDialog&&textResult&&!contextual&&isNewRfqMaterialRequest(submitted)?textResult:null;
+    const industrial = focused && !contextual && !appendTo && industrialDialog?.matches(submitted);
     if (textPending || pendingCorrection || !workspace || (!industrial && !contextual && submitted.length < 3)) return;
     if (industrial && industrialDialog) {
       const version=++extractionVersion.current;
@@ -137,13 +139,20 @@ export function RfqAiIntakeUx({
       return;
     }
     industrialDialog?.reset();
-    if (textResult && focused) {
-      // The existing proposals remain mounted; only an explicit numbered
-      // correction may change a pending row. No history is sent to the model.
+    if (textResult && focused && !appendTo) {
+      // A contextual reply or explicit correction may change an existing row.
+      // Independently identified material requests append below instead.
       appendConversationTurn("user", submitted);
       const correction = contextual ?? parseCommercialRfqLineCorrection(submitted, textResult.candidates.length);
       if (!correction.ok) {
-        appendConversationTurn("assistant", correction.reason);
+        if(industrialDialog){
+          const question=nextRfqReviewQuestion(textResult.candidates,textResult.rawById);
+          const it=industrialDialog.locale==="it";
+          appendConversationTurn("assistant",question
+            ?(it?"Non ho riconosciuto questa risposta. Rispondi alla domanda qui sotto, oppure scrivi quantità e misure del nuovo articolo.":"I couldn't recognise that reply. Answer the question below, or enter the quantity and dimensions of a new item.")
+            :(it?"Vuoi aggiungere un articolo o modificare una proposta? Indica il materiale e la modifica che desideri.":"Do you want to add an item or change a proposal? Tell me the material and the change you need."));
+          setTextDraft("");
+        }else appendConversationTurn("assistant", correction.reason);
         return;
       }
       const target = textResult.candidates[correction.index];
@@ -153,11 +162,16 @@ export function RfqAiIntakeUx({
         patch: correction.patch,
       });
       setTextDraft("");
-      appendConversationTurn("assistant", correction.confirmation +
+      const grade=correction.patch.grade;
+      const genericGrade=typeof grade==="string"&&/^S(?:235|275|355|420|460)$/.test(grade);
+      if(industrialDialog&&genericGrade)appendConversationTurn("assistant",industrialDialog.locale==="it"
+        ?"Ho registrato "+grade+" per la proposta "+(correction.index+1)+". Se ti serve una variante specifica, indicamela prima di confermare."
+        :"I've recorded "+grade+" for proposal "+(correction.index+1)+". Specify a particular subgrade if needed before confirming.");
+      else appendConversationTurn("assistant", correction.confirmation +
         (industrialDialog ? ". Ho aggiornato la proposta; resta da confermare." : ". Ricontrolla i dati e conferma esplicitamente la riga: non è ancora in Distinta."));
       return;
     }
-    if (textResult) return;
+    if (textResult&&!appendTo) return;
     if (focused && submitted.length < 12) {
       // A bare short measure such as "100x100x5" should not be a dead-end:
       // ask for missing context locally rather than guessing a section or
@@ -174,32 +188,47 @@ export function RfqAiIntakeUx({
     setTextPending(true);
     setTextError("");
     setPendingCorrection(null);
-    setTextResult(null);
-    onPreviewChange?.(null);
+    if(!appendTo){setTextResult(null);onPreviewChange?.(null);}
     try {
       // IMPORTANT: no chat history or candidate is sent as context; each
       // message is a separate explicit request to the existing AI parser.
       const response = await analyzeRfqAiFreeText(submitted);
       if (extractionVersion.current === version) {
         if (response.ok) {
-          setTextResult(response.result);
+          const nextResult=appendTo?appendRfqTextProposals(appendTo,response.result,version):response.result;
+          if(!nextResult){
+            if(focused)appendConversationTurn("assistant",industrialDialog?.locale==="en"
+              ?"I kept the existing proposals. Finish or discard them before adding more items."
+              :"Ho conservato le proposte precedenti. Completa o scarta le proposte prima di aggiungere altri articoli.","error");
+            return;
+          }
+          if(appendTo)setTextResult(nextResult);
+          else setTextResult(response.result);
           // The submitted source stays visible in the user turn and cited review;
           // free the composer for a new, explicitly numbered correction.
           if (focused) setTextDraft("");
-          onPreviewChange?.(response.result);
+          onPreviewChange?.(nextResult);
           if (focused) {
             const count = response.result.candidates.length;
             const missing = describeRfqChatQuestions(response.result.candidates);
             if(industrialDialog&&count){
               const it=industrialDialog.locale==="it";
-              appendConversationTurn("assistant",it?(count===1?"Ho individuato un articolo. Lo preparo nel documento.":"Ho individuato "+count+" articoli. Li preparo nel documento.")+" Completiamo solo i dati necessari.":(count===1?"I found one item.":"I found "+count+" items.")+" Let's complete the required details.","result");
+              const item=response.result.candidates[0];
+              const line=item?.proposedLine;
+              const unit=line?.quantityMode==="meters"?"m":line?.quantityMode==="tonnes"?"t":it?"barre":"bars";
+              const description=count===1&&line?.description
+                ?[line.quantity?line.quantity+" "+unit:"",line.description,line.grade].filter(Boolean).join(" · "):"";
+              const opening=description?(it?"Ho interpretato: ":"I understood: ")+description+"."
+                :it?(count===1?"Ho individuato un articolo.":"Ho individuato "+count+" articoli."):(count===1?"I found one item.":"I found "+count+" items.");
+              const retained=appendTo?(it?" Ho aggiunto la nuova proposta senza perdere le precedenti.":" I added the new proposal without losing the previous ones."):"";
+              appendConversationTurn("assistant",opening+retained+(it?" Completiamo solo i dati necessari.":" Let's complete the required details."),"result");
             }else appendConversationTurn("assistant", count
               ? "Ho individuato " + count + (count === 1 ? " articolo." : " articoli.") + (industrialDialog ? " Verifica le proposte nell\u0027anteprima prima di aggiungerle alla Distinta." : count === 1 ? " Verifica i dettagli qui sotto prima di aggiungerlo alla Distinta." : " Verifica i dettagli qui sotto prima di aggiungerli alla Distinta.") + (missing ? " " + missing : "")
               : "Non ho trovato articoli sufficientemente identificati. Puoi integrare la richiesta e riprovare.", "result");
           }
         } else {
           setTextError(response.error);
-          if (focused) appendConversationTurn("assistant", "Non sono riuscito a interpretare la richiesta. Controlla i dati e riprova.", "error");
+          if (focused) appendConversationTurn("assistant", appendTo?"Non ho aggiunto nuovi articoli; le proposte precedenti sono rimaste invariate.":"Non sono riuscito a interpretare la richiesta. Controlla i dati e riprova.", "error");
         }
       }
     } catch {

@@ -48,7 +48,7 @@ function shown(value: unknown) {
 /** Explicit per-line human confirmation. No browser-generated candidate is
  * trusted by any backend; existing RFQ save actions revalidate final lines. */
 export function RfqAiTextReview({
-  result, onInsert, onDismiss, onCandidatesChange, correction, conversational=false, locale="it", busy=false, onReply,
+  result, onInsert, onDismiss, onCandidatesChange, correction, conversational=false, locale="it", busy:externalBusy=false, onReply,
 }: {
   result: RfqAiTextDraftResult;
   onInsert: (rows: BuyerDistintaDraftLine[]) => boolean;
@@ -71,6 +71,18 @@ export function RfqAiTextReview({
   const [technicalOpen,setTechnicalOpen]=useState(false);
   const lastCorrectionSerial = useRef(0);
   const transferStarted = useRef(false);
+  // New requests append unique IDs. The same reviewer retains earlier
+  // corrections and individual confirmations; no result is auto-approved.
+  const appended=result.candidates.filter(row=>!candidates.some(current=>current.candidateId===row.candidateId));
+  const busy=externalBusy||(conversational&&appended.length>0);
+  useEffect(()=>{
+    if(!conversational||!appended.length)return;
+    const additions=appended;
+    setCandidates(current=>[...current,...additions.filter(row=>!current.some(old=>old.candidateId===row.candidateId))]);
+    setRaw(current=>({...current,...Object.fromEntries(additions.map(row=>[row.candidateId,result.rawById[row.candidateId]]))}));
+    // Parent updates on corrections contain only existing IDs; never reset them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[result.candidates,result.rawById,conversational]);
 
   useEffect(() => {
     // The preview follows corrected candidate fields; only an explicit human

@@ -312,11 +312,11 @@ export function RfqSupplierPicker({
   }
 
   function emptyText() {
-    if (searchRows) return "Nessun risultato. Puoi aggiungerlo a mano con la sua email.";
+    if (searchRows) return "Nessun fornitore selezionabile per questa ricerca. Puoi usare un contatto aziendale che conosci.";
     if (activeTab !== "recommended") return "Nessuno in questo gruppo.";
     return familyText
-      ? "Nessuna azienda contattabile del Network lavora " + familyText + " per ora. Cerca per nome o aggiungi a mano."
-      : "Non riconosco il tipo di prodotto della distinta: cerca per nome o aggiungi a mano.";
+      ? "Nessun nuovo fornitore invitabile per " + familyText + " nel perimetro autorizzato. I suggerimenti dipendono dai dati di prodotto e dai requisiti commerciali del contatto: questo non esclude produttori tecnicamente compatibili. Cerca per nome o usa i tuoi contatti."
+      : "Non riesco ad associare la distinta a una famiglia di prodotto. Cerca per nome o usa i tuoi contatti.";
   }
 
   return (

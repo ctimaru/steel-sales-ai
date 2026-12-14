@@ -7,9 +7,13 @@ import {recordMatches,sameScope,answerCampaignConversation,type ContinuityBindin
 import styles from "./super-ai1-workspace.module.css";
 import {CampaignUiContext} from "./super-ai1-campaign-ui-context";
 import {SuperAi1CampaignDocument} from "./super-ai1-campaign-document";
+import {IndustrialCoveragePanel} from "./super-ai1-industrial-coverage-panel";
+import {useIndustrialConversation} from "./use-super-ai1-industrial-conversation";
+import {analyzeIndustrialDistinta,analyzeIndustrialCandidates} from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
+import type {BuyerDistintaDraftLine} from "@/lib/buyer-distinta";
 import {parseCampaignDraftCommand,type CampaignDraftCommand,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
 
-type Props={binding:ContinuityBinding;summary:CampaignSummary;document:CampaignDocumentData;step2Href:string;step3Href:string;children:ReactNode};
+type Props={binding:ContinuityBinding;summary:CampaignSummary;document:CampaignDocumentData;step2Href:string;step3Href:string;children:ReactNode;producerLines?:readonly BuyerDistintaDraftLine[]|null};
 
 /** Same private assistant across steps 2/3, using the existing supplier picker
  * and dispatch review as the contextual panel, never a second RFQ editor. */
@@ -32,6 +36,19 @@ export function SuperAi1CampaignWorkspace(props:Props){
   const turns=record?.turns??[];
   const locale=record?.locale??"it";
   const it=locale==="it",tr=(a:string,b:string)=>it?a:b;
+  const producerEnabled=Boolean(context&&sameScope(context.scope,props.binding)&&props.summary.phase==="suppliers"&&props.producerLines!=null);
+  const producerLines=producerEnabled?props.producerLines??[]:[];
+  const [producerOpen,setProducerOpen]=useState(false);
+  const [producerPending,setProducerPending]=useState(false);
+  const producerLock=useRef(false);
+  const producerAlive=useRef(true);
+  const producerContextKey=JSON.stringify([props.binding,props.summary.phase,locale,producerLines,producerEnabled]);
+  const producerContextRef=useRef(producerContextKey);
+  producerContextRef.current=producerContextKey;
+  useEffect(()=>{producerAlive.current=true;return()=>{producerAlive.current=false;};},[]);
+  const {coverageRef,industrialDialog:producerDialog}=useIndustrialConversation({
+    enabled:producerEnabled,lines:producerLines,locale,ready:producerEnabled,allComplete:true,producerSearchOnly:true
+  });
   const lastId=turns[turns.length-1]?.id;
   useEffect(()=>{
     const el=threadRef.current;
@@ -39,17 +56,34 @@ export function SuperAi1CampaignWorkspace(props:Props){
   },[lastId,props.summary.phase]);
   if(!context||!sameScope(context.scope,props.binding))return props.children;
 
-  function submit(raw:string){
+  async function submit(raw:string){
     const text=raw.trim();
-    if(!text||text.length>12000||!context||!sameScope(context.scope,props.binding))return;
+    if(producerLock.current||!text||text.length>12000||!context||!sameScope(context.scope,props.binding))return;
     const command=parseCampaignDraftCommand(text,props.summary.phase);
     if(command){
+      producerDialog?.reset();
       const accepted=handler.current?.(command)===true;
       const response=accepted?(command.kind==="search"?tr("Cerco il fornitore indicato. I risultati si aggiornano nel documento; scegli chi aggiungere alla bozza.","Searching for that supplier. Results update in the document; choose whom to add to the draft."):command.kind==="message"?tr("Ho aggiornato il messaggio nella bozza. Verificalo nel documento: non è stato inviato nulla.","I updated the draft message. Review the document; nothing was sent."):tr("Ho aggiornato la scadenza nella bozza. Nulla è stato inviato.","I updated the draft deadline. Nothing was sent.")):tr("Non posso modificare questo campo adesso. Controlla che la preparazione sia disponibile e riprova.","I cannot change this field right now. Check that preparation is available and retry.");
       follow.current=true;context.append(props.binding,locale,text,response);setValue("");
       if(accepted)setPreviewState(current=>current==="closed"?"auto":current);
       return;
     }
+    if(producerDialog?.matches(text)){
+      const key=producerContextKey;
+      producerLock.current=true;setProducerPending(true);setProducerOpen(true);setValue("");
+      try{
+        const reply=await producerDialog.turn(text,false);
+        if(!producerAlive.current||producerContextRef.current!==key)return;
+        follow.current=true;context.append(props.binding,locale,text,reply);
+      }catch{
+        if(producerAlive.current&&producerContextRef.current===key)
+          context.append(props.binding,locale,text,tr("Ricerca tecnica non disponibile. Nessun destinatario aggiunto.","Technical search unavailable. No recipients added."));
+      }finally{
+        producerLock.current=false;if(producerAlive.current)setProducerPending(false);
+      }
+      return;
+    }
+    producerDialog?.reset();
     const answer=answerCampaignConversation(text,props.summary,locale);
     follow.current=true;
     const reply=answer.open==="suppliers"&&props.summary.selectedNames===null?tr("Non posso verificare i destinatari già aggiunti. Controlla la selezione nella conversazione prima di continuare.","I cannot verify the recipients already added. Check selection in the conversation before continuing."):answer.open==="suppliers"?tr("Continuiamo con la scelta dei fornitori qui nella chat. Il documento mostra i risultati e i destinatari già aggiunti. Per cercare un nome scrivi, ad esempio, «Cerca fornitore: nome azienda». Nessun destinatario viene aggiunto automaticamente.","Continue choosing suppliers here in chat. The document shows results and added recipients. To search by name, enter “Find supplier: company name”. No recipient is added automatically."):answer.open==="review"?tr("Prepariamo la richiesta. Puoi cambiare il messaggio scrivendo «Messaggio: …» e la scadenza con «Scadenza: AAAA-MM-GG HH:mm». La conferma finale resta esplicita.","Prepare the request. To change the text, enter “Message: …”; for the deadline, use “Deadline: YYYY-MM-DD HH:mm”. Final confirmation remains explicit."):answer.message;
@@ -94,25 +128,34 @@ export function SuperAi1CampaignWorkspace(props:Props){
           </div>
           <div className="mt-4 border-t border-[#dce5df] pt-3" data-testid="super-ai1-commercial-chat-tools">
             <p className="mb-2 text-xs font-semibold text-[#52685b]">{props.summary.phase==="suppliers"?tr("Scegli i fornitori da contattare","Choose the suppliers to contact"):tr("Prepara e verifica la richiesta","Prepare and review the request")}</p>
+            {producerEnabled?<section className="mb-3 rounded-xl border border-[#bfd0c5] bg-white p-3" aria-label={tr("Ricerca tecnica produttori","Technical producer discovery")}>
+              <button type="button" className="ui-action ui-action-secondary min-h-11 w-full rounded-lg px-3 text-left text-sm font-semibold" aria-expanded={producerOpen} aria-controls="campaign-producer-evidence"
+                onClick={()=>setProducerOpen(open=>!open)}>{producerOpen?tr("Chiudi ricerca tecnica","Hide technical search"):tr("Cerca produttori per la distinta","Find producers for the bill")}</button>
+              <p className="mt-2 text-xs leading-5 text-[#52685b]">{tr("Evidenze tecniche e cataloghi, non disponibilità o autorizzazione al contatto. Nessun produttore viene aggiunto ai destinatari automaticamente.","Technical evidence and catalogues, not availability or contact permission. No producer is added as a recipient automatically.")}</p>
+              <div id="campaign-producer-evidence" hidden={!producerOpen} className="mt-3">
+                <IndustrialCoveragePanel ref={coverageRef} lines={producerLines} locale={locale} ready={producerEnabled} analyze={analyzeIndustrialDistinta} analyzeCandidates={analyzeIndustrialCandidates} campaign commercialKeys={supplierDocument?.rfqId===props.binding.rfqId&&supplierDocument.state==="ready"?supplierDocument.rows.filter(row=>row.reachable).map(row=>row.key):[]} onReveal={()=>setProducerOpen(true)}/>
+              </div>
+            </section>:props.summary.phase==="suppliers"?<p className="mb-3 text-xs text-[#52685b]">{tr("Ricerca tecnica non disponibile: la distinta salvata non è verificabile.","Technical search unavailable: the saved bill could not be verified.")}</p>:null}
             <div className={styles.campaignPreview}>{props.children}</div>
           </div>
         </div>
         <form data-testid="super-ai1-bottom-composer" className={styles.composer} onSubmit={event=>{event.preventDefault();submit(value);}}>
           <div className="flex flex-wrap gap-1.5 pb-2">
-            {[tr("Peso distinta","Bill summary"),tr("Fornitori scelti","Selected suppliers"),props.summary.phase==="suppliers"?tr("Prepara richiesta","Prepare request"):tr("Mostra fornitori","Show suppliers")].map(command=><button type="button" key={command}
+            {[tr("Peso distinta","Bill summary"),...(producerEnabled?[tr("Cerca produttori","Find producers")]:[]),tr("Fornitori scelti","Selected suppliers"),props.summary.phase==="suppliers"?tr("Prepara richiesta","Prepare request"):tr("Mostra fornitori","Show suppliers")].map(command=><button type="button" key={command} disabled={producerPending}
               className="ui-action ui-action-secondary min-h-9 rounded-lg px-2 text-xs" onClick={()=>submit(command)}>
               {command}
             </button>)}
           </div>
           <div className="flex min-w-0 items-end gap-2 rounded-2xl border border-[#bfd0c5] bg-white p-2 focus-within:ring-2 focus-within:ring-[#175640]/20">
-            <textarea rows={2} maxLength={12000} value={value} onChange={event=>setValue(event.target.value)}
+            <textarea rows={2} maxLength={12000} disabled={producerPending} value={value} onChange={event=>setValue(event.target.value)}
               aria-label={tr("Messaggio privato all'assistente","Private message to assistant")}
               placeholder={tr("Continua la conversazione…","Continue the conversation…")}
               onKeyDown={event=>{if(event.nativeEvent.isComposing||event.key!=="Enter"||event.shiftKey)return;event.preventDefault();submit(value);}}
               className="min-w-0 flex-1 resize-none bg-transparent p-1 text-sm leading-5 text-[#173f35] outline-none"/>
-            <button type="submit" disabled={!value.trim()} className="ui-action ui-action-primary flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg font-bold disabled:opacity-50"
+            <button type="submit" disabled={!value.trim()||producerPending} className="ui-action ui-action-primary flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg font-bold disabled:opacity-50"
               aria-label={tr("Invia alla chat privata","Submit to private chat")}>↑</button>
           </div>
+          {producerPending?<p role="status" className="pt-1 text-xs text-[#52685b]">{tr("Verifico la richiesta tecnica…","Checking the technical request…")}</p>:null}
           <p className="pt-1 text-[11px] text-[#52685b]">{tr("Chat privata · nessun invio ai fornitori","Private chat · no supplier dispatch")}</p>
         </form>
       </section>

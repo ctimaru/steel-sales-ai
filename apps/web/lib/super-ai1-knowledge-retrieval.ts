@@ -112,3 +112,54 @@ export async function retrieveIndustrialKnowledgeForSpec(
     return { status: "ready", request: q, country, page, limit: d.limit, totalDirectoryCandidates: d.total, hasMore: page * d.limit < d.total, mode: country === "IT" ? "italy_documented_filters" : "europe_directory_page", coverage: "page_only", claimsAtLimit: claims.length === 160, catalogStatus: country === "IT" ? "ready" : "not_supported", catalogsAtLimit: catalogs.length === 60, matches: result.matches, sources: result.sources, observations, catalogs, exactCombinationConfirmed: false, availabilityConfirmed: false };
   } catch { return empty("unavailable"); }
 }
+
+
+/** An exploratory result never promotes atomic observations to joint evidence.
+ * Matching a dimension tuple is evidence about that tuple alone, not stock,
+ * grade, standard, manufacturing capability or commercial eligibility. */
+type ReadyKnowledge=Extract<KnowledgeResult,{status:"ready"}>;
+export type ExploratoryProducer={
+  companyId:string;name:string;level:"dimension_observed"|"technical_clues"|"directory_only";
+  observations:AtomicClaim[];catalogs:CatalogLink[];
+  exactCombinationConfirmed:false;availabilityConfirmed:false;
+};
+export type ExploratoryLineResult={
+  lineId:string;spec:TubeRequest;genericGrade:boolean;totalDirectoryCandidates:number;
+  hasMore:boolean;claimsAtLimit:boolean;catalogsAtLimit:boolean;producers:ExploratoryProducer[];
+};
+export type ExploratorySearchResult={country:string;lines:ExploratoryLineResult[];coverage:"first_pages_only";availabilityConfirmed:false;dispatchAuthorized:false};
+
+/** Only an unambiguous single explicit mm tuple can count as a dimensional
+ * observation. Arbitrary ranges, prose, inch values or unrelated axes cannot. */
+function dimensionObserved(value:string,spec:TubeRequest):boolean{
+  const match=/^(Ø|⌀)?\s*(\d{1,5}(?:[.,]\d{1,3})?)\s*[x×]\s*(\d{1,5}(?:[.,]\d{1,3})?)(?:\s*[x×]\s*(\d{1,5}(?:[.,]\d{1,3})?))?\s*mm$/iu.exec(value.trim());
+  if(!match)return false;
+  const round=Boolean(match[1]);
+  if(round===Boolean(match[4])||(round!==(spec.shape==="CHS")))return false;
+  const raw=[match[2],match[3],...(match[4]?[match[4]]:[])];
+  if(raw.some(x=>/^[1-9]\d{0,2}[.,]\d{3}$/.test(x)))return false;
+  const mm=raw.map(x=>Number(x.replace(",", ".")));
+  if(!round&&mm[0]<mm[1])[mm[0],mm[1]]=[mm[1],mm[0]];
+  return mm.length===spec.mm.length&&mm.every((n,i)=>n===spec.mm[i]);
+}
+export function classifyExploratoryLine(lineId:string,genericGrade:boolean,result:ReadyKnowledge):ExploratoryLineResult{
+  const q=result.request;
+  const normalize=(s:string)=>s.trim().toUpperCase().replace(/\s+/g," ");
+  const classOf=(s:string)=>/^(S(?:235|275|355|420|460))(?:JRH|J0H|J2H|K2H|NH|NLH|MH|MLH)?$/.exec(normalize(s))?.[1]??null;
+  const producers:ExploratoryProducer[]=result.matches.map(m=>{
+    const atoms=result.observations.filter(a=>a.companyId===m.companyId&&(
+      a.kind==="technical_standard"&&normalize(a.value)===normalize(q.standard)||
+      a.kind==="steel_grade"&&(genericGrade?classOf(a.value)===q.grade:normalize(a.value)===q.grade)||
+      a.kind==="section_shape"&&normalize(a.value)===q.shape||
+      a.kind==="dimension_range"&&dimensionObserved(a.value,q)
+    ));
+    const dimensional=atoms.some(a=>a.kind==="dimension_range");
+    return {companyId:m.companyId,name:m.name,level:dimensional?"dimension_observed":atoms.length?"technical_clues":"directory_only",
+      observations:atoms,catalogs:result.catalogs.filter(c=>c.companyId===m.companyId),exactCombinationConfirmed:false,availabilityConfirmed:false};
+  });
+  const rank={dimension_observed:0,technical_clues:1,directory_only:2};
+  producers.sort((a,b)=>rank[a.level]-rank[b.level]||
+    new Set(b.observations.map(c=>c.kind)).size-new Set(a.observations.map(c=>c.kind)).size||a.companyId.localeCompare(b.companyId));
+  return {lineId,spec:q,genericGrade,totalDirectoryCandidates:result.totalDirectoryCandidates,hasMore:result.hasMore,
+    claimsAtLimit:result.claimsAtLimit,catalogsAtLimit:result.catalogsAtLimit,producers};
+}
