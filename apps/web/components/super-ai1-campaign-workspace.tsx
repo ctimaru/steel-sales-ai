@@ -1,12 +1,15 @@
 "use client";
 
-import {useEffect,useRef,useState,type ReactNode} from "react";
+import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import {useRouter} from "next/navigation";
 import {useSuperAi1Continuity} from "./super-ai1-continuity-provider";
 import {recordMatches,sameScope,answerCampaignConversation,type ContinuityBinding,type CampaignSummary} from "@/lib/super-ai1-commercial-continuity";
 import styles from "./super-ai1-workspace.module.css";
+import {CampaignUiContext} from "./super-ai1-campaign-ui-context";
+import {SuperAi1CampaignDocument} from "./super-ai1-campaign-document";
+import {parseCampaignDraftCommand,type CampaignDraftCommand,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
 
-type Props={binding:ContinuityBinding;summary:CampaignSummary;step2Href:string;step3Href:string;children:ReactNode};
+type Props={binding:ContinuityBinding;summary:CampaignSummary;document:CampaignDocumentData;step2Href:string;step3Href:string;children:ReactNode};
 
 /** Same private assistant across steps 2/3, using the existing supplier picker
  * and dispatch review as the contextual panel, never a second RFQ editor. */
@@ -14,7 +17,15 @@ export function SuperAi1CampaignWorkspace(props:Props){
   const context=useSuperAi1Continuity();
   const router=useRouter();
   const [value,setValue]=useState("");
-  const [previewOpen,setPreviewOpen]=useState(true);
+  const [previewState,setPreviewState]=useState<"auto"|"open"|"closed">("auto");
+  const [supplierDocument,setSupplierDocument]=useState<SupplierDocumentState|null>(null);
+  const [dispatchDocument,setDispatchDocument]=useState<DispatchDocumentState|null>(null);
+  const handler=useRef<((command:CampaignDraftCommand)=>boolean)|null>(null);
+  const register=useCallback((next:(command:CampaignDraftCommand)=>boolean)=>{
+    handler.current=next;
+    return ()=>{if(handler.current===next)handler.current=null;};
+  },[]);
+  const bridge={rfqId:props.binding.rfqId,publishSuppliers:setSupplierDocument,publishDispatch:setDispatchDocument,register};
   const threadRef=useRef<HTMLDivElement>(null);
   const follow=useRef(true);
   const record=recordMatches(context?.record??null,props.binding)?context!.record:null;
@@ -31,26 +42,39 @@ export function SuperAi1CampaignWorkspace(props:Props){
   function submit(raw:string){
     const text=raw.trim();
     if(!text||text.length>12000||!context||!sameScope(context.scope,props.binding))return;
+    const command=parseCampaignDraftCommand(text,props.summary.phase);
+    if(command){
+      const accepted=handler.current?.(command)===true;
+      const response=accepted?(command.kind==="search"?tr("Cerco il fornitore indicato. I risultati si aggiornano nel documento; scegli chi aggiungere alla bozza.","Searching for that supplier. Results update in the document; choose whom to add to the draft."):command.kind==="message"?tr("Ho aggiornato il messaggio nella bozza. Verificalo nel documento: non è stato inviato nulla.","I updated the draft message. Review the document; nothing was sent."):tr("Ho aggiornato la scadenza nella bozza. Nulla è stato inviato.","I updated the draft deadline. Nothing was sent.")):tr("Non posso modificare questo campo adesso. Controlla che la preparazione sia disponibile e riprova.","I cannot change this field right now. Check that preparation is available and retry.");
+      follow.current=true;context.append(props.binding,locale,text,response);setValue("");
+      if(accepted)setPreviewState(current=>current==="closed"?"auto":current);
+      return;
+    }
     const answer=answerCampaignConversation(text,props.summary,locale);
     follow.current=true;
-    context.append(props.binding,locale,text,answer.message);
+    const reply=answer.open==="suppliers"&&props.summary.selectedNames===null?tr("Non posso verificare i destinatari già aggiunti. Controlla la selezione nella conversazione prima di continuare.","I cannot verify the recipients already added. Check selection in the conversation before continuing."):answer.open==="suppliers"?tr("Continuiamo con la scelta dei fornitori qui nella chat. Il documento mostra i risultati e i destinatari già aggiunti. Per cercare un nome scrivi, ad esempio, «Cerca fornitore: nome azienda». Nessun destinatario viene aggiunto automaticamente.","Continue choosing suppliers here in chat. The document shows results and added recipients. To search by name, enter “Find supplier: company name”. No recipient is added automatically."):answer.open==="review"?tr("Prepariamo la richiesta. Puoi cambiare il messaggio scrivendo «Messaggio: …» e la scadenza con «Scadenza: AAAA-MM-GG HH:mm». La conferma finale resta esplicita.","Prepare the request. To change the text, enter “Message: …”; for the deadline, use “Deadline: YYYY-MM-DD HH:mm”. Final confirmation remains explicit."):answer.message;
+    context.append(props.binding,locale,text,reply);
     setValue("");
     if(answer.open){
-      setPreviewOpen(true);
+      setPreviewState(current=>current==="closed"?"auto":current);
       // Navigation only, never synthesize an Add, Review or Send click.
       if(answer.open!==props.summary.phase)router.push(answer.open==="suppliers"?props.step2Href:props.step3Href);
     }
   }
 
-  return <div data-testid="super-ai1-continuous-workspace" data-preview-state={previewOpen?"open":"closed"} data-preview-width="wide" className={styles.workspace}>
+  return <CampaignUiContext.Provider value={bridge}><div data-testid="super-ai1-continuous-workspace" data-preview-state={previewState} className={styles.workspace}>
     <header className={styles.toolbar}>
       <div className="min-w-0">
         <p className="text-sm font-bold text-[#173f35]">Smart Steel Intelligence</p>
         <p className="text-xs text-[#52685b]">{tr("Conversazione privata","Private conversation")} · {props.summary.phase==="suppliers"?tr("Fornitori","Suppliers"):tr("Anteprima RFQ","RFQ preview")}</p>
       </div>
-      <button type="button" className="ui-action ui-action-secondary min-h-11 rounded-xl px-3 text-xs font-semibold"
-        aria-controls="super-ai1-commercial-preview" aria-expanded={previewOpen} onClick={()=>setPreviewOpen(x=>!x)}>
-        {previewOpen?tr("Chiudi anteprima","Hide preview"):tr("Mostra anteprima","Show preview")}
+      <button type="button" className={styles.desktopToggle+" ui-action ui-action-secondary min-h-11 rounded-xl px-3 text-xs font-semibold"}
+        aria-controls="super-ai1-commercial-preview" aria-expanded={previewState!=="closed"} onClick={()=>setPreviewState(x=>x==="closed"?"open":"closed")}>
+        {previewState==="closed"?tr("Mostra documento","Show document"):tr("Chiudi documento","Hide document")}
+      </button>
+      <button type="button" className={styles.mobileToggle+" ui-action ui-action-secondary min-h-11 rounded-xl px-3 text-xs font-semibold"}
+        aria-controls="super-ai1-commercial-preview" aria-expanded={previewState==="open"} onClick={()=>setPreviewState(x=>x==="open"?"closed":"open")}>
+        {previewState==="open"?tr("Chiudi documento","Hide document"):tr("Documento","Document")}
       </button>
     </header>
     <div className={styles.chat}>
@@ -67,6 +91,10 @@ export function SuperAi1CampaignWorkspace(props:Props){
               {turn.role==="assistant"?<span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#175640] text-[11px] text-white">✦</span>:null}
               <p className={turn.role==="user"?"max-w-[88%] whitespace-pre-wrap break-words rounded-xl rounded-br-sm bg-[#eaf3ee] px-3 py-2 text-sm leading-5 text-[#173f35]":"max-w-[calc(100%-2rem)] whitespace-pre-wrap break-words text-sm leading-5 text-[#2c4738]"}>{turn.content}</p>
             </div>)}
+          </div>
+          <div className="mt-4 border-t border-[#dce5df] pt-3" data-testid="super-ai1-commercial-chat-tools">
+            <p className="mb-2 text-xs font-semibold text-[#52685b]">{props.summary.phase==="suppliers"?tr("Scegli i fornitori da contattare","Choose the suppliers to contact"):tr("Prepara e verifica la richiesta","Prepare and review the request")}</p>
+            <div className={styles.campaignPreview}>{props.children}</div>
           </div>
         </div>
         <form data-testid="super-ai1-bottom-composer" className={styles.composer} onSubmit={event=>{event.preventDefault();submit(value);}}>
@@ -89,8 +117,10 @@ export function SuperAi1CampaignWorkspace(props:Props){
         </form>
       </section>
     </div>
-    <div id="super-ai1-commercial-preview" className={styles.preview+" "+styles.campaignPreview}>
-      {props.children}
+    <div id="super-ai1-commercial-preview" className={styles.preview}>
+      <SuperAi1CampaignDocument data={props.document} summary={props.summary} locale={locale}
+        suppliers={supplierDocument?.rfqId===props.binding.rfqId?supplierDocument:null}
+        dispatch={dispatchDocument?.rfqId===props.binding.rfqId?dispatchDocument:null}/>
     </div>
-  </div>;
+  </div></CampaignUiContext.Provider>;
 }
