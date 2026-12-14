@@ -1,6 +1,6 @@
 /** UI-only, explicit and bounded commands. No supplier mutations or dispatch. */
 export type CampaignDraftCommand =
-  | {kind:"search";value:string}
+  | {kind:"search";value:string;networkCompanyId?:string}
   | {kind:"message";value:string}
   | {kind:"deadline";value:string};
 export type CampaignDocumentData={
@@ -14,7 +14,7 @@ export type SupplierDocumentState={
   label:string;
   state:"loading"|"unavailable"|"ready";
   count:number|null;
-  rows:readonly {key:string;name:string;country:string|null;reachable:boolean;checked:boolean}[];
+  rows:readonly {key:string;name:string;country:string|null;reachable:boolean;checked:boolean;networkCompanyId?:string|null}[];
 };
 export type DispatchDocumentState={
   rfqId:string;
@@ -38,4 +38,15 @@ export function parseCampaignDraftCommand(input:string,phase:"suppliers"|"review
   const pad=(n:number)=>String(n).padStart(2,"0");
   if(d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes())!==value)return null;
   return {kind:"deadline",value};
+}
+
+
+/** Presentation-only bridge to the existing, authorized RFQ picker.
+ * A company name is a search hint; the canonical Network ID is the filter.
+ * Neither is a recipient authorization or a command to add/send. */
+export function candidateContactSearch(company:{companyId:string;name:string}):Extract<CampaignDraftCommand,{kind:"search"}>|null{
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(company.companyId))return null;
+  const name=company.name.trim();
+  if(name.length<2||name.length>120||/[\r\n\x00-\x1f]/.test(name))return null;
+  return {kind:"search",value:name,networkCompanyId:company.companyId};
 }
