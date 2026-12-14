@@ -17,14 +17,14 @@ export type CommercialRfqCorrectionResult =
 
 const HELP = "Per correggere una proposta, indica riga e dato: “riga 2: 20 barre”, “riga 1: lunghezza 6 m”, “riga 1: spessore 5 mm”, “riga 2: norma EN 10219” oppure “riga 2: qualità S355J2H”.";
 const NUMBER = String.raw`(\d{1,6}(?:[.,]\d{1,3})?)`;
-const numberFirst = new RegExp(String.raw`^(?:quantit[aà]\s+)?` + NUMBER + String.raw`\s*(barre?|pz|pezzi|pezzo|m|metri|metro|tonnellate|tonnellata|ton|t)$`, "i");
+const numberFirst = new RegExp(String.raw`^(?:quantit[aà]\s+)?` + NUMBER + String.raw`\s*(barr[ae]|pz|pezz[oi]|tub[oi]|tubes?|pcs|m|metri|metro|tonnellate|tonnellata|ton|t)$`, "i");
 const thickness = new RegExp(String.raw`^spessore\s+` + NUMBER + String.raw`\s*(?:mm|millimetri|millimetro)$`, "i");
 const length = new RegExp(String.raw`^lunghezza(?:\s+(?:barra|barre))?\s+` + NUMBER + String.raw`\s*(?:m|metri|metro)$`, "i");
 
 function validNumber(raw: string, limit: number): number | null {
-  // An Italian thousands separator such as 1.000 is ambiguous with 1.000 as a decimal.
-  // Reject instead of silently converting 1,000 bars into 1 bar or one tonne.
-  if (/^\d{1,3}\.\d{3}$/.test(raw)) return null;
+  // Reject ambiguous grouping before a correction converts metres to mm
+  // or rewrites a decimal comma. Preserve explicit fractions such as 0,125.
+  if (/^\d{1,3}\.\d{3}$/.test(raw) || /^[1-9]\d{0,2},\d{3}$/.test(raw)) return null;
   const value = Number(raw.replace(",", "."));
   return Number.isFinite(value) && value > 0 && value <= limit ? value : null;
 }
@@ -40,8 +40,8 @@ export function parseCommercialRfqLineCorrection(
   const only = candidateCount === 1 && !numbered;
   let single = only ? text.replace(/[.!?]$/, "").trim() : "";
   if (only && /^EN\s*102(?:10|19)$/i.test(single)) single = "norma " + single;
-  if (only && /^S(?:235|275|355|420|460)(?:(?:JR|J0|J2|K2)H?|NH|NL|MH|ML|H)?$/i.test(single)) single = "qualità " + single;
-  if (only && !/^(?:norma\s+EN|(?:grado|qualit[aà])\s+S|(?:lunghezza|spessore|quantit[aà])\s+|\d{1,6}\s*(?:barre?|pz|pezzi|pezzo)$)/i.test(single))
+  if (only && /^S(?:235|275|355|420|460)(?:(?:JR|J0|J2|K2)H?|NH|NLH?|MH|MLH?|H)?$/i.test(single)) single = "qualità " + single;
+  if (only && !/^(?:norma\s+EN|(?:grado|qualit[aà])\s+S|(?:lunghezza|spessore|quantit[aà])\s+|\d{1,6}\s*(?:barr[ae]|pz|pezz[oi]|tub[oi]|tubes?|pcs)$)/i.test(single))
     return { ok: false, reason: HELP };
   if (!numbered && !only) return { ok: false, reason: HELP };
   const index = numbered ? Number(numbered[1]) - 1 : 0;
@@ -53,7 +53,7 @@ export function parseCommercialRfqLineCorrection(
   if (quantity) {
     const number = validNumber(quantity[1], 1_000_000);
     const unit = quantity[2].toLowerCase();
-    const bars = /^(?:barre?|pz|pezzi|pezzo)$/.test(unit);
+    const bars = /^(?:barr[ae]|pz|pezz[oi]|tub[oi]|tubes?|pcs)$/.test(unit);
     if (number === null || (bars && (/[.,]/.test(quantity[1]) || !Number.isInteger(number))))
       return { ok: false, reason: "La quantità deve essere positiva; il numero di barre deve essere intero." };
     const quantityUnit = bars ? "PZ" : /^(?:m|metri|metro)$/.test(unit) ? "M" : "T";
@@ -81,7 +81,7 @@ export function parseCommercialRfqLineCorrection(
     return { ok: true, index, patch: { standard: label },
       confirmation: "Norma della riga " + (index + 1) + " aggiornata a " + label };
   }
-  const grade = /^(?:grado|qualit[aà])\s+(S(?:235|275|355|420|460)(?:(?:JR|J0|J2|K2)H?|NH|NL|MH|ML|H)?)$/i.exec(command);
+  const grade = /^(?:grado|qualit[aà])\s+(S(?:235|275|355|420|460)(?:(?:JR|J0|J2|K2)H?|NH|NLH?|MH|MLH?|H)?)$/i.exec(command);
   if (grade) {
     const label = grade[1].toUpperCase();
     return { ok: true, index, patch: { grade: label },
