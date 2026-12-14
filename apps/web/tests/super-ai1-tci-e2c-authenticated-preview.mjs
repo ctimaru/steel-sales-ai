@@ -227,9 +227,19 @@ async function journey(page,person){
  console.log("BILL_CAMPAIGN_PASS: saved private bill and same-owner campaign");
  const client=await login(person);
  try{
-  const cid=db("SELECT to_jsonb(id) FROM public.network_contacts WHERE company_id="+id(IT.id)+" AND email="+q(matchedEmail)+";");
-  const added=await client.rpc("rfqh2_add_supplier",{p_rfq_id:key,p_identity_source:"network_contact",p_supplier_network_company_id:IT.id,p_supplier_network_contact_id:cid,p_supplier_email:matchedEmail});
-  assert.ok(!added.error,"matched supplier refused "+added.error?.code);
+  const picker=page.getByTestId("rfq-supplier-picker");
+  await picker.waitFor({timeout:45000});
+  await picker.getByRole("searchbox").fill(IT.name);
+  const choice=picker.getByRole("checkbox",{name:"Seleziona "+IT.name,exact:true});
+  try {
+   await choice.check({timeout:20000});
+   await picker.getByRole("button",{name:"Aggiungi 1 alla RFQ",exact:true}).click();
+   await picker.getByRole("button",{name:"Togli "+IT.name,exact:true}).waitFor({timeout:25000});
+  } catch(e) {
+   console.log("PICKER_DIAGNOSTIC", (await picker.innerText()).slice(0,1200));
+   throw e;
+  }
+  console.log("PICKER_UI_PASS: producer selected and added by browser");
   const target=db("SELECT to_jsonb(id) FROM public.buyer_rfq_suppliers WHERE rfq_id="+id(key)+" AND supplier_network_company_id="+id(IT.id)+";");
   assert.match(target,uuid);
   sql(`BEGIN; ${guarded}
@@ -244,7 +254,7 @@ async function journey(page,person){
    assert.equal(preview.data.recipients[0].email,matchedEmail);
    assert.equal(preview.data.sendAllowed,false);
    assert.equal(preview.data.confirmationAllowed,false);
-   await page.goto(app+"/rfq-hub/"+key+"?passo=invia",{waitUntil:"domcontentloaded"});
+   await picker.getByTestId("rfq-step2-continue").click();
    const step=page.getByTestId("rfq-step3");
    await step.getByRole("button",{name:"Apri anteprima commerciale",exact:true}).click({timeout:45000});
    const view=step.getByTestId("rfq-commercial-preview");
