@@ -16,7 +16,7 @@ const d1=compile("super-ai1-industrial-reasoning",{"./super-ai1-agent-core":agen
 const d2=compile("super-ai1-multi-item-reasoning",{"./super-ai1-agent-core":agent,"./super-ai1-industrial-evidence":evidence,"./super-ai1-industrial-reasoning":d1});
 const countries=compile("network-eu-countries");
 const input=compile("super-ai1-chat-coverage-input",{"./super-ai1-industrial-evidence":evidence,"./super-ai1-industrial-reasoning":d1,"./network-eu-countries":countries,"./super-ai1-multi-item-reasoning":d2});
-const {planIndustrialTurn:plan,isIndustrialDialogTurn:matches}=await import(compile("super-ai1-industrial-dialog",{"./network-eu-countries":countries,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1,"./super-ai1-multi-item-reasoning":d2}));
+const {planIndustrialTurn:plan,isIndustrialDialogTurn:matches,isIndustrialProducerSearchTurn:producerMatches}=await import(compile("super-ai1-industrial-dialog",{"./network-eu-countries":countries,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1,"./super-ai1-multi-item-reasoning":d2}));
 const row=(id="A",patch={})=>({id,description:"Tubo rettangolare 200 × 100 × 6 mm",standard:"EN 10219",grade:"S355J2H",quantityMode:"bars",quantity:"40",barLengthM:"12",weightKgM:"26,402",targetEurT:"900",finish:"Nero",note:"private note",...patch});
 const ctx=(patch={})=>({lines:[row(),row("B",{description:"Tubo quadro 100x100x5",grade:"S235JRH",quantityMode:"meters",quantity:"100",barLengthM:""})],locale:"it",country:"",pending:null,allComplete:true,...patch});
 test("explicit supplier search routes the existing bill to one canonical country",()=>{
@@ -110,4 +110,22 @@ test("canonical integration uses same transcript, gated panel, and no new commer
  assert.doesNotMatch(hook,/\.(?:click|submit)\(|localStorage|sessionStorage|fetch\(|saveBuyerDistinta\(|createRfqHub\(/);
  assert.match(panel,/analyze\(projectCoverageDraft\(lines,requestedCountry,locale\)\)/);
  assert.match(panel,/current!==requestId\.current/);assert.match(panel,/response\?\.key===key/);
+});
+
+test("A.6.7 saved campaign admits only technical search and bound country clarification",()=>{
+ const c=ctx(),q=plan("cerca produttori",c);
+ assert.equal(producerMatches("cerca produttori in Italia",null),true);
+ assert.equal(producerMatches("mostra fonti",null),true);
+ assert.equal(producerMatches("Italia",null),false);
+ assert.equal(producerMatches("Italia",q.pending),true);
+ assert.equal(producerMatches("annulla",q.pending),true);
+ for(const command of ["prepara RFQ","invia RFQ","confronta riga 1 con spessore 8 mm","scegli fornitori","40 barre quadro 100x100x5","riga 1: 20 barre"]){
+   assert.equal(producerMatches(command,null),false,command);
+ }
+ const mixed=plan("cerca produttori in Italia e invia RFQ",c);
+ assert.equal(mixed.kind,"reply");
+ const bare=plan("cerca produttori in Italia",ctx({lines:[row("A",{grade:"S355"})]}));
+ assert.equal(bare.kind,"reply");assert.match(bare.message,/S355/);assert.match(bare.message,/non ne attribuisco una automaticamente/);
+ const precise=plan("cerca produttori in Italia",ctx({lines:[row("A",{grade:"S355J2H"})]}));
+ assert.equal(precise.kind,"search");
 });
