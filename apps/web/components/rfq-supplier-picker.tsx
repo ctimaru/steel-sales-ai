@@ -88,6 +88,8 @@ export function RfqSupplierPicker({
   const [families, setFamilies] = useState<string[]>([]);
   const [groups, setGroups] = useState<Row[]>([]);
   const [query, setQuery] = useState("");
+  const [candidateFocus,setCandidateFocus]=useState<{companyId:string;query:string}|null>(null);
+  const [searchRevision,setSearchRevision]=useState(0);
   const [searchRows, setSearchRows] = useState<Row[] | null>(null);
   const [searchReadback,setSearchReadback]=useState<{query:string;state:"ready"|"unavailable"}|null>(null);
   const [checked, setChecked] = useState<Record<string, Row>>({});
@@ -166,15 +168,16 @@ export function RfqSupplierPicker({
       });
     }, 250);
     return () => {window.clearTimeout(timer);if(searchSeq.current===seq)searchSeq.current++;};
-  }, [query, rfqId]);
+  }, [query, rfqId, searchRevision]);
 
   const sections = useMemo<Array<{ group: SupplierPickerGroup | "search"; rows: Row[] }>>(() => {
     if (searchRows) return [{ group: "search" as const, rows: searchRows
-      .filter((row) => !(pinned && row.supplier_network_company_id === pinned.id)) }];
+      .filter((row) => !(pinned && row.supplier_network_company_id === pinned.id))
+      .filter(row=>!candidateFocus||candidateFocus.query!==query.trim()||row.supplier_network_company_id===candidateFocus.companyId) }];
     return (["saved", "recent", "contacts", "recommended"] as const)
       .map((group) => ({ group, rows: groups.filter((row) => row.group === group
         && !(pinned && row.supplier_network_company_id === pinned.id)) }));
-  }, [groups, searchRows, pinned]);
+  }, [groups, searchRows, pinned,candidateFocus,query]);
 
   const checkedRows = Object.values(checked);
   const familyText = families.map((key) => familyLabels[key] ?? key).join(", ");
@@ -217,7 +220,7 @@ export function RfqSupplierPicker({
         for (const key of result.addedKeys) delete next[key];
         return next;
       });
-      if (added) setQuery("");
+      if (added) {setCandidateFocus(null);setQuery("");}
       setMessage(result.failed.length
         ? { tone: "error", text: (added ? added + (added === 1 ? " fornitore aggiunto alla RFQ. " : " fornitori aggiunti alla RFQ. ") : "")
             + "Non aggiunti: " + result.failed.map((item) => item.error).filter(Boolean).slice(0, 2).join(" ") }
@@ -274,7 +277,14 @@ export function RfqSupplierPicker({
     if(!register)return;
     return register(command=>{
       if(command.kind!=="search"||!canEdit||pending)return false;
-      setQuery(command.value);setMessage(null);setExpanded(false);return true;
+      const value=command.value.trim();
+      if(value.length<2||value.length>120)return false;
+      if(command.networkCompanyId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(command.networkCompanyId))return false;
+      // A new explicit check must not reuse a stale response or select a
+      // same-name company. Keep previously reviewed checked rows unchanged.
+      searchSeq.current++;setSearchReadback(null);setSearchRows([]);
+      setCandidateFocus(command.networkCompanyId?{companyId:command.networkCompanyId,query:value}:null);
+      setSearchRevision(x=>x+1);setQuery(value);setMessage(null);setExpanded(false);return true;
     });
   },[register,canEdit,pending]);
   useEffect(()=>{
@@ -284,7 +294,7 @@ export function RfqSupplierPicker({
       loading?"loading":loadError||activeTab==="recommended"&&!networkEnabled?"unavailable":"ready";
     const rows=state==="ready"?activeRows.slice(0,12):[];
     publish({rfqId,query:isSearch?clean:"",label:groupTitles[activeTab].title,state,count:state==="ready"?activeRows.length:null,
-      rows:rows.map(row=>({key:row.identity_key,name:row.company_name||row.email||"Fornitore",country:row.country_code??null,reachable:row.reachable,checked:Boolean(checked[row.identity_key])}))});
+      rows:rows.map(row=>({key:row.identity_key,name:row.company_name||row.email||"Fornitore",country:row.country_code??null,reachable:row.reachable,checked:Boolean(checked[row.identity_key]),networkCompanyId:row.supplier_network_company_id??null}))});
   },[publish,rfqId,query,searchReadback,activeRows,activeTab,loading,loadError,networkEnabled,checked]);
 
   function renderRow(row: Row) {
@@ -312,6 +322,7 @@ export function RfqSupplierPicker({
   }
 
   function emptyText() {
+    if (searchRows&&candidateFocus) return "Nessun recapito selezionabile trovato per questa identità aziendale nei risultati autorizzati. La compatibilità tecnica resta distinta.";
     if (searchRows) return "Nessun fornitore selezionabile per questa ricerca. Puoi usare un contatto aziendale che conosci.";
     if (activeTab !== "recommended") return "Nessuno in questo gruppo.";
     return familyText
@@ -395,7 +406,7 @@ export function RfqSupplierPicker({
           <label htmlFor="rfq-picker-search" className="sr-only">Cerca un fornitore</label>
           <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#4a6155]">⌕</span>
           <input id="rfq-picker-search" type="search" value={query} autoComplete="off"
-            onChange={(event) => { setQuery(event.target.value); setMessage(null); setExpanded(false); }}
+            onChange={(event) => { setCandidateFocus(null);setQuery(event.target.value); setMessage(null); setExpanded(false); }}
             placeholder="Cerca per nome, email, P.IVA o sito"
             className="h-11 w-full rounded-xl border border-[#bfd0c5] bg-white pl-9 pr-3 text-sm text-[#173f35] outline-none focus:border-[#175640] focus:ring-2 focus:ring-[#175640]/15" />
         </div>
