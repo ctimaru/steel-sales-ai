@@ -85,3 +85,19 @@ test("UX2.A.5 formats a single bill item and recipient in the language of the co
     }
   }
 });
+
+test("UX2.A.5 routes the visible RFQ preview labels and explicit requests using only current recipients",()=>{
+  const summary={phase:"suppliers",lineCount:1,totalMeters:500,totalTonnes:38.706};
+  for(const [locale,requests,unsafe] of [
+    ["it",["Anteprima RFQ","Apri l’anteprima RFQ","Mostra l'anteprima","Apri anteprima RFQ"],["Anteprima RFQ e invia","Invia l’anteprima RFQ","Non aprire l’anteprima"]],
+    ["en",["RFQ preview","Open the RFQ preview","Show RFQ preview","Show preview"],["RFQ preview and send","Send RFQ preview","Do not open the RFQ preview"]]
+  ]){
+    const target=(message,selectedNames)=>answerCampaignConversation(message,{...summary,selectedNames},locale).open;
+    for(const request of requests){
+      assert.equal(target(request,["QA"]),"review",request);
+      assert.equal(target(request,[]),"suppliers",request);
+      assert.equal(target(request,null),"suppliers",request);
+    }
+    for(const command of unsafe)assert.equal(target(command,["QA"]),null,command);
+  }
+});
