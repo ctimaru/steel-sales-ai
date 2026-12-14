@@ -368,3 +368,56 @@ test("V1 admitted authenticated action returns actual candidates or safe error w
   assert.equal(providerCalls,0);
   assert.ok(action.indexOf("if (industrialChatV1Allowed(context))")<action.indexOf("const token = process.env.AI_GATEWAY_API_KEY"));
 });
+
+test("UX2.A.3 understands the production incident exactly, without changing its material facts",()=>{
+  const prompt = "Preparami una distinta per 40 tubi rettangolari 200×100×6 mm, lunghezza 6 metri, EN 10219 S355J2H, e 20 tubi quadri 100×100×5 mm, lunghezza 6 metri, EN 10219 S235JRH. Cerca produttori italiani compatibili.";
+  const result = v1.extractV1RfqText(prompt);
+  assert.equal(result.rows.length,2);
+  assert.ok(result.rows.every(row=>prompt.includes(row.raw.sourceText)));
+  assert.match(result.warnings[0],/Cerca produttori in Italia/);
+  const batch=contract.makeRfqAiIntakeBatch(sourceRef,"buyer_request",result.rows);
+  const [a,b]=batch.candidates;
+  assert.equal(a.proposedLine.description,"Tubo rettangolare 200 × 100 × 6 mm");
+  assert.equal(b.proposedLine.description,"Tubo quadro 100 × 100 × 5 mm");
+  assert.deepEqual(batch.candidates.map(c=>c.proposedLine.grade),["S355J2H","S235JRH"]);
+  assert.deepEqual(batch.candidates.map(c=>c.proposedLine.quantity),["40","20"]);
+  assert.equal(buyer.calculateBuyerDistintaTotals(batch.candidates.map(c=>buyer.calculateBuyerDistintaLine(c.proposedLine))).totalMeters,360);
+  assert.ok(batch.candidates.every(c=>c.status==="ready_for_review"&&c.approvalState==="pending_human_review"));
+});
+
+test("UX2.A.3 natural requests and missing values stay separately grounded",()=>{
+  const text = "Avrei bisogno di 12 RHS 200*100*6 mm, lunghi 6 metri ciascuno, secondo EN 10219, qualità S 355 J2H e anche tubo quadro 100x100x5 mm EN 10210.";
+  const result = v1.extractV1RfqText(text);
+  assert.equal(result.rows.length,2);
+  const [a,b] = result.rows;
+  assert.equal(a.raw.lengthMm,6000);
+  assert.equal(a.raw.standard,"EN 10219");
+  assert.equal(a.raw.grade,"S355J2H");
+  assert.equal(b.raw.quantity,null);
+  assert.equal(b.raw.quantityUnit,null);
+  assert.equal(b.raw.lengthMm,null);
+  assert.equal(b.raw.grade,"");
+  assert.equal(b.raw.standard,"EN 10210");
+  const batch = contract.makeRfqAiIntakeBatch(sourceRef,"buyer_request",result.rows);
+  assert.ok(batch.candidates[1].issues.some(i=>i.code==="missing_quantity"));
+  assert.notEqual(batch.candidates[1].status,"ready_for_review");
+  const suffix=v1.extractV1RfqText("Cerco tubo tondo Ø60,3x3 mm, norma EN 10210, grado S235JRH, quantità 120 metri");
+  assert.equal(suffix.rows[0].raw.quantity,"120");
+  assert.equal(suffix.rows[0].raw.quantityUnit,"M");
+  assert.equal(suffix.rows[0].raw.lengthMm,null);
+  const paragraph=v1.extractV1RfqText("Vorrei 20 SHS 100x100x5 da 6 m, 30 RHS 200x100x6 da 12 m e cerca fornitori italiani");
+  assert.equal(paragraph.rows.length,2);
+  assert.match(paragraph.warnings[0],/cerca fornitori in Italia/i);
+});
+
+test("UX2.A.3 rejects unsupported fragments, offers and contradictory facts rather than dropping them",()=>{
+  for(const s of [
+    "Preparami una distinta per 40 tubi quadri 100x100x5 da 6 m e 20 tubi speciali",
+    "Offro 40 tubi quadri 100x100x5 da 6 m",
+    "Preparami una distinta per 40 tubi quadri 100x100x5 e cerca produttori italiani e invia RFQ",
+    "Tubo quadro 100x100x5 da 6 m quantità 120 metri",
+    "20 tubi quadri 100x100x5 qualità S235JRH qualità S355J2H",
+    "40 tubi quadri 100x100x5 e 20 tubi rettangolari 120x80x4 dello stesso materiale",
+    "30 barre quadro 100x100x5, prezzo 99",
+  ]) assert.throws(()=>v1.extractV1RfqText(s),undefined,s);
+});

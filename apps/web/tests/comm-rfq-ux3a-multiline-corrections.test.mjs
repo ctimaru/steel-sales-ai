@@ -89,3 +89,15 @@ test("UX3.A changed components parse as TypeScript / TSX", () => {
     assert.deepEqual(parsed.parseDiagnostics.map(d => ts.flattenDiagnosticMessageText(d.messageText, "\n")), [], name);
   }
 });
+
+test("UX2.A.3 accepts clear direct answers only with a unique pending article",()=>{
+  assert.deepEqual(parse("EN 10219",1).patch,{standard:"EN 10219"});
+  assert.deepEqual(parse("S355J2H",1).patch,{grade:"S355J2H"});
+  assert.deepEqual(parse("20 barre",1).patch,{quantity:"20",quantityUnit:"PZ"});
+  assert.deepEqual(parse("lunghezza 6 m",1).patch,{lengthMm:"6000"});
+  assert.deepEqual(parse("quantità 120 m",1).patch,{quantity:"120",quantityUnit:"M"});
+  for(const s of ["6 m","120 metri","EN 10219 e S355J2H","manda RFQ","20 barre e 10 mm"])
+    assert.equal(parse(s,1).ok,false,s);
+  for(const s of ["EN 10219","20 barre","lunghezza 6 m"])
+    assert.equal(parse(s,2).ok,false,s);
+});
