@@ -55,7 +55,7 @@ export type IndustrialCoverageHandle = {
   showReviewedCoverage: (country:string,result:IntegratedCoverageResult)=>boolean;
 };
 
-export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal,campaign=false,analyzeCandidates,commercialKeys}: {
+export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal,campaign=false,analyzeCandidates,commercialCompanyIds,onCheckContact}: {
   lines: readonly BuyerDistintaDraftLine[]; locale: CoverageLocale; ready: boolean;
   analyze: (input: CoverageDraftInput) => Promise<ChatCoverageReply>;
   ref?: Ref<IndustrialCoverageHandle>;
@@ -63,7 +63,8 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
   onReveal?: () => void;
   campaign?: boolean;
   analyzeCandidates?: (input:CoverageDraftInput)=>Promise<ExploratoryChatReply>;
-  commercialKeys?: readonly string[];
+  commercialCompanyIds?: readonly string[];
+  onCheckContact?: (company:{companyId:string;name:string})=>void;
 }) {
   const t=copy[locale];
   const [country,setCountry]=useState("");
@@ -143,7 +144,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
       onReveal?.();setResponse({key,reply:{ok:true,result:value}});setExpanded(false);setChanged(false);return true;
     },
     revealSources:()=>{
-      const hasCandidateSources=candidate?.lines.some(l=>l.producers.some(p=>p.observations.length||p.catalogs.length));
+      const hasCandidateSources=candidate?.lines.some(l=>l.producers.some(p=>p.observations.length||p.catalogs.length||p.otherCatalogs.length));
       if(!hasCandidateSources&&(!result||!reasoning||!observed||!(reasoning.items.some(i=>Boolean(i.original.evidence?.sources.length))||result.lookups.some(l=>l.status==="ready"&&l.catalogs.length>0))))return false;
       setExpanded(true);
       if(onReveal){onReveal();window.requestAnimationFrame(()=>headingRef.current?.focus());}else headingRef.current?.focus();
@@ -166,10 +167,21 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
   const failureText=reply&&!reply.ok?(reply.reason==="disabled"?t.disabled:reply.reason==="locked"?t.locked:
     reply.reason==="busy"?t.cooldown:reply.reason==="line_limit"?(exploratory?exploratoryLimit:t.limit):reply.reason==="review_lines"?t.review+": "+reply.rows.join(", ")+". "+(exploratory?exploratoryInvalid:t.invalid):
     reply.reason==="invalid_input"?(exploratory?exploratoryInvalid:t.invalid):t.unavailable):null;
-  const contactText=(companyId:string)=>commercialKeys?.includes("network_company:"+companyId)
+  const contactText=(companyId:string)=>commercialCompanyIds?.includes(companyId)
     ?(it?"Recapito raggiungibile nei risultati commerciali visibili; verifica prima di aggiungere.":"Reachable contact in visible commercial results; verify before adding.")
     :(it?"Idoneità al contatto da verificare nella selezione commerciale.":"Contact eligibility to verify in the commercial picker.");
-  const levelText=(level:string)=>level==="dimension_observed"?(it?"Dimensione osservata separatamente":"Independently observed dimension"):level==="technical_clues"?(it?"Indizi tecnici · candidato da verificare":"Technical clues · candidate to verify"):(it?"Presente in directory · evidenza non sufficiente":"Directory entry · insufficient evidence");
+  const levelText=(level:string)=>level==="dimension_observed"?(it?"Dimensione osservata separatamente":"Independently observed dimension"):
+    level==="range_axes_observed"?(it?"Dimensioni e spessore nelle gamme dichiarate":"Dimensions and thickness within reported ranges"):
+    level==="range_outer_observed"?(it?"Dimensioni esterne nella gamma · spessore da verificare":"Outer dimensions within reported range · verify wall thickness"):
+    level==="outside_observed_range"?(it?"Fuori dalle gamme osservate · verifica altre gamme":"Outside observed ranges · check other ranges"):
+    level==="technical_clues"?(it?"Indizi tecnici · candidato da verificare":"Technical clues · candidate to verify"):(it?"Presente in directory · evidenza non sufficiente":"Directory entry · insufficient evidence");
+  const dimensionText=(status:string)=>status==="within_outer_and_wall_ranges"?(it?"Assi nelle gamme riportate, combinazione non confermata":"Axes within reported ranges, combination unconfirmed"):
+    status==="within_outer_range_only"?(it?"Dimensioni esterne in gamma, spessore non documentato qui":"Outer dimensions within range, thickness not documented here"):
+    status==="outside_reported_range"?(it?"Fuori da questa gamma documentata":"Outside this reported range"):
+    (it?"Misura osservata separatamente":"Independently observed dimension");
+  function contactAction(company:{companyId:string;name:string}){
+    return campaign&&onCheckContact?<button type="button" className="ui-action ui-action-secondary mt-2 min-h-11 rounded-lg px-3 text-xs font-semibold" onClick={()=>onCheckContact(company)}>{it?"Verifica contatto nel selettore RFQ":"Check contact in RFQ picker"}</button>:null;
+  }
   const kindText=(kind:string)=>({technical_standard:it?"Norma osservata":"Observed standard",steel_grade:it?"Grado osservato":"Observed grade",section_shape:it?"Sezione osservata":"Observed section",dimension_range:it?"Misura osservata":"Observed dimensions"} as Record<string,string>)[kind]??(it?"Osservazione":"Observation");
   const fmtCountry=(c:{code:string;name:string})=>locale==="it"?c.name:(new Intl.DisplayNames(["en"],{type:"region"}).of(c.code)??c.code);
   return (
@@ -206,7 +218,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
             <button type="button" onClick={()=>{requestId.current++;setResponse(null);setChanged(false);}} className="min-h-10 rounded-md px-2 text-xs font-semibold text-[#175640] underline focus-visible:outline-2">{t.clear}</button>
           </div>
           <p className="text-xs leading-5 text-[#52645a]">{it?"Nessuna combinazione esatta o disponibilità confermata. Misure, norme e gradi sono osservazioni indipendenti; le quantità della distinta restano invariate.":"No exact combination or availability confirmed. Dimensions, standards and grades are independent observations; bill quantities are unchanged."}</p>
-          <p className="text-xs leading-5 text-[#52645a]">{t.bounds}</p>
+          <p className="text-xs leading-5 text-[#52645a]">{it?"Le gamme sono limiti riportati dalle fonti, non un elenco di tutte le misure ordinabili. Una gamma fuori misura non esclude altri prodotti dello stesso produttore.":"Ranges are reported bounds, not a list of all orderable sizes. An out-of-range observation does not exclude other products from the same producer."} {t.bounds}</p>
           {candidate.lines.map((line,i)=><section key={line.lineId} className="space-y-2 rounded-xl border border-[#d3e0d7] p-3">
             <h4 className="break-words text-sm font-bold text-[#173f35]">{i+1}. {lines.find(l=>l.id===line.lineId)?.description??line.lineId}</h4>
             <p className="text-xs text-[#52645a]">{line.spec.standard} · {line.spec.grade} · {line.genericGrade?(it?"Variante non specificata":"Subgrade unspecified"):(it?"Grado indicato":"Grade specified")}</p>
@@ -218,17 +230,24 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
                 <details open={expanded||undefined}>
                   <summary className="cursor-pointer rounded-md py-1 focus-visible:outline-2">
                     <span className="block break-words text-sm font-semibold text-[#173f35]">{p.name}</span>
-                    <span className="block text-xs leading-5 text-[#315c49]">{levelText(p.level)}</span>
+                    <span className={"block text-xs leading-5 "+(p.level==="outside_observed_range"?"text-[#78531d]":"text-[#315c49]")}>{levelText(p.level)}</span>
                     {campaign?<span className="block text-xs leading-5 text-[#52645a]">{contactText(p.companyId)}</span>:null}
                   </summary>
                   <ul className="mt-2 space-y-2">
                     {p.observations.map(o=><li key={o.id} className="break-words rounded-lg bg-[#f6faf7] p-2 text-xs leading-5">
                       <p className="font-semibold text-[#173f35]">{kindText(o.kind)}: {o.value}</p>
+                      <p className="text-[#52645a]">{it?"Ambito fonte":"Source scope"}: {o.productScope}</p>
+                      {p.dimensions.filter(d=>d.sourceId===o.id).map(d=><p key={d.sourceId} className={d.status==="outside_reported_range"?"text-[#78531d]":"text-[#315c49]"}>{dimensionText(d.status)}</p>)}
                       <a className="font-semibold text-[#175640] underline" href={o.sourceUrl} target="_blank" rel="noopener noreferrer">{t.source}: {o.sourceTitle}</a>
                       <span className="text-[#52645a]"> · {o.observedAt.slice(0,10)}</span>
                     </li>)}
                   </ul>
-                  {p.catalogs.length?<div className="mt-2 text-xs leading-5 text-[#52645a]"><p className="font-semibold">{t.links}</p><p>{t.linkNotice}</p>{p.catalogs.map(c=><a key={c.id} href={c.sourceUrl} target="_blank" rel="noopener noreferrer" className="block break-words font-semibold text-[#175640] underline">{c.title}</a>)}</div>:null}
+                  {p.catalogs.length?<div className="mt-2 text-xs leading-5 text-[#52645a]"><p className="font-semibold">{it?"Documenti collegati alle evidenze o al tema tecnico":"Documents linked to evidence or technical topic"}</p><p>{it?"Selezione per fonte e titolo, non verifica del contenuto.":"Selected by source and title, not a content verification."} {t.linkNotice}</p>{p.catalogs.map(c=><a key={c.id} href={c.sourceUrl} target="_blank" rel="noopener noreferrer" className="block break-words font-semibold text-[#175640] underline">{c.title}</a>)}</div>:null}
+                  {p.otherCatalogs.length?<details className="mt-2 rounded-lg border border-[#d3e0d7] p-2 text-xs leading-5 text-[#52645a]">
+                    <summary className="cursor-pointer font-semibold text-[#315c49]">{it?"Altri documenti · pertinenza non verificata":"Other documents · relevance unverified"} ({p.otherCatalogs.length})</summary>
+                    {p.otherCatalogs.map(c=><a key={c.id} href={c.sourceUrl} target="_blank" rel="noopener noreferrer" className="block break-words py-1 text-[#175640] underline">{c.title}</a>)}
+                  </details>:null}
+                  {contactAction(p)}
                 </details>
               </li>)}
             </ul>
@@ -281,6 +300,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
                       })}
                     </ol>
                     {links.length?<div className="px-1 pb-2 text-xs leading-5 text-[#52645a]"><p className="font-semibold text-[#173f35]">{t.links}</p><p>{t.linkNotice}</p>{links.map(l=><a key={l.id} href={l.sourceUrl} target="_blank" rel="noopener noreferrer" className="block break-words font-semibold text-[#175640] underline">{l.title}</a>)}</div>:null}
+                    {company.name?contactAction({companyId:company.companyId,name:company.name}):null}
                   </details>
                 </li>;
               })}
