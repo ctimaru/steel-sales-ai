@@ -74,6 +74,14 @@ function command(message:string,pending:IndustrialPending|null):Command|null {
 export function isIndustrialDialogTurn(message:string,pending:IndustrialPending|null):boolean {
   return command(message,pending)!==null;
 }
+
+/** Campaign preparation may reuse technical discovery, not local bill edits
+ * or commercial preparation/execution commands. */
+export function isIndustrialProducerSearchTurn(message:string,pending:IndustrialPending|null):boolean{
+  const c=command(message,pending?.kind==="country"?pending:null);
+  return Boolean(c&&(c.kind==="search"||c.kind==="country_reply"||c.kind==="sources"||
+    (c.kind==="cancel"&&pending?.kind==="country")));
+}
 function wallValue(s:string):number|null{
   if(s.length>20||!/^[0-9]+(?:[.,][0-9]{1,3})?$/.test(s)||/^[1-9]\d{0,2}[.,]\d{3}$/.test(s))return null;
   const n=Number(s.replace(",","."));
@@ -106,8 +114,14 @@ export function planIndustrialTurn(message:string,ctx:IndustrialContext):Industr
     const country=cmd.territory?countryCode(cmd.territory):validCountry(ctx.country)?ctx.country:null;
     if(!country)return countryQuestion();
     const validated=normalizeCoverageDraft(projectCoverageDraft(ctx.lines,country,ctx.locale));
-    if(!validated.ok)return say("Prima della ricerca verifica le righe "+validated.rows.join(", ")+": misura esplicita, norma EN 10219/10210, grado completo e quantità/lunghezza quando richiesta.",
-      "Before searching, review rows "+validated.rows.join(", ")+": explicit dimensions, EN 10219/10210, full grade and quantity/length where required.");
+    if(!validated.ok){
+      const generic=validated.rows.filter(i=>/^S(?:235|275|355|420|460)$/i.test(ctx.lines[i-1]?.grade?.trim()??""));
+      const details=generic.map(i=>ctx.lines[i-1].grade.trim().toUpperCase()+" ("+i+")").join(", ");
+      return say("Prima della ricerca verifica le righe "+validated.rows.join(", ")+": misura esplicita, norma EN 10219/10210, grado completo e quantità/lunghezza quando richiesta."+
+        (generic.length?" Il grado "+details+" indica soltanto la classe di resistenza. Per una verifica tecnica precisa serve la variante richiesta: non ne attribuisco una automaticamente.":""),
+        "Before searching, review rows "+validated.rows.join(", ")+": explicit dimensions, EN 10219/10210, full grade and quantity/length where required."+
+        (generic.length?" Grade "+details+" identifies only the strength class. An exact technical check requires the requested subgrade; I will not assume one.":""));
+    }
     return {kind:"search",country,pending:null,message:it?"Consulta il pannello per le evidenze osservate. La ricerca è limitata e non conferma disponibilità o capacità esatte.":"Review the evidence panel for observed results. Search is limited and does not confirm availability or exact capabilities."};
   }
   const pendingRowId=ctx.pending?.kind==="thickness"?ctx.pending.rowId:null;
