@@ -155,6 +155,7 @@ export const PLATFORM_IA_ROUTE_INVENTORY = [
   { path: "/platform/registrations/[id]", module: "registrations" },
   { path: "/platform/company-acquisition", module: "companyAcquisition" },
   { path: "/platform/network-activation", module: "registrations" },
+  { path: "/platform/network-activation/pilot", module: "registrations" },
   { path: "/platform/people", module: "people" },
   { path: "/platform/company-discovery", module: "discovery" },
   { path: "/platform/company-discovery/scale15k", module: "discovery" },
