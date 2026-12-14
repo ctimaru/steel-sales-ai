@@ -20,6 +20,7 @@ test("A.6 answers the founder's exact missing norm in chat and preserves the app
   assert.equal(question(rows,raw).field,"standard");
   assert.deepEqual(parse("EN 10219",rows,raw).patch,{standard:"EN 10219"});
   assert.equal(parse("EN 10219 e manda RFQ",rows,raw),null);
+  assert.deepEqual(parse("10219",rows,raw).patch,{standard:"EN 10219"});
   const calc=calculateBuyerDistintaLine(rows[0].proposedLine);
   assert.equal(calc.meters,480);assert.equal(calc.tonnes,null);
   assert.equal(calculateBuyerDistintaTotals([]).totalMeters,0);
@@ -41,6 +42,10 @@ test("A.6 bare answers have exactly one active question, and never assume an unk
   assert.equal(parse("40",[qty],raw),null);
   assert.deepEqual(parse("40 barre",[qty],raw).patch,{quantity:"40",quantityUnit:"PZ"});
   assert.equal(parse("40 barre e invia",[qty],raw),null);
+  const grade=row("a",{proposedLine:{...line,standard:"EN 10219",grade:"",weightKgM:"14,41"},issues:[{code:"missing_grade",severity:"warning"}]});
+  assert.deepEqual(parse("355",[grade],raw).patch,{grade:"S355"});
+  assert.deepEqual(parse("355J2H",[grade],raw).patch,{grade:"S355J2H"});
+  assert.equal(parse("355 e invia",[grade],raw),null);
 });
 test("A.6 the document is read-only, totals separate, explicit human confirmation stays in chat",()=>{
   const preview=read("../components/super-ai1-bill-preview.tsx");

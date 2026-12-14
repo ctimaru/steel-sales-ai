@@ -59,9 +59,10 @@ test("UX2.B the AI only interprets explicitly submitted individual text without 
   assert.match(box, /if \(disabled \|\| ai\.pending \|\| \(!industrialIntent && value\.trim\(\)\.length < minimumChars\)\) return;/);
   assert.match(box, /const minimumChars=intelligentWorkspace&&ai.hasProposals\?1:3;/);
   assert.match(box, /onClick=\{analyze\} disabled=\{disabled \|\| ai\.pending \|\| \(!industrialIntent && value\.trim\(\)\.length < minimumChars\)\}/);
-  assert.match(intake, /const industrial = focused && !contextual && industrialDialog\?\.matches\(submitted\);/);
+  assert.match(intake, /const industrial = focused && !contextual && !appendTo && industrialDialog\?\.matches\(submitted\);/);
+  assert.match(intake, /const appendTo=focused&&industrialDialog&&textResult&&!contextual&&isNewRfqMaterialRequest\(submitted\)/);
   assert.match(intake, /if \(textPending \|\| pendingCorrection \|\| !workspace \|\| \(!industrial && !contextual && submitted\.length < 3\)\) return;/);
-  assert.ok(intake.includes("if (textResult && focused) {"));
+  assert.ok(intake.includes("if (textResult && focused && !appendTo) {"));
   assert.ok(intake.includes("setPendingCorrection({"));
   assert.match(intake, /if \(focused && submitted\.length < 12\)/);
   assert.match(intake, /nessuna misura è stata ancora confermata/);
