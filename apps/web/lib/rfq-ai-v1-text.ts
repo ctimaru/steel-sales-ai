@@ -30,8 +30,8 @@ const quantityKind = (unit: string): QuantityUnit =>
   /^(?:tonnellate|tonnellata|tonnes?|ton|t)$/i.test(unit) ? "T" : "BARRE";
 
 /** All-or-nothing grammar: unsupported fragments are not silently dropped.
- * Explicit shape and valid dimensions are required; missing amount, unit,
- * norm, grade or length remain unanswered. Never inherit another row's facts.
+ * Explicit shape or bounded tube-trade shorthand and valid dimensions are required.
+ * Missing amount, unit, norm, grade or length remain unanswered. Never inherit another row's facts.
  * A separate final supplier-search sentence is acknowledged, never executed.
  */
 export function extractV1RfqText(input: string): { rows: V1RfqTextRow[]; warnings: string[] } {
@@ -87,14 +87,19 @@ export function extractV1RfqText(input: string): { rows: V1RfqTextRow[]; warning
     if (before) { takeLength(before); rest = rest.slice(before[0].length); }
     rest = rest.replace(/^(?:di|of)\s+/i, "");
     const shape = SHAPE.exec(rest);
-    if (!shape) throw failure();
-    rest = rest.slice(shape[0].length).replace(/^(?:(?:di\s+)?(?:sezione|misura|dimensioni)|(?:of\s+)?size)\s*:?\s*/i, "");
+    const tubeNoun = !shape ? /^(?:tub[oi]|tubes?)\s+/i.exec(rest) : null;
+    if (shape || tubeNoun) rest = rest.slice((shape ?? tubeNoun)![0].length).replace(/^(?:(?:di\s+)?(?:sezione|misura|dimensioni)|(?:of\s+)?size)\s*:?\s*/i, "");
     const diameterMarker = /^[\u00f8\u00d8\u2300]/.test(rest);
     const dims = DIMENSIONS.exec(rest);
     if (!dims) throw failure();
+    // In the tube-only workspace a quantity with explicit unit and a
+    // two-number section denotes a provisional OD x wall interpretation.
+    // Bare triples still need a named shape (or explicit tube noun).
+    if (!shape && (!quantityUnit && !diameterMarker && !tubeNoun ||
+        Boolean(dims[3]) && !tubeNoun)) throw failure();
     rest = clean(rest.slice(dims[0].length));
-    const round = /^(?:tond|circolar|round|CHS)/i.test(shape[1]);
-    const square = /^(?:quadr|square|SHS)/i.test(shape[1]);
+    const round = shape ? /^(?:tond|circolar|round|CHS)/i.test(shape[1]) : !dims[3];
+    const square = shape ? /^(?:quadr|square|SHS)/i.test(shape[1]) : Boolean(dims[3]) && decimal(dims[1]) === decimal(dims[2]);
     if ((!round && diameterMarker) || (round && dims[3]) || (!round && !dims[3]) || (square && decimal(dims[1]) !== decimal(dims[2])) ||
         (!round && !square && decimal(dims[1]) === decimal(dims[2]))) throw failure();
     const thickness = round ? dims[2] : dims[3];

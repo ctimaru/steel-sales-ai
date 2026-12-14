@@ -38,3 +38,15 @@ test("A.6.4 one canonical picker/review in chat, no inputs or mutations in the l
   assert.doesNotMatch(ui+document,/launchBuyerRfq|addSupplierToBuyerRfq|removeSupplierFromBuyerRfq|prepareTrustedBuyerRfqReview|fetch\(|localStorage|sessionStorage/);
   for(const [name,source] of [["ui",ui],["document",document],["picker",picker],["dispatch",dispatch],["page",page]])assert.deepEqual(ts.createSourceFile(name+".tsx",source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX).parseDiagnostics.map(d=>ts.flattenDiagnosticMessageText(d.messageText,"\n")),[],name);
 });
+
+test("A.6.6 empty eligible recommendations never imply a lack of technical producers",()=>{
+  const picker=read("../components/rfq-supplier-picker.tsx");
+  const empty=picker.slice(picker.indexOf("  function emptyText()"),picker.indexOf("  return (",picker.indexOf("  function emptyText()")));
+  assert.match(empty,/Nessun nuovo fornitore invitabile/);
+  assert.match(empty,/perimetro autorizzato/);
+  assert.match(empty,/questo non esclude produttori tecnicamente compatibili/);
+  assert.doesNotMatch(empty,/Nessuna azienda contattabile del Network lavora/);
+  assert.match(picker,/!searchRows && activeTab === "recommended" && !networkEnabled/);
+  assert.match(picker,/getBuyerRfqSupplierPicker\(rfqId\)/);
+  assert.match(picker,/addSuppliersToBuyerRfqBulk\(/);
+});

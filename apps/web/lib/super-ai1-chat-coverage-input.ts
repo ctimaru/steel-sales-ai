@@ -70,3 +70,33 @@ export function normalizeCoverageDraft(input: unknown): CoverageInputResult {
   if (bad.length) return fail("review_lines",bad);
   return {ok:true,batch:{country:input.country,locale:input.locale === "it" ? "it-IT" : "en-GB",purpose:"buyer_request",items}};
 }
+
+
+/** Exploratory producer discovery is separate from exact procurement reasoning.
+ * Known norm, explicit geometry and a strength class are sufficient here.
+ * No assumed subgrade, quantity conversion, row omission or exact assertion.
+ * Four rows maximum (one bounded directory page per distinct tuple). */
+export type ExploratoryCoverageBatch = {country:string;locale:CoverageLocale;items:Array<{id:string;spec:ReasoningRequest["spec"];genericGrade:boolean}>};
+export type ExploratoryCoverageInputResult = {ok:true;batch:ExploratoryCoverageBatch}|{ok:false;reason:"invalid_input"|"line_limit"|"review_lines";rows:number[]};
+export function normalizeExploratoryCoverageDraft(input:unknown):ExploratoryCoverageInputResult{
+  const fail=(reason:Exclude<ExploratoryCoverageInputResult,{ok:true}>["reason"],rows:number[]=[]):ExploratoryCoverageInputResult=>({ok:false,reason,rows});
+  if(!record(input)||!keys(input,["country","locale","rows"])||typeof input.country!=="string"||
+    !COUNTRIES.has(input.country)||(input.locale!=="it"&&input.locale!=="en")||!Array.isArray(input.rows))return fail("invalid_input");
+  if(input.rows.length<1||input.rows.length>4)return fail("line_limit");
+  const items:ExploratoryCoverageBatch["items"]=[],bad:number[]=[],seen=new Set<string>();
+  for(const [i,row] of input.rows.entries()){
+    if(!record(row)||!keys(row,rowKeys)||typeof row.id!=="string"||!ID.test(row.id)||seen.has(row.id)){bad.push(i+1);continue;}
+    seen.add(row.id);
+    if(typeof row.description!=="string"||row.description.length>160||/[\r\n\x00]/.test(row.description)||
+      typeof row.standard!=="string"||row.standard.length>20||!/^EN\s*102(?:10|19)(?:-[12])?$/i.test(row.standard.trim())||
+      typeof row.grade!=="string"||row.grade.length>20||!/^S(?:235|275|355|420|460)(?:JRH|J0H|J2H|K2H|NH|NLH|MH|MLH)?$/i.test(row.grade.trim())||
+      typeof row.quantityMode!=="string"||!["bars","meters","tonnes"].includes(row.quantityMode)||
+      typeof row.quantity!=="string"||row.quantity.length>32||typeof row.barLengthM!=="string"||row.barLengthM.length>32){bad.push(i+1);continue;}
+    const spec=parseDescription(row.description,row.standard.trim(),row.grade.trim());
+    if(!spec){bad.push(i+1);continue;}
+    items.push({id:row.id,spec,genericGrade:/^S(?:235|275|355|420|460)$/.test(spec.grade)});
+  }
+  if(bad.length)return fail("review_lines",bad);
+  if(!items.some(row=>row.genericGrade))return fail("invalid_input");
+  return {ok:true,batch:{country:input.country,locale:input.locale,items}};
+}
