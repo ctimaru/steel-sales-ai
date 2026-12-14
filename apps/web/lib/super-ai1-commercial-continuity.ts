@@ -51,7 +51,7 @@ export function answerCampaignConversation(message:string,summary:CampaignSummar
   const fmt=(n:number)=>new Intl.NumberFormat(it?"it-IT":"en-GB",{maximumFractionDigits:3}).format(n);
   const selected=summary.selectedNames;
   const count=selected?.length??null;
-  if(/^(?:quanto pesa(?: adesso| ora)?(?: la)? distinta|peso(?: totale)?(?: della distinta)?|riepilogo(?: della distinta)?|quanti articoli(?: ci sono)?|how much does the bill weigh(?: now)?|bill summary|total weight|how many items)$/.test(s)){
+  if(/^(?:quanto pesa(?: adesso| ora)?(?: la)? distinta|peso(?: totale)?(?:(?: della)? distinta)?|riepilogo(?: della distinta)?|quanti articoli(?: ci sono)?|how much does the bill weigh(?: now)?|bill summary|total weight|how many items)$/.test(s)){
     if(summary.lineCount===null||summary.totalMeters===null||summary.totalTonnes===null)return reply(tr("I totali della Distinta salvata non sono disponibili. Controlla il riepilogo nell'anteprima.","Saved bill totals are unavailable. Review the summary in the preview."));
     return reply(tr("Distinta associata a questa richiesta: ","Bill attached to this request: ")+summary.lineCount+tr(" articoli, "," items, ")+fmt(summary.totalMeters)+" m · "+fmt(summary.totalTonnes)+tr(" t. Valori della bozza, non pesi di consegna."," t. Draft values, not delivered weight."));
   }

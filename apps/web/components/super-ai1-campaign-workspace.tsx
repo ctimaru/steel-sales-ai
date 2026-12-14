@@ -71,9 +71,9 @@ export function SuperAi1CampaignWorkspace(props:Props){
         </div>
         <form data-testid="super-ai1-bottom-composer" className={styles.composer} onSubmit={event=>{event.preventDefault();submit(value);}}>
           <div className="flex flex-wrap gap-1.5 pb-2">
-            {["Peso distinta","Fornitori scelti",props.summary.phase==="suppliers"?"Prepara richiesta":"Mostra fornitori"].map((command,index)=><button type="button" key={command}
+            {[tr("Peso distinta","Bill summary"),tr("Fornitori scelti","Selected suppliers"),props.summary.phase==="suppliers"?tr("Prepara richiesta","Prepare request"):tr("Mostra fornitori","Show suppliers")].map(command=><button type="button" key={command}
               className="ui-action ui-action-secondary min-h-9 rounded-lg px-2 text-xs" onClick={()=>submit(command)}>
-              {it?command:index===0?"Bill summary":index===1?"Selected suppliers":props.summary.phase==="suppliers"?"Prepare request":"Show suppliers"}
+              {command}
             </button>)}
           </div>
           <div className="flex min-w-0 items-end gap-2 rounded-2xl border border-[#bfd0c5] bg-white p-2 focus-within:ring-2 focus-within:ring-[#175640]/20">
