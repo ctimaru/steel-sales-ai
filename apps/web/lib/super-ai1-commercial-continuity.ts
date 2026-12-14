@@ -66,7 +66,10 @@ export function answerCampaignConversation(message:string,summary:CampaignSummar
   }
   if(/^(?:(?:mostra|apri|scegli|cerca(?:mi)?|trova(?:mi)?|modifica)(?: i| gli)? (?:fornitori|produttori)(?: italiani(?: compatibili)?| compatibili(?: in italia)?| in italia)?|(?:show|open|choose|find|search for|edit)(?: the)? (?:suppliers|producers)(?: in italy)?|fornitori|suppliers)$/.test(s))
     return reply(tr("Apri Fornitori nell'anteprima: qui puoi consultare i suggerimenti e cercare aziende attraverso il Network autorizzato. Non ho avviato ricerche né aggiunto destinatari dalla chat.","Open Suppliers in the preview to use suggestions and authorised Network search. I have not started a search or added recipients from chat."),"suppliers");
-  if(/^(?:prepara(?: la| una)? (?:rfq|richiesta(?: di offerta)?)|(?:mostra|apri|rivedi)(?: la)? (?:anteprima(?: rfq)?|rfq|richiesta)|messaggio e scadenza|prepare(?: the)? (?:rfq|request)|review(?: the)? (?:rfq|request)|show preview)$/.test(s)){
+  // The workspace labels are also navigation commands. Match the entire
+  // request so a second intent cannot piggyback on preview navigation.
+  const preview=/^(?:anteprima rfq|rfq preview|(?:mostra|apri|rivedi) (?:la |l['’])?anteprima(?: rfq)?|(?:show|open|review) (?:the )?(?:rfq )?preview)$/.test(s);
+  if(preview||/^(?:prepara(?: la| una)? (?:rfq|richiesta(?: di offerta)?)|(?:mostra|apri|rivedi)(?: la)? (?:rfq|richiesta)|messaggio e scadenza|prepare(?: the)? (?:rfq|request)|review(?: the)? (?:rfq|request))$/.test(s)){
     if(count===null)return reply(tr("Non posso verificare i destinatari. Controlla la selezione prima di preparare l'invio.","I cannot verify recipients. Review the selection before preparing dispatch."),"suppliers");
     if(!count)return reply(tr("Scegli almeno un fornitore prima di preparare il messaggio e la scadenza.","Choose at least one supplier before preparing the message and deadline."),"suppliers");
     return reply(tr("Passiamo all'anteprima della richiesta: controlla messaggio, scadenza, destinatari e contenuto. Nessuna richiesta viene inviata dalla chat.","Open the request preview to review its message, deadline, recipients and content. Chat does not dispatch requests."),"review");
