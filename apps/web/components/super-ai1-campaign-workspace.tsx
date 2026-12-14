@@ -9,7 +9,7 @@ import {CampaignUiContext} from "./super-ai1-campaign-ui-context";
 import {SuperAi1CampaignDocument} from "./super-ai1-campaign-document";
 import {IndustrialCoveragePanel} from "./super-ai1-industrial-coverage-panel";
 import {useIndustrialConversation} from "./use-super-ai1-industrial-conversation";
-import {analyzeIndustrialDistinta} from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
+import {analyzeIndustrialDistinta,analyzeIndustrialCandidates} from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
 import type {BuyerDistintaDraftLine} from "@/lib/buyer-distinta";
 import {parseCampaignDraftCommand,type CampaignDraftCommand,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
 
@@ -133,7 +133,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
                 onClick={()=>setProducerOpen(open=>!open)}>{producerOpen?tr("Chiudi ricerca tecnica","Hide technical search"):tr("Cerca produttori per la distinta","Find producers for the bill")}</button>
               <p className="mt-2 text-xs leading-5 text-[#52685b]">{tr("Evidenze tecniche e cataloghi, non disponibilità o autorizzazione al contatto. Nessun produttore viene aggiunto ai destinatari automaticamente.","Technical evidence and catalogues, not availability or contact permission. No producer is added as a recipient automatically.")}</p>
               <div id="campaign-producer-evidence" hidden={!producerOpen} className="mt-3">
-                <IndustrialCoveragePanel ref={coverageRef} lines={producerLines} locale={locale} ready={producerEnabled} analyze={analyzeIndustrialDistinta} campaign onReveal={()=>setProducerOpen(true)}/>
+                <IndustrialCoveragePanel ref={coverageRef} lines={producerLines} locale={locale} ready={producerEnabled} analyze={analyzeIndustrialDistinta} analyzeCandidates={analyzeIndustrialCandidates} campaign commercialKeys={supplierDocument?.rfqId===props.binding.rfqId&&supplierDocument.state==="ready"?supplierDocument.rows.filter(row=>row.reachable).map(row=>row.key):[]} onReveal={()=>setProducerOpen(true)}/>
               </div>
             </section>:props.summary.phase==="suppliers"?<p className="mb-3 text-xs text-[#52685b]">{tr("Ricerca tecnica non disponibile: la distinta salvata non è verificabile.","Technical search unavailable: the saved bill could not be verified.")}</p>:null}
             <div className={styles.campaignPreview}>{props.children}</div>
