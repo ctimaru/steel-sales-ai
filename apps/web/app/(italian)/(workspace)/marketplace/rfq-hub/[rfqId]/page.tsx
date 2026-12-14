@@ -426,7 +426,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
     const finite=(value:number|string|null|undefined)=>value===null||value===undefined||value===""||!Number.isFinite(Number(value))?null:Number(value);
     function wrapPreparation(content:ReactNode){
       if(!continuityBinding)return content;
-      return <SuperAi1CampaignWorkspace key={campaign.id} binding={continuityBinding}
+      return <SuperAi1CampaignWorkspace key={continuityBinding.rfqId} binding={continuityBinding}
         step2Href={step2Href} step3Href={step3Href} summary={{
           phase:currentStep===2?"review":"suppliers",
           lineCount:sourceAvailable?lineRows.length:null,
