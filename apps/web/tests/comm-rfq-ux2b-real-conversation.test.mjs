@@ -69,9 +69,9 @@ test("UX2.B the AI only interprets explicitly submitted individual text without 
 test("UX2.B AI suggestions remain editable and separate from human approved Distinta", () => {
   assert.match(intake, /review: textResult \? \(/);
   assert.match(intake, /<RfqAiTextReview/);
-  assert.match(reviewer, /onCandidatesChange\?: \(updated: RfqAiLineCandidate\[\]\) => void/);
-  assert.match(reviewer, /onCandidatesChange\?\.\(candidates\)/);
-  assert.match(intake, /onPreviewChange\?\.\(\{ \.\.\.textResult, candidates: updated \}\)/);
+  assert.match(reviewer, /onCandidatesChange\?: \(updated: RfqAiLineCandidate\[\], rawById:Record<string,RfqAiRawLine>\) => void/);
+  assert.match(reviewer, /onCandidatesChange\?\.\(candidates,raw\)/);
+  assert.match(intake, /onPreviewChange\?\.\(\{ \.\.\.textResult, candidates: updated, rawById \}\)/);
   assert.match(intake, /if \(!onInsertTextLines\(items\)\) return false/);
   assert.match(intake, /setTextResult\(null\)/);
   assert.match(intake, /Proposte scartate/);
