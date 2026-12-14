@@ -112,7 +112,7 @@
 }
 @media (min-width: 1280px) {
   .workspace, .workspace[data-preview-state="open"] {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
     grid-template-areas: "toolbar toolbar" "chat preview";
     grid-template-rows: auto minmax(0, 1fr);
     height: max(420px, calc(100dvh - 14rem));
