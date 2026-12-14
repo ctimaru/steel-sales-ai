@@ -79,3 +79,27 @@ test("A.6.5 new requests go through authorised intake; one reviewer retains prio
   assert.match(intake,/if \(!onInsertTextLines\(items\)\) return false/);
   assert.doesNotMatch(intake,/analyzeRfqAiFreeText\((?:conversationTurns|history|messages)/);
 });
+
+test("A.6.5 keeps decimal quantities before full unit names and separates adjacent items",()=>{
+  const square="12,5 metri di tubo quadro 100x100x5 S355J2H EN 10219";
+  const round="1,25 tonnellate di tubo tondo Ø 323,9x10 S355 EN 10219";
+  for(const text of [square,round,"Mi servono "+square,"Aggiungi anche "+round]){
+    assert.equal(isNew(text),true,text);
+    const x=result(text,"text:decimal"),row=x.candidates[0];
+    assert.equal(x.candidates.length,1);
+    assert.equal(x.rawById[row.candidateId].sourceText,text);
+    assert.equal(row.approvalState,"pending_human_review");
+    const line=calculateBuyerDistintaLine(row.proposedLine);
+    if(text.endsWith(square))assert.equal(line.meters,12.5);
+    else assert.equal(line.tonnes,1.25);
+  }
+  for(const separator of [", ",",","; "," e ","\n"]){
+    const x=extract(square+separator+round);
+    assert.deepEqual(x.rows.map(r=>[r.raw.sourceText,r.raw.quantity,r.raw.quantityUnit,r.locator.line]),
+      [[square,"12,5","M",1],[round,"1,25","T",separator==="\n"?2:1]]);
+  }
+  for(const prefix of ["12,500 metri","12, 5 metri","12;5 metri","1,5 barre","1,5,2 metri"]){
+    assert.equal(isNew(prefix+" di tubo quadro 100x100x5 S355J2H EN 10219"),false,prefix);
+  }
+  assert.equal(isNew(square+" e invia RFQ"),false);
+});
