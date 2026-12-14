@@ -5,6 +5,9 @@ on:
     paths:
       - 'docs/operations/super-ai1-trusted-contact/scoped-review-candidate.sql'
       - 'scripts/maintenance/test_super_ai1_tci_e2_scoped_review.py'
+      - 'docs/operations/super-ai1-trusted-contact/existing-reviewed-contact-*.sql'
+      - 'scripts/maintenance/test_super_ai1_tci_existing_reviewed_contact.py'
+      - 'apps/web/tests/super-ai1-tci-existing-contact-local.mjs'
       - '.github/workflows/super-ai1-tci-e2-disposable.yml'
 permissions:
   contents: read
@@ -13,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   rehearsal:
-    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/super-ai1-tci-e2-scoped-review' || github.head_ref == 'review/tci-e2-staging-package')
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/super-ai1-tci-e2-scoped-review' || github.head_ref == 'review/tci-e2-staging-package' || (github.head_ref == 'feat/super-ai1-ux2-a6-8b1-contact-qualification-plan' && github.event.repository.private == false))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -81,6 +84,88 @@ jobs:
               "automatic_delivery_authorized": False
           }, sort_keys=True))
           PY
+      - name: Existing contact exact source, installed DDL and complete rollback
+        if: github.head_ref == 'feat/super-ai1-ux2-a6-8b1-contact-qualification-plan' && github.event.repository.private == false
+        env:
+          SUPER_AI1_TCI_EXISTING_LOCAL_REHEARSAL: "1"
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git -C candidate rev-parse HEAD)" = "d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f"
+          test "$(git hash-object supabase/staging-only/migrations/20261213120804_super_ai1_tci_e1_trusted_contact.sql)" = "2b58b14a4a6adbe00c45e803d06c0d4c8024494e"
+          test "$(git hash-object supabase/staging-only/migrations/20261213135605_super_ai1_tci_e2_scoped_review.sql)" = "ef82a113fe9470db9fb0208357bd1e69b88f2ed2"
+          export PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres PGPASSWORD=postgres PGDATABASE=postgres PGSSLMODE=disable
+          test "$(psql -X -qAt -w -v ON_ERROR_STOP=1 -c "select (select count(*) from auth.users)=0 and to_regprocedure('private.super_ai1_tci_auto_company_contact(uuid,uuid,text)') is null")" = t
+          if test "$(psql -X -qAt -w -v ON_ERROR_STOP=1 -c "select to_regprocedure('private.netcontact1_revoke_company_mailbox(uuid,text,text)') is null")" = t; then
+            PYTHONPATH=scripts/maintenance python3 -c 'import test_super_ai1_tci_rehearsal as t; print(t.revoke_source())' | psql -X -w -v ON_ERROR_STOP=1
+          fi
+          psql -X -w -v ON_ERROR_STOP=1 -1 \
+            -f supabase/staging-only/migrations/20261213120804_super_ai1_tci_e1_trusted_contact.sql \
+            -f supabase/staging-only/migrations/20261213135605_super_ai1_tci_e2_scoped_review.sql
+          python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_a68_b1_qualification_plan.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_tci_existing_reviewed_contact.py -v
+          # Actual isolated installation only after the transactional rehearsal.
+          psql -X -w -v ON_ERROR_STOP=1 -1 -f docs/operations/super-ai1-trusted-contact/existing-reviewed-contact-candidate.sql
+          test "$(psql -X -qAt -w -v ON_ERROR_STOP=1 -c "select to_regprocedure('private.super_ai1_tci_existing_reviewed_company_contact(uuid,uuid,text)') is not null and to_regprocedure('private.super_ai1_tci_company_contact_current(uuid,uuid,text)') is not null")" = t
+          umask 077
+          (cd candidate && supabase status -o env) > "$RUNNER_TEMP/sss-entitlement-local.env"
+          source "$RUNNER_TEMP/sss-entitlement-local.env"
+          test -n "$ANON_KEY"
+          test -n "$SERVICE_ROLE_KEY"
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$ANON_KEY" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: github.head_ref == 'feat/super-ai1-ux2-a6-8b1-contact-qualification-plan' && github.event.repository.private == false
+        with:
+          node-version: "22"
+      - name: Reuse the canonical disposable Auth and PRO fixture
+        if: github.head_ref == 'feat/super-ai1-ux2-a6-8b1-contact-qualification-plan' && github.event.repository.private == false
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          source "$RUNNER_TEMP/sss-entitlement-local.env"
+          DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" SUPABASE_URL=http://127.0.0.1:54321 node tests/demotest23-seed-auth.mjs
+      - name: Seed only local synthetic purchasing organizations and RFQs
+        if: github.head_ref == 'feat/super-ai1-ux2-a6-8b1-contact-qualification-plan' && github.event.repository.private == false
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/demotest23-psql-vars.sql" -f candidate/supabase/tests/demotest2_3_chrome_seed.sql
+      - name: Authenticated LR4 review and canonical RFQ selection, no send
+        if: github.head_ref == 'feat/super-ai1-ux2-a6-8b1-contact-qualification-plan' && github.event.repository.private == false
+        working-directory: apps/web
+        env:
+          SUPER_AI1_TCI_EXISTING_LOCAL_REHEARSAL: "1"
+          SUPER_AI1_DISPOSABLE_ENTITLEMENT_TEST: "1"
+          DEMOTEST23_WEB_URL: http://127.0.0.1:3000
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          SUPER_AI1_GENERATIVE_PILOT: "0"
+          SUPER_AI1_PRIVATE_PDF_ENABLED: "0"
+          AI_GATEWAY_API_KEY: ""
+          VERCEL_OIDC_TOKEN: ""
+          OPENAI_API_KEY: ""
+          ANTHROPIC_API_KEY: ""
+          RESEND_API_KEY: ""
+          SUPABASE_SERVICE_ROLE_KEY: ""
+        run: |
+          set -euo pipefail
+          test "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:54321"
+          test -z "$AI_GATEWAY_API_KEY$VERCEL_OIDC_TOKEN$OPENAI_API_KEY$ANTHROPIC_API_KEY$RESEND_API_KEY$SUPABASE_SERVICE_ROLE_KEY"
+          node --check tests/super-ai1-tci-existing-contact-local.mjs
+          node tests/super-ai1-entitlement-evidence-local.mjs seed-and-rpc
+          source "$RUNNER_TEMP/sss-entitlement-local.env"
+          DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/super-ai1-tci-existing-contact-local.mjs
+      - name: Record qualified source for later immutable staging packaging
+        if: github.head_ref == 'feat/super-ai1-ux2-a6-8b1-contact-qualification-plan' && github.event.repository.private == false
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          sha256sum docs/operations/super-ai1-trusted-contact/existing-reviewed-contact-candidate.sql
+          echo "TCI_EXISTING_QUALIFIED_SOURCE $CANDIDATE_SHA"
+          echo "Review source only; no migration registration, OPS1 permit, hosted install or commercial dispatch."
       - name: Destroy disposable local database
         if: always()
         run: |
@@ -88,3 +173,4 @@ jobs:
             cd candidate
             supabase stop --no-backup
           fi
+          rm -f "$RUNNER_TEMP/sss-entitlement-local.env" "$RUNNER_TEMP/demotest23-personas.json" "$RUNNER_TEMP/demotest23-psql-vars.sql"
