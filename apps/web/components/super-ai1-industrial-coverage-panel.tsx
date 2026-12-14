@@ -5,7 +5,8 @@ import type { BuyerDistintaDraftLine } from "@/lib/buyer-distinta";
 import { EUROPE_NETWORK_COUNTRIES } from "@/lib/network-eu-countries";
 import { projectCoverageDraft, type CoverageDraftInput, type CoverageLocale } from "@/lib/super-ai1-chat-coverage-input";
 import type { IntegratedCoverageResult } from "@/lib/super-ai1-integrated-coverage";
-import type { ChatCoverageReply } from "@/lib/super-ai1-chat-coverage-server";
+import type { ChatCoverageReply, ExploratoryChatReply } from "@/lib/super-ai1-chat-coverage-server";
+import type { ExploratorySearchResult } from "@/lib/super-ai1-knowledge-retrieval";
 
 type Result = NonNullable<IntegratedCoverageResult["reasoning"]>;
 type Coverage = Result["supplierCoverage"][number];
@@ -54,18 +55,20 @@ export type IndustrialCoverageHandle = {
   showReviewedCoverage: (country:string,result:IntegratedCoverageResult)=>boolean;
 };
 
-export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal,campaign=false}: {
+export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal,campaign=false,analyzeCandidates,commercialKeys}: {
   lines: readonly BuyerDistintaDraftLine[]; locale: CoverageLocale; ready: boolean;
   analyze: (input: CoverageDraftInput) => Promise<ChatCoverageReply>;
   ref?: Ref<IndustrialCoverageHandle>;
   /** Local presentation callback only; it never grants access or starts a search. */
   onReveal?: () => void;
   campaign?: boolean;
+  analyzeCandidates?: (input:CoverageDraftInput)=>Promise<ExploratoryChatReply>;
+  commercialKeys?: readonly string[];
 }) {
   const t=copy[locale];
   const [country,setCountry]=useState("");
   const [pending,setPending]=useState(false);
-  const [response,setResponse]=useState<{key:string;reply:ChatCoverageReply}|null>(null);
+  const [response,setResponse]=useState<{key:string;reply?:ChatCoverageReply;candidate?:ExploratorySearchResult}|null>(null);
   const [changed,setChanged]=useState(false);
   const [expanded,setExpanded]=useState(false);
   const inFlight=useRef(false);
@@ -90,6 +93,9 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
   },[response]);
   useEffect(()=>()=>{requestId.current++;},[]);
   const reply=response?.key===key?response.reply:null;
+  const candidate=response?.key===key?response.candidate:null;
+  const exploratory=Boolean(analyzeCandidates&&lines.some(l=>/^S(?:235|275|355|420|460)$/i.test(l.grade.trim())));
+  const it=locale==="it";
   const result=reply?.ok?reply.result:null;
   const reasoning=result?.reasoning??null;
   const observed=reasoning?.supplierCoverage.length??0;
@@ -110,6 +116,12 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
     setCountry(requestedCountry);
     hasSearched.current=true;inFlight.current=true;setPending(true);setChanged(false);setResponse(null);setExpanded(false);
     try{
+      if(analyzeCandidates&&exploratory){
+        const answer=await analyzeCandidates(projectCoverageDraft(lines,requestedCountry,locale));
+        if(current!==requestId.current)return "stale";
+        if(!answer.ok){setResponse({key:requestedKey,reply:answer});return answer.reason;}
+        setResponse({key:requestedKey,candidate:answer.result});return "ready";
+      }
       const answer=await analyze(projectCoverageDraft(lines,requestedCountry,locale));
       if(current!==requestId.current)return "stale";
       setResponse({key:requestedKey,reply:answer});
@@ -131,7 +143,8 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
       onReveal?.();setResponse({key,reply:{ok:true,result:value}});setExpanded(false);setChanged(false);return true;
     },
     revealSources:()=>{
-      if(!result||!reasoning||!observed||!(reasoning.items.some(i=>Boolean(i.original.evidence?.sources.length))||result.lookups.some(l=>l.status==="ready"&&l.catalogs.length>0)))return false;
+      const hasCandidateSources=candidate?.lines.some(l=>l.producers.some(p=>p.observations.length||p.catalogs.length));
+      if(!hasCandidateSources&&(!result||!reasoning||!observed||!(reasoning.items.some(i=>Boolean(i.original.evidence?.sources.length))||result.lookups.some(l=>l.status==="ready"&&l.catalogs.length>0))))return false;
       setExpanded(true);
       if(onReveal){onReveal();window.requestAnimationFrame(()=>headingRef.current?.focus());}else headingRef.current?.focus();
       return true;
@@ -148,9 +161,16 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
   }
   const statusText=(s:string|undefined)=>s==="all_lines_exact_documented"?t.allExact:s==="all_lines_exact_or_range"?t.allRange:
     s==="all_lines_candidate_evidence"?t.allAtomic:s==="partial_evidence"?t.partial:s==="conflicting"?t.conflict:t.none;
+  const exploratoryLimit=it?"La ricerca esplorativa valuta fino a quattro articoli. Nessuna riga viene esclusa.":"Exploratory search reviews up to four items. No row is omitted.";
+  const exploratoryInvalid=it?"Indica misura esplicita, norma EN 10219/10210 e almeno una classe di resistenza S235–S460 senza variante.":"Enter explicit dimensions, EN 10219/10210 and at least one strength class S235–S460 without a subgrade.";
   const failureText=reply&&!reply.ok?(reply.reason==="disabled"?t.disabled:reply.reason==="locked"?t.locked:
-    reply.reason==="busy"?t.cooldown:reply.reason==="line_limit"?t.limit:reply.reason==="review_lines"?t.review+": "+reply.rows.join(", ")+". "+t.invalid:
-    reply.reason==="invalid_input"?t.invalid:t.unavailable):null;
+    reply.reason==="busy"?t.cooldown:reply.reason==="line_limit"?(exploratory?exploratoryLimit:t.limit):reply.reason==="review_lines"?t.review+": "+reply.rows.join(", ")+". "+(exploratory?exploratoryInvalid:t.invalid):
+    reply.reason==="invalid_input"?(exploratory?exploratoryInvalid:t.invalid):t.unavailable):null;
+  const contactText=(companyId:string)=>commercialKeys?.includes("network_company:"+companyId)
+    ?(it?"Recapito raggiungibile nei risultati commerciali visibili; verifica prima di aggiungere.":"Reachable contact in visible commercial results; verify before adding.")
+    :(it?"Idoneità al contatto da verificare nella selezione commerciale.":"Contact eligibility to verify in the commercial picker.");
+  const levelText=(level:string)=>level==="dimension_observed"?(it?"Dimensione osservata separatamente":"Independently observed dimension"):level==="technical_clues"?(it?"Indizi tecnici · candidato da verificare":"Technical clues · candidate to verify"):(it?"Presente in directory · evidenza non sufficiente":"Directory entry · insufficient evidence");
+  const kindText=(kind:string)=>({technical_standard:it?"Norma osservata":"Observed standard",steel_grade:it?"Grado osservato":"Observed grade",section_shape:it?"Sezione osservata":"Observed section",dimension_range:it?"Misura osservata":"Observed dimensions"} as Record<string,string>)[kind]??(it?"Osservazione":"Observation");
   const fmtCountry=(c:{code:string;name:string})=>locale==="it"?c.name:(new Intl.DisplayNames(["en"],{type:"region"}).of(c.code)??c.code);
   return (
     <section aria-labelledby="industrial-coverage-title" data-testid="industrial-coverage-panel"
@@ -171,15 +191,51 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
           </label>
           <button type="button" onClick={()=>void submit()} disabled={!ready||!country||lines.length<1||lines.length>12||pending}
             className="min-h-11 shrink-0 rounded-lg bg-[#175640] px-4 text-sm font-semibold text-white hover:bg-[#0f3f2e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] disabled:cursor-not-allowed disabled:opacity-50">
-            {pending?t.busy:t.analyze}
+            {pending?t.busy:exploratory?(it?"Cerca candidati":"Find candidates"):t.analyze}
           </button>
         </div>
-        <p className="text-xs leading-5 text-[#52645a]">{lines.length} {t.rows}. {lines.length===0?t.noRows:lines.length>12?t.limit:t.disclaimer}</p>
+        <p className="text-xs leading-5 text-[#52645a]">{lines.length} {t.rows}. {lines.length===0?t.noRows:exploratory?(lines.length>4?exploratoryLimit:(it?"Ricerca esplorativa per classe di resistenza: nessuna variante viene attribuita automaticamente.":"Exploratory strength-class search: no subgrade is inferred.")):lines.length>12?t.limit:t.disclaimer}</p>
         <div aria-live="polite" aria-atomic="true">
           {pending?<p role="status" className="text-sm text-[#315c49]">{t.busy}</p>:null}
-          {!pending&&changed&&!reply?<p role="status" className="text-sm text-[#78531d]">{t.stale}</p>:null}
+          {!pending&&changed&&!reply&&!candidate?<p role="status" className="text-sm text-[#78531d]">{t.stale}</p>:null}
           {failureText?<p role="alert" className="rounded-lg border border-[#dfc6a0] bg-[#fffbf2] p-3 text-sm text-[#684615]">{failureText}</p>:null}
         </div>
+        {candidate?<div className="space-y-4 border-t border-[#d3e0d7] pt-3" data-testid="industrial-candidate-result">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[#173f35]">{it?"Candidati industriali · ricerca esplorativa":"Industrial candidates · exploratory search"}</h3>
+            <button type="button" onClick={()=>{requestId.current++;setResponse(null);setChanged(false);}} className="min-h-10 rounded-md px-2 text-xs font-semibold text-[#175640] underline focus-visible:outline-2">{t.clear}</button>
+          </div>
+          <p className="text-xs leading-5 text-[#52645a]">{it?"Nessuna combinazione esatta o disponibilità confermata. Misure, norme e gradi sono osservazioni indipendenti; le quantità della distinta restano invariate.":"No exact combination or availability confirmed. Dimensions, standards and grades are independent observations; bill quantities are unchanged."}</p>
+          <p className="text-xs leading-5 text-[#52645a]">{t.bounds}</p>
+          {candidate.lines.map((line,i)=><section key={line.lineId} className="space-y-2 rounded-xl border border-[#d3e0d7] p-3">
+            <h4 className="break-words text-sm font-bold text-[#173f35]">{i+1}. {lines.find(l=>l.id===line.lineId)?.description??line.lineId}</h4>
+            <p className="text-xs text-[#52645a]">{line.spec.standard} · {line.spec.grade} · {line.genericGrade?(it?"Variante non specificata":"Subgrade unspecified"):(it?"Grado indicato":"Grade specified")}</p>
+            <p className="text-xs font-medium text-[#315c49]">{line.producers.length} {t.observed.toLowerCase()} / {line.totalDirectoryCandidates} {it?"nel risultato directory":"in the directory result"}</p>
+            {line.hasMore||line.claimsAtLimit||line.catalogsAtLimit?<p className="text-xs text-[#78531d]">{it?"Risultato parziale: limite di consultazione raggiunto.":"Partial result: consultation limit reached."}</p>:null}
+            {!line.producers.length?<p className="text-xs text-[#52645a]">{t.noMatches}</p>:null}
+            <ul className="divide-y divide-[#d3e0d7]">
+              {line.producers.slice(0,expanded?line.producers.length:6).map(p=><li key={p.companyId} className="py-2">
+                <details open={expanded||undefined}>
+                  <summary className="cursor-pointer rounded-md py-1 focus-visible:outline-2">
+                    <span className="block break-words text-sm font-semibold text-[#173f35]">{p.name}</span>
+                    <span className="block text-xs leading-5 text-[#315c49]">{levelText(p.level)}</span>
+                    {campaign?<span className="block text-xs leading-5 text-[#52645a]">{contactText(p.companyId)}</span>:null}
+                  </summary>
+                  <ul className="mt-2 space-y-2">
+                    {p.observations.map(o=><li key={o.id} className="break-words rounded-lg bg-[#f6faf7] p-2 text-xs leading-5">
+                      <p className="font-semibold text-[#173f35]">{kindText(o.kind)}: {o.value}</p>
+                      <a className="font-semibold text-[#175640] underline" href={o.sourceUrl} target="_blank" rel="noopener noreferrer">{t.source}: {o.sourceTitle}</a>
+                      <span className="text-[#52645a]"> · {o.observedAt.slice(0,10)}</span>
+                    </li>)}
+                  </ul>
+                  {p.catalogs.length?<div className="mt-2 text-xs leading-5 text-[#52645a]"><p className="font-semibold">{t.links}</p><p>{t.linkNotice}</p>{p.catalogs.map(c=><a key={c.id} href={c.sourceUrl} target="_blank" rel="noopener noreferrer" className="block break-words font-semibold text-[#175640] underline">{c.title}</a>)}</div>:null}
+                </details>
+              </li>)}
+            </ul>
+          </section>)}
+          {candidate.lines.some(l=>l.producers.length>6)?<button type="button" onClick={()=>setExpanded(x=>!x)} aria-expanded={expanded} className="min-h-11 w-full rounded-lg border border-[#8da99a] px-3 text-sm font-semibold text-[#175640] focus-visible:outline-2">{expanded?t.fewer:t.more}</button>:null}
+          <p className="text-xs leading-5 text-[#52645a]">{it?"Nessun candidato viene selezionato o contattato automaticamente.":"No candidate is selected or contacted automatically."}</p>
+        </div>:null}
         {result&&reasoning?(
           <div className="space-y-3 border-t border-[#d3e0d7] pt-3" data-testid="industrial-coverage-result">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -210,6 +266,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
                     <summary className="cursor-pointer rounded-md px-1 py-2 focus-visible:outline-2">
                       <span className="block break-words text-sm font-semibold text-[#173f35]">{company.name??t.unnamed}</span>
                       <span className="mt-1 block text-xs text-[#52645a]">{statusText(assessment?.status)} · {assessment?.supportedOriginalLines??0} {t.of} {reasoning.items.length}</span>
+                      {campaign?<span className="block text-xs leading-5 text-[#52645a]">{contactText(company.companyId)}</span>:null}
                     </summary>
                     <ol className="space-y-2 px-1 pb-2 pt-1">
                       {reasoning.items.map((item,i)=>{
