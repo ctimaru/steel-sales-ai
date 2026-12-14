@@ -37,6 +37,7 @@ export function DistintaSheet({
   onUpdateLine, onChangeStandard, onDuplicate, onRemove,
   documents, onDocumentsChange,
   savedId, savePending, rfqPending, saveMessage, rfqMessage, onSave, onCreateRfq,
+  compactChat=false, editorOpen=false, onToggleEditor,
 }: {
   lines: BuyerDistintaDraftLine[];
   calculated: BuyerDistintaCalculatedLine[];
@@ -58,6 +59,9 @@ export function DistintaSheet({
   rfqMessage: string | null;
   onSave: () => void;
   onCreateRfq: () => void;
+  compactChat?:boolean;
+  editorOpen?:boolean;
+  onToggleEditor?:()=>void;
 }) {
   const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
   const allComplete = calculated.length > 0 && calculated.every((line) => line.complete);
@@ -68,8 +72,10 @@ export function DistintaSheet({
   const label = "block text-[11px] font-semibold text-[#3f564a]";
 
   return (
-    <section aria-labelledby="distinta-sheet-title" data-testid="distinta-sheet"
-      className="rounded-2xl border border-[#bfd0c5] bg-white shadow-[0_1px_3px_rgba(15,46,35,0.08)]">
+    <section aria-label={compactChat?"Azioni sulla distinta":undefined} aria-labelledby={compactChat?undefined:"distinta-sheet-title"} data-testid="distinta-sheet"
+      className={compactChat?"min-w-0 space-y-2":"rounded-2xl border border-[#bfd0c5] bg-white shadow-[0_1px_3px_rgba(15,46,35,0.08)]"}>
+      {compactChat?<button type="button" aria-expanded={editorOpen} aria-controls="super-ai1-manual-editor" onClick={onToggleEditor} className="min-h-9 rounded-md px-1 text-xs font-semibold text-[#52685b] underline underline-offset-2">{editorOpen?"Chiudi strumenti manuali":"Strumenti manuali della Distinta"}</button>:null}
+      <div id={compactChat?"super-ai1-manual-editor":undefined} hidden={compactChat&&!editorOpen}>
       <header className="flex flex-wrap items-end justify-between gap-2 border-b border-[#d3e0d7] px-3 py-3 sm:px-4">
         <div className="min-w-0 flex-1">
           <label htmlFor="distinta-sheet-title" className="sr-only">Nome della distinta</label>
@@ -200,9 +206,9 @@ export function DistintaSheet({
       </ol>
       <datalist id="distinta-sheet-grades">{guidedTubeGrades.map((value) => <option key={value} value={value} />)}</datalist>
       <datalist id="distinta-sheet-finishes"><option value="Nero" /><option value="Zincato" /><option value="Decapato" /></datalist>
-
-      <footer className="space-y-3 border-t border-[#d3e0d7] px-3 py-3 sm:px-4">
-        <details className="group text-xs text-[#36584a]">
+      </div>
+      <footer className={compactChat?"space-y-2":"space-y-3 border-t border-[#d3e0d7] px-3 py-3 sm:px-4"}>
+        <details hidden={compactChat&&!editorOpen} className="group text-xs text-[#36584a]">
           <summary className="inline-flex min-h-8 cursor-pointer items-center gap-1 font-semibold">
             Documenti richiesti {documentsText ? "· " + documentsText : "· facoltativi"}
             <span aria-hidden="true" className="text-[#4a6155] group-open:rotate-180">⌄</span>
@@ -235,7 +241,7 @@ export function DistintaSheet({
         </details>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-[#36584a]">
+          <p hidden={compactChat&&allComplete} className="text-sm text-[#36584a]">
             {fmt(totalMeters, 0)} m · <span className="font-bold tabular-nums text-[#143f30]">{fmt(totalTonnes, 2)} t</span>
             {incomplete ? <span className="ml-2 text-xs font-semibold text-[#8c511c]">{incomplete === 1 ? "1 riga da completare" : incomplete + " righe da completare"}</span> : null}
           </p>
