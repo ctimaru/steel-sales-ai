@@ -13,7 +13,9 @@ import { createPrivateRfqOneStep } from "@/lib/buyer-distinta-rfq-one-step";
 
 import Link from "next/link";
 import { BuyerTubeGuidedCreator } from "@/components/buyer-tube-guided-creator";
-import { RfqAiIntakeUx, type RfqAiIntakeMode } from "@/components/rfq-ai-intake-ux";
+import { RfqAiIntakeUx, type RfqAiIntakeMode, type CommercialRfqTurn } from "@/components/rfq-ai-intake-ux";
+import {useSuperAi1Continuity} from "@/components/super-ai1-continuity-provider";
+import {sameScope} from "@/lib/super-ai1-commercial-continuity";
 import { DistintaSmartBox, DISTINTA_SMART_BOX_ID, type DistintaSmartArticle } from "@/components/distinta-smart-box";
 import { DistintaSheet } from "@/components/distinta-sheet";
 import { IndustrialCoveragePanel } from "@/components/super-ai1-industrial-coverage-panel";
@@ -137,6 +139,8 @@ export function BuyerDistintaBuilder({
   generativeActions?: GenerativeChatActions;
 }) {
   const router = useRouter();
+  const continuity=useSuperAi1Continuity();
+  const conversationSnapshot=useRef<{turns:readonly CommercialRfqTurn[];ready:boolean}>({turns:[],ready:true});
   const [uiLocale,setUiLocale]=useState<BuyerUiLocale>(safeBuyerUiLocale(locale));
   const t=(key:keyof typeof import("@/lib/buyer-ui-locale").buyerUiCopy)=>buyerUiText(key,uiLocale);
   const industrialCoverageEnabled = industrialChatPilot && workspace && authenticated && (uiLocale === "it" || uiLocale === "en");
@@ -878,6 +882,9 @@ export function BuyerDistintaBuilder({
       return;
     }
     if (rfqInFlightRef.current || rfqPending || savePending) return;
+    const conversationScope=industrialCoverageEnabled&&continuity&&organizationId&&userId&&sameScope(continuity.scope,{organizationId,userId})?{organizationId,userId}:null;
+    const snapshot=conversationSnapshot.current;
+    if(conversationScope&&!snapshot.ready){setRfqMessage(uiLocale==="en"?"Complete or discard the proposed items before continuing.":"Completa o scarta le proposte prima di scegliere i fornitori.");return;}
     rfqInFlightRef.current = true;
     setRfqMessage(null);
     startRfqTransition(async () => {
@@ -895,6 +902,8 @@ export function BuyerDistintaBuilder({
           setRfqMessage(result.error);
           return;
         }
+        // Transfer history only after the canonical private RFQ receipt.
+        if(conversationScope&&continuity)continuity.attach({...conversationScope,rfqId:result.rfqId,distintaId:result.distintaId},snapshot.turns,uiLocale==="en"?"en":"it");
         // DISTINTA-ONE1: every entry continues to the same step 2, choosing the suppliers.
         router.push(appRoutes.rfqHub.campaign(result.rfqId) +
           (stepTwoNetworkCompanyId ? "?dal=" + encodeURIComponent(stepTwoNetworkCompanyId) : ""));
@@ -939,6 +948,7 @@ export function BuyerDistintaBuilder({
         authenticated={authenticated}
         onInsertTextLines={insertRfqAiTextLines}
         onPreviewChange={updateWorkspaceProposals}
+        onConversationChange={industrialCoverageEnabled?(turns,ready)=>{conversationSnapshot.current={turns,ready};}:undefined}
         focusedView={(controls) => (
           <DistintaSmartBox
             key={quickAddPrefill ? "prefill:" + quickAddPrefill.query : "default"}

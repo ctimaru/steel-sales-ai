@@ -1,4 +1,7 @@
 import Link from "next/link";
+import type {ReactNode} from "react";
+import {SuperAi1CampaignWorkspace} from "@/components/super-ai1-campaign-workspace";
+import {industrialChatAccessAllowed} from "@/lib/super-ai1-industrial-chat-pilot";
 import { CommercialDealCycleActions } from "@/components/commercial-deal-cycle-actions";
 import { outcomesFromEvents } from "@/lib/commercial-cycle";
 import { Rfqc1ChatWorkspace } from "@/components/rfqc1-chat-workspace";
@@ -413,6 +416,25 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
     const step2Href = appRoutes.rfqHub.campaign(campaign.id);
     const step3Href = step2Href + "?passo=invia";
     const currentStep = sendStep && supplierRows.length > 0 ? 2 : 1;
+    // The local handoff is never authority: only the same authenticated
+    // campaign owner with current purchasing and pilot access gets the chat.
+    const continuityBinding=industrialChatAccessAllowed(workspace)&&
+      authData.user?.id===workspace.userId&&campaign.owner_user_id===workspace.userId&&
+      campaign.organization_id===workspace.organizationId&&typeof campaign.source_distinta_id==="string"
+      ? {organizationId:workspace.organizationId,userId:workspace.userId,rfqId:campaign.id,distintaId:campaign.source_distinta_id}:null;
+    const sourceAvailable=!distintaError&&!linesError&&distinta?.id===campaign.source_distinta_id&&Number(distinta?.line_count)===lineRows.length;
+    const finite=(value:number|string|null|undefined)=>value===null||value===undefined||value===""||!Number.isFinite(Number(value))?null:Number(value);
+    function wrapPreparation(content:ReactNode){
+      if(!continuityBinding)return content;
+      return <SuperAi1CampaignWorkspace key={campaign.id} binding={continuityBinding}
+        step2Href={step2Href} step3Href={step3Href} summary={{
+          phase:currentStep===2?"review":"suppliers",
+          lineCount:sourceAvailable?lineRows.length:null,
+          totalMeters:sourceAvailable?finite(distinta?.total_meters):null,
+          totalTonnes:sourceAvailable?finite(distinta?.total_tonnes):null,
+          selectedNames:suppliersError?null:supplierRows.map((supplier,index)=>supplier.supplier_name||"Fornitore "+(index+1))
+        }}>{content}</SuperAi1CampaignWorkspace>;
+    }
     const stepsHeader = (
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
@@ -460,7 +482,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
     // Step 3: same layout as step 2 (DISTINTA3B) — message and deadline on the left,
     // «Fornitori scelti» (with «Modifica» back to step 2) and the send action on the right.
     if (currentStep === 2) {
-      return (
+      return wrapPreparation(
         <div data-testid="rfq-step3" data-distinta-steps className="min-w-0 space-y-4 pb-8">
           {stepsHeader}
           {distintaLine}
@@ -494,7 +516,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
       );
     }
 
-    return (
+    return wrapPreparation(
       <div data-testid="rfq-step2" data-distinta-steps className="min-w-0 space-y-4 pb-8">
         {stepsHeader}
         {distintaLine}

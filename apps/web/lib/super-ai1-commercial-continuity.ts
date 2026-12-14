@@ -1,0 +1,75 @@
+import type {CommercialRfqTurn} from "../components/rfq-ai-intake-ux";
+
+/** UX2.A.5 — ephemeral, same-tab presentation continuity only.
+ * Never use this record as authorization or commercial truth. The campaign
+ * server page independently checks Auth, owner, role, tenant and pilot scope. */
+export type ContinuityScope = {organizationId:string;userId:string};
+export type ContinuityBinding = ContinuityScope & {rfqId:string;distintaId:string};
+export type ContinuityLocale = "it"|"en";
+export type ContinuityRecord = {binding:ContinuityBinding;locale:ContinuityLocale;turns:CommercialRfqTurn[]};
+export type CampaignSummary = {
+  phase:"suppliers"|"review";
+  lineCount:number|null;
+  totalMeters:number|null;
+  totalTonnes:number|null;
+  selectedNames:readonly string[]|null;
+};
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const sameScope=(a:ContinuityScope,b:ContinuityScope)=>
+  [a.organizationId,a.userId,b.organizationId,b.userId].every(id=>UUID.test(id))&&a.organizationId===b.organizationId&&a.userId===b.userId;
+const bindingValid=(b:ContinuityBinding)=>sameScope(b,b)&&UUID.test(b.rfqId)&&UUID.test(b.distintaId);
+export function recordMatches(record:ContinuityRecord|null,binding:ContinuityBinding):record is ContinuityRecord{
+  return Boolean(record&&bindingValid(binding)&&sameScope(record.binding,binding)&&
+    record.binding.rfqId===binding.rfqId&&record.binding.distintaId===binding.distintaId);
+}
+const MAX_TURNS=49;
+const MAX_TURN_CHARS=12000;
+function copyTurns(turns:readonly CommercialRfqTurn[]):CommercialRfqTurn[]{
+  return turns.slice(-MAX_TURNS).map(t=>({id:t.id,role:t.role,content:t.content.slice(0,MAX_TURN_CHARS),state:t.state}));
+}
+function appendTurns(turns:readonly CommercialRfqTurn[],messages:readonly Omit<CommercialRfqTurn,"id">[]):CommercialRfqTurn[]{
+  const safe=copyTurns(turns);
+  let id=safe.reduce((n,t)=>Math.max(n,t.id),0);
+  return copyTurns([...safe,...messages.map(t=>({...t,id:++id}))]);
+}
+export function attachContinuity(scope:ContinuityScope,binding:ContinuityBinding,turns:readonly CommercialRfqTurn[],locale:ContinuityLocale):ContinuityRecord|null{
+  if(!sameScope(scope,binding)||!bindingValid(binding))return null;
+  const message=locale==="en"?"Your private RFQ draft has been created. Continue by choosing recipients; nothing has been sent.":"La tua richiesta è stata creata come bozza privata. Continuiamo con la scelta dei fornitori: non è stato inviato nulla.";
+  return {binding:{...binding},locale,turns:appendTurns(turns,[{role:"assistant",content:message,state:"result"}])};
+}
+export function appendContinuity(scope:ContinuityScope,record:ContinuityRecord|null,binding:ContinuityBinding,locale:ContinuityLocale,message:string,answer:string):ContinuityRecord|null{
+  if(!sameScope(scope,binding)||!bindingValid(binding)||!message.trim()||message.length>MAX_TURN_CHARS||!answer.trim())return null;
+  const prior=recordMatches(record,binding)?record.turns:[];
+  return {binding:{...binding},locale,turns:appendTurns(prior,[{role:"user",content:message},{role:"assistant",content:answer,state:"result"}])};
+}
+export type CampaignReply={message:string;open:"suppliers"|"review"|null};
+const fold=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/[.!?]+$/,"").trim().replace(/\s+/g," ");
+export function answerCampaignConversation(message:string,summary:CampaignSummary,locale:ContinuityLocale):CampaignReply{
+  const it=locale==="it",tr=(a:string,b:string)=>it?a:b;
+  const s=fold(message);
+  const reply=(message:string,open:CampaignReply["open"]=null):CampaignReply=>({message,open});
+  const fmt=(n:number)=>new Intl.NumberFormat(it?"it-IT":"en-GB",{maximumFractionDigits:3}).format(n);
+  const selected=summary.selectedNames;
+  const count=selected?.length??null;
+  if(/^(?:quanto pesa(?: adesso| ora)?(?: la)? distinta|peso(?: totale)?(?: della distinta)?|riepilogo(?: della distinta)?|quanti articoli(?: ci sono)?|how much does the bill weigh(?: now)?|bill summary|total weight|how many items)$/.test(s)){
+    if(summary.lineCount===null||summary.totalMeters===null||summary.totalTonnes===null)return reply(tr("I totali della Distinta salvata non sono disponibili. Controlla il riepilogo nell'anteprima.","Saved bill totals are unavailable. Review the summary in the preview."));
+    return reply(tr("Distinta associata a questa richiesta: ","Bill attached to this request: ")+summary.lineCount+tr(" articoli, "," items, ")+fmt(summary.totalMeters)+" m · "+fmt(summary.totalTonnes)+tr(" t. Valori della bozza, non pesi di consegna."," t. Draft values, not delivered weight."));
+  }
+  if(/^(?:chi ho selezionato|(?:quali|quanti) fornitori(?: ho selezionato| sono stati scelti)?|fornitori scelti|destinatari(?: selezionati)?|selected suppliers|who have i selected|how many suppliers|recipients)$/.test(s)){
+    if(count===null)return reply(tr("L'elenco dei destinatari non è disponibile. Controlla l'anteprima prima di continuare.","The recipient list is unavailable. Review the preview before continuing."));
+    if(!count)return reply(tr("Non hai ancora aggiunto destinatari a questa bozza. Puoi sceglierli nell'anteprima.","No recipients have been added to this draft. Choose them in the preview."),"suppliers");
+    return reply(count+tr(" destinatari aggiunti alla bozza: "," recipients added to the draft: ")+selected!.slice(0,12).join("; ")+(count>12?tr("; altri ","; another ")+(count-12):"")+tr(". La selezione non equivale a un invio.",". Selection does not mean dispatch."));
+  }
+  if(/^(?:(?:mostra|apri|scegli|cerca(?:mi)?|trova(?:mi)?|modifica)(?: i| gli)? (?:fornitori|produttori)(?: italiani(?: compatibili)?| compatibili(?: in italia)?| in italia)?|(?:show|open|choose|find|search for|edit)(?: the)? (?:suppliers|producers)(?: in italy)?|fornitori|suppliers)$/.test(s))
+    return reply(tr("Apri Fornitori nell'anteprima: qui puoi consultare i suggerimenti e cercare aziende attraverso il Network autorizzato. Non ho avviato ricerche né aggiunto destinatari dalla chat.","Open Suppliers in the preview to use suggestions and authorised Network search. I have not started a search or added recipients from chat."),"suppliers");
+  if(/^(?:prepara(?: la| una)? (?:rfq|richiesta(?: di offerta)?)|(?:mostra|apri|rivedi)(?: la)? (?:anteprima(?: rfq)?|rfq|richiesta)|messaggio e scadenza|prepare(?: the)? (?:rfq|request)|review(?: the)? (?:rfq|request)|show preview)$/.test(s)){
+    if(count===null)return reply(tr("Non posso verificare i destinatari. Controlla la selezione prima di preparare l'invio.","I cannot verify recipients. Review the selection before preparing dispatch."),"suppliers");
+    if(!count)return reply(tr("Scegli almeno un fornitore prima di preparare il messaggio e la scadenza.","Choose at least one supplier before preparing the message and deadline."),"suppliers");
+    return reply(tr("Passiamo all'anteprima della richiesta: controlla messaggio, scadenza, destinatari e contenuto. Nessuna richiesta viene inviata dalla chat.","Open the request preview to review its message, deadline, recipients and content. Chat does not dispatch requests."),"review");
+  }
+  if(/^(?:invia|manda|spedisci|conferma invio|send|dispatch)(?: (?:la|una|the)?\s*(?:rfq|richiesta(?: di offerta)?|offerta|request))?$/.test(s))
+    return reply(tr("Non invio richieste dalla chat. L'invio richiede la verifica e la conferma esplicita nella schermata dedicata.","I do not dispatch from chat. Sending requires review and explicit confirmation in the dedicated panel."));
+  if(/^(?:modifica|cambia|aggiorna|raddoppia|elimina|aggiungi|porta|imposta|riduci|aumenta|edit|change|update|double|remove|delete|add|set)\b/.test(s))
+    return reply(tr("Questa richiesta usa la Distinta già salvata. Non modifico le sue righe dalla chat; per cambiare i materiali occorre preparare una nuova Distinta privata.","This request uses the saved bill. I cannot edit its rows from chat; prepare a new private bill to change the materials."));
+  return reply(tr("Continuiamo su questa richiesta. Posso riepilogare la Distinta, mostrarti i destinatari e guidarti verso Fornitori o Anteprima RFQ. Non invio né modifico dati commerciali dalla chat.","We can continue with this request. I can summarise the bill, show recipients and guide you to Suppliers or RFQ preview. I do not send or change commercial records from chat."));
+}
