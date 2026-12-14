@@ -271,7 +271,7 @@ export function DistintaSmartBox({
   // it does not discard corrections or confirmations. Legacy callers keep inline review.
   const review = ai.review ? <div data-testid="distinta-smart-review" className="min-w-0">{ai.review}</div> : null;
   const reviewInPreview = Boolean(intelligentWorkspace && reviewTarget && review);
-  const thread = (visibleTurns.length || ai.pending || ai.review || ai.error) ? (
+  const thread = (visibleTurns.length || ai.pending || ai.review || ai.error || ai.billEditActions) ? (
         <div role="log" aria-label="Assistente della distinta" aria-live="polite" aria-relevant="additions"
           data-testid="distinta-smart-thread" className={intelligentWorkspace ? "space-y-4" : "mt-3 space-y-2 border-t border-[#d3e0d7] pt-3"}>
           {visibleTurns.map((turn) => (
@@ -298,6 +298,7 @@ export function DistintaSmartBox({
               {ai.industrialLocale === "en" ? "Review proposed items" : "Verifica le proposte nell'anteprima"} <span aria-hidden="true">↗</span>
             </button>
           ) : review}
+          {ai.billEditActions}
           {ai.error ? (
             <p role="alert" className="rounded-lg border border-[#e8cbb4] bg-[#fff8f2] px-3 py-2 text-sm text-[#8c431e]">
               {ai.error} Il testo resta nella casella per correggerlo.
