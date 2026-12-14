@@ -129,3 +129,20 @@ test("A.6.7 saved campaign admits only technical search and bound country clarif
  const precise=plan("cerca produttori in Italia",ctx({lines:[row("A",{grade:"S355J2H"})]}));
  assert.equal(precise.kind,"search");
 });
+
+test("A.6.7.B exploration is opt-in and does not infer a full procurement grade",()=>{
+ const c=ctx({lines:[row("A",{description:"Tubo tondo Ø 323,9 × 10 mm",grade:"S355",quantityMode:"meters",quantity:"500",barLengthM:""})]});
+ const strict=plan("cerca produttori in Italia",c);
+ assert.equal(strict.kind,"reply");
+ const result=plan("cerca produttori in Italia",{...c,allowExploratory:true});
+ assert.equal(result.kind,"search");assert.equal(result.country,"IT");
+ assert.match(result.message,/ricerca esplorativa/);
+ assert.equal(c.lines[0].grade,"S355");
+ const q=plan("cerca produttori",{...c,allowExploratory:true});
+ assert.equal(q.pending.kind,"country");
+ assert.equal(plan("Italia",{...c,pending:q.pending,allowExploratory:true}).kind,"search");
+ const invalid=plan("cerca produttori in Italia",{...c,allowExploratory:true,lines:[{...c.lines[0],description:"323,9x10"}]});
+ assert.equal(invalid.kind,"reply");
+ const tooMany=plan("cerca produttori in Italia",{...c,allowExploratory:true,lines:Array.from({length:5},(_,i)=>({...c.lines[0],id:"R"+i}))});
+ assert.equal(tooMany.kind,"reply");assert.match(tooMany.message,/quattro articoli/);
+});
