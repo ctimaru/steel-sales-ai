@@ -1,6 +1,6 @@
 import type { BuyerDistintaDraftLine } from "./buyer-distinta";
 import { EUROPE_NETWORK_COUNTRIES } from "./network-eu-countries";
-import { normalizeCoverageDraft, projectCoverageDraft, type CoverageLocale } from "./super-ai1-chat-coverage-input";
+import { normalizeCoverageDraft, normalizeExploratoryCoverageDraft, projectCoverageDraft, type CoverageLocale } from "./super-ai1-chat-coverage-input";
 import { estimateRequest, parseReasoningRequest } from "./super-ai1-industrial-reasoning";
 import { MAX_REASONING_ITEMS } from "./super-ai1-multi-item-reasoning";
 
@@ -11,7 +11,7 @@ export type IndustrialPending = {kind:"country"|"row";revision:string} |
   {kind:"thickness";revision:string;rowId:string};
 export type IndustrialContext = {
   lines: readonly BuyerDistintaDraftLine[]; locale: CoverageLocale;
-  country: string; pending: IndustrialPending | null; allComplete: boolean;
+  country: string; pending: IndustrialPending | null; allComplete: boolean; allowExploratory?:boolean;
 };
 export type IndustrialPlan = {
   kind:"reply"|"sources"|"rfq"; message:string; pending:IndustrialPending|null;
@@ -115,6 +115,13 @@ export function planIndustrialTurn(message:string,ctx:IndustrialContext):Industr
     if(!country)return countryQuestion();
     const validated=normalizeCoverageDraft(projectCoverageDraft(ctx.lines,country,ctx.locale));
     if(!validated.ok){
+      if(ctx.allowExploratory&&ctx.lines.some(l=>/^S(?:235|275|355|420|460)$/i.test(l.grade.trim()))){
+        const exploration=normalizeExploratoryCoverageDraft(projectCoverageDraft(ctx.lines,country,ctx.locale));
+        if(exploration.ok)return {kind:"search",country,pending:null,message:it?
+          "Ho consultato i candidati sulla base delle specifiche disponibili. È una ricerca esplorativa: il grado generico non conferma una variante; le evidenze dimensionali e i singoli indizi non provano la combinazione completa. Consulta il pannello e verifica separatamente i destinatari.":
+          "I checked candidates using the available specifications. This is exploratory: a strength class does not establish a subgrade, and dimensional or individual observations do not prove the full combination. Review the panel and verify recipients separately."};
+        if(exploration.reason==="line_limit")return say("La ricerca esplorativa esamina al massimo quattro articoli alla volta. Nessuna riga è stata esclusa: restringi la distinta o completa i gradi.","Exploratory search reviews up to four items at a time. No row was omitted: narrow the bill or complete the grades.");
+      }
       const generic=validated.rows.filter(i=>/^S(?:235|275|355|420|460)$/i.test(ctx.lines[i-1]?.grade?.trim()??""));
       const details=generic.map(i=>ctx.lines[i-1].grade.trim().toUpperCase()+" ("+i+")").join(", ");
       return say("Prima della ricerca verifica le righe "+validated.rows.join(", ")+": misura esplicita, norma EN 10219/10210, grado completo e quantità/lunghezza quando richiesta."+
