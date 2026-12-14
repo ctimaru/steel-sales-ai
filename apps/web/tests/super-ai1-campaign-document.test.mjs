@@ -5,7 +5,7 @@ import ts from "typescript";
 const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 const lib=read("../lib/super-ai1-campaign-document.ts");
 const js=ts.transpileModule(lib,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {parseCampaignDraftCommand:parse}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {parseCampaignDraftCommand:parse,candidateContactSearch}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 test("A.6.4 explicit chat commands affect only the current preparation step",()=>{
   assert.deepEqual(parse("Cerca fornitore: Azienda Demo","suppliers"),{kind:"search",value:"Azienda Demo"});
   assert.equal(parse("Cerca fornitore: Azienda Demo","review"),null);
@@ -49,4 +49,29 @@ test("A.6.6 empty eligible recommendations never imply a lack of technical produ
   assert.match(picker,/!searchRows && activeTab === "recommended" && !networkEnabled/);
   assert.match(picker,/getBuyerRfqSupplierPicker\(rfqId\)/);
   assert.match(picker,/addSuppliersToBuyerRfqBulk\(/);
+});
+
+
+test("A.6.8 candidate check carries identity, not permission or a recipient mutation",()=>{
+ const id="00000000-0000-4000-8000-000000000001";
+ assert.deepEqual(candidateContactSearch({companyId:id,name:" Azienda Demo "}),{kind:"search",value:"Azienda Demo",networkCompanyId:id});
+ assert.equal(candidateContactSearch({companyId:"invalid",name:"Azienda Demo"}),null);
+ assert.equal(candidateContactSearch({companyId:id,name:"A"}),null);
+ assert.equal(candidateContactSearch({companyId:id,name:"x".repeat(121)}),null);
+ assert.equal(candidateContactSearch({companyId:id,name:"Azienda\nDemo"}),null);
+ assert.deepEqual(parse("Cerca fornitore: Azienda Demo","suppliers"),{kind:"search",value:"Azienda Demo"});
+ const ui=read("../components/super-ai1-campaign-workspace.tsx");
+ const picker=read("../components/rfq-supplier-picker.tsx");
+ const panel=read("../components/super-ai1-industrial-coverage-panel.tsx");
+ assert.match(ui,/candidateContactSearch\(company\)/);
+ assert.match(ui,/onCheckContact=\{checkProducerContact\}/);
+ assert.match(ui,/row\.networkCompanyId\?\[row\.networkCompanyId\]:\[\]/);
+ assert.match(panel,/commercialCompanyIds\?\.includes\(companyId\)/);
+ assert.match(picker,/row\.supplier_network_company_id===candidateFocus\.companyId/);
+ assert.match(picker,/searchSeq\.current\+\+;setSearchReadback\(null\);setSearchRows\(\[\]\)/);
+ assert.match(picker,/networkCompanyId:row\.supplier_network_company_id\?\?null/);
+ const registration=picker.slice(picker.indexOf("return register(command=>"),picker.indexOf("},[register,canEdit,pending])"));
+ assert.doesNotMatch(registration,/setChecked|addChecked|addSuppliersToBuyerRfqBulk|launchBuyerRfq/);
+ assert.match(panel,/otherCatalogs\.map/);
+ assert.match(panel,/p\.dimensions\.filter/);
 });
