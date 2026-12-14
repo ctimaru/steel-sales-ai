@@ -5,7 +5,7 @@ import {parseBillEditCommand,proposeBillEdit,billEditTotals,billEditRevision,typ
 import type {BuyerDistintaDraftLine} from "@/lib/buyer-distinta";
 import {projectCoverageDraft,type CoverageLocale} from "@/lib/super-ai1-chat-coverage-input";
 import type {GenerativeChatActions,GenerativeReviewInput,ReviewedPlan} from "@/lib/super-ai1-generative-review-contract";
-import {isIndustrialDialogTurn,planIndustrialTurn,industrialRevision,type IndustrialPending} from "@/lib/super-ai1-industrial-dialog";
+import {isIndustrialDialogTurn,isIndustrialProducerSearchTurn,planIndustrialTurn,industrialRevision,type IndustrialPending} from "@/lib/super-ai1-industrial-dialog";
 import type {IndustrialCoverageHandle} from "./super-ai1-industrial-coverage-panel";
 
 export type IndustrialDialogControls = {
@@ -19,10 +19,11 @@ export type IndustrialDialogControls = {
 /** One local conversation context for the existing intake composer. It may
  * request gated read-only evidence or propose local draft changes. Never commercial writes.
  * No transcript or pending clarification crosses the server boundary. */
-export function useIndustrialConversation({enabled,lines,locale,ready,allComplete,generative,revealBill,applyBillEdit}:{
+export function useIndustrialConversation({enabled,lines,locale,ready,allComplete,generative,revealBill,applyBillEdit,producerSearchOnly=false}:{
   enabled:boolean;lines:readonly BuyerDistintaDraftLine[];locale:CoverageLocale;ready:boolean;allComplete:boolean;generative?:GenerativeChatActions;
   revealBill?:()=>void;
   applyBillEdit?:(review:BillEditReview)=>boolean;
+  producerSearchOnly?:boolean;
 }){
   const coverageRef=useRef<IndustrialCoverageHandle>(null);
   const pendingRef=useRef<IndustrialPending|null>(null);
@@ -45,10 +46,11 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
   const currentBillReview=enabled&&billReview?.revision===billEditRevision(lines,locale)?billReview:null;
   const industrialDialog:IndustrialDialogControls|undefined=enabled?{
     locale,
-    matches:message=>Boolean(applyBillEdit&&parseBillEditCommand(message))||isIndustrialDialogTurn(message,pendingRef.current)||Boolean(generative&&(/^(?:pianifica|plan)\s*:/i.test(message.trim())||/^(?:conferma piano|annulla piano|confirm plan|cancel plan)$/i.test(message.trim()))),
+    matches:message=>producerSearchOnly?isIndustrialProducerSearchTurn(message,pendingRef.current):Boolean(applyBillEdit&&parseBillEditCommand(message))||isIndustrialDialogTurn(message,pendingRef.current)||Boolean(generative&&(/^(?:pianifica|plan)\s*:/i.test(message.trim())||/^(?:conferma piano|annulla piano|confirm plan|cancel plan)$/i.test(message.trim()))),
     reset:clear,
     billEditPending:Boolean(currentBillReview),
     turn:async(message,hasProposals)=>{
+      if(producerSearchOnly&&!isIndustrialProducerSearchTurn(message,pendingRef.current))return text("Questa ricerca consulta solo evidenze tecniche dei produttori.","This search only consults technical producer evidence.");
       if(!ready){clear();return text("La Distinta non è pronta. Completa o ripristina la bozza prima di procedere.","The bill is not ready. Complete or restore your draft first.");}
       if(hasProposals){clear();return text("Prima verifica e aggiungi oppure scarta gli articoli proposti. Non eseguo analisi sulla Distinta in attesa di conferma.","Review and add or discard the proposed items first. I do not analyse an unconfirmed bill.");}
       const edit=applyBillEdit?parseBillEditCommand(message):null;
