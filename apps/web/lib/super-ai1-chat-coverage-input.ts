@@ -90,7 +90,7 @@ export function normalizeExploratoryCoverageDraft(input:unknown):ExploratoryCove
     if(typeof row.description!=="string"||row.description.length>160||/[\r\n\x00]/.test(row.description)||
       typeof row.standard!=="string"||row.standard.length>20||!/^EN\s*102(?:10|19)(?:-[12])?$/i.test(row.standard.trim())||
       typeof row.grade!=="string"||row.grade.length>20||!/^S(?:235|275|355|420|460)(?:JRH|J0H|J2H|K2H|NH|NLH|MH|MLH)?$/i.test(row.grade.trim())||
-      !["bars","meters","tonnes"].includes(String(row.quantityMode))||typeof row.quantityMode!=="string"||
+      typeof row.quantityMode!=="string"||!["bars","meters","tonnes"].includes(row.quantityMode)||
       typeof row.quantity!=="string"||row.quantity.length>32||typeof row.barLengthM!=="string"||row.barLengthM.length>32){bad.push(i+1);continue;}
     const spec=parseDescription(row.description,row.standard.trim(),row.grade.trim());
     if(!spec){bad.push(i+1);continue;}
