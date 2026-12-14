@@ -5,6 +5,7 @@ import { calculatorItemToBuyerLine, consumeCalculatorRfqIds, readCalculatorRfqQu
 import { consumeUsPipeRfqIds, readUsPipeRfqQueue, usPipeRfqSpecification } from "@/lib/us-pipe-rfq-handoff";
 import { PublicTubeWeightCalculator } from "@/components/public-tube-weight-calculator";
 import styles from "./buyer-dense-builder.module.css";
+import intelligentStyles from "./super-ai1-workspace.module.css";
 import { dimensionsFromBuyerCatalog } from "@/lib/calculator-dimension-discovery";
 import { Bd17GuestRfqCta } from "@/components/bd17-guest-rfq-cta";
 import { trackProductEvent } from "@/lib/product-analytics-events.client";
@@ -137,6 +138,7 @@ export function BuyerDistintaBuilder({
   const [uiLocale,setUiLocale]=useState<BuyerUiLocale>(safeBuyerUiLocale(locale));
   const t=(key:keyof typeof import("@/lib/buyer-ui-locale").buyerUiCopy)=>buyerUiText(key,uiLocale);
   const industrialCoverageEnabled = industrialChatPilot && workspace && authenticated && (uiLocale === "it" || uiLocale === "en");
+  const [intelligentPreview, setIntelligentPreview] = useState<"auto" | "open" | "closed">("auto");
   const [title, setTitle] = useState(defaultTitle ?? LEGACY_DEFAULT_TITLE);
   const [documents, setDocuments] = useState<BuyerDistintaDocumentRequirements>(emptyBuyerDocumentRequirements);
   const [previewDraft, setPreviewDraft] = useState<GuidedTubeDraft | null>(null);
@@ -722,9 +724,15 @@ export function BuyerDistintaBuilder({
     if (focusAiIntake) {
       // DISTINTA-SMART1: incomplete rows are already open in the Distinta; no drawer.
       if (initialEmptyRow) { focusSmartBox(); return; }
-      const element = document.getElementById("buyer-row-" + row.id);
-      element?.focus({ preventScroll: true });
-      element?.scrollIntoView({ block: "center", behavior: "smooth" });
+      const reveal = () => {
+        const element = document.getElementById("buyer-row-" + row.id);
+        element?.focus({ preventScroll: true });
+        element?.scrollIntoView({ block: "center", behavior: "auto" });
+      };
+      if (industrialCoverageEnabled) {
+        setIntelligentPreview("open");
+        window.requestAnimationFrame(reveal);
+      } else reveal();
       return;
     }
     if (initialEmptyRow) {
@@ -879,6 +887,7 @@ export function BuyerDistintaBuilder({
           <DistintaSmartBox
             key={quickAddPrefill ? "prefill:" + quickAddPrefill.query : "default"}
             ai={controls}
+            intelligentWorkspace={industrialCoverageEnabled}
             // The AI assistant reads Italian; a bill in another language searches sizes.
             aiEnabled={uiLocale === "it"}
             catalogOptions={catalogOptions}
@@ -1063,19 +1072,30 @@ export function BuyerDistintaBuilder({
       ) : null}
       {focusAiIntake && !restoreCandidate ? (
         <div data-testid="distinta-one-screen" data-industrial-chat-layout={industrialCoverageEnabled ? "pilot" : undefined}
-          className={industrialCoverageEnabled ? "mx-auto grid w-full max-w-7xl items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]" : "mx-auto w-full max-w-4xl space-y-3"}>
+          data-preview-state={industrialCoverageEnabled ? intelligentPreview : undefined}
+          className={industrialCoverageEnabled ? intelligentStyles.workspace : "mx-auto w-full max-w-4xl space-y-3"}>
           {industrialCoverageEnabled ? (
-            <div className="min-w-0 space-y-3">
-              {smartIntake}
-              <IndustrialCoveragePanel
-                ref={coverageRef}
-                lines={activeLineCount > 0 ? lines : []}
-                locale={uiLocale === "en" ? "en" : "it"}
-                ready={draftReady && !savePending && !rfqPending && !restoreCandidate}
-                analyze={analyzeIndustrialDistinta}
-              />
-            </div>
-          ) : smartIntake}
+            <header className={intelligentStyles.toolbar}>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#173f35]">Smart Steel Intelligence</p>
+                <p className="text-xs text-[#52685b]">{uiLocale === "en" ? "Private workspace" : "Area di lavoro privata"}</p>
+              </div>
+              <button type="button" className={intelligentStyles.desktopToggle + " ui-action ui-action-secondary min-h-11 rounded-xl px-3 text-xs font-semibold"}
+                aria-controls="super-ai1-live-preview" aria-expanded={intelligentPreview !== "closed"}
+                onClick={() => setIntelligentPreview(current => current === "closed" ? "open" : "closed")}>
+                {intelligentPreview === "closed" ? (uiLocale === "en" ? "Show workspace" : "Mostra anteprima") : (uiLocale === "en" ? "Hide workspace" : "Chiudi anteprima")}
+              </button>
+              <button type="button" className={intelligentStyles.mobileToggle + " ui-action ui-action-secondary min-h-11 rounded-xl px-3 text-xs font-semibold"}
+                aria-controls="super-ai1-live-preview" aria-expanded={intelligentPreview === "open"}
+                onClick={() => setIntelligentPreview(current => current === "open" ? "closed" : "open")}>
+                {intelligentPreview === "open" ? (uiLocale === "en" ? "Close workspace" : "Chiudi anteprima") : (uiLocale === "en" ? "Bill" : "Distinta") + " · " + activeLineCount}
+              </button>
+            </header>
+          ) : null}
+          {industrialCoverageEnabled ? <div className={intelligentStyles.chat}>{smartIntake}</div> : smartIntake}
+          <div id={industrialCoverageEnabled ? "super-ai1-live-preview" : undefined}
+            className={industrialCoverageEnabled ? intelligentStyles.preview : undefined}>
+            {industrialCoverageEnabled ? <p className="px-1 text-xs font-bold uppercase tracking-wide text-[#52685b]">{uiLocale === "en" ? "Live workspace" : "Anteprima in tempo reale"}</p> : null}
           {activeLineCount > 0 ? (
             <DistintaSheet
               lines={lines}
@@ -1104,6 +1124,17 @@ export function BuyerDistintaBuilder({
               Gli articoli che aggiungi compaiono qui. Poi scegli i fornitori: nessun invio parte senza la tua conferma.
             </p>
           )}
+
+            {industrialCoverageEnabled ? (
+              <IndustrialCoveragePanel
+                ref={coverageRef}
+                lines={activeLineCount > 0 ? lines : []}
+                locale={uiLocale === "en" ? "en" : "it"}
+                ready={draftReady && !savePending && !rfqPending && !restoreCandidate}
+                analyze={analyzeIndustrialDistinta}
+              />
+            ) : null}
+          </div>
         </div>
       ) : null}
       {/* COMM-RFQ-UX2.A uses one preview; the former duplicate card is gone. */}
