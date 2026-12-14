@@ -19,7 +19,8 @@ assert.notEqual(secret,process.env.RFQ_INVITE_SECRET);
 const q=v=>"'"+String(v).replaceAll("'","''")+"'";
 const id=v=>{assert.match(v,uuid);return q(v)+"::uuid";};
 const sha=v=>createHash("sha256").update(v).digest("hex");
-const rfq="00000000-0000-0000-0000-000000023321";
+const second="00000000-0000-4000-8000-000000023325";
+let rfq="00000000-0000-0000-0000-000000023321";
 const company="00000000-0000-4000-8000-0000000963c2";
 const domain="tci-preview-official.invalid",email="sales@"+domain;
 const db=s=>JSON.parse(sql("BEGIN READ ONLY; "+s+" ROLLBACK;"));
@@ -116,7 +117,53 @@ async function prepare(){
   console.log("TCI_E2C_AUTH_PASS: real GoTrue, official system-reviewed non-example.test contact, exact selection, absent/wrong pin, other tenant, viewer, Free, expired, anon, suppression and old C1 denial; no writes");
  }finally{for(const c of [b,f,v,free,expired])await c.auth.signOut({scope:"local"});}
 }
-async function browser(){
+
+// Separate campaign, owner, bill and line. Keep the original viewer
+// denial tests above before activating this disposable purchasing member.
+async function twoBuyers(){
+ const admin=people.buyer, member=people.buyerViewer, first=rfq;
+ const org=id(admin.org), uid=id(member.userId);
+ assert.equal(admin.org,member.org);assert.notEqual(admin.userId,member.userId);
+ const bill=id("00000000-0000-4000-8000-000000023315");
+ sql(`BEGIN;
+ ${guarded}
+ UPDATE public.organization_memberships SET business_role='purchasing'
+ WHERE organization_id=${org} AND user_id=${id(admin.userId)} AND role='admin' AND status='active';
+ UPDATE public.organization_memberships SET role='member',business_role='purchasing'
+ WHERE organization_id=${org} AND user_id=${uid} AND role='viewer' AND status='active';
+ INSERT INTO public.buyer_distintas(id,owner_user_id,organization_id,title,line_count,total_meters,total_tonnes)
+ VALUES (${bill},${uid},${org},'QA member purchasing',1,120,3);
+ INSERT INTO public.buyer_distinta_lines(id,distinta_id,line_position,description,standard_code,grade_code,quantity_mode,quantity,bar_length_m,weight_kg_m,line_meters,line_tonnes)
+ VALUES (gen_random_uuid(),${bill},1,'QA-B RHS 200x100x6','EN 10219','S235JRH','bars',40,3,25,120,3);
+ INSERT INTO public.buyer_rfq_campaigns(id,owner_user_id,organization_id,source_distinta_id,title,status,due_at)
+ VALUES (${id(second)},${uid},${org},${bill},'QA member purchasing','draft',now()+interval '14 days');
+ COMMIT;`);
+ const a=await login(admin),m=await login(member);
+ try{
+  for(const [client,person,role] of [[a,admin,"admin"],[m,member,"member"]]){
+   const {data,error}=await client.from("organization_memberships").select("role,business_role").eq("user_id",person.userId).eq("organization_id",admin.org).single();
+   assert.ok(!error&&data.role===role&&data.business_role==="purchasing","purchasing membership mismatch");
+  }
+  rfq=second;
+  const cid=db("SELECT to_jsonb(id) FROM public.network_contacts WHERE company_id="+id(company)+" AND email="+q(email)+";");
+  const added=await m.rpc("rfqh2_add_supplier",{p_rfq_id:second,p_identity_source:"network_contact",p_supplier_network_company_id:company,p_supplier_network_contact_id:cid,p_supplier_email:email});
+  assert.ok(!added.error,"member supplier rejected "+added.error?.code);
+  await deny(raw(m));
+  sql(`BEGIN; ${guarded}
+  INSERT INTO private.super_ai1_c1_admissions(rfq_id,organization_id,actor_id,secret_sha256,expires_at)
+  VALUES (${id(second)},${org},${uid},${q(sha(secret))},clock_timestamp()+interval '40 minutes'); COMMIT;`);
+  for(const [key,owner,other] of [[first,a,m],[second,m,a]]){
+   rfq=key;
+   const before=counts(), result=await raw(owner);
+   assert.ok(!result.error&&result.data.rfqId===key,"owner preview refused "+result.error?.code);
+   assert.equal(result.data.sendAllowed,false);
+   assert.equal(result.data.confirmationAllowed,false);
+   await deny(raw(other));assert.deepEqual(counts(),before);
+  }
+  console.log("DUAL_RPC_PASS: two purchasing owners, both cross-reads rejected");
+ }finally{rfq=first;await Promise.all([a,m].map(c=>c.auth.signOut({scope:"local"})));}
+}
+async function browser(person){
  const before=counts(),b=await chromium.launch({channel:"chrome",headless:true});
  const ctx=await b.newContext({locale:"it-IT",viewport:{width:1440,height:900},reducedMotion:"reduce"});
  await ctx.route("**/*",route=>{const u=new URL(route.request().url());return u.origin===app||u.origin===origin?route.continue():route.abort();});
@@ -126,8 +173,8 @@ async function browser(){
  page.on("response",response=>{if(response.request().method()==="POST"&&new URL(response.url()).origin===app&&new URL(response.url()).pathname.includes("/rfq-hub/"))actionStatuses.push(response.status());});
  try{
   await page.goto(app+"/login",{waitUntil:"domcontentloaded"});
-  await page.locator('input[name="email"]').fill(people.buyer.email);
-  await page.locator('input[name="password"]').fill(people.buyer.password);
+  await page.locator('input[name="email"]').fill(person.email);
+  await page.locator('input[name="password"]').fill(person.password);
   await page.getByRole("button",{name:"Accedi",exact:true}).click();
   await page.waitForURL(u=>u.pathname==="/dashboard",{timeout:90000});
   await page.goto(app+"/rfq-hub/"+rfq+"?passo=invia",{waitUntil:"domcontentloaded"});
@@ -151,7 +198,7 @@ async function browser(){
     assert.ok(await view.isVisible(),"Preview not visible");
   };
   await waitPreview();
-  const text=await view.innerText();assert.ok(text.includes(email));assert.match(text,/RHS 200x100x6/);
+  const text=await view.innerText();assert.ok(text.includes(email));assert.match(text,/RHS 200x100x6/);assert.equal(text.includes("QA-B RHS"),rfq===second);
   assert.match(text,/Richiesta sintetica C2/);assert.match(text,/link personale non generato/);
   assert.equal(await step.getByRole("button",{name:/Conferma e (accoda|invia)/}).count(),0);
   assert.equal(await view.locator("a").count(),0);
@@ -168,7 +215,7 @@ async function browser(){
   assert.deepEqual(counts(),before);
   // Revocation and expiry are not renewal. The immutable pin remains.
   sql("BEGIN;\n"+guarded+"\nUPDATE private.super_ai1_c1_admissions SET revoked_at=clock_timestamp() WHERE rfq_id="+id(rfq)+"; COMMIT;");
-  const buyer=await login(people.buyer);
+  const buyer=await login(person);
   try{await deny(raw(buyer));}finally{await buyer.auth.signOut({scope:"local"});}
   await page.reload({waitUntil:"domcontentloaded"});
   await step.getByRole("button",{name:"Apri anteprima commerciale",exact:true}).click();
@@ -177,6 +224,11 @@ async function browser(){
   console.log("TCI_E2C_BROWSER_PASS: four widths, rendered message, no confirm or links, edit/close invalidation, revoked admission denial, zero commercial delta");
  }finally{await ctx.close();await b.close();}
 }
-if(process.argv[2]==="prepare")await prepare();
-else if(process.argv[2]==="browser")await browser();
+if(process.argv[2]==="prepare"){await prepare();await twoBuyers();}
+else if(process.argv[2]==="browser"){
+ await browser(people.buyer);
+ rfq=second;await browser(people.buyerViewer);
+ assert.equal(db("SELECT to_jsonb(count(*)) FROM private.super_ai1_c1_admissions WHERE revoked_at IS NOT NULL;"),2);
+ console.log("DUAL_CHROME_PASS: two accounts, distinct campaigns, both pins revoked");
+}
 else throw Error("Explicit disposable test phase required");
