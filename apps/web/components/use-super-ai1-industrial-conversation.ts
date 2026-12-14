@@ -19,11 +19,12 @@ export type IndustrialDialogControls = {
 /** One local conversation context for the existing intake composer. It may
  * request gated read-only evidence or propose local draft changes. Never commercial writes.
  * No transcript or pending clarification crosses the server boundary. */
-export function useIndustrialConversation({enabled,lines,locale,ready,allComplete,generative,revealBill,applyBillEdit,producerSearchOnly=false}:{
+export function useIndustrialConversation({enabled,lines,locale,ready,allComplete,generative,revealBill,applyBillEdit,producerSearchOnly=false,allowExploratory=producerSearchOnly}:{
   enabled:boolean;lines:readonly BuyerDistintaDraftLine[];locale:CoverageLocale;ready:boolean;allComplete:boolean;generative?:GenerativeChatActions;
   revealBill?:()=>void;
   applyBillEdit?:(review:BillEditReview)=>boolean;
   producerSearchOnly?:boolean;
+  allowExploratory?:boolean;
 }){
   const coverageRef=useRef<IndustrialCoverageHandle>(null);
   const pendingRef=useRef<IndustrialPending|null>(null);
@@ -142,7 +143,7 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       // A new ordinary turn abandons any pending generative review, but
       // does not change the existing deterministic clarification flow.
       reviewRef.current=null;generation.current++;
-      const plan=planIndustrialTurn(message,{lines,locale,country:coverageRef.current?.country()??"",pending:pendingRef.current,allComplete,allowExploratory:producerSearchOnly});
+      const plan=planIndustrialTurn(message,{lines,locale,country:coverageRef.current?.country()??"",pending:pendingRef.current,allComplete,allowExploratory});
       if(!plan)return text("Non ho riconosciuto una richiesta industriale supportata.","I did not recognise a supported industrial request.");
       pendingRef.current=plan.pending;
       if(plan.kind==="reply")return plan.message;
