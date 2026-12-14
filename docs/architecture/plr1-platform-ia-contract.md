@@ -78,3 +78,8 @@ PLR1 is **read-only specification + types + tests**. It does not update the live
 ## PLR2 implementation update — 2026-10-10
 
 Private Lab's intended owner-only route and RPC cutover has been implemented in the PLR2 stacked branch; owner/staff/anonymous acceptance remains required before production deployment. Before PLR2, both `pl1_private_lab_explorer_*` functions accepted generic Platform Console permission as confirmed by read-only production function inspection. PLR2 replaces that check with `private.is_platform_superadmin()` and gates both Next.js pages before executing any private read. All existing general editorial permission/RLS contracts outside Private Lab stay unchanged. This does not itself narrow broader Knowledge Editor access to raw editorial tables; review that separate policy if the license requires stricter segregation.
+
+
+### SUPER-AI1 — protected pilot entitlement (December 2026)
+
+`/platform/network-activation/pilot` belongs to the existing `registrations` module. This nested route does not inherit staff grant authority from its navigation classification: the page and the server action independently require the authenticated Platform Owner and active administrator of the exact configured company. The single configured ordinary Purchasing member, completed onboarding, production target, disabled V1 and explicit confirmation are checked before the existing canonical module-event RPC. No new permission, subscription, billing, schema or generic entitlement console is introduced. The grant is Italy-only and expires after 30 days. The database remains the authority for the append-only receipt.
