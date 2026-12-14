@@ -103,3 +103,26 @@ test("A.6.5 keeps decimal quantities before full unit names and separates adjace
   }
   assert.equal(isNew(square+" e invia RFQ"),false);
 });
+
+test("A.6.5 does not turn thousands into fractions when passing a reviewed quantity to the bill",()=>{
+  for(const [amount,unit,mode,expected] of [
+    ["10000","metri","meters",10000],
+    ["10250,25","metri","meters",10250.25],
+    ["125000","barre","bars",125000],
+    ["12500,5","tonnellate","tonnes",12500.5],
+  ]){
+    const text=amount+" "+unit+" di tubo quadro 100x100x5 S355J2H EN 10219"+(mode==="bars"?" da 3 m":"");
+    const x=result(text,"text:large"),row=x.candidates[0];
+    assert.equal(x.rawById[row.candidateId].quantity,amount);
+    assert.equal(row.proposedLine.quantity,amount);
+    const line=calculateBuyerDistintaLine(row.proposedLine);
+    assert.equal(line.quantityMode,mode);
+    assert.equal(line.quantity,expected);
+    if(mode==="tonnes")assert.equal(line.tonnes,expected);
+    else assert.equal(line.meters,expected*(mode==="bars"?3:1));
+    assert.equal(ready(row),true);
+    assert.equal(row.approvalState,"pending_human_review");
+  }
+  for(const input of ["10.000","10,000"])
+    assert.equal(isNew(input+" metri di tubo quadro 100x100x5 S355J2H EN 10219"),false);
+});
