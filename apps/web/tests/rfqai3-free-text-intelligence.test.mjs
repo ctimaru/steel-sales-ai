@@ -222,9 +222,12 @@ test("RFQAI3 editable review explicitly confirms each row, stays in same BD10 pr
   assert.match(chooser, /mode === "text" && workspace/);
   assert.match(chooser, /<RfqAiTextReview/);
   assert.match(reviewer, /const \[confirmed, setConfirmed\] = useState<Record<string, boolean>>\(\{\}\)/);
-  assert.match(reviewer, /calculateBuyerDistintaLine\(row.proposedLine\).complete/);
-  assert.match(reviewer, /row.sourceIntent === "buyer_request"/);
-  assert.match(reviewer, /onInsert\(selected.map\(\(row\) => row.proposedLine\)\)/);
+  const sharedReview=read("../lib/rfq-ai-conversational-review.ts");
+  assert.match(reviewer, /return canConfirmRfqAiCandidate\(row\)/);
+  assert.match(sharedReview, /calculateBuyerDistintaLine\(row.proposedLine\).complete/);
+  assert.match(sharedReview, /row.sourceIntent === "buyer_request"/);
+  assert.match(reviewer, /approved\.some\(row=>!canConfirm\(row\)\)/);
+  assert.match(reviewer, /onInsert\(approved.map\(\(row\) => row.proposedLine\)\)/);
   assert.match(builder, /function insertRfqAiTextLines\(proposals: BuyerDistintaDraftLine\[\]\)/);
   assert.match(builder, /onInsertTextLines=\{insertRfqAiTextLines\}/);
   assert.match(builder, /setSavedId\(null\)/);
