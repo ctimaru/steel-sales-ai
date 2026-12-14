@@ -54,10 +54,12 @@ export type IndustrialCoverageHandle = {
   showReviewedCoverage: (country:string,result:IntegratedCoverageResult)=>boolean;
 };
 
-export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref}: {
+export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal}: {
   lines: readonly BuyerDistintaDraftLine[]; locale: CoverageLocale; ready: boolean;
   analyze: (input: CoverageDraftInput) => Promise<ChatCoverageReply>;
   ref?: Ref<IndustrialCoverageHandle>;
+  /** Local presentation callback only; it never grants access or starts a search. */
+  onReveal?: () => void;
 }) {
   const t=copy[locale];
   const [country,setCountry]=useState("");
@@ -98,6 +100,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref}: {
   async function submit(requestedCountry=country):Promise<IndustrialSearchOutcome>{
     if(inFlight.current)return "busy";
     if(!ready||!EUROPE_NETWORK_COUNTRIES.some(c=>c.code===requestedCountry)||lines.length<1||lines.length>12)return "invalid_input";
+    onReveal?.();
     const current=++requestId.current;
     const requestedKey=JSON.stringify([requestedCountry,locale,lines]);
     // The explicit chat search and manual button share the same one-shot
@@ -124,11 +127,13 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref}: {
         value.reasoning.items.length!==lines.length||!value.reasoning.items.every((item,i)=>item.id===lines[i].id)||
         value.lookups.some(l=>l.country!==country))return false;
       requestId.current++;lastKey.current=key;hasSearched.current=true;
-      setResponse({key,reply:{ok:true,result:value}});setExpanded(false);setChanged(false);return true;
+      onReveal?.();setResponse({key,reply:{ok:true,result:value}});setExpanded(false);setChanged(false);return true;
     },
     revealSources:()=>{
       if(!result||!reasoning||!observed||!(reasoning.items.some(i=>Boolean(i.original.evidence?.sources.length))||result.lookups.some(l=>l.status==="ready"&&l.catalogs.length>0)))return false;
-      setExpanded(true);headingRef.current?.focus();return true;
+      setExpanded(true);
+      if(onReveal){onReveal();window.requestAnimationFrame(()=>headingRef.current?.focus());}else headingRef.current?.focus();
+      return true;
     },
   }));
   function lineStatus(c:Coverage,id:string){

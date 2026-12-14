@@ -19,6 +19,7 @@ import { DistintaSheet } from "@/components/distinta-sheet";
 import { IndustrialCoveragePanel } from "@/components/super-ai1-industrial-coverage-panel";
 import { useIndustrialConversation } from "@/components/use-super-ai1-industrial-conversation";
 import type { GenerativeChatActions } from "@/lib/super-ai1-generative-review-contract";
+import type { RfqAiTextDraftResult } from "@/lib/rfq-ai-free-text";
 import { analyzeIndustrialDistinta } from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
 import { isAutomaticDistintaTitle, LEGACY_DEFAULT_TITLE } from "@/lib/distinta-defaults";
 import { quickAddWeightText } from "@/lib/distinta-quick-add";
@@ -139,6 +140,29 @@ export function BuyerDistintaBuilder({
   const t=(key:keyof typeof import("@/lib/buyer-ui-locale").buyerUiCopy)=>buyerUiText(key,uiLocale);
   const industrialCoverageEnabled = industrialChatPilot && workspace && authenticated && (uiLocale === "it" || uiLocale === "en");
   const [intelligentPreview, setIntelligentPreview] = useState<"auto" | "open" | "closed">("auto");
+  const [intelligentTab, setIntelligentTab] = useState<"review" | "bill" | "producers">("bill");
+  const [intelligentWide, setIntelligentWide] = useState(false);
+  const [proposalHost, setProposalHost] = useState<HTMLDivElement | null>(null);
+  const [proposalCount, setProposalCount] = useState<number | null>(null);
+  const lastProposalCount = useRef<number | null>(null);
+  const lastWorkspaceLineCount = useRef(0);
+
+  function showWorkspaceSection(section: "review" | "bill" | "producers") {
+    setIntelligentTab(section);
+    setIntelligentPreview("open");
+  }
+  function updateWorkspaceProposals(result: RfqAiTextDraftResult | null) {
+    // Track presentation only. The existing intake/reviewer owns every candidate.
+    const previous = lastProposalCount.current;
+    const count = result === null ? null : result.candidates.length;
+    lastProposalCount.current = count;
+    setProposalCount(count);
+    if (!industrialCoverageEnabled) return;
+    if (count !== null && previous === null) showWorkspaceSection("review");
+    if (count === null && previous !== null) {
+      setIntelligentTab(current => current === "review" ? "bill" : current);
+    }
+  }
   const [title, setTitle] = useState(defaultTitle ?? LEGACY_DEFAULT_TITLE);
   const [documents, setDocuments] = useState<BuyerDistintaDocumentRequirements>(emptyBuyerDocumentRequirements);
   const [previewDraft, setPreviewDraft] = useState<GuidedTubeDraft | null>(null);
@@ -233,12 +257,20 @@ export function BuyerDistintaBuilder({
   // Explicitly added blank rows must still block copy until they are completed.
   const initialEmptyRow = lines.length === 1 && isUntouchedLine(lines[0]) && !editingRows[lines[0].id];
   const activeLineCount = initialEmptyRow ? 0 : lines.length;
+  useEffect(() => {
+    const previous = lastWorkspaceLineCount.current;
+    lastWorkspaceLineCount.current = activeLineCount;
+    if (!industrialCoverageEnabled) return;
+    if (lastProposalCount.current !== null) return;
+    if (activeLineCount > previous) showWorkspaceSection("bill");
+  }, [activeLineCount, industrialCoverageEnabled]);
   const allComplete =
     calculated.length > 0 && calculated.every((line) => line.complete);
   const {coverageRef,industrialDialog}=useIndustrialConversation({
     enabled:industrialCoverageEnabled,lines:activeLineCount>0?lines:[],locale:uiLocale==="en"?"en":"it",
     ready:draftReady&&!savePending&&!rfqPending&&!restoreCandidate,allComplete,
     generative:industrialCoverageEnabled?generativeActions:undefined,
+    revealBill:industrialCoverageEnabled?()=>showWorkspaceSection("bill"):undefined,
   });
   const discoveredBuyerDimensions = useMemo(() => dimensionsFromBuyerCatalog(catalogOptions), [catalogOptions]);
   const quickMatches = useMemo(
@@ -730,7 +762,7 @@ export function BuyerDistintaBuilder({
         element?.scrollIntoView({ block: "center", behavior: "auto" });
       };
       if (industrialCoverageEnabled) {
-        setIntelligentPreview("open");
+        showWorkspaceSection("bill");
         window.requestAnimationFrame(reveal);
       } else reveal();
       return;
@@ -883,11 +915,14 @@ export function BuyerDistintaBuilder({
         workspace={workspace}
         authenticated={authenticated}
         onInsertTextLines={insertRfqAiTextLines}
+        onPreviewChange={updateWorkspaceProposals}
         focusedView={(controls) => (
           <DistintaSmartBox
             key={quickAddPrefill ? "prefill:" + quickAddPrefill.query : "default"}
             ai={controls}
             intelligentWorkspace={industrialCoverageEnabled}
+            reviewTarget={industrialCoverageEnabled ? proposalHost : null}
+            onRevealReview={industrialCoverageEnabled ? () => showWorkspaceSection("review") : undefined}
             // The AI assistant reads Italian; a bill in another language searches sizes.
             aiEnabled={uiLocale === "it"}
             catalogOptions={catalogOptions}
@@ -1073,6 +1108,7 @@ export function BuyerDistintaBuilder({
       {focusAiIntake && !restoreCandidate ? (
         <div data-testid="distinta-one-screen" data-industrial-chat-layout={industrialCoverageEnabled ? "pilot" : undefined}
           data-preview-state={industrialCoverageEnabled ? intelligentPreview : undefined}
+          data-preview-width={industrialCoverageEnabled && intelligentWide ? "wide" : undefined}
           className={industrialCoverageEnabled ? intelligentStyles.workspace : "mx-auto w-full max-w-4xl space-y-3"}>
           {industrialCoverageEnabled ? (
             <header className={intelligentStyles.toolbar}>
@@ -1080,6 +1116,13 @@ export function BuyerDistintaBuilder({
                 <p className="text-sm font-bold text-[#173f35]">Smart Steel Intelligence</p>
                 <p className="text-xs text-[#52685b]">{uiLocale === "en" ? "Private workspace" : "Area di lavoro privata"}</p>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+              {intelligentPreview !== "closed" ? <button type="button"
+                className={intelligentStyles.desktopToggle + " ui-action ui-action-secondary min-h-11 rounded-xl px-3 text-xs font-semibold"}
+                aria-controls="super-ai1-live-preview" aria-pressed={intelligentWide}
+                onClick={() => setIntelligentWide(current => !current)}>
+                {intelligentWide ? (uiLocale === "en" ? "Restore width" : "Riduci anteprima") : (uiLocale === "en" ? "Expand width" : "Amplia anteprima")}
+              </button> : null}
               <button type="button" className={intelligentStyles.desktopToggle + " ui-action ui-action-secondary min-h-11 rounded-xl px-3 text-xs font-semibold"}
                 aria-controls="super-ai1-live-preview" aria-expanded={intelligentPreview !== "closed"}
                 onClick={() => setIntelligentPreview(current => current === "closed" ? "open" : "closed")}>
@@ -1090,12 +1133,38 @@ export function BuyerDistintaBuilder({
                 onClick={() => setIntelligentPreview(current => current === "open" ? "closed" : "open")}>
                 {intelligentPreview === "open" ? (uiLocale === "en" ? "Close workspace" : "Chiudi anteprima") : (uiLocale === "en" ? "Bill" : "Distinta") + " · " + activeLineCount}
               </button>
+              </div>
             </header>
           ) : null}
           {industrialCoverageEnabled ? <div className={intelligentStyles.chat}>{smartIntake}</div> : smartIntake}
           <div id={industrialCoverageEnabled ? "super-ai1-live-preview" : undefined}
             className={industrialCoverageEnabled ? intelligentStyles.preview : undefined}>
-            {industrialCoverageEnabled ? <p className="px-1 text-xs font-bold uppercase tracking-wide text-[#52685b]">{uiLocale === "en" ? "Live workspace" : "Anteprima in tempo reale"}</p> : null}
+            {industrialCoverageEnabled ? (
+              <nav className={intelligentStyles.previewNav} aria-label={uiLocale === "en" ? "Workspace sections" : "Sezioni anteprima"}>
+                <p className="text-xs font-semibold text-[#52685b]">{uiLocale === "en" ? "Live workspace" : "Anteprima in tempo reale"}</p>
+                <div className={intelligentStyles.previewTabs}>
+                  {proposalCount !== null ? <button type="button" aria-controls="super-ai1-proposal-host" aria-pressed={intelligentTab === "review"}
+                    onClick={() => showWorkspaceSection("review")}>
+                    {uiLocale === "en" ? "Review" : "Proposte"} · {proposalCount}
+                  </button> : null}
+                  <button type="button" aria-controls="super-ai1-confirmed-bill" aria-pressed={intelligentTab === "bill" || (intelligentTab === "review" && proposalCount === null)}
+                    onClick={() => showWorkspaceSection("bill")}>
+                    {uiLocale === "en" ? "Bill" : "Distinta"} · {activeLineCount}
+                  </button>
+                  <button type="button" aria-controls="super-ai1-producer-results" aria-pressed={intelligentTab === "producers"}
+                    onClick={() => showWorkspaceSection("producers")}>
+                    {uiLocale === "en" ? "Producers" : "Produttori"}
+                  </button>
+                </div>
+              </nav>
+            ) : null}
+            {industrialCoverageEnabled ? (
+              <div id="super-ai1-proposal-host" ref={setProposalHost} hidden={intelligentTab !== "review" || proposalCount === null}
+                className={intelligentStyles.previewBody} aria-label={uiLocale === "en" ? "Unconfirmed proposals" : "Proposte da confermare"} />
+            ) : null}
+            <div id={industrialCoverageEnabled ? "super-ai1-confirmed-bill" : undefined}
+              hidden={industrialCoverageEnabled && (intelligentTab === "producers" || (intelligentTab === "review" && proposalCount !== null))}
+              className={industrialCoverageEnabled ? intelligentStyles.previewBody : undefined}>
           {activeLineCount > 0 ? (
             <DistintaSheet
               lines={lines}
@@ -1124,15 +1193,19 @@ export function BuyerDistintaBuilder({
               Gli articoli che aggiungi compaiono qui. Poi scegli i fornitori: nessun invio parte senza la tua conferma.
             </p>
           )}
+            </div>
 
             {industrialCoverageEnabled ? (
+              <div id="super-ai1-producer-results" className={intelligentStyles.previewBody} hidden={intelligentTab !== "producers"}>
               <IndustrialCoveragePanel
                 ref={coverageRef}
                 lines={activeLineCount > 0 ? lines : []}
                 locale={uiLocale === "en" ? "en" : "it"}
                 ready={draftReady && !savePending && !rfqPending && !restoreCandidate}
                 analyze={analyzeIndustrialDistinta}
+                onReveal={() => showWorkspaceSection("producers")}
               />
+              </div>
             ) : null}
           </div>
         </div>

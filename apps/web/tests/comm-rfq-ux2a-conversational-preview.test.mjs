@@ -28,7 +28,7 @@ test("COMM-RFQ-UX2.A / SUPER-AI1.UX2.A.1: one composer and canonical bill in bot
   assert.match(builder, /industrialWorkspace|intelligentWorkspace=\{industrialCoverageEnabled\}/);
   assert.match(builder, /aria-controls="super-ai1-live-preview"/);
   assert.match(builder, /className=\{industrialCoverageEnabled \? intelligentStyles\.preview : undefined\}/);
-  assert.match(builder, /\{industrialCoverageEnabled \? \(\s*<IndustrialCoveragePanel/);
+  assert.match(builder, /<div id="super-ai1-producer-results"[\s\S]*?<IndustrialCoveragePanel/);
   assert.equal((builder.match(/<DistintaSmartBox/g) ?? []).length, 1, "One composer in both layouts");
   assert.equal((builder.match(/<DistintaSheet/g) ?? []).length, 1, "One canonical bill in both layouts");
   assert.equal((builder.match(/<IndustrialCoveragePanel/g) ?? []).length, 1, "One gated evidence panel");
@@ -79,4 +79,23 @@ test("COMM-RFQ-UX2.A all new or changed TSX parses without syntax errors", () =>
     const parsed = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     assert.deepEqual(parsed.parseDiagnostics.map(d => ts.flattenDiagnosticMessageText(d.messageText, "\n")), [], name);
   }
+});
+
+test("UX2.A.2 dynamic workspace moves the existing reviewer without duplicate editors or implicit approval", () => {
+  const css = read("../components/super-ai1-workspace.module.css");
+  const coverage = read("../components/super-ai1-industrial-coverage-panel.tsx");
+  assert.match(builder, /onPreviewChange=\{updateWorkspaceProposals\}/);
+  assert.match(builder, /if \(count !== null && previous === null\) showWorkspaceSection\("review"\)/);
+  assert.match(builder, /ref=\{setProposalHost\}/);
+  assert.match(builder, /reviewTarget=\{industrialCoverageEnabled \? proposalHost : null\}/);
+  assert.match(box, /reviewInPreview && reviewTarget \? createPortal\(review, reviewTarget\) : null/);
+  assert.equal((box.match(/data-testid="distinta-smart-review"/g) ?? []).length, 1);
+  assert.match(builder, /if \(activeLineCount > previous\) showWorkspaceSection\("bill"\)/);
+  assert.match(builder, /hidden=\{intelligentTab !== "producers"\}/);
+  assert.match(builder, /onReveal=\{\(\) => showWorkspaceSection\("producers"\)\}/);
+  assert.match(coverage, /onReveal\?\.\(\);\s*const current=\+\+requestId.current/);
+  assert.match(css, /\.workspace\[data-preview-width="wide"\]/);
+  assert.match(css, /\.previewBody\[hidden\] \{ display: none; \}/);
+  assert.match(intake, /if \(!onInsertTextLines\(items\)\) return false/);
+  assert.doesNotMatch(builder, /localStorage.*proposal|sessionStorage.*proposal/i);
 });
