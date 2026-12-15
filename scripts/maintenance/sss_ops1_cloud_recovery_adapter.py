@@ -13,6 +13,12 @@ PR = 1833
 BRANCH = "feat/crawler-recovery1-cloud-runtime"
 SOURCE_SHA = "18badffc3d42284b8ff55f3e61e3c7d6f6c3fda3"
 VERSION = "20261215103801"
+# Exact successful original staging install; used only as historical
+# evidence, never as current production authorization.
+ORIGINAL_APPLY_RUN = 49527534846
+ORIGINAL_TOOLING = "e732d08719571d0e9bda64cbaa6a5e09b2ada71e"
+ORIGINAL_MANIFEST = "4857ee7c6e7d82a67188d97d3595726f52c3bb15905b385ee718a0e45d702d4d"
+READBACK_AUTH = "cloud-reader-staging-installed-readback-v1"
 NAME = "crawler_recovery1_cloud_reader"
 FILE = VERSION+"_"+NAME+".sql"
 PATH = "supabase/migrations/"+FILE
@@ -66,8 +72,12 @@ def require(ok, message):
 def authorize(cmd):
     require(cmd.get("batch")==BATCH and cmd.get("sha")==SOURCE_SHA
             and cmd.get("target") in ("staging","production")
-            and cmd.get("mode") in ("plan","apply"),
+            and cmd.get("mode") in ("plan","apply","readback"),
             "Cloud reader scope changed")
+    if cmd["mode"]=="readback":
+        require(cmd["target"]=="staging" and all(cmd.get(k) is None
+                for k in ("staging_run","plan_run","manifest")),
+                "Cloud reader readback cannot authorize APPLY")
     if cmd["target"]=="production":
         require(type(cmd.get("staging_run")) is int and cmd["staging_run"]>0,
                 "Cloud reader requires verified staging receipt")
@@ -117,7 +127,7 @@ def installed(history):
 
 def expected_pending(cmd,history,pending):
     authorize(cmd)
-    require(not installed(history) and list(pending)==[FILE],
+    require(cmd["mode"] in ("plan","apply") and not installed(history) and list(pending)==[FILE],
             "Cloud reader requires exactly one new migration")
 
 
@@ -239,3 +249,44 @@ def rehearse(env,history,files,pending,before,cmd,query,read_json,ledger):
 def preserve(expected,after):
     require(expected is not None and after.get("installed") is True and expected==after,
             "Cloud reader install differs from rollback rehearsal")
+
+
+def check_original_apply(p):
+    require(isinstance(p,dict) and p.get("schema")==1
+            and p.get("run_id")==ORIGINAL_APPLY_RUN
+            and p.get("tooling")==ORIGINAL_TOOLING
+            and p.get("batch")==BATCH and p.get("sha")==SOURCE_SHA
+            and p.get("target")=="staging" and p.get("mode")=="apply"
+            and p.get("result")=="verified" and p.get("manifest")==ORIGINAL_MANIFEST
+            and p.get("versions")==[VERSION] and p.get("pending")==[VERSION]
+            and p.get("history_count")==505,
+            "Cloud reader original staging APPLY evidence differs")
+
+
+def installed_evidence(env,cmd,read_json,ledger):
+    authorize(cmd)
+    require(cmd["mode"]=="readback" and cmd["target"]=="staging",
+            "Cloud reader installed evidence is staging read-only")
+    history=ledger(env)
+    require(installed(history),"Cloud reader installed migration absent")
+    verified=state(env,history,cmd,read_json)
+    require(verified["installed"] is True and ledger(env)==history,
+            "Cloud reader installed state changed during readback")
+    # Returned only to the protected runner, never emitted as raw history.
+    return dict(history=history,installed=verified)
+
+
+def check_readback_receipt(p,tooling,run_id):
+    require(isinstance(p,dict) and p.get("schema")==1
+            and type(run_id) is int and run_id>0 and p.get("run_id")==run_id
+            and p.get("tooling")==tooling and p.get("batch")==BATCH
+            and p.get("sha")==SOURCE_SHA and p.get("target")=="staging"
+            and p.get("mode")=="readback" and p.get("result")=="installed_verified"
+            and p.get("authorization")==READBACK_AUTH and p.get("apply_authorized") is False
+            and p.get("versions")==[VERSION] and p.get("pending")==[]
+            and type(p.get("history_count")) is int and p["history_count"]>=505
+            and p.get("source_apply_run")==ORIGINAL_APPLY_RUN
+            and p.get("source_apply_manifest")==ORIGINAL_MANIFEST
+            and all(isinstance(p.get(k),str) and re.fullmatch(r"[a-f0-9]{64}",p[k])
+                    for k in ("manifest","source_apply_digest","installed_state_digest")),
+            "Cloud reader current-main installed-state receipt required")
