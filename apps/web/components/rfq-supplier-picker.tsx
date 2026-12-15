@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } f
 import { rfqNetworkScope, type RfqNetworkScope } from "@/lib/rfq-network-scope-display";
 import { NETWORK_PRO_MODULES } from "@/lib/network-pro-catalog";
 import {useCampaignUiBridge} from "./super-ai1-campaign-ui-context";
-import {contactSearchReadback,existingContactsReadback,pickerCompanyContactHints,type CampaignDraftCommand,type ContactSearchReadback} from "@/lib/super-ai1-campaign-document";
+import {contactSearchReadback,existingContactsReadback,pickerCompanyContactHints,uniqueVerifiedContact,CAMPAIGN_DECISION_TTL,type CampaignDraftCommand,type ContactSearchReadback} from "@/lib/super-ai1-campaign-document";
 
 import {
   addSupplierToBuyerRfq,
@@ -103,10 +103,11 @@ export function RfqSupplierPicker({
   const searchSeq = useRef(0);
   // A chat readback belongs to exactly one execution of the existing picker
   // search, not to the previous query, cached rows or a different RFQ.
-  const contactCheck=useRef<{rfqId:string;command:Extract<CampaignDraftCommand,{kind:"search"}>;receive:(result:ContactSearchReadback)=>void}|null>(null);
+  const contactCheck=useRef<{rfqId:string;groupScope:string;command:Extract<CampaignDraftCommand,{kind:"search"}>;receive:(result:ContactSearchReadback)=>void}|null>(null);
+  const verifiedSelection=useRef<{rfqId:string;groupScope:string;seq:number;query:string;companyId:string;identityKey:string;savedAt:number}|null>(null);
   function cancelContactCheck(){
     const check=contactCheck.current;
-    contactCheck.current=null;
+    contactCheck.current=null;verifiedSelection.current=null;
     check?.receive({status:"cancelled"});
   }
   useEffect(()=>()=>{cancelContactCheck();},[rfqId,canEdit]);
@@ -175,8 +176,15 @@ export function RfqSupplierPicker({
     const settle=(rows:Row[]|null)=>{
       if(!ticket||contactCheck.current!==ticket||seq!==searchSeq.current)return;
       contactCheck.current=null;
-      ticket.receive(ticket.rfqId===rfqId&&ticket.command.value===clean&&canEdit
-        ?contactSearchReadback(ticket.command,rows):{status:"cancelled"});
+      const readback=ticket.rfqId===rfqId&&ticket.groupScope===currentGroupScope.current&&ticket.command.value===clean&&canEdit
+        ?contactSearchReadback(ticket.command,rows):{status:"cancelled" as const};
+      const companyId=ticket.command.networkCompanyId;
+      const row=companyId&&readback.status==="ready"&&readback.count===1?uniqueVerifiedContact(rows,companyId):null;
+      if(row&&companyId&&readback.status==="ready"&&loadedGroupScope.current===ticket.groupScope&&
+        (!pinned||pinned.id!==companyId)&&!selected.some(s=>s.networkCompanyId===companyId)){
+        verifiedSelection.current={rfqId,groupScope:ticket.groupScope,seq,query:clean,companyId,identityKey:row.identity_key,savedAt:Date.now()};
+        ticket.receive({...readback,canSelect:true});
+      }else ticket.receive(readback);
     };
     if (clean.length < 2) { setSearchRows(null);setSearchReadback(null);return; }
     setSearchReadback(null);
@@ -303,9 +311,26 @@ export function RfqSupplierPicker({
     ? (sections[0]?.rows ?? [])
     : (sections.find((section) => section.group === activeTab)?.rows ?? []);
   const shownRows = expanded ? activeRows : activeRows.slice(0, ROWS_PER_PAGE);
+  // This is the only chat-driven checkbox operation. The existing Add button
+  // remains the only way to save checked recipients to the RFQ.
+  function preselectVerifiedContact(command:Extract<CampaignDraftCommand,{kind:"select_contact"}>):boolean{
+    const proof=verifiedSelection.current;verifiedSelection.current=null;
+    const age=proof?Date.now()-proof.savedAt:Infinity;
+    if(!proof||!canEdit||pending||loading||loadError||proof.rfqId!==rfqId||proof.groupScope!==groupScope||
+      currentGroupScope.current!==groupScope||loadedGroupScope.current!==groupScope||proof.seq!==searchSeq.current||
+      age<0||age>CAMPAIGN_DECISION_TTL||proof.query!==command.value||proof.companyId!==command.networkCompanyId||
+      query.trim()!==proof.query||candidateFocus?.companyId!==proof.companyId||candidateFocus.query!==proof.query||
+      searchReadback?.query!==proof.query||searchReadback.state!=="ready"||
+      selected.some(s=>s.networkCompanyId===proof.companyId))return false;
+    const row=uniqueVerifiedContact(searchRows,proof.companyId);
+    if(!row||row.identity_key!==proof.identityKey||(!checked[row.identity_key]&&checkedRows.length>=MAX_BATCH))return false;
+    setChecked(current=>({...current,[row.identity_key]:row}));
+    setMessage(null);setExpanded(true);return true;
+  }
   useEffect(()=>{
     if(!register)return;
     return register((command,receive)=>{
+      if(command.kind==="select_contact")return preselectVerifiedContact(command);
       if(command.kind==="contacts"||command.kind==="manual_contact"){
         if(!canEdit||pending)return false;
         cancelContactCheck();searchSeq.current++;setSearchReadback(null);setSearchRows(null);
@@ -323,12 +348,12 @@ export function RfqSupplierPicker({
       // A new explicit check must not reuse a stale response or select a
       // same-name company. Keep previously reviewed checked rows unchanged.
       cancelContactCheck();
-      if(receive)contactCheck.current={rfqId,command:{...command,value},receive};
+      if(receive)contactCheck.current={rfqId,groupScope,command:{...command,value},receive};
       searchSeq.current++;setSearchReadback(null);setSearchRows([]);
       setCandidateFocus(command.networkCompanyId?{companyId:command.networkCompanyId,query:value}:null);
       setSearchRevision(x=>x+1);setQuery(value);setMessage(null);setExpanded(false);return true;
     });
-  },[register,canEdit,pending,rfqId,groupScope,groups,loading,loadError,pinned]);
+  },[register,canEdit,pending,rfqId,groupScope,groups,loading,loadError,pinned,selected,query,candidateFocus,searchRows,searchReadback,checked]);
   useEffect(()=>{
     if(!publish)return;
     const clean=query.trim(),isSearch=clean.length>=2;

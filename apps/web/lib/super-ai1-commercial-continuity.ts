@@ -42,7 +42,7 @@ export function appendContinuity(scope:ContinuityScope,record:ContinuityRecord|n
   const prior=recordMatches(record,binding)?record.turns:[];
   return {binding:{...binding},locale,turns:appendTurns(prior,[{role:"user",content:message},{role:"assistant",content:answer,state:"result"}])};
 }
-export type CampaignReply={message:string;open:"suppliers"|"review"|null};
+export type CampaignReply={message:string;open:"suppliers"|"review"|null;offersPreview?:true};
 const fold=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/[.!?]+$/,"").trim().replace(/\s+/g," ");
 export function answerCampaignConversation(message:string,summary:CampaignSummary,locale:ContinuityLocale):CampaignReply{
   const it=locale==="it",tr=(a:string,b:string)=>it?a:b;
@@ -55,11 +55,11 @@ export function answerCampaignConversation(message:string,summary:CampaignSummar
   const count=selected?.length??null;
   if(/^(?:grazie(?: mille)?|perfetto grazie|thanks|thank you)$/.test(s))
     return reply(tr("Prego!","You're welcome!"));
-  if(/^(?:e adesso|come procediamo|cosa manca|come continuiamo|what next|what now|how do we proceed)$/.test(s)){
+  if(/^(?:e adesso|come procediamo|cosa manca|cosa facciamo|come continuiamo|what next|what now|how do we proceed)$/.test(s)){
     if(summary.phase==="review")return reply(tr("Possiamo rivedere il messaggio e la scadenza prima della conferma.","We can review the message and deadline before confirming."));
     if(count===null)return reply(tr("Non riesco a verificare i destinatari. Controlliamoli nel documento.","I cannot verify the recipients. Let's check them in the document."),"suppliers");
     if(!count)return reply(tr("Scegliamo prima a chi chiedere l'offerta. In quale Paese vuoi cercare i produttori?","Let's choose who to ask for a quote first. Which country would you like to search?"));
-    return reply(tr("Possiamo preparare la richiesta per i fornitori scelti. Vuoi vedere l'anteprima?","We can prepare the request for the selected suppliers. Would you like to see the preview?"));
+    return {offersPreview:true,open:null,message:tr("Possiamo preparare la richiesta per i fornitori scelti. Vuoi vedere l'anteprima?","We can prepare the request for the selected suppliers. Would you like to see the preview?")};
   }
   if(/^(?:quanto pesa(?: adesso| ora)?(?: la)? distinta|quanto pesa(?: in tutto| il materiale| tutto)?|quante tonnellate(?: sono| in tutto)?|quanto materiale (?:abbiamo|serve)|how much does it weigh|how many tonnes(?: in total)?|peso(?: totale)?(?:(?: della)? distinta)?|riepilogo(?: della distinta)?|quanti articoli(?: ci sono)?|how much does the bill weigh(?: now)?|bill summary|total weight|how many items)$/.test(s)){
     if(summary.lineCount===null||summary.totalMeters===null||summary.totalTonnes===null)return reply(tr("I totali della Distinta salvata non sono disponibili. Controlla il riepilogo nell'anteprima.","Saved bill totals are unavailable. Review the summary in the preview."));

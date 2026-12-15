@@ -26,7 +26,7 @@ test("A.6.7 campaign discovery stays owner-bound, read-only and uses existing au
  assert.match(ui,/const industrialText=broadenAccepted\?\(it\?"sì":"yes"\):text;/);
  assert.match(ui,/if\(producerDialog\?\.matches\(industrialText\)\)\{/);
  assert.match(ui,/producerDialog\.turn\(industrialText,false\)/);
- assert.match(ui,/broadenAccepted=short\?\.kind==="affirm"&&!previousDecision&&!previewOffer&&producerDialog\?\.hasBroaderOffer\?\.\(\)===true/);
+ assert.match(ui,/broadenAccepted=short\?\.kind==="affirm"&&!previousDecision&&!previewOffer&&!contactOffer&&producerDialog\?\.hasBroaderOffer\?\.\(\)===true/);
  assert.match(ui,/producerContextRef\.current!==key/);
  assert.match(ui,/analyze=\{analyzeIndustrialDistinta\}/);
  assert.match(hook,/producerSearchOnly\?isIndustrialProducerSearchTurn/);
