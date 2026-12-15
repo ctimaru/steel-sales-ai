@@ -52,6 +52,13 @@ FILES = {
     "20261204141959_net_eu_engine1_f3_owner_intelligence.sql": "c33d16c61005c087d6c3ab9866d9a451c9ecd0c8",
     "20261204152647_net_eu_engine1_g2b_ai_budget.sql": "d6174688f740e71ceafbc4a36071c78918a7d17d"
 }
+# Only these two immutable historical DE files have a transaction envelope.
+# Preserve their original bytes for selective CLI APPLY and strip the envelope
+# exclusively for the single enclosing rollback rehearsal.
+DE_WRAPPED=frozenset((
+    "20261202140313_net_de_auto1_private_intake.sql",
+    "20261202142311_net_de_auto1_cycle.sql",
+))
 VERSIONS=tuple(n[:14] for n in FILES)
 STAGE_CATALOG={"new_functions":52,"new_relations":35,"trigger_count":1,"base_functions":4,"base_relations":3,
  "new_signature":"bee7db668d129e722d4e7c4048f696ef77aea9561e631dd8b6575183259dc4d5",
@@ -95,11 +102,17 @@ def expected_pending(cmd,history,pending):
     require(cmd["target"]=="production" and phase(history,"production")=="missing"
             and list(pending)==list(FILES),"EU release requires the exact fourteen missing files")
 
-def verify_file(name,data):
+def verified_rehearsal_body(name,data):
     require(name in FILES and isinstance(data,bytes)
             and hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()==FILES[name],
             "EU immutable SQL mismatch")
-    eu.check_sql(data)
+    body=de.migration_body(data) if name in DE_WRAPPED else data.decode("utf-8")
+    # Keep the existing escape guard after the legacy envelope is removed.
+    eu.check_sql(body.encode("utf-8"))
+    return body
+
+def verify_file(name,data):
+    verified_rehearsal_body(name,data)
     return data
 
 def merged_pr(api,number,sha,branch,main):
@@ -251,7 +264,7 @@ def rehearse(env,history,files,pending,before,cmd,query,read_json,ledger):
     require(set(files)==set(FILES) and ledger(env)==history
             and state(env,history,cmd,read_json)==before,"EU production changed before rehearsal")
     sql="BEGIN;\nSET LOCAL search_path=public,pg_catalog;\nSET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='90s';\n"
-    sql+="\n".join(verify_file(n,files[n]).decode("utf-8") for n in FILES)
+    sql+="\n".join(verified_rehearsal_body(n,files[n]) for n in FILES)
     sql+="\n"+installed_sql("production")+"\n"+CATALOG_SQL+";\n"+data_sql()+";\nROLLBACK;\n"
     out=query(env,sql,label="EU fourteen-file production rollback rehearsal")
     rows=[json.loads(line) for line in out.splitlines() if line.strip()]
