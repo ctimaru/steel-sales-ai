@@ -8,6 +8,7 @@ import type { IntegratedCoverageResult } from "@/lib/super-ai1-integrated-covera
 import type { ChatCoverageReply, ExploratoryChatReply } from "@/lib/super-ai1-chat-coverage-server";
 import type { ExploratorySearchResult } from "@/lib/super-ai1-knowledge-retrieval";
 import { producerSearchConversation } from "@/lib/super-ai1-producer-search-conversation";
+import type {ObservedProducer} from "@/lib/super-ai1-campaign-document";
 
 type Result = NonNullable<IntegratedCoverageResult["reasoning"]>;
 type Coverage = Result["supplierCoverage"][number];
@@ -53,6 +54,7 @@ export type IndustrialCoverageHandle = {
   country: () => string;
   search: (country: string,broaden?:boolean) => Promise<IndustrialSearchOutcome>;
   revealSources: () => boolean;
+  observedCompanies: () => readonly ObservedProducer[];
   showReviewedCoverage: (country:string,result:IntegratedCoverageResult)=>boolean;
 };
 
@@ -141,6 +143,11 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
   useImperativeHandle(ref,()=>({
     country:()=>country,
     search:submit,
+    observedCompanies:()=>{
+      if(!ready||inFlight.current||response?.key!==key)return [];
+      if(candidate)return candidate.lines.flatMap(line=>line.producers.map(p=>({companyId:p.companyId,name:p.name})));
+      return (reasoning?.supplierCoverage??[]).flatMap(p=>p.name?[{companyId:p.companyId,name:p.name}]:[]);
+    },
     showReviewedCoverage:(requestedCountry,value)=>{
       if(!ready||inFlight.current||requestedCountry!==country||value.status!=="ready_for_review"||!value.reasoning||
         value.reasoning.items.length!==lines.length||!value.reasoning.items.every((item,i)=>item.id===lines[i].id)||

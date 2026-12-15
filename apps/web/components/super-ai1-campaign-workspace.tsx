@@ -11,7 +11,7 @@ import {IndustrialCoveragePanel} from "./super-ai1-industrial-coverage-panel";
 import {useIndustrialConversation} from "./use-super-ai1-industrial-conversation";
 import {analyzeIndustrialDistinta,analyzeIndustrialCandidates} from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
 import type {BuyerDistintaDraftLine} from "@/lib/buyer-distinta";
-import {candidateContactSearch,parseCampaignDraftCommand,type CampaignDraftCommand,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
+import {candidateContactSearch,parseCampaignDraftCommand,parseSupplierContactIntent,resolveSupplierContactIntent,supplierContactReply,type CampaignCommandHandler,type ContactSearchReadback,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
 
 type DocumentPanel="summary"|"producers"|"operations";
 type Props={binding:ContinuityBinding;summary:CampaignSummary;document:CampaignDocumentData;step2Href:string;step3Href:string;children:ReactNode;producerLines?:readonly BuyerDistintaDraftLine[]|null};
@@ -40,8 +40,8 @@ export function SuperAi1CampaignWorkspace(props:Props){
   },[props.summary.phase,showPanel]);
   const [supplierDocument,setSupplierDocument]=useState<SupplierDocumentState|null>(null);
   const [dispatchDocument,setDispatchDocument]=useState<DispatchDocumentState|null>(null);
-  const handler=useRef<((command:CampaignDraftCommand)=>boolean)|null>(null);
-  const register=useCallback((next:(command:CampaignDraftCommand)=>boolean)=>{
+  const handler=useRef<CampaignCommandHandler|null>(null);
+  const register=useCallback((next:CampaignCommandHandler)=>{
     handler.current=next;
     return ()=>{if(handler.current===next)handler.current=null;};
   },[]);
@@ -55,6 +55,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
   const producerEnabled=Boolean(context&&sameScope(context.scope,props.binding)&&props.summary.phase==="suppliers"&&props.producerLines!=null);
   const producerLines=producerEnabled?props.producerLines??[]:[];
   const [producerPending,setProducerPending]=useState(false);
+  const [contactPending,setContactPending]=useState(false);
   const producerLock=useRef(false);
   const producerAlive=useRef(true);
   const producerContextKey=JSON.stringify([props.binding,props.summary.phase,locale,producerLines,producerEnabled]);
@@ -83,6 +84,38 @@ export function SuperAi1CampaignWorkspace(props:Props){
   async function submit(raw:string){
     const text=raw.trim();
     if(producerLock.current||!text||text.length>12000||!context||!sameScope(context.scope,props.binding))return;
+    const contactName=props.summary.phase==="suppliers"&&producerEnabled?parseSupplierContactIntent(text):null;
+    if(contactName){
+      producerDialog?.reset();
+      const intent=resolveSupplierContactIntent(contactName,coverageRef.current?.observedCompanies()??[]);
+      follow.current=true;setValue("");
+      if(intent.kind==="ambiguous"){
+        context.append(props.binding,locale,text,supplierContactReply(intent,null,locale));return;
+      }
+      const key=producerContextKey;
+      producerLock.current=true;setProducerPending(true);setContactPending(true);
+      setContactFeedback("");showPanel("operations");
+      try{
+        const result=await new Promise<ContactSearchReadback>(resolve=>{
+          let finished=false;
+          const finish=(value:ContactSearchReadback)=>{
+            if(finished)return;
+            finished=true;window.clearTimeout(timer);resolve(value);
+          };
+          const timer=window.setTimeout(()=>finish({status:"unavailable"}),15000);
+          try{
+            if(handler.current?.(intent.command,finish)!==true)finish({status:"unavailable"});
+          }catch{finish({status:"unavailable"});}
+        });
+        if(!producerAlive.current||producerContextRef.current!==key)return;
+        follow.current=true;
+        context.append(props.binding,locale,text,supplierContactReply(intent,result,locale));
+      }finally{
+        producerLock.current=false;
+        if(producerAlive.current){setProducerPending(false);setContactPending(false);}
+      }
+      return;
+    }
     const command=parseCampaignDraftCommand(text,props.summary.phase);
     if(command){
       producerDialog?.reset();
@@ -160,7 +193,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
             <button type="submit" disabled={!value.trim()||producerPending} className="ui-action ui-action-primary flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg font-bold disabled:opacity-50"
               aria-label={tr("Invia alla chat privata","Submit to private chat")}>↑</button>
           </div>
-          {producerPending?<p role="status" className="pt-1 text-xs text-[#52685b]">{tr("Sto cercando…","Searching…")}</p>:null}
+          {producerPending?<p role="status" className="pt-1 text-xs text-[#52685b]">{contactPending?tr("Sto verificando i contatti…","Checking contacts…"):tr("Sto cercando…","Searching…")}</p>:null}
           <p className="pt-1 text-[11px] text-[#52685b]">{tr("Chat privata · nessun invio ai fornitori","Private chat · no supplier dispatch")}</p>
         </form>
       </section>

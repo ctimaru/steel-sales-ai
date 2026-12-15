@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } f
 import { rfqNetworkScope, type RfqNetworkScope } from "@/lib/rfq-network-scope-display";
 import { NETWORK_PRO_MODULES } from "@/lib/network-pro-catalog";
 import {useCampaignUiBridge} from "./super-ai1-campaign-ui-context";
+import {contactSearchReadback,type CampaignDraftCommand,type ContactSearchReadback} from "@/lib/super-ai1-campaign-document";
 
 import {
   addSupplierToBuyerRfq,
@@ -100,6 +101,15 @@ export function RfqSupplierPicker({
   const [expanded, setExpanded] = useState(false);
   const [pending, startTransition] = useTransition();
   const searchSeq = useRef(0);
+  // A chat readback belongs to exactly one execution of the existing picker
+  // search, not to the previous query, cached rows or a different RFQ.
+  const contactCheck=useRef<{rfqId:string;command:Extract<CampaignDraftCommand,{kind:"search"}>;receive:(result:ContactSearchReadback)=>void}|null>(null);
+  function cancelContactCheck(){
+    const check=contactCheck.current;
+    contactCheck.current=null;
+    check?.receive({status:"cancelled"});
+  }
+  useEffect(()=>()=>{cancelContactCheck();},[rfqId,canEdit]);
   // DISTINTA2B: the starting company is proposed (and pre-checked once), never added.
   const [pinnedRow, setPinnedRow] = useState<Row | "unreachable" | null>(null);
   const pinnedPrechecked = useRef(false);
@@ -153,22 +163,34 @@ export function RfqSupplierPicker({
   useEffect(() => {
     const clean = query.trim();
     const seq = ++searchSeq.current;
+    const ticket=contactCheck.current;
+    const settle=(rows:Row[]|null)=>{
+      if(!ticket||contactCheck.current!==ticket||seq!==searchSeq.current)return;
+      contactCheck.current=null;
+      ticket.receive(ticket.rfqId===rfqId&&ticket.command.value===clean&&canEdit
+        ?contactSearchReadback(ticket.command,rows):{status:"cancelled"});
+    };
     if (clean.length < 2) { setSearchRows(null);setSearchReadback(null);return; }
     setSearchReadback(null);
     const timer = window.setTimeout(() => {
       searchBuyerRfqSuppliers(rfqId, clean).then((result) => {
         if (seq !== searchSeq.current) return;
-        setSearchRows(result.ok
+        const rows:Row[]=result.ok
           ? (result.candidates ?? []).map((candidate) => ({ ...candidate, group: "search" as const, reachable: true, reason: null }))
-          : []);
+          : [];
+        setSearchRows(rows);
         setSearchReadback({query:clean,state:result.ok?"ready":"unavailable"});
+        settle(result.ok?rows:null);
       }).catch(()=>{
         if(seq!==searchSeq.current)return;
-        setSearchRows([]);setSearchReadback({query:clean,state:"unavailable"});
+        setSearchRows([]);setSearchReadback({query:clean,state:"unavailable"});settle(null);
       });
     }, 250);
-    return () => {window.clearTimeout(timer);if(searchSeq.current===seq)searchSeq.current++;};
-  }, [query, rfqId, searchRevision]);
+    return () => {
+      window.clearTimeout(timer);if(searchSeq.current===seq)searchSeq.current++;
+      if(ticket&&contactCheck.current===ticket)cancelContactCheck();
+    };
+  }, [query, rfqId, searchRevision, canEdit]);
 
   const sections = useMemo<Array<{ group: SupplierPickerGroup | "search"; rows: Row[] }>>(() => {
     if (searchRows) return [{ group: "search" as const, rows: searchRows
@@ -220,7 +242,7 @@ export function RfqSupplierPicker({
         for (const key of result.addedKeys) delete next[key];
         return next;
       });
-      if (added) {setCandidateFocus(null);setQuery("");}
+      if (added) {cancelContactCheck();setCandidateFocus(null);setQuery("");}
       setMessage(result.failed.length
         ? { tone: "error", text: (added ? added + (added === 1 ? " fornitore aggiunto alla RFQ. " : " fornitori aggiunti alla RFQ. ") : "")
             + "Non aggiunti: " + result.failed.map((item) => item.error).filter(Boolean).slice(0, 2).join(" ") }
@@ -275,18 +297,20 @@ export function RfqSupplierPicker({
   const shownRows = expanded ? activeRows : activeRows.slice(0, ROWS_PER_PAGE);
   useEffect(()=>{
     if(!register)return;
-    return register(command=>{
+    return register((command,receive)=>{
       if(command.kind!=="search"||!canEdit||pending)return false;
       const value=command.value.trim();
       if(value.length<2||value.length>120)return false;
       if(command.networkCompanyId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(command.networkCompanyId))return false;
       // A new explicit check must not reuse a stale response or select a
       // same-name company. Keep previously reviewed checked rows unchanged.
+      cancelContactCheck();
+      if(receive)contactCheck.current={rfqId,command:{...command,value},receive};
       searchSeq.current++;setSearchReadback(null);setSearchRows([]);
       setCandidateFocus(command.networkCompanyId?{companyId:command.networkCompanyId,query:value}:null);
       setSearchRevision(x=>x+1);setQuery(value);setMessage(null);setExpanded(false);return true;
     });
-  },[register,canEdit,pending]);
+  },[register,canEdit,pending,rfqId]);
   useEffect(()=>{
     if(!publish)return;
     const clean=query.trim(),isSearch=clean.length>=2;
@@ -406,7 +430,7 @@ export function RfqSupplierPicker({
           <label htmlFor="rfq-picker-search" className="sr-only">Cerca un fornitore</label>
           <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#4a6155]">⌕</span>
           <input id="rfq-picker-search" type="search" value={query} autoComplete="off"
-            onChange={(event) => { setCandidateFocus(null);setQuery(event.target.value); setMessage(null); setExpanded(false); }}
+            onChange={(event) => { cancelContactCheck();searchSeq.current++;setSearchReadback(null);setSearchRows(null);setCandidateFocus(null);setQuery(event.target.value); setMessage(null); setExpanded(false); }}
             placeholder="Cerca per nome, email, P.IVA o sito"
             className="h-11 w-full rounded-xl border border-[#bfd0c5] bg-white pl-9 pr-3 text-sm text-[#173f35] outline-none focus:border-[#175640] focus:ring-2 focus:ring-[#175640]/15" />
         </div>
