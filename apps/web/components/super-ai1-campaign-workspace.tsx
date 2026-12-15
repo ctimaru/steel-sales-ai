@@ -315,17 +315,16 @@ export function SuperAi1CampaignWorkspace(props:Props){
         follow.current=true;
         let answer=supplierContactReply(intent,result,locale);
         const decisionContext={scope:producerContextKey,turnId:lastId??null,version:coverageRef.current?.decisionVersion()??null};
-        const activeDecision=currentCampaignDecisionSnapshot(previousDecision,decisionContext,Date.now());
-        if(intent.exact&&intent.command.networkCompanyId&&result.status==="ready"&&activeDecision){
-          if(result.count===0){
-            const recovery=recoverCampaignContactDecision(activeDecision,decisionContext,Date.now(),(lastId??0)+2,
-              intent.command.networkCompanyId,coverageRef.current?.observedCompanies()??[]);
-            if(recovery){
-              decisionRef.current=recovery;
-              answer+=campaignContactRecoveryReply(recovery,locale);
-            }
-          }else if(activeDecision.companies.some(company=>company.companyId===intent.command.networkCompanyId)&&activeDecision.companies.length>1){
-            decisionRef.current={...activeDecision,turnId:(lastId??0)+2,allowAffirmation:false};
+        if(intent.exact&&intent.command.networkCompanyId&&result.status==="ready"&&previousDecision){
+          // Every completed lookup counts, even when the user declines a selectable contact.
+          // Only a missing contact offers the next producer for an affirmative reply.
+          const recovery=recoverCampaignContactDecision(previousDecision,decisionContext,Date.now(),(lastId??0)+2,
+            intent.command.networkCompanyId,coverageRef.current?.observedCompanies()??[]);
+          if(recovery&&result.count===0){
+            decisionRef.current=recovery;
+            answer+=campaignContactRecoveryReply(recovery,locale);
+          }else if(recovery&&recovery.companies.length>1){
+            decisionRef.current={...recovery,allowAffirmation:false};
             answer+=tr(" Se vuoi, indicami un altro produttore della lista precedente."," If you like, name another producer from the previous list.");
           }
         }

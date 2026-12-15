@@ -416,6 +416,30 @@ test("A.6.16.E a missing exact contact offers the next untried company without c
    handler:{current:(c,receive)=>{calls.push(c);if(c.kind==="search")receive(c.networkCompanyId===companies[0].companyId?{status:"ready",count:1,canSelect:true}:{status:"ready",count:0});return true;}},
    window:{setTimeout,clearTimeout},setValue(){},setContactFeedback(){},setProducerPending(){},setContactPending(){},
    follow:{current:false},showPanel:p=>panels.push(p),setFullPreviewKey:k=>previewKeys.push(k)};
+ // A completed lookup with one or several contacts is not an untried producer.
+ for(const count of [1,2]){
+  const checked=[],answers=[];
+  const mixed={...ctx,decisionRef:{current:{...snapshot,savedAt:Date.now()}},contactOfferRef:{current:null},
+   lastMissingContact:{current:null},currentMissingContact:()=>mixed.lastMissingContact.current,
+   context:{append:(_b,_l,_t,a)=>{answers.push(a);mixed.lastId+=2;}},
+   handler:{current:(c,receive)=>{
+    assert.equal(c.kind,"search");
+    checked.push(c.networkCompanyId);
+    receive(checked.length===1?{status:"ready",count,canSelect:count===1}:{status:"ready",count:0});
+    return true;
+   }}};
+  const turn=runInNewContext(handler+"\nsubmit",mixed);
+  await turn("Verifica il primo");
+  assert.equal(mixed.decisionRef.current.allowAffirmation,false);
+  await turn("Verifica il secondo");
+  assert.match(answers.at(-1),/Posso verificare ora il recapito di Demo C\?/);
+  assert.deepEqual(checked,companies.slice(0,2).map(c=>c.companyId));
+  await turn("Sì");
+  assert.deepEqual(checked,companies.map(c=>c.companyId));
+  assert.match(answers.at(-1),/esaurito le verifiche/);
+  await turn("Sì");
+  assert.equal(checked.length,3);
+ }
  const submit=runInNewContext(handler+"\nsubmit",ctx);
  await submit("Seleziona Demo B");
  assert.equal(calls.length,1);assert.equal(calls[0].networkCompanyId,companies[1].companyId);
