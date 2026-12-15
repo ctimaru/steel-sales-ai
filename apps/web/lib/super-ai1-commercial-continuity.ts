@@ -55,7 +55,7 @@ export function answerCampaignConversation(message:string,summary:CampaignSummar
   const count=selected?.length??null;
   if(/^(?:grazie(?: mille)?|perfetto grazie|thanks|thank you)$/.test(s))
     return reply(tr("Prego!","You're welcome!"));
-  if(/^(?:e adesso|come procediamo|cosa manca|cosa facciamo|come continuiamo|what next|what now|how do we proceed)$/.test(s)){
+  if(/^(?:e adesso|come procediamo|cosa manca|cosa facciamo|come continuiamo|what next|what now|what is missing|what's missing|how do we proceed)$/.test(s)){
     if(summary.phase==="review")return reply(tr("Possiamo rivedere il messaggio e la scadenza prima della conferma.","We can review the message and deadline before confirming."));
     if(count===null)return reply(tr("Non riesco a verificare i destinatari. Controlliamoli nel documento.","I cannot verify the recipients. Let's check them in the document."),"suppliers");
     if(!count)return reply(tr("Scegliamo prima a chi chiedere l'offerta. In quale Paese vuoi cercare i produttori?","Let's choose who to ask for a quote first. Which country would you like to search?"));

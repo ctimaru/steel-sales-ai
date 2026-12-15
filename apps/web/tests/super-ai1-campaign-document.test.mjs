@@ -279,6 +279,8 @@ test("A.6.15.B.4 a short reply accepts only the last explicit preview offer, in 
  for(const [locale,question,yes,offer] of [
   ["it","Cosa manca?","Sì",true],["it","Cosa facciamo?","Sì",true],
   ["en","What next?","Yes",true],["en","Thanks","Yes",false],
+  ["en","What is missing?","Yes",true],["en","What's missing?","Yes",true],
+  ["en","What’s missing?","Yes",true],["en","What's missing and send RFQ?","Yes",false],
  ]){
   const messages=[],panels=[],keys=[];
   const props={binding:{rfqId:"demo"},summary:{phase:"suppliers",selectedNames:["QA"]},
