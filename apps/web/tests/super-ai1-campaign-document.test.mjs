@@ -5,7 +5,7 @@ import ts from "typescript";
 const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 const lib=read("../lib/super-ai1-campaign-document.ts");
 const js=ts.transpileModule(lib,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {parseCampaignDraftCommand:parse,candidateContactSearch,parseSupplierContactIntent,resolveSupplierContactIntent,contactSearchReadback,supplierContactReply,parseCampaignContinuityIntent,existingContactsReadback,existingContactsReply,excludedProducerIds,campaignPreparationPlan}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {parseCampaignDraftCommand:parse,candidateContactSearch,parseSupplierContactIntent,resolveSupplierContactIntent,contactSearchReadback,supplierContactReply,parseCampaignContinuityIntent,existingContactsReadback,existingContactsReply,excludedProducerIds,campaignPreparationPlan,pickerCompanyContactHints}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 test("A.6.4 explicit chat commands affect only the current preparation step",()=>{
   assert.deepEqual(parse("Cerca fornitore: Azienda Demo","suppliers"),{kind:"search",value:"Azienda Demo"});
   assert.equal(parse("Cerca fornitore: Azienda Demo","review"),null);
@@ -75,7 +75,8 @@ test("A.6.8 candidate check carries identity, not permission or a recipient muta
  const panel=read("../components/super-ai1-industrial-coverage-panel.tsx");
  assert.match(ui,/candidateContactSearch\(company\)/);
  assert.match(ui,/onCheckContact=\{checkProducerContact\}/);
- assert.match(ui,/row\.networkCompanyId\?\[row\.networkCompanyId\]:\[\]/);
+ assert.match(ui,/const companyHints=supplierDocument\?\.rfqId===props\.binding\.rfqId\?supplierDocument\.companyHints\?\?null:null/);
+ assert.match(ui,/commercialCompanyIds=\{companyHints\?\.selectableCompanyIds\?\?\[\]\} companyHints=\{companyHints\}/);
  assert.match(panel,/commercialCompanyIds\?\.includes\(companyId\)/);
  assert.match(picker,/row\.supplier_network_company_id===candidateFocus\.companyId/);
  assert.match(picker,/searchSeq\.current\+\+;setSearchReadback\(null\);setSearchRows\(\[\]\)/);
@@ -190,4 +191,33 @@ test("A.6.14 document reuses actual draft, picker and canonical review without s
  assert.match(doc,/fullPreview\?data.materials:data.materials.slice\(0,3\)/);
  assert.match(doc,/const draft=review\?dispatch\?\.message:data.draftMessage/);
  assert.match(dispatch,/command.kind!=="message"&&command.kind!=="deadline"/);
+});
+
+
+test("A.6.15.B picker hints use all current reachable canonical IDs, not names or emails",()=>{
+ const a="00000000-0000-4000-8000-000000000001",b="00000000-0000-4000-8000-000000000002",c="00000000-0000-4000-8000-000000000003";
+ const rows=[{group:"contacts",reachable:true,supplier_network_company_id:a,company_name:"Demo",email:"private@example.invalid"},
+  {group:"saved",reachable:true,supplier_network_company_id:a},{group:"recommended",reachable:true,supplier_network_company_id:b},
+  {group:"contacts",reachable:false,supplier_network_company_id:c},{group:"contacts",reachable:true,supplier_network_company_id:null,company_name:"Demo"},
+  {group:"contacts",reachable:true,supplier_network_company_id:"Demo"},{group:"unknown",reachable:true,supplier_network_company_id:c}];
+ assert.deepEqual(pickerCompanyContactHints(rows),{selectableCompanyIds:[a,b],privateContactCompanyIds:[a]});
+ assert.equal(pickerCompanyContactHints(null),null);
+ assert.deepEqual(pickerCompanyContactHints([]),{selectableCompanyIds:[],privateContactCompanyIds:[]});
+ assert.doesNotMatch(JSON.stringify(pickerCompanyContactHints(rows)),/Demo|private@example/);
+ const picker=read("../components/rfq-supplier-picker.tsx"),ui=read("../components/super-ai1-campaign-workspace.tsx");
+ assert.match(picker,/groupsCurrent=canEdit&&!pending&&loadedGroupScope.current===groupScope&&currentGroupScope.current===groupScope&&!loading&&!loadError/);
+ assert.match(picker,/searchReadback\?\.query===clean&&searchReadback.state==="ready"/);
+ assert.match(picker,/pickerCompanyContactHints\(groupsCurrent\?\[\.\.\.groups,\.\.\.\(searchCurrent\?activeRows:\[\]\)\]:null\)/);
+ assert.match(ui,/companyHints=\{companyHints\}/);
+});
+test("A.6.15.B recommendation is a bounded read-only intent using current or refreshed evidence",()=>{
+ for(const q of ["A chi mi consigli di chiedere un'offerta?","Quali produttori mi consigli?","Da chi iniziamo?","Who should we ask for a quote?"])assert.equal(parseCampaignContinuityIntent(q),"recommend",q);
+ for(const q of ["A chi mi consigli di chiedere un'offerta e invia","Quali produttori mi consigli; aggiungili","sì","Aggiungi il primo","Invia RFQ"])assert.equal(parseCampaignContinuityIntent(q),null,q);
+ const ui=read("../components/super-ai1-campaign-workspace.tsx");
+ const flow=ui.slice(ui.indexOf('continuation==="alternatives"'),ui.indexOf("const contactName="));
+ assert.match(flow,/continuation==="alternatives"\|\|continuation==="recommend"/);
+ assert.match(flow,/activePrevious=continuation==="recommend"\?null:/);
+ assert.match(flow,/previous=continuation==="recommend"\?null:/);
+ assert.match(flow,/searchAlternatives\(plan.country,plan.broaden===true,previous\)/);
+ assert.doesNotMatch(flow,/addSupplier|setChecked|launchBuyerRfq|\.click\(|fetch\(/);
 });

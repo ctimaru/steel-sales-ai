@@ -46,6 +46,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
   },[props.summary.phase,showPanel]);
   const [supplierDocument,setSupplierDocument]=useState<SupplierDocumentState|null>(null);
   const [dispatchDocument,setDispatchDocument]=useState<DispatchDocumentState|null>(null);
+  const companyHints=supplierDocument?.rfqId===props.binding.rfqId?supplierDocument.companyHints??null:null;
   const handler=useRef<CampaignCommandHandler|null>(null);
   const register=useCallback((next:CampaignCommandHandler)=>{
     handler.current=next;
@@ -151,11 +152,11 @@ export function SuperAi1CampaignWorkspace(props:Props){
       context.append(props.binding,locale,text,opened?tr("Ti ho aperto il modulo nei Destinatari. Inserisci il nome e l'email aziendale che conosci, poi scegli Aggiungi. Non inserire il recapito nella chat: nulla viene inviato da questo passaggio.","I've opened the form in Recipients. Enter the business name and email you know, then choose Add. Keep the address out of the chat: nothing is sent from this step."):tr("Non riesco ad aprire il modulo in questo momento. Controlla i Destinatari nel documento.","I can't open the form right now. Check Recipients in the document."));
       return;
     }
-    if(props.summary.phase==="suppliers"&&producerEnabled&&continuation==="alternatives"){
+    if(props.summary.phase==="suppliers"&&producerEnabled&&(continuation==="alternatives"||continuation==="recommend")){
       producerDialog?.reset();setContactFeedback("");showPanel("producers");follow.current=true;setValue("");
       const observed=coverageRef.current?.observedCompanies()??[];
       const currentHint=resumeSearchHint(coverageRef.current?.country()??"",currentSearchHint(producerContextKey));
-      const activePrevious=missing??(currentHint?.lastCheckedProducerId?{companyId:currentHint.lastCheckedProducerId,name:""}:null);
+      const activePrevious=continuation==="recommend"?null:missing??(currentHint?.lastCheckedProducerId?{companyId:currentHint.lastCheckedProducerId,name:""}:null);
       const reply=coverageRef.current?.alternativeReply(excludedProducerIds(activePrevious,observed));
       if(reply!==null&&reply!==undefined){
         context.append(props.binding,locale,text,reply);return;
@@ -183,7 +184,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
             context.append(props.binding,locale,text,plan?.message??tr("Controlliamo il Paese e la Distinta prima di cercare.","Let's check the country and bill before searching."));
           return;
         }
-        const previous=missing??(hint.lastCheckedProducerId?{companyId:hint.lastCheckedProducerId,name:""}:null);
+        const previous=continuation==="recommend"?null:missing??(hint.lastCheckedProducerId?{companyId:hint.lastCheckedProducerId,name:""}:null);
         const outcome=await coverageRef.current?.searchAlternatives(plan.country,plan.broaden===true,previous);
         if(!producerAlive.current||producerContextRef.current!==key)return;
         const answer=typeof outcome==="object"&&outcome.status==="ready"?outcome.reply:
@@ -349,7 +350,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
       <div id="campaign-producer-evidence" hidden={panel!=="producers"} className={styles.previewBody}>
         {producerEnabled?<>
           <p className="mb-3 text-xs leading-5 text-[#52685b]">{tr("Evidenze tecniche e cataloghi, non disponibilità o autorizzazione al contatto.","Technical evidence and catalogues, not availability or contact permission.")}</p>
-          <IndustrialCoveragePanel ref={coverageRef} lines={producerLines} locale={locale} ready={producerEnabled} analyze={analyzeIndustrialDistinta} analyzeCandidates={analyzeIndustrialCandidates} campaign commercialCompanyIds={supplierDocument?.rfqId===props.binding.rfqId&&supplierDocument.state==="ready"?supplierDocument.rows.filter(row=>row.reachable).flatMap(row=>row.networkCompanyId?[row.networkCompanyId]:[]):[]} onCheckContact={checkProducerContact} onSearchAccepted={acceptedSearch} onReveal={()=>showPanel("producers")}/>
+          <IndustrialCoveragePanel ref={coverageRef} lines={producerLines} locale={locale} ready={producerEnabled} analyze={analyzeIndustrialDistinta} analyzeCandidates={analyzeIndustrialCandidates} campaign commercialCompanyIds={companyHints?.selectableCompanyIds??[]} companyHints={companyHints} onCheckContact={checkProducerContact} onSearchAccepted={acceptedSearch} onReveal={()=>showPanel("producers")}/>
         </>:<p className="text-xs text-[#52685b]">{tr("Ricerca tecnica non disponibile per questa Distinta.","Technical search is unavailable for this bill.")}</p>}
       </div>
       <div id="campaign-operations" data-testid="super-ai1-commercial-chat-tools" hidden={panel!=="operations"} className={styles.previewBody}>

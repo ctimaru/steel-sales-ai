@@ -11,12 +11,31 @@ export type CampaignDocumentData={
   materials:readonly {id:string;description:string;detail:string}[]|null;
   recipients:readonly {id:string;name:string;email:string|null}[]|null;
 };
+/** Presentation hints from the authenticated picker, not contact identity
+ * inference, current dispatch eligibility or permission. */
+export type CompanyContactHints={
+  selectableCompanyIds:readonly string[];
+  privateContactCompanyIds:readonly string[];
+};
+export function pickerCompanyContactHints(rows:readonly {group:string;reachable:boolean;supplier_network_company_id?:string|null}[]|null):CompanyContactHints|null{
+  if(rows===null)return null;
+  const selectable=new Set<string>(),contacts=new Set<string>();
+  for(const row of rows){
+    const id=row.supplier_network_company_id;
+    if(!row.reachable||typeof id!=="string"||!["saved","recent","contacts","recommended","search"].includes(row.group)||
+       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))continue;
+    selectable.add(id);
+    if(row.group==="contacts")contacts.add(id);
+  }
+  return {selectableCompanyIds:[...selectable].sort(),privateContactCompanyIds:[...contacts].sort()};
+}
 export type SupplierDocumentState={
   rfqId:string;
   query:string;
   label:string;
   state:"loading"|"unavailable"|"ready";
   count:number|null;
+  companyHints?:CompanyContactHints|null;
   rows:readonly {key:string;name:string;country:string|null;reachable:boolean;checked:boolean;networkCompanyId?:string|null}[];
 };
 export type DispatchDocumentState={
@@ -120,12 +139,13 @@ export function supplierContactReply(intent:SupplierContactIntent,result:Contact
 
 /** Next steps remain presentation-only. Exact, whole-turn intents avoid
  * turning a combined instruction into a recipient mutation or dispatch. */
-export type CampaignContinuityIntent="contacts"|"manual_contact"|"alternatives"|"prepare"|"preview"|"next";
+export type CampaignContinuityIntent="contacts"|"manual_contact"|"alternatives"|"recommend"|"prepare"|"preview"|"next";
 export function parseCampaignContinuityIntent(input:string):CampaignContinuityIntent|null{
   const s=input.trim().replace(/[’‘]/g,"'").replace(/[.!?]+$/,"").trim().toLowerCase();
   if(!s||s.length>200||/[\r\n\x00-\x1f;]/.test(s))return null;
   if(/^(?:(?:controlla|verifica|mostra|mostrami|consulta|vediamo|controlliamo|verifichiamo) (?:i )?(?:(?:miei|nostri) )?contatti(?: aziendali)?|(?:quali contatti|che contatti) (?:abbiamo|ho)(?: già)?|abbiamo (?:già )?(?:dei )?contatti(?: aziendali)?|(?:check|review|show) (?:my|our|the) (?:business )?contacts|what contacts do we have)$/.test(s))return "contacts";
   if(/^(?:ho un contatto(?: aziendale)?|conosco un (?:contatto|fornitore)|(?:vorrei|voglio|possiamo) (?:inserire|aggiungere|usare) un (?:mio )?contatto(?: aziendale| conosciuto)?|(?:inserisci|apri) (?:un contatto manuale|il modulo contatto)|aggiungi un contatto manualmente|i have a (?:business )?contact|(?:can we|i want to) (?:enter|use|add) a (?:business )?contact|open (?:the )?manual contact form)$/.test(s))return "manual_contact";
+  if(/^(?:a chi (?:mi consigli|ci consigli|consigli) di chiedere (?:un'offerta|un preventivo)|(?:quali|che) (?:produttori|fornitori) (?:mi consigli|ci consigli|consiglieresti|consigli)|chi (?:mi consigli|ci consigli) di contattare|da chi iniziamo|da quale (?:produttore|fornitore) iniziamo|(?:who|which suppliers|which producers) (?:would you recommend|do you recommend)|who should we (?:contact|ask for a quote)|who should we start with)$/.test(s))return "recommend";
   if(/^(?:quali altri produttori(?: possiamo (?:verificare|contattare))?|possiamo contattare altri produttori|hai altri produttori(?: da suggerire)?|(?:mostra|mostrami|proponi|proponimi|suggerisci|suggeriscimi) altri produttori|(?:show|suggest) (?:me )?(?:other|alternative) producers|what other producers can we (?:check|contact))$/.test(s))return "alternatives";
   if(/^(?:(?:prepara|preparami|prepariamo|scrivi|scrivimi) (?:il testo|una bozza)(?: (?:della|per la) richiesta(?: d'offerta| di offerta)?)?|(?:prepara|prepariamo) (?:la|una) richiesta(?: d'offerta| di offerta)?|(?:prepare|draft) (?:the |a )?(?:rfq message|request for quotation|quote request|draft message)|let's prepare the request)$/.test(s))return "prepare";
   if(/^(?:anteprima completa|(?:mostra|mostrami|fammi vedere|apri) (?:la richiesta completa|l'anteprima completa)|(?:show|open) (?:the )?(?:full preview|complete request|complete rfq))$/.test(s))return "preview";
