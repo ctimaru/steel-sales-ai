@@ -1,0 +1,81 @@
+import copy
+import unittest
+
+import sss_ops1_eu_production_adapter as a
+import sss_ops1_runner as runner
+
+
+def command(target="production",mode="plan",**changes):
+    return dict(batch=a.BATCH,sha=a.SOURCE_SHA,target=target,mode=mode,
+                plan_run=None,manifest=None,staging_run=123 if target=="production" else None) | changes
+
+
+def production_history():
+    return dict(a.BASELINE,**a.PROD_ALIASES)
+
+
+class EUProduction(unittest.TestCase):
+    def test_scope_and_readback(self):
+        r=runner.parse_command(f"SSS_OPS1_READBACK staging {a.BATCH} {a.SOURCE_SHA}")
+        self.assertEqual(r["mode"],"readback")
+        a.authorize(r)
+        p=runner.parse_command(f"SSS_OPS1_PLAN production {a.BATCH} {a.SOURCE_SHA} 123")
+        a.authorize(p)
+        self.assertEqual(runner.versions_for(a.BATCH),a.VERSIONS)
+        for c in (command("staging"),command("production","readback"),
+                  command(staging_run=None),command(sha="0"*40)):
+            with self.assertRaises(RuntimeError):a.authorize(c)
+
+    def test_fourteen_only_and_no_historical_replay(self):
+        h=production_history()
+        self.assertEqual(len(a.FILES),14)
+        self.assertEqual(a.phase(h,"production"),"missing")
+        a.expected_pending(command(),h,list(a.FILES))
+        for bad in ([],list(a.FILES)+["20261119010500_old.sql"],list(a.FILES)[:-1]):
+            with self.assertRaises(RuntimeError):a.expected_pending(command(),h,bad)
+        for bad in (dict(a.BASELINE),h|{a.PORTABLE_ONLY[0]:"portable"},h|{a.VERSIONS[0]:"wrong"}):
+            with self.assertRaises(RuntimeError):a.phase(bad,"production")
+        final=h|{n[:14]:n[15:-4] for n in a.FILES}
+        self.assertEqual(a.phase(final,"production"),"installed")
+        with self.assertRaises(RuntimeError):a.expected_pending(command(),final,[])
+        with self.assertRaises(RuntimeError):a.verify_file(next(iter(a.FILES)),b"changed")
+
+    def test_catalog_pins(self):
+        for target,present,expected in (("production",False,a.PROD_BEFORE),
+                    ("production",True,a.PROD_AFTER),("staging",True,a.STAGE_CATALOG)):
+            self.assertEqual(a.validate_catalog(expected,target,present),expected)
+            for k in expected:
+                with self.assertRaises(RuntimeError):a.validate_catalog(dict(expected,**{k:"changed"}),target,present)
+        self.assertEqual(a.PROD_AFTER["base_signature"],a.PROD_BEFORE["base_signature"])
+        self.assertEqual(a.PROD_AFTER["new_signature"],a.STAGE_CATALOG["new_signature"])
+
+    def test_only_historical_rows_excluded_from_empty_guard(self):
+        orig=a.eu.verify_sql()
+        sql=a.installed_sql("production")
+        self.assertIn("net_eu_engine1_ro_publication_fence",sql)
+        self.assertIn("Integrated default-closed violation",sql)
+        self.assertIn("EU routine ACL",sql)
+        self.assertIn("New production DE queues must remain empty",sql)
+        self.assertIn("network_ro14c_publication_links",sql)
+        orig_empty=next(x for x in orig.splitlines() if "net_eu_engine1_windows" in x and "FOREACH obj" in x
+                        and "network_ro14c_publication_links" in x)
+        changed=orig_empty.replace("'network_ro14c_publication_links','net_ro1_domain_verification_evidence',","")
+        self.assertIn(changed,sql)
+        self.assertIn(orig_empty,a.installed_sql("staging"))
+
+    def test_receipt_requires_fresh_readback_not_apply(self):
+        p=dict(schema=1,run_id=123,tooling="a"*40,mode="readback",target="staging",
+               batch=a.BATCH,sha=a.SOURCE_SHA,result="installed_verified",
+               authorization=a.READBACK_AUTH,apply_authorized=False,pending=[],
+               versions=list(a.VERSIONS),historical_staging_run=a.HISTORICAL_STAGING_RUN,
+               catalog_signature=a.STAGE_CATALOG["new_signature"],history_count=506,
+               installed_state_digest="b"*64)
+        a.check_stage_receipt(p,"a"*40,123)
+        for change in (dict(mode="apply"),dict(apply_authorized=True),dict(tooling="c"*40),
+                        dict(versions=[]),dict(historical_staging_run=1),dict(catalog_signature="x")):
+            with self.assertRaises(RuntimeError):a.check_stage_receipt(p|change,"a"*40,123)
+        with self.assertRaises(RuntimeError):a.preserve(dict(installed=True,data={"x":"a"}),dict(installed=True,data={"x":"b"}))
+
+
+if __name__=="__main__":
+    unittest.main()
