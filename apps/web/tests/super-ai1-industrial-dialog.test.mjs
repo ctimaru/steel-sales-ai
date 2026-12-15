@@ -230,3 +230,41 @@ test("broader discovery is an explicit campaign intent, bound to the current cou
  assert.equal(plan("Amplia la ricerca",{...c,lines:Array.from({length:5},(_,i)=>({...c.lines[0],id:"R"+i}))}).kind,"reply");
  assert.equal(JSON.stringify(c.lines),before);
 });
+
+test("a busy Italian search keeps only the current offer for a fresh explicit reply",async()=>{
+ const hook=read("../components/use-super-ai1-industrial-conversation.ts");
+ const js=ts.transpileModule(hook,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+ const modules={
+   react:url("export const useRef=current=>({current}),useState=v=>[v,()=>{}],useEffect=()=>{};"),
+   "@/lib/super-ai1-bill-edit":compile("super-ai1-bill-edit",{"./buyer-distinta":buyer,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1}),
+   "@/lib/super-ai1-chat-coverage-input":input,
+   "@/lib/super-ai1-industrial-dialog":compile("super-ai1-industrial-dialog",{"./network-eu-countries":countries,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1,"./super-ai1-multi-item-reasoning":d2})
+ };
+ const {useIndustrialConversation}=await import(url(Object.entries(modules).reduce((s,[key,value])=>s.replace(JSON.stringify(key),JSON.stringify(value)),js)));
+ for(const scenario of ["retry","reset","country","locked","stale"]){
+   const {coverageRef,industrialDialog:chat}=useIndustrialConversation({...ctx(),enabled:true,ready:true,producerSearchOnly:true});
+   const calls=[];
+   let country="IT";
+   coverageRef.current={country:()=>country,search:async(c,broader=false)=>{
+     calls.push([c,broader]);
+     if(calls.length===1)return {status:"ready",reply:"Ampliare?",offerBroaderSearch:true};
+     if(calls.length===2){
+       if(scenario==="reset")chat.reset();
+       if(scenario==="country")country="RO";
+       return scenario==="locked"||scenario==="stale"?scenario:"busy";
+     }
+     return {status:"ready",reply:"Risultati",offerBroaderSearch:false};
+   }};
+   assert.equal(await chat.turn("Italia",false),"Ampliare?");
+   assert.equal(chat.matches("Sì"),true);
+   await chat.turn("Sì",false);
+   assert.deepEqual(calls,[["IT",false],["IT",true]]);
+   assert.equal(chat.matches("Sì"),scenario==="retry",scenario);
+   if(scenario==="retry"){
+     assert.equal(chat.matches("sì e invia RFQ"),false);
+     assert.equal(await chat.turn("Sì",false),"Risultati");
+     assert.deepEqual(calls,[["IT",false],["IT",true],["IT",true]]);
+     assert.equal(chat.matches("Sì"),false);
+   }
+ }
+});
