@@ -235,3 +235,6 @@ select pg_temp.lr5_assert(
 );
 
 rollback;
+
+-- Consumer preview rehearses the same lifecycle dependencies in a separate rollback.
+\ir b2c1_consumer_projects.sql

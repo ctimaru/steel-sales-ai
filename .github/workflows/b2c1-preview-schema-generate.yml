@@ -1,0 +1,59 @@
+name: B2C1 preview schema - generate exact migration
+on:
+  pull_request:
+    paths:
+      - 'docs/architecture/b2c1-b1-preview-schema.sql'
+      - '.github/workflows/b2c1-preview-schema-generate.yml'
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Generate review-only migration in disposable CLI workspace
+        run: |
+          set -euo pipefail
+          source="$GITHUB_WORKSPACE/docs/architecture/b2c1-b1-preview-schema.sql"
+          export SOURCE_SHA="$(git rev-parse HEAD)"
+          export SOURCE_BLOB="$(git hash-object "$source")"
+          export OUT="$RUNNER_TEMP/b2c1-schema-candidate"
+          mkdir -p "$OUT"
+          supabase --version
+          workspace="$(mktemp -d "$RUNNER_TEMP/b2c1-cli.XXXXXX")"
+          cd "$workspace"
+          supabase init
+          supabase migration new b2c1_personal_consumer_preview
+          shopt -s nullglob
+          files=(supabase/migrations/*_b2c1_personal_consumer_preview.sql)
+          test "${#files[@]}" -eq 1
+          cp "$source" "${files[0]}"
+          cmp "$source" "${files[0]}"
+          cp "${files[0]}" "$OUT/"
+          export MIGRATION_NAME="$(basename "${files[0]}")"
+          export MIGRATION_SHA256="$(sha256sum "${files[0]}" | cut -d' ' -f1)"
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          name=os.environ["MIGRATION_NAME"]
+          assert re.fullmatch(r"[0-9]{14}_b2c1_personal_consumer_preview[.]sql",name)
+          manifest={"schema":1,"target":"staging-only","source_sha":os.environ["SOURCE_SHA"],
+                    "blob":os.environ["SOURCE_BLOB"],"sha256":os.environ["MIGRATION_SHA256"],
+                    "name":name,"cli":"2.118.0","run_id":int(os.environ["GITHUB_RUN_ID"]),
+                    "installation_authorized":False}
+          Path(os.environ["OUT"],"manifest.json").write_text(json.dumps(manifest,sort_keys=True)+"\n")
+          print("B2C1_REVIEW_MIGRATION "+json.dumps(manifest,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: b2c1-review-migration
+          path: ${{ runner.temp }}/b2c1-schema-candidate/
+          if-no-files-found: error
+          retention-days: 7
