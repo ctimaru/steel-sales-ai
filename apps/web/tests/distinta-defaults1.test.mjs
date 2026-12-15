@@ -66,7 +66,8 @@ test("wiring: server name, draft handling, step 3 defaults, local-time deadline"
   assert.match(panel, /buyerMessage\?\.trim\(\) \? buyerMessage : \(defaultMessage \?\? ""\)/);
   assert.match(campaign, /const preparationMessage=defaultSupplierMessage\(\{[\s\S]*?title:campaign.title,[\s\S]*?lineCount:lineRows.length,[\s\S]*?documents:normalizeBuyerDocumentRequirements\(distinta\?\.document_requirements\)/);
   assert.match(campaign, /defaultMessage=\{preparationMessage\}/);
-  assert.match(campaign, /draftMessage:sourceAvailable&&lineRows.length>0\?\(campaign.buyer_message\?\.trim\(\)\?campaign.buyer_message:preparationMessage\):null/);
+  assert.match(campaign, /const preparationDraftMessage=sourceAvailable&&lineRows.length>0\?\(campaign.buyer_message\?\.trim\(\)\?campaign.buyer_message:preparationMessage\):null/);
+  assert.match(campaign, /draftMessage:preparationDraftMessage,/);
   // Pre-filled values inside a wrapping <label> must not become the field's accessible name.
   assert.match(panel, /aria-label="Messaggio ai fornitori"/);
   assert.match(panel, /aria-label="Scadenza offerta"/);

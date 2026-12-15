@@ -181,7 +181,10 @@ test("A.6.14 document reuses actual draft, picker and canonical review without s
  assert.match(registration,/setManualOpen\(true\)/);
  assert.doesNotMatch(registration,/setChecked|addChecked|addSuppliersToBuyerRfqBulk|launchBuyerRfq/);
  assert.match(panel,/alternativeReply:\(excludeCompanyIds\)=>\{\s*if\(!ready\|\|inFlight.current\|\|response\?\.key!==key\)return null/);
- assert.match(page,/draftMessage:sourceAvailable&&lineRows.length>0\?/);
+ assert.match(page,/const preparationDraftMessage=sourceAvailable&&lineRows.length>0\?/);
+ assert.match(page,/draftMessage:preparationDraftMessage,/);
+ const preparation=page.slice(page.indexOf("function wrapPreparation"),page.indexOf("const stepsHeader",page.indexOf("function wrapPreparation")));
+ assert.doesNotMatch(preparation,/campaign\.buyer_message/);
  assert.match(page,/defaultMessage=\{preparationMessage\}/);
  assert.match(doc,/fullPreview\?data.materials:data.materials.slice\(0,3\)/);
  assert.match(doc,/const draft=review\?dispatch\?\.message:data.draftMessage/);
