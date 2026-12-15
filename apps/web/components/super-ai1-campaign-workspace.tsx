@@ -152,7 +152,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
       context.append(props.binding,locale,text,tr("Quale verifica vuoi fare? Indicami il produttore, chiedimi una nuova raccomandazione o di mostrarti l'anteprima. Non ho avviato azioni.","Which check would you like? Name the producer, ask for a new recommendation or ask to see the preview. I haven't started any action."));
       return;
     }
-    const requested=parseCampaignContinuityIntent(previewAccepted?(it?"Anteprima completa":"Full preview"):text);
+    const requested=previewAccepted?"preview":parseCampaignContinuityIntent(text);
     const missing=currentMissingContact(producerContextKey);
     // A natural "what now?" after a failed contact check can immediately
     // show the existing private contact group. No external query or write.
@@ -302,7 +302,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
     }
     producerDialog?.reset();
     const answer=answerCampaignConversation(text,props.summary,locale);
-    if(continuation==="next"&&props.summary.phase==="suppliers"&&props.summary.selectedNames?.length&&props.document.recipients?.length)
+    if(answer.offersPreview&&props.summary.phase==="suppliers"&&props.document.recipients?.length)
       previewOfferRef.current={scope:documentKey,turnId:(lastId??0)+2,savedAt:Date.now()};
     follow.current=true;
     context.append(props.binding,locale,text,answer.message);

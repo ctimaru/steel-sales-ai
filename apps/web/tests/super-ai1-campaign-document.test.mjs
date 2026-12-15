@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import test from "node:test";
+import {runInNewContext} from "node:vm";
 import ts from "typescript";
 const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 const lib=read("../lib/super-ai1-campaign-document.ts");
@@ -170,7 +171,7 @@ test("A.6.14 draft is available before recipients; confirmation is never claimed
 });
 test("A.6.14 document reuses actual draft, picker and canonical review without synthetic clicks",()=>{
  const ui=read("../components/super-ai1-campaign-workspace.tsx"),picker=read("../components/rfq-supplier-picker.tsx"),panel=read("../components/super-ai1-industrial-coverage-panel.tsx"),doc=read("../components/super-ai1-campaign-document.tsx"),page=read("../app/(italian)/(workspace)/marketplace/rfq-hub/[rfqId]/page.tsx"),dispatch=read("../components/rfq-dispatch-panel.tsx");
- const flow=ui.slice(ui.indexOf("const requested=parseCampaignContinuityIntent"),ui.indexOf("const contactName="));
+ const flow=ui.slice(ui.indexOf("const requested="),ui.indexOf("const contactName="));
  assert.match(flow,/requested==="next"&&missing&&props.document.recipients\?\.length===0\?"contacts":requested/);
  assert.match(flow,/handler\.current\?\.\(\{kind:"contacts"\}/);
  assert.match(flow,/handler\.current\?\.\(\{kind:"manual_contact"\}\)/);
@@ -262,6 +263,39 @@ test("A.6.15.B.4 scoped chat decision reuses the existing readback and cannot di
  assert.match(ui,/producerDialog\?\.hasBroaderOffer\?\.\(\)===true/);
  assert.match(panel,/decisionVersion:\(\)=>ready&&!inFlight.current&&response\?\.key===key/);
  assert.match(hook,/outcome.recommendation&&turnId===generation.current/);
- const shortFlow=ui.slice(ui.indexOf("const short=parseCampaignShortDecision"),ui.indexOf("const requested=parseCampaignContinuityIntent"));
+ const shortFlow=ui.slice(ui.indexOf("const short=parseCampaignShortDecision"),ui.indexOf("const requested="));
  assert.doesNotMatch(shortFlow,/addSupplier|setChecked|launchBuyerRfq|dispatchBuyer|\.click\(|fetch\(/);
+});
+
+test("A.6.15.B.4 a short reply accepts only the last explicit preview offer, in either language",async()=>{
+ const ui=read("../components/super-ai1-campaign-workspace.tsx");
+ const source=ui.slice(ui.indexOf("async function submit(raw:"),ui.indexOf("return <CampaignUiContext.Provider"));
+ const handler=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+ const continuity=ts.transpileModule(read("../lib/super-ai1-commercial-continuity.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+ const {answerCampaignConversation}=await import("data:text/javascript;base64,"+Buffer.from(continuity).toString("base64"));
+ const commands=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+ for(const [locale,question,yes,offer] of [
+  ["it","Cosa manca?","Sì",true],["it","Cosa facciamo?","Sì",true],
+  ["en","What next?","Yes",true],["en","Thanks","Yes",false],
+ ]){
+  const messages=[],panels=[],keys=[];
+  const props={binding:{rfqId:"demo"},summary:{phase:"suppliers",selectedNames:["QA"]},
+   document:{materials:[{}],draftMessage:"Draft",recipients:[{email:"qa@example.invalid"}]}};
+  // Exercise the real composer with no router, picker, network or dispatch capability.
+  const ctx={...commands,props,locale,it:locale==="it",tr:(a,b)=>locale==="it"?a:b,answerCampaignConversation,
+   context:{append:(_binding,_locale,_text,answer)=>messages.push(answer)},sameScope:()=>true,
+   decisionRef:{current:null},previewOfferRef:{current:null},lastId:10,documentKey:"draft",dispatchDocument:null,
+   producerLock:{current:false},producerEnabled:true,producerContextKey:"demo",coverageRef:{current:null},
+   producerDialog:null,currentMissingContact:()=>null,setValue(){},setContactFeedback(){},follow:{current:false},
+   showPanel:panel=>panels.push(panel),setFullPreviewKey:key=>keys.push(key)};
+  const submit=runInNewContext(handler+"\nsubmit",ctx);
+  await submit(question);
+  assert.equal(/Vuoi vedere l'anteprima\?|Would you like to see the preview\?/.test(messages[0]),offer,question);
+  assert.equal(Boolean(ctx.previewOfferRef.current),offer,question);
+  ctx.lastId+=2;
+  await submit(yes);
+  assert.deepEqual(panels,offer?["summary"]:[],question);
+  assert.deepEqual(keys,offer?["draft"]:[],question);
+  assert.equal(ctx.previewOfferRef.current,null);
+ }
 });
