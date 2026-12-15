@@ -13,7 +13,9 @@ on:
       - "services/worker/tests/test_net_it_cloud_recovery.py"
       - "services/worker/tests/sql/net_it_cloud_recovery_*"
       - "supabase/audits/crawler_recovery1_d2c_cloud_reader_candidate.sql"
+      - "supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql"
       - "supabase/migrations/*_crawler_recovery1_cloud_reader.sql"
+      - "supabase/migrations/*_crawler_recovery1_cloud_reader_performance.sql"
   workflow_dispatch:
     inputs:
       mode:
@@ -145,6 +147,10 @@ jobs:
           set -euo pipefail
           cat services/worker/tests/sql/net_it_cloud_recovery_fixture.sql \
               supabase/audits/crawler_recovery1_d2c_cloud_reader_candidate.sql \
+              services/worker/tests/sql/net_it_cloud_recovery_performance_before.sql \
+              supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql \
+              services/worker/tests/sql/net_it_cloud_recovery_performance_after.sql \
+              supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql \
               services/worker/tests/sql/net_it_cloud_recovery_acceptance.sql |
             docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1
       - name: Create migration candidate with canonical Supabase CLI
@@ -169,5 +175,30 @@ jobs:
         with:
           name: cloud-recovery-migration-candidate
           path: ${{ runner.temp }}/cloud-recovery-migration/supabase/migrations/*_crawler_recovery1_cloud_reader.sql
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Create exact performance migration with the existing Supabase CLI
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(supabase/migrations/*_crawler_recovery1_cloud_reader_performance.sql)
+          if [ "${#files[@]}" -eq 1 ]; then
+            cmp "${files[0]}" supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql
+            exit 0
+          fi
+          test "${#files[@]}" -eq 0
+          mkdir -p "$RUNNER_TEMP/cloud-recovery-performance-migration"
+          cd "$RUNNER_TEMP/cloud-recovery-performance-migration"
+          supabase migration new crawler_recovery1_cloud_reader_performance < "$GITHUB_WORKSPACE/supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql"
+          files=(supabase/migrations/*_crawler_recovery1_cloud_reader_performance.sql)
+          test "${#files[@]}" -eq 1
+          cmp "${files[0]}" "$GITHUB_WORKSPACE/supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql"
+          sha256sum "${files[0]}"
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('supabase/migrations/*_crawler_recovery1_cloud_reader_performance.sql') == ''
+        with:
+          name: cloud-recovery-performance-migration-candidate
+          path: ${{ runner.temp }}/cloud-recovery-performance-migration/supabase/migrations/*_crawler_recovery1_cloud_reader_performance.sql
           if-no-files-found: error
           retention-days: 3
