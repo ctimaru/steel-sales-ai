@@ -127,8 +127,10 @@ def parse_command(body):
             "Unknown target or unregistered batch")
     require(target in REGISTRY["batches"][batch].get("targets", tuple(TARGETS)),
             "Batch not authorized for this target")
-    require((action == "SSS_OPS1_READBACK") == (batch == V1_READBACK),
-            "V1 installed-state evidence is readback-only")
+    require((batch != V1_READBACK or action == "SSS_OPS1_READBACK")
+            and (action != "SSS_OPS1_READBACK" or
+                 (batch in (V1_READBACK, cloud_recovery.BATCH) and target == "staging")),
+            "Installed-state evidence is scoped to registered staging readback")
     # The registry is executable approval scope, not a mutable PR comment.
     require(REGISTRY["batches"][batch]["accepted_sha"] == sha, "Release SHA not registered")
     require(batch not in SUPER_AI1_ADAPTERS,"SUPER-AI1 requires dedicated workflow dispatch")
@@ -147,7 +149,7 @@ def parse_command(body):
         owner_acceptance_id = int(p[-1])
     else:
         require(len(p) == base_length, "Invalid approval arguments")
-    cmd = dict(mode="readback" if batch == V1_READBACK else ("apply" if apply else "plan"), target=target, batch=batch, sha=sha,
+    cmd = dict(mode="readback" if action == "SSS_OPS1_READBACK" else ("apply" if apply else "plan"), target=target, batch=batch, sha=sha,
                plan_run=None, manifest=None, staging_run=None)
     if owner_acceptance_id is not None:
         cmd["owner_acceptance_id"] = owner_acceptance_id
@@ -617,6 +619,47 @@ def v1_plan_evidence(cmd, tooling, files, root):
     require(files == v1_batch.materialize(sources, {}), "V1 source changed")
     return digest(proof)
 
+def cloud_staging_proof(cmd, tooling, root):
+    # Reconciled cloud proof is a new, current-main, read-only receipt.
+    # Other batches retain the original exact-main APPLY-receipt checks.
+    proof=receipt_from(cmd["staging_run"],tooling,"readback","staging",cmd,root)
+    cloud_recovery.check_readback_receipt(proof,tooling,cmd["staging_run"])
+    return digest(proof)
+
+def cloud_installed_readback(cmd,tooling,files,root):
+    cloud_recovery.authorize(cmd)
+    require(cmd["mode"]=="readback" and cmd["target"]=="staging",
+            "Cloud reader readback must be staging only")
+    # The historic APPLY is not an approval to mutate on today's main.
+    # Its exact ID/tooling/manifest are pinned solely as provenance, and
+    # the live staging state is revalidated under the current main.
+    old=receipt_from(cloud_recovery.ORIGINAL_APPLY_RUN,cloud_recovery.ORIGINAL_TOOLING,
+                     "apply","staging",cmd,root)
+    cloud_recovery.check_original_apply(old)
+    ca=configured_ca(root,os.environ.get("OPS1_DB_CA_PEM"))
+    _,env=connection("staging",os.environ.get("OPS1_DB_URL"),ca)
+    evidence=cloud_recovery.installed_evidence(env,cmd,read_json,ledger)
+    require(command_live()==cmd and candidate(cmd)==files and
+            cloud_recovery.installed_evidence(env,cmd,read_json,ledger)==evidence,
+            "Cloud reader readback changed")
+    installed_digest=digest(evidence)
+    original_digest=digest(old)
+    receipt=dict(schema=1,run_id=int(os.environ["GITHUB_RUN_ID"]),tooling=tooling,
+        mode="readback",target="staging",batch=cloud_recovery.BATCH,sha=cmd["sha"],
+        manifest=digest(dict(installed=installed_digest,original=original_digest,
+                             tooling=tooling,ca_sha256=hashlib.sha256(ca.read_bytes()).hexdigest(),
+                             migration=cloud_recovery.DIGEST)),
+        result="installed_verified",pending=[],versions=[cloud_recovery.VERSION],
+        history_count=len(evidence["history"]),created_at=datetime.now(timezone.utc).isoformat(),
+        authorization=cloud_recovery.READBACK_AUTH,apply_authorized=False,
+        source_apply_run=cloud_recovery.ORIGINAL_APPLY_RUN,
+        source_apply_manifest=cloud_recovery.ORIGINAL_MANIFEST,
+        source_apply_digest=original_digest,installed_state_digest=installed_digest)
+    out=Path(os.environ["RUNNER_TEMP"])/"sss-ops1-receipt"
+    out.mkdir(mode=0o700)
+    (out/"receipt.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+    print("SSS_OPS1 "+json.dumps(receipt,sort_keys=True))
+
 def execute():
     cmd=command_live()
     tooling, _=trusted_tooling()
@@ -626,6 +669,9 @@ def execute():
     require(os.environ.get("OPS1_TARGET")==cmd["target"], "Workflow target mismatch")
     with tempfile.TemporaryDirectory(prefix="sss-ops1-") as tmp:
         root=Path(tmp); os.chmod(root,0o700)
+        if cmd["batch"]==cloud_recovery.BATCH and cmd["mode"]=="readback":
+            cloud_installed_readback(cmd,tooling,files,root)
+            return
         if cmd["batch"] == V1_READBACK:
             import sss_ops1_v1_production_adapter as v1
             require(cmd["mode"] == "readback" and cmd["target"] == "staging",
@@ -652,6 +698,8 @@ def execute():
             stage_receipt = v1_plan_evidence(cmd, tooling, files, root)
         elif cmd["batch"]==stock_production.BATCH:
             stage_receipt=stock_production_evidence(cmd)
+        elif cmd["batch"]==cloud_recovery.BATCH and cmd["target"]=="production":
+            stage_receipt=cloud_staging_proof(cmd,tooling,root)
         elif cmd["target"]=="production":
             p=receipt_from(cmd["staging_run"],tooling,"apply","staging",cmd,root)
             require(p.get("result")=="verified" and p.get("versions")==list(versions),
