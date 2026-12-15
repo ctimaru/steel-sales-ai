@@ -143,7 +143,7 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       // A new ordinary turn abandons any pending generative review, but
       // does not change the existing deterministic clarification flow.
       reviewRef.current=null;generation.current++;
-      const plan=planIndustrialTurn(message,{lines,locale,country:coverageRef.current?.country()??"",pending:pendingRef.current,allComplete,allowExploratory});
+      const plan=planIndustrialTurn(message,{lines,locale,country:coverageRef.current?.country()??"",pending:pendingRef.current,allComplete,allowExploratory,producerSearchOnly});
       if(!plan)return text("Non ho riconosciuto una richiesta industriale supportata.","I did not recognise a supported industrial request.");
       pendingRef.current=plan.pending;
       if(plan.kind==="reply")return plan.message;
