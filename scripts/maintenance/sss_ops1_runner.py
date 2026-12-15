@@ -43,11 +43,12 @@ import sss_ops1_b2c1_adapter as b2c1
 import sss_ops1_autonomous_admission as auto_staging
 import sss_ops1_stock_adapter as stock
 import sss_ops1_stock_production_adapter as stock_production
+import sss_ops1_cloud_recovery_adapter as cloud_recovery
 
 SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime, super_ai1_cutover.BATCH:super_ai1_cutover, super_ai1_tci.BATCH:super_ai1_tci, super_ai1_tci_e1.BATCH:super_ai1_tci_e1, super_ai1_tci_e2.BATCH:super_ai1_tci_e2, super_ai1_tci_e2c.BATCH:super_ai1_tci_e2c}
 
 STAGING_ADAPTERS = {**SUPER_AI1_ADAPTERS, stock.BATCH: stock, b2c1.BATCH: b2c1}
-CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production}
+CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production, cloud_recovery.BATCH: cloud_recovery}
 
 REPO = "ctimaru/steel-sales-ai"
 OWNER, OWNER_ID = "ctimaru", 22219219
@@ -94,6 +95,8 @@ def versions_for(batch):
         return V1_READBACK_VERSIONS
     if batch == b2c1.BATCH:
         return (b2c1.VERSION,)
+    if batch == cloud_recovery.BATCH:
+        return (cloud_recovery.VERSION,)
     if batch == stock.BATCH:
         return stock.VERSIONS
     if batch == stock_production.BATCH:
@@ -174,7 +177,7 @@ def owner_event(env=None, event=None, now=None):
             and owner(repo["owner"]) and owner(event["sender"]) and owner(c["user"])
             and c["author_association"] == "OWNER" and c["created_at"] == c["updated_at"]
             and type(c["id"]) is int and c["id"] > 0
-            and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"] in (NETWORK_C1,autofeed5.RECOVERY,V1_READBACK,v1_batch.BATCH) else ("open",)))
+            and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"] in (NETWORK_C1,autofeed5.RECOVERY,V1_READBACK,v1_batch.BATCH,cloud_recovery.BATCH) else ("open",)))
             and bool(issue.get("pull_request"))
             and issue["number"] == REGISTRY["batches"][cmd["batch"]]["pr"],
             "Unexpected or edited owner command")
