@@ -6,7 +6,7 @@ import ts from "typescript";
 const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 const lib=read("../lib/super-ai1-campaign-document.ts");
 const js=ts.transpileModule(lib,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {parseCampaignDraftCommand:parse,candidateContactSearch,parseSupplierContactIntent,resolveSupplierContactIntent,contactSearchReadback,supplierContactReply,parseCampaignContinuityIntent,existingContactsReadback,existingContactsReply,excludedProducerIds,campaignPreparationPlan,pickerCompanyContactHints,parseCampaignShortDecision,resolveCampaignProducerDecision,CAMPAIGN_DECISION_TTL}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {parseCampaignDraftCommand:parse,candidateContactSearch,parseSupplierContactIntent,resolveSupplierContactIntent,contactSearchReadback,supplierContactReply,parseCampaignContinuityIntent,existingContactsReadback,existingContactsReply,excludedProducerIds,campaignPreparationPlan,pickerCompanyContactHints,parseCampaignShortDecision,resolveCampaignProducerDecision,currentCampaignDecisionSnapshot,CAMPAIGN_DECISION_TTL}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 test("A.6.4 explicit chat commands affect only the current preparation step",()=>{
   assert.deepEqual(parse("Cerca fornitore: Azienda Demo","suppliers"),{kind:"search",value:"Azienda Demo"});
   assert.equal(parse("Cerca fornitore: Azienda Demo","review"),null);
@@ -176,7 +176,9 @@ test("A.6.14 document reuses actual draft, picker and canonical review without s
  assert.match(flow,/handler\.current\?\.\(\{kind:"contacts"\}/);
  assert.match(flow,/handler\.current\?\.\(\{kind:"manual_contact"\}\)/);
  assert.match(flow,/const activePrevious=continuation==="recommend"\?null:missing\?\?\(currentHint\?\.lastCheckedProducerId/);
- assert.match(flow,/alternativeReply\(excludedProducerIds\(activePrevious,observed\)\)/);
+ assert.match(flow,/excludedProducerIds\(activePrevious,observed\)/);
+ assert.match(flow,/presented\.flatMap\(company=>excludedProducerIds\(company,observed\)\)/);
+ assert.match(flow,/alternativeReply\(exclusions\)/);
  assert.match(flow,/if\(draft.openReview\)router.push\(props.step3Href\)/);
  assert.doesNotMatch(flow,/addSupplier|setChecked|dispatchBuyer|\.click\(|fetch\(/);
  const registration=picker.slice(picker.indexOf("return register((command,receive)=>"),picker.indexOf("},[register,canEdit,pending,rfqId,groupScope"));
@@ -284,7 +286,7 @@ test("A.6.15.B.4 a short reply accepts only the last explicit preview offer, in 
   // Exercise the real composer with no router, picker, network or dispatch capability.
   const ctx={...commands,props,locale,it:locale==="it",tr:(a,b)=>locale==="it"?a:b,answerCampaignConversation,
    context:{append:(_binding,_locale,_text,answer)=>messages.push(answer)},sameScope:()=>true,
-   decisionRef:{current:null},previewOfferRef:{current:null},lastId:10,documentKey:"draft",dispatchDocument:null,
+   decisionRef:{current:null},previewOfferRef:{current:null},contactOfferRef:{current:null},lastId:10,documentKey:"draft",dispatchDocument:null,
    producerLock:{current:false},producerEnabled:true,producerContextKey:"demo",coverageRef:{current:null},
    producerDialog:null,currentMissingContact:()=>null,setValue(){},setContactFeedback(){},follow:{current:false},
    showPanel:panel=>panels.push(panel),setFullPreviewKey:key=>keys.push(key)};
@@ -298,4 +300,70 @@ test("A.6.15.B.4 a short reply accepts only the last explicit preview offer, in 
   assert.deepEqual(keys,offer?["draft"]:[],question);
   assert.equal(ctx.previewOfferRef.current,null);
  }
+});
+
+test("A.6.15.B.5.C natural commercial follow-ups stay in the current evidence and never add or send",()=>{
+ for(const phrase of ["Chi produce questi tubi?","A chi posso chiedere un'offerta?","Who makes these tubes?","Who can I ask for a quote?"])
+  assert.equal(parseCampaignContinuityIntent(phrase),"recommend",phrase);
+ for(const phrase of ["Ci sono altre alternative?","Hai altre alternative?","Quali altre alternative abbiamo?","Any other options?","Are there any alternatives?"])
+  assert.equal(parseCampaignContinuityIntent(phrase),"alternatives",phrase);
+ for(const phrase of ["Ci sono altre alternative e invia RFQ?","Ci sono altre alternative; aggiungile","A chi posso chiedere un'offerta e invia?","Any other options and send?","Quali produttori italiani mi consigli?"])
+  assert.equal(parseCampaignContinuityIntent(phrase),null,phrase);
+ const companies=[{companyId:"00000000-0000-4000-8000-000000000001",name:"Demo A"},{companyId:"00000000-0000-4000-8000-000000000002",name:"Demo B"}];
+ const snapshot={scope:"test-scope",turnId:8,version:3,savedAt:1000,allowAffirmation:false,companies};
+ const current={scope:snapshot.scope,turnId:8,version:3};
+ assert.equal(currentCampaignDecisionSnapshot(snapshot,current,1001),snapshot);
+ for(const c of [{...current,scope:"other"},{...current,turnId:9},{...current,version:4},{...current,version:null}])
+  assert.equal(currentCampaignDecisionSnapshot(snapshot,c,1001),null);
+ assert.equal(currentCampaignDecisionSnapshot(snapshot,current,1000+CAMPAIGN_DECISION_TTL+1),null);
+ assert.deepEqual(companies.flatMap(p=>excludedProducerIds(p,[companies[1]])),[companies[1].companyId]);
+ const ui=read("../components/super-ai1-campaign-workspace.tsx");
+ assert.match(ui,/continuation==="alternatives"\?currentCampaignDecisionSnapshot\(previousDecision/);
+});
+
+
+test("A.6.16 only a fresh exact contact offer enables a local checkbox selection",async()=>{
+ const commands=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+ const {parseCampaignContactSelection,currentContactSelectionCommand,uniqueVerifiedContact}=commands;
+ const id="00000000-0000-4000-8000-000000000001",other="00000000-0000-4000-8000-000000000002";
+ const row={identity_key:"actual",supplier_network_company_id:id,reachable:true};
+ assert.equal(uniqueVerifiedContact([row,{identity_key:"same name",supplier_network_company_id:other,reachable:true}],id),row);
+ for(const rows of [null,[],[{...row,reachable:false}],[row,{...row,identity_key:"second"}],[{...row,supplier_network_company_id:other}]])
+  assert.equal(uniqueVerifiedContact(rows,id),null);
+ for(const phrase of ["Seleziona il recapito","Spunta questo contatto","Selezionalo","Select this contact"])
+  assert.deepEqual(parseCampaignContactSelection(phrase),{kind:"current"},phrase);
+ assert.deepEqual(parseCampaignContactSelection("Seleziona Demo Steel"),{kind:"named",name:"Demo Steel"});
+ for(const phrase of ["Seleziona il recapito e invia","Seleziona tutti","Seleziona il primo","Select this contact and send","Aggiungi Demo","Invia RFQ","Seleziona Demo; invia"])
+  assert.equal(parseCampaignContactSelection(phrase),null,phrase);
+ const command={kind:"select_contact",value:"Demo Steel",networkCompanyId:id};
+ const scope=JSON.stringify(["demo","draft"]),offer={scope,turnId:10,savedAt:1000,command};
+ assert.deepEqual(currentContactSelectionCommand(offer,scope,10,1001),command);
+ for(const [s,t,now] of [["other",10,1001],[scope,11,1001],[scope,10,999],[scope,10,1000+CAMPAIGN_DECISION_TTL+1]])
+  assert.equal(currentContactSelectionCommand(offer,s,t,now),null);
+ const ui=read("../components/super-ai1-campaign-workspace.tsx"),picker=read("../components/rfq-supplier-picker.tsx");
+ const source=ui.slice(ui.indexOf("async function submit(raw:"),ui.indexOf("return <CampaignUiContext.Provider"));
+ const handler=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+ for(const [phrase,fresh,accept,expected] of [["Sì",true,true,1],["Seleziona il recapito",true,true,1],["Select this contact",true,false,1],["Seleziona il recapito",false,true,0],["Sì",false,true,0]]){
+  const calls=[],messages=[],panels=[];
+  const props={binding:{rfqId:"demo"},summary:{phase:"suppliers",selectedNames:[]},document:{recipients:[]}};
+  const ctx={...commands,props,locale:"it",it:true,tr:a=>a,context:{append:(_b,_l,_t,a)=>messages.push(a)},sameScope:()=>true,
+    decisionRef:{current:null},previewOfferRef:{current:null},contactOfferRef:{current:fresh?{...offer,savedAt:Date.now()}:null},
+    lastId:10,documentKey:"draft",producerContextKey:"demo",producerLock:{current:false},producerEnabled:true,coverageRef:{current:null},
+    producerDialog:null,handler:{current:c=>{calls.push(c);return accept;}},setValue(){},setContactFeedback(){},follow:{current:false},showPanel:p=>panels.push(p)};
+  await runInNewContext(handler+"\nsubmit",ctx)(phrase);
+  assert.equal(calls.length,expected,phrase);
+  if(expected)assert.deepEqual(JSON.parse(JSON.stringify(calls[0])),command);
+  if(expected&&accept)assert.match(messages[0],/Ho spuntato.*Non ho ancora aggiunto/);
+  if(expected&&!accept)assert.match(messages[0],/non è più selezionabile/);
+  assert.equal(ctx.contactOfferRef.current,null);
+ }
+ const select=picker.slice(picker.indexOf("function preselectVerifiedContact("),picker.indexOf("  useEffect(()=>",picker.indexOf("function preselectVerifiedContact(")));
+ assert.match(select,/proof.seq!==searchSeq.current/);
+ assert.match(select,/proof.groupScope!==groupScope/);
+ assert.match(select,/searchReadback.state!=="ready"/);
+ assert.match(select,/uniqueVerifiedContact\(searchRows,proof.companyId\)/);
+ assert.match(select,/verifiedSelection.current=null/);
+ assert.match(select,/setChecked/);
+ assert.doesNotMatch(select,/addSupplier|addChecked|launchBuyerRfq|dispatchBuyer|\.click\(|fetch\(/);
+ assert.match(picker,/command.kind==="select_contact"\)return preselectVerifiedContact\(command\)/);
 });

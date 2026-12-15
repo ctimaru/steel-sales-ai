@@ -1,6 +1,7 @@
 /** UI-only, explicit and bounded commands. No supplier mutations or dispatch. */
 export type CampaignDraftCommand =
   | {kind:"search";value:string;networkCompanyId?:string}
+  | {kind:"select_contact";value:string;networkCompanyId:string}
   | {kind:"message";value:string}
   | {kind:"deadline";value:string}
   | {kind:"contacts"}
@@ -94,24 +95,65 @@ export function parseCampaignShortDecision(input:string):CampaignShortDecision|n
   const index=["primo","first"].includes(m[1])?0:["secondo","second"].includes(m[1])?1:2;
   return {kind:"ordinal",index};
 }
+/** Reuse the same validity boundary for decisions and exclusions of the
+ * last presented list. No persisted or stale evidence is revived. */
+export function currentCampaignDecisionSnapshot(
+  snapshot:CampaignDecisionSnapshot|null,current:{scope:string;turnId:number|null;version:number|null},now:number,
+):CampaignDecisionSnapshot|null{
+  if(!snapshot||current.version===null||snapshot.scope!==current.scope||snapshot.turnId!==current.turnId||
+     snapshot.version!==current.version||now<snapshot.savedAt||now-snapshot.savedAt>CAMPAIGN_DECISION_TTL||
+     !Number.isFinite(now)||!Number.isFinite(snapshot.savedAt))return null;
+  return snapshot;
+}
 export function resolveCampaignProducerDecision(
   decision:CampaignShortDecision,snapshot:CampaignDecisionSnapshot|null,
   current:{scope:string;turnId:number|null;version:number|null},now:number,
 ):Extract<SupplierContactIntent,{kind:"search"}>|null{
-  if(!snapshot||current.version===null||snapshot.scope!==current.scope||snapshot.turnId!==current.turnId||
-     snapshot.version!==current.version||now<snapshot.savedAt||now-snapshot.savedAt>CAMPAIGN_DECISION_TTL||
-     !Number.isFinite(now)||!Number.isFinite(snapshot.savedAt))return null;
-  if(decision.kind==="affirm"&&!snapshot.allowAffirmation)return null;
+  const active=currentCampaignDecisionSnapshot(snapshot,current,now);
+  if(!active||decision.kind==="affirm"&&!active.allowAffirmation)return null;
   const index=decision.kind==="affirm"?0:decision.index;
   if(!Number.isInteger(index)||index<0||index>=3)return null;
-  const company=snapshot.companies[index];
+  const company=active.companies[index];
   const command=company?candidateContactSearch(company):null;
   return company&&command?{kind:"search",command,name:company.name,exact:true}:null;
 }
 export type ContactSearchReadback =
-  | {status:"ready";count:number}
+  | {status:"ready";count:number;canSelect?:true}
   | {status:"unavailable"|"cancelled"};
 export type CampaignCommandHandler=(command:CampaignDraftCommand,receive?: (result:ContactSearchReadback)=>void)=>boolean;
+
+
+/** A selection is a local checkbox proposal, never a saved recipient or send.
+ * Only an explicit offer tied to the last turn can be accepted. */
+export type ContactSelectionOffer={
+  scope:string;turnId:number;savedAt:number;
+  command:Extract<CampaignDraftCommand,{kind:"select_contact"}>;
+};
+export type ContactSelectionIntent={kind:"current"}|{kind:"named";name:string};
+export function parseCampaignContactSelection(input:string):ContactSelectionIntent|null{
+  const s=input.trim().replace(/[’‘]/g,"'").replace(/[.!?]+$/,"").trim();
+  if(!s||s.length>160||/[\r\n\x00-\x1f;]/.test(s))return null;
+  if(/^(?:seleziona|spunta) (?:il recapito|questo (?:contatto|recapito|produttore)|quel contatto)$|^(?:selezionalo|spuntalo|select (?:this|the) (?:contact|recipient)|tick this contact)$/i.test(s))return {kind:"current"};
+  const name=/^(?:seleziona|spunta|select|tick) (.+)$/i.exec(s)?.[1]?.trim();
+  if(!name||name.length<2||name.length>120||!/^[\p{L}\p{N}][\p{L}\p{N} .,&'()/-]*$/u.test(name)||
+    /(?:^|\s)(?:invia|manda|spedisci|aggiungi|elimina|conferma|send|dispatch|add|remove|confirm|ignore|ignora|e poi|and then|e anche|and also)(?:\s|$)/i.test(name)||
+    /^(?:(?:il |the )?(?:primo|secondo|terzo|first|second|third)|tutti|tutte|all)$/i.test(name))return null;
+  return {kind:"named",name};
+}
+export function currentContactSelectionCommand(offer:ContactSelectionOffer|null,scope:string,turnId:number|null,now:number):ContactSelectionOffer["command"]|null{
+  if(!offer||offer.scope!==scope||offer.turnId!==turnId||!Number.isFinite(now)||!Number.isFinite(offer.savedAt)||
+    now<offer.savedAt||now-offer.savedAt>CAMPAIGN_DECISION_TTL)return null;
+  const command=offer.command;
+  const exact=candidateContactSearch({companyId:command.networkCompanyId,name:command.value});
+  return command.kind==="select_contact"&&exact&&exact.value===command.value?command:null;
+}
+/** Only the exact reachable row of the latest canonical picker response is
+ * eligible for preselection. Multiple contacts require manual review. */
+export function uniqueVerifiedContact<Row extends {identity_key:string;supplier_network_company_id?:string|null;reachable:boolean}>(rows:readonly Row[]|null,companyId:string):Row|null{
+  if(!rows||!candidateContactSearch({companyId,name:"Contact"}))return null;
+  const matching=rows.filter(row=>row.supplier_network_company_id===companyId);
+  return matching.length===1&&matching[0].reachable&&matching[0].identity_key.trim()?matching[0]:null;
+}
 
 export function parseSupplierContactIntent(input:string):string|null{
   const s=input.trim().replace(/[’‘]/g,"'").replace(/[.!?]+$/,"").trim();
@@ -176,7 +218,8 @@ export function parseCampaignContinuityIntent(input:string):CampaignContinuityIn
   if(!s||s.length>200||/[\r\n\x00-\x1f;]/.test(s))return null;
   if(/^(?:(?:controlla|verifica|mostra|mostrami|consulta|vediamo|controlliamo|verifichiamo) (?:i )?(?:(?:miei|nostri) )?contatti(?: aziendali)?|(?:quali contatti|che contatti) (?:abbiamo|ho)(?: già)?|abbiamo (?:già )?(?:dei )?contatti(?: aziendali)?|(?:check|review|show) (?:my|our|the) (?:business )?contacts|what contacts do we have)$/.test(s))return "contacts";
   if(/^(?:ho un contatto(?: aziendale)?|conosco un (?:contatto|fornitore)|(?:vorrei|voglio|possiamo) (?:inserire|aggiungere|usare) un (?:mio )?contatto(?: aziendale| conosciuto)?|(?:inserisci|apri) (?:un contatto manuale|il modulo contatto)|aggiungi un contatto manualmente|i have a (?:business )?contact|(?:can we|i want to) (?:enter|use|add) a (?:business )?contact|open (?:the )?manual contact form)$/.test(s))return "manual_contact";
-  if(/^(?:a chi (?:mi consigli|ci consigli|consigli) di chiedere (?:un'offerta|un preventivo)|(?:quali|che) (?:produttori|fornitori) (?:mi consigli|ci consigli|consiglieresti|consigli)|chi (?:mi consigli|ci consigli) di contattare|da chi iniziamo|da quale (?:produttore|fornitore) iniziamo|(?:who|which suppliers|which producers) (?:would you recommend|do you recommend)|who should we (?:contact|ask for a quote)|who should we start with)$/.test(s))return "recommend";
+  if(/^(?:a chi (?:(?:mi consigli|ci consigli|consigli) di|posso|possiamo) chiedere (?:un'offerta|un preventivo)|(?:quali|che) (?:produttori|fornitori) (?:mi consigli|ci consigli|consiglieresti|consigli)|chi (?:mi consigli|ci consigli) di contattare|chi (?:produce|fabbrica|fornisce) (?:questi tubi|questa misura|questo materiale)|chi li produce|da chi iniziamo|da quale (?:produttore|fornitore) iniziamo|(?:who|which suppliers|which producers) (?:would you recommend|do you recommend)|who should we (?:contact|ask for a quote)|who can (?:we|i) ask for a quote|who (?:makes|manufactures|supplies|can supply) (?:these tubes|this material|this size)|who should we start with)$/.test(s))return "recommend";
+  if(/^(?:ci sono (?:altre )?alternative|hai (?:altre )?alternative|quali altre alternative (?:abbiamo|ci sono)|(?:are there|do we have) (?:any )?(?:other )?alternatives|any other (?:options|alternatives))$/.test(s))return "alternatives";
   if(/^(?:quali altri produttori(?: possiamo (?:verificare|contattare))?|possiamo contattare altri produttori|hai altri produttori(?: da suggerire)?|(?:mostra|mostrami|proponi|proponimi|suggerisci|suggeriscimi) altri produttori|(?:show|suggest) (?:me )?(?:other|alternative) producers|what other producers can we (?:check|contact))$/.test(s))return "alternatives";
   if(/^(?:(?:prepara|preparami|prepariamo|scrivi|scrivimi) (?:il testo|una bozza)(?: (?:della|per la) richiesta(?: d'offerta| di offerta)?)?|(?:prepara|prepariamo) (?:la|una) richiesta(?: d'offerta| di offerta)?|(?:prepare|draft) (?:the |a )?(?:rfq message|request for quotation|quote request|draft message)|let's prepare the request)$/.test(s))return "prepare";
   if(/^(?:anteprima completa|(?:mostra|mostrami|fammi vedere|apri) (?:la richiesta completa|l'anteprima completa)|(?:show|open) (?:the )?(?:full preview|complete request|complete rfq))$/.test(s))return "preview";

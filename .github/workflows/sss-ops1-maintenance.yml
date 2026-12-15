@@ -45,6 +45,7 @@ jobs:
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_runner.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_cloud_recovery_adapter.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_cloud_performance_adapter.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_eu_production_adapter.py -v
 
   v1-production-rehearsal:
     # Same existing OPS1 workflow, one secret-free qualification lane.
