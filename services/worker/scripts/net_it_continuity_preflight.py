@@ -55,9 +55,14 @@ def validate_manifest(items):
     return items
 
 
-async def identity_replay(items, review_batch):
+async def identity_replay(items, review_batch, *, operator_evidence=False):
     items = validate_manifest(items)
-    findings = await review_batch(items, deep_recovery=True)
+    operator_counts = Counter()
+    if operator_evidence:
+        findings = await review_batch(items, deep_recovery=True,
+            operator_observer=lambda status: operator_counts.update([status]))
+    else:
+        findings = await review_batch(items, deep_recovery=True)
     ids = {str(UUID(x["id"])): x for x in items}
     if len(findings) != len(items) or {str(UUID(f["p_candidate_id"])) for f in findings} != set(ids):
         raise ValueError("incomplete or unexpected review result")
@@ -81,8 +86,13 @@ async def identity_replay(items, review_batch):
             counts["evidence_for_review"] += 1
             if f.get("_identity_correction"):
                 counts["proposed_name_correction"] += 1
-    return {"attempted": len(items), "outcomes": dict(counts), "recorded": 0,
-            "restored": 0, "published": 0, "publication_authorized": False}
+    report = {"attempted": len(items), "outcomes": dict(counts), "recorded": 0,
+              "restored": 0, "published": 0, "publication_authorized": False}
+    if operator_evidence:
+        report["operator_evidence_only"] = True
+        report["operator_evidence"] = dict(operator_counts)
+        report["operator_observations"] = sum(operator_counts.values())
+    return report
 
 
 def known_domains(snapshot, now):
@@ -179,6 +189,8 @@ def main():
     sub = parser.add_subparsers(dest="mode", required=True)
     identity = sub.add_parser("identity")
     identity.add_argument("--manifest", type=Path, required=True)
+    identity.add_argument("--operator-evidence", action="store_true",
+                          help="Aggregate explicit website operator diagnostics; no writes")
     delta = sub.add_parser("overture")
     delta.add_argument("--release", required=True)
     delta.add_argument("--known", type=Path, required=True)
@@ -186,7 +198,8 @@ def main():
     args = parser.parse_args()
     if args.mode == "identity":
         from app.net_it_auto2_reviewer import review_batch
-        result = asyncio.run(identity_replay(json.loads(args.manifest.read_text()), review_batch))
+        result = asyncio.run(identity_replay(json.loads(args.manifest.read_text()), review_batch,
+                                             operator_evidence=args.operator_evidence))
     else:
         from app import net_it_autofeed as policy
         from scripts import overture_mass12_national as base

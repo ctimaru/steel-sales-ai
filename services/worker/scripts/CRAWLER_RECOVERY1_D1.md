@@ -34,3 +34,19 @@ The identity CLI is an aggregate-only measurement using the existing
 approval or removal of a discard. If it demonstrates useful yield, design a
 bounded governed campaign using the existing restore/finalize safeguards.
 Historical campaigns remain untouched. No new schedule, paid AI or rollout.
+
+
+## D.2.A — explicit website operator diagnostics
+
+For the same protected, read-only twelve-case identity replay, add
+`--operator-evidence` to the identity command above. AUTO2 reuses its own
+already fetched official pages; the observer produces aggregate status counts
+only. A positive diagnostic needs an explicit site operator declaration,
+a separately corroborated legal name and identical, checksum-valid Italian
+VAT on distinct same-domain HTTPS pages. It is not a registry validation,
+not a new identity verdict and not authorization to remove a discard.
+Privacy controllers alone, ambiguous declarations, repeated footers, blocked
+or unrelated reasons remain held. No extra HTTP fetch, credentials, RPC,
+automatic correction, evidence persistence, cron or publication is introduced.
+The default reviewer and scheduled worker do not enable the observer.
+The deliberately narrow grammar may miss legitimate differently worded sites.

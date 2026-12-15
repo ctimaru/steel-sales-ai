@@ -135,3 +135,17 @@ def test_output_contract(tmp_path):
     assert (out / "report.json").is_file()
     with pytest.raises(ValueError):
         write_delta(rows, {"release":RELEASE}, out)
+
+
+def test_operator_diagnostic_is_separate_from_verdict_and_persistence():
+    async def reviewer(items, *, deep_recovery, operator_observer):
+        assert deep_recovery is True
+        operator_observer("corroborated_operator_for_review")
+        return [finding(p_verdict="needs_human", p_reasons=["no_company_name_on_site"])]
+    result = asyncio.run(identity_replay([candidate()], reviewer, operator_evidence=True))
+    assert result["outcomes"] == {"needs_human": 1}
+    assert result["operator_evidence"] == {"corroborated_operator_for_review": 1}
+    assert result["operator_observations"] == 1
+    assert result["operator_evidence_only"] is True
+    assert result["recorded"] == result["restored"] == result["published"] == 0
+    assert result["publication_authorized"] is False
