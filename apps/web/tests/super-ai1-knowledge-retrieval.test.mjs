@@ -8,7 +8,7 @@ const url = s => "data:text/javascript;base64," + Buffer.from(s).toString("base6
 const intentUrl = url(compile("../lib/commercial-ai-native-intent.ts"));
 const coreUrl = url(compile("../lib/super-ai1-agent-core.ts").replace('"./commercial-ai-native-intent"', JSON.stringify(intentUrl)));
 const evidenceUrl = url(compile("../lib/super-ai1-industrial-evidence.ts"));
-const { retrieveIndustrialKnowledge: retrieve } = await import(url(compile("../lib/super-ai1-knowledge-retrieval.ts").replace('"./super-ai1-agent-core"', JSON.stringify(coreUrl)).replace('"./super-ai1-industrial-evidence"', JSON.stringify(evidenceUrl))));
+const { retrieveIndustrialKnowledge: retrieve, retrieveIndustrialKnowledgeForSpec: retrieveSpec, assessDimensionalObservation: assessDimension, classifyExploratoryLine: classify, organizeExploratoryCatalogs: organize } = await import(url(compile("../lib/super-ai1-knowledge-retrieval.ts").replace('"./super-ai1-agent-core"', JSON.stringify(coreUrl)).replace('"./super-ai1-industrial-evidence"', JSON.stringify(evidenceUrl))));
 const uid = n => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const scope = { organizationId: uid(1), userId: uid(2) };
 const query = "Chi produce 200x100x6 S355J2H EN 10219?";
@@ -149,4 +149,77 @@ test("Server wrapper refuses ambiguous memberships and does not choose an arbitr
 });
 test("Server wrapper respects Network rollback switch", async () => {
   const {state,calls}=wrapperFixture(); state.enabled=false; assert.deepEqual(await liveWrapper(query,"IT"),denied("unavailable")); assert.deepEqual(calls,[]);
+});
+
+
+// A.6.8: representative shapes and source scopes observed in the production
+// ledger; deliberately synthetic identities, dates and URLs.
+const roundSpec={standard:"EN 10219",grade:"S355",shape:"CHS",mm:[323.9,10]};
+const dim=(n,value,productScope="en-10219-structural",companyId=uid(10))=>({...atom(n,"dimension_range",value,companyId),productScope});
+test("A.6.8 first-party dimensional envelopes distinguish both axes, outer only and outside",()=>{
+  assert.equal(assessDimension(dim(1,"Tondo: Ø 20–508 mm; sp. 1,5–12,5 mm"),roundSpec),"within_outer_and_wall_ranges");
+  assert.equal(assessDimension(dim(2,"Tondo: Ø 16,75–406,4 mm; sp. 1,3–16 mm","carbon-welded"),roundSpec),"within_outer_and_wall_ranges");
+  assert.equal(assessDimension(dim(3,"Tondo: Ø 12–355,6 mm","en-10219-carbon"),roundSpec),"within_outer_range_only");
+  assert.equal(assessDimension(dim(4,"Tondo: Ø 21,3–114,3 mm (gamma EN10219)"),roundSpec),"outside_reported_range");
+  assert.equal(assessDimension(dim(5,"Tondo: Ø 12–355,6 mm; sp. 1–8 mm"),roundSpec),"outside_reported_range");
+  assert.equal(assessDimension(dim(6,"Round tube outside diameter Ø16–323.9 mm (published range)","welded-steel-tubes"),roundSpec),"within_outer_range_only");
+  assert.equal(assessDimension(dim(7,"Ø 323,9 × 10 mm"),roundSpec),"dimension_observed");
+  assert.equal(assessDimension(dim(8,"CHS: outside diameter 14–168.3 mm"),roundSpec),"outside_reported_range");
+});
+test("A.6.8 shape-specific metric ranges reject ambiguous, mixed-scope and non-joint claims",()=>{
+  const rhs={...roundSpec,shape:"RHS",mm:[200,100,6]};
+  const shs={...roundSpec,shape:"SHS",mm:[100,100,6]};
+  assert.equal(assessDimension(dim(1,"Rettangolare: 20×10–400×200 mm; sp. 1,5–12,5 mm"),rhs),"within_outer_and_wall_ranges");
+  assert.equal(assessDimension(dim(2,"RHS: 20×10–200×100 mm"),rhs),"within_outer_range_only");
+  assert.equal(assessDimension(dim(3,"Quadro: 15×15–300×300 mm; sp. 1,5–12,5 mm"),shs),"within_outer_and_wall_ranges");
+  assert.equal(assessDimension(dim(4,"SHS: 14×14–150×150 mm"),shs),"within_outer_range_only");
+  for(const [value,scope,spec] of [
+    ["Tondo: Ø 6–323,9 mm; sp. 1–6 mm","inox-welded-sections",roundSpec],
+    ["Tondo: Ø 20–508 mm; sp. 1,5–12,5 mm","en-10210-structural",roundSpec],
+    ["Tondo: Ø 20–508 mm (gamma EN10210)","carbon-welded",roundSpec],
+    ["Gamma aggregata tubi saldati: 8–406,4 mm; sp. 0,3–16 mm","carbon-welded",roundSpec],
+    ["Spessore famiglia carbonio: 1,25–12,5 mm","en-10219-carbon",roundSpec],
+    ["7in HFI mill: OD 2–7 5/8 inches; wall 3–10 mm","hfi-structural-tubes",roundSpec],
+    ["Tondo: Ø 508–20 mm","en-10219-structural",roundSpec],
+    ["Tondo: Ø 20–508 mm; sp. 12–1 mm","en-10219-structural",roundSpec],
+    ["Tondo: Ø 20–1.000 mm","en-10219-structural",roundSpec],
+    ["Tondo: Ø 20–508 mm; esclusi diametri 300–400 mm","en-10219-structural",roundSpec],
+    ["Tondo: Ø 20–508 mm; sp. 1,5–12,5 mm","unknown",roundSpec],
+    ["Rettangolare: 10×20–400×200 mm","en-10219-structural",rhs],
+    ["Quadro: 15×15–300×250 mm","en-10219-structural",shs],
+    ["Quadro: 15×15–300×300 mm","en-10219-structural",roundSpec]
+  ])assert.equal(assessDimension(dim(9,value,scope),spec),null,value);
+});
+test("A.6.8 range ranking retains provenance, does not fuse family thickness, and never confirms a SKU",async()=>{
+  const f=fixture("IT",1,4);
+  f.claims.length=0;f.catalogs.length=0;
+  f.claims.push(
+    dim(201,"Tondo: Ø 21,3–114,3 mm","en-10219-structural",uid(10)),
+    dim(202,"Tondo: Ø 20–508 mm; sp. 1,5–12,5 mm","en-10219-structural",uid(11)),
+    dim(203,"Tondo: Ø 16,75–406,4 mm; sp. 1,3–16 mm","carbon-welded",uid(12)),
+    dim(204,"Tondo: Ø 12–355,6 mm","en-10219-carbon",uid(13)),
+    dim(205,"Spessore famiglia carbonio: 1,25–12,5 mm","en-10219-carbon",uid(13)),
+    dim(206,"Tondo: Ø 6–323,9 mm; sp. 1–6 mm","inox-welded-sections",uid(13))
+  );
+  const r=await retrieveSpec(roundSpec,"IT",1,f.readers,time,scope);
+  assert.equal(r.status,"ready");
+  const x=classify("row",true,r);
+  assert.deepEqual(x.producers.map(p=>[p.companyId,p.level]),[
+    [uid(11),"range_axes_observed"],[uid(12),"range_axes_observed"],[uid(13),"range_outer_observed"],[uid(10),"outside_observed_range"]
+  ]);
+  assert.ok(x.producers.every(p=>!p.exactCombinationConfirmed&&!p.availabilityConfirmed));
+  assert.deepEqual(x.producers[2].dimensions,[{sourceId:uid(204),status:"within_outer_range_only"}]);
+  assert.equal(x.producers[2].observations.length,1);
+  assert.equal(r.exactCombinationConfirmed,false);
+});
+test("A.6.8 source-linked documents first, title hints second and other documents retained",()=>{
+  const a={...catalog(401),title:"Tubi saldati",sourceUrl:"https://example.test/technical"};
+  const b={...catalog(402),title:"Structural tubes catalogue",sourceUrl:"https://example.test/structural.pdf"};
+  const c={...catalog(403),title:"Inox catalogue",sourceUrl:"https://example.test/inox.pdf"};
+  const d={...catalog(404),title:"Carbon Footprint ISO 14064",sourceUrl:"https://example.test/environment.pdf"};
+  const e={...catalog(405),title:"General catalogue",sourceUrl:"https://example.test/general.pdf"};
+  const x=organize([d,c,e,b,a],[dim(1,"Tondo: Ø 20–508 mm")],roundSpec);
+  assert.deepEqual(x.catalogs.map(c=>c.id),[a.id,b.id]);
+  assert.deepEqual(new Set(x.otherCatalogs.map(c=>c.id)),new Set([c.id,d.id,e.id]));
+  assert.equal(x.catalogs.length+x.otherCatalogs.length,5);
 });

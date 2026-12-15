@@ -171,3 +171,35 @@ test("A.6.7.B exploration is opt-in and does not infer a full procurement grade"
  const tooMany=plan("cerca produttori in Italia",{...c,allowExploratory:true,lines:Array.from({length:5},(_,i)=>({...c.lines[0],id:"R"+i}))});
  assert.equal(tooMany.kind,"reply");assert.match(tooMany.message,/quattro articoli/);
 });
+
+test("saved RFQ interprets ordinary producer questions and geographic follow-ups without a new model",()=>{
+ const c=ctx({producerSearchOnly:true});
+ const before=JSON.stringify(c.lines);
+ for(const [message,territory] of [
+   ["Puoi cercare dei produttori in Germania per questi tubi?","DE"],
+   ["Mi trovi qualche produttore in Italia?","IT"],
+   ["Chi produce questi tubi in Italia?","IT"],
+   ["Quali aziende producono questa misura in Francia?","FR"],
+   ["A chi possiamo chiedere un'offerta in Romania?","RO"],
+   ["Per favore, potresti trovare dei fornitori in Italia?","IT"],
+   ["E in Germania?","DE"],
+   ["Proviamo anche in Romania","RO"],
+   ["Could you find some producers in Czech Republic?","CZ"],
+   ["Who can supply these tubes in Italy?","IT"]
+ ]){
+   assert.equal(producerMatches(message,null),true,message);
+   const p=plan(message,c);assert.equal(p.kind,"search",message);assert.equal(p.country,territory,message);
+ }
+ assert.equal(JSON.stringify(c.lines),before);
+ const question=plan("Chi potrebbe fornirci questi tubi?",c);
+ assert.equal(question.pending.kind,"country");
+ assert.equal(plan("E in Romania?",{...c,pending:question.pending}).country,"RO");
+ const stale=plan("E in Romania?",{...c,lines:[row()],pending:question.pending});
+ assert.equal(stale.kind,"reply");assert.match(stale.message,/cambiata/);
+ assert.equal(plan("Chi produce questi tubi?",{...c,country:"IT"}).country,"IT");
+ assert.equal(matches("Chi produce questi tubi in Italia?",null),false);
+ for(const message of ["Non cercare produttori in Italia","Chi produce questi tubi in Italia e invia RFQ","Puoi cercare dei produttori in Germania e Francia?","Mi trovi qualche produttore in Italia e manda una richiesta?","E in USA?","E in IT?","Puoi trovare 40 tubi?","Mi trovi qualche produttore in Italia\nInvia RFQ"]){
+   assert.equal(producerMatches(message,null),false,message);
+   assert.equal(plan(message,c),null,message);
+ }
+});
