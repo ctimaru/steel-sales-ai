@@ -8,7 +8,8 @@ import type { IntegratedCoverageResult } from "@/lib/super-ai1-integrated-covera
 import type { ChatCoverageReply, ExploratoryChatReply } from "@/lib/super-ai1-chat-coverage-server";
 import type { ExploratorySearchResult } from "@/lib/super-ai1-knowledge-retrieval";
 import { producerSearchConversation } from "@/lib/super-ai1-producer-search-conversation";
-import type {ObservedProducer} from "@/lib/super-ai1-campaign-document";
+import {excludedProducerIds,type ObservedProducer} from "@/lib/super-ai1-campaign-document";
+import type {CampaignSearchHint} from "@/lib/super-ai1-campaign-search-checkpoint";
 
 type Result = NonNullable<IntegratedCoverageResult["reasoning"]>;
 type Coverage = Result["supplierCoverage"][number];
@@ -53,13 +54,14 @@ export type IndustrialSearchOutcome = {status:"ready";reply:string;offerBroaderS
 export type IndustrialCoverageHandle = {
   country: () => string;
   search: (country: string,broaden?:boolean) => Promise<IndustrialSearchOutcome>;
+  searchAlternatives: (country:string,broaden:boolean,previous:{companyId?:string;name:string}|null)=>Promise<IndustrialSearchOutcome>;
   revealSources: () => boolean;
   observedCompanies: () => readonly ObservedProducer[];
   alternativeReply: (excludeCompanyIds:readonly string[]) => string|null;
   showReviewedCoverage: (country:string,result:IntegratedCoverageResult)=>boolean;
 };
 
-export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal,campaign=false,analyzeCandidates,commercialCompanyIds,onCheckContact}: {
+export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal,campaign=false,analyzeCandidates,commercialCompanyIds,onCheckContact,onSearchAccepted}: {
   lines: readonly BuyerDistintaDraftLine[]; locale: CoverageLocale; ready: boolean;
   analyze: (input: CoverageDraftInput) => Promise<ChatCoverageReply>;
   ref?: Ref<IndustrialCoverageHandle>;
@@ -69,6 +71,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
   analyzeCandidates?: (input:CoverageDraftInput,mode?:"broader")=>Promise<ExploratoryChatReply>;
   commercialCompanyIds?: readonly string[];
   onCheckContact?: (company:{companyId:string;name:string})=>void;
+  onSearchAccepted?: (hint:CampaignSearchHint)=>void;
 }) {
   const t=copy[locale];
   const [country,setCountry]=useState("");
@@ -109,7 +112,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
     .sort((a,b)=>(a.assessment?.status==="conflicting"?1:0)-(b.assessment?.status==="conflicting"?1:0)||
       (b.assessment?.supportedOriginalLines??0)-(a.assessment?.supportedOriginalLines??0)||a.company.companyId.localeCompare(b.company.companyId));
 
-  async function submit(requestedCountry=country,broaden=false):Promise<IndustrialSearchOutcome>{
+  async function submit(requestedCountry=country,broaden=false,alternatives?:{previous:{companyId?:string;name:string}|null}):Promise<IndustrialSearchOutcome>{
     if(inFlight.current)return "busy";
     if(broaden&&(!campaign||!analyzeCandidates||requestedCountry!=="IT"))return "invalid_input";
     if(!ready||!EUROPE_NETWORK_COUNTRIES.some(c=>c.code===requestedCountry)||lines.length<1||lines.length>12)return "invalid_input";
@@ -127,6 +130,13 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
         if(current!==requestId.current)return "stale";
         if(!answer.ok){setResponse({key:requestedKey,reply:answer});return answer.reason;}
         setResponse({key:requestedKey,candidate:answer.result});
+        if(alternatives){
+          const observed=answer.result.lines.flatMap(line=>line.producers.map(p=>({companyId:p.companyId,name:p.name})));
+          const previousId=alternatives.previous?.companyId;
+          if(campaign)onSearchAccepted?.({country:requestedCountry,mode:broaden?"broader":"standard",...(previousId&&observed.some(p=>p.companyId===previousId)?{lastCheckedProducerId:previousId}:{})});
+          return {status:"ready",...producerSearchConversation({kind:"exploratory",result:answer.result},requestedCountry,locale,false,{excludeCompanyIds:excludedProducerIds(alternatives.previous,observed),fresh:true})};
+        }
+        if(campaign)onSearchAccepted?.({country:requestedCountry,mode:broaden?"broader":"standard"});
         return {status:"ready",...producerSearchConversation({kind:"exploratory",result:answer.result},requestedCountry,locale,campaign&&Boolean(analyzeCandidates)&&lines.length<=4)};
       }
       const answer=await analyze(projectCoverageDraft(lines,requestedCountry,locale));
@@ -134,6 +144,13 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
       setResponse({key:requestedKey,reply:answer});
       if(!answer.ok)return answer.reason;
       if(!answer.result.lookups.some(l=>l.status==="ready"))return "unavailable";
+      if(alternatives){
+        const observed=(answer.result.reasoning?.supplierCoverage??[]).flatMap(p=>p.name?[{companyId:p.companyId,name:p.name}]:[]);
+        const previousId=alternatives.previous?.companyId;
+        if(campaign)onSearchAccepted?.({country:requestedCountry,mode:"standard",...(previousId&&observed.some(p=>p.companyId===previousId)?{lastCheckedProducerId:previousId}:{})});
+        return {status:"ready",...producerSearchConversation({kind:"documented",result:answer.result},requestedCountry,locale,false,{excludeCompanyIds:excludedProducerIds(alternatives.previous,observed),fresh:true})};
+      }
+      if(campaign)onSearchAccepted?.({country:requestedCountry,mode:"standard"});
       return {status:"ready",...producerSearchConversation({kind:"documented",result:answer.result},requestedCountry,locale,campaign&&Boolean(analyzeCandidates)&&lines.length<=4)};
     }catch{
       if(current!==requestId.current)return "stale";
@@ -144,6 +161,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
   useImperativeHandle(ref,()=>({
     country:()=>country,
     search:submit,
+    searchAlternatives:(requestedCountry,broaden,previous)=>campaign?submit(requestedCountry,broaden,{previous}):Promise.resolve("invalid_input" as const),
     observedCompanies:()=>{
       if(!ready||inFlight.current||response?.key!==key)return [];
       if(candidate)return candidate.lines.flatMap(line=>line.producers.map(p=>({companyId:p.companyId,name:p.name})));

@@ -173,7 +173,8 @@ test("A.6.14 document reuses actual draft, picker and canonical review without s
  assert.match(flow,/requested==="next"&&missing&&props.document.recipients\?\.length===0\?"contacts":requested/);
  assert.match(flow,/handler\.current\?\.\(\{kind:"contacts"\}/);
  assert.match(flow,/handler\.current\?\.\(\{kind:"manual_contact"\}\)/);
- assert.match(flow,/alternativeReply\(excludedProducerIds\(missing,observed\)\)/);
+ assert.match(flow,/const activePrevious=missing\?\?\(currentHint\?\.lastCheckedProducerId/);
+ assert.match(flow,/alternativeReply\(excludedProducerIds\(activePrevious,observed\)\)/);
  assert.match(flow,/if\(draft.openReview\)router.push\(props.step3Href\)/);
  assert.doesNotMatch(flow,/addSupplier|setChecked|dispatchBuyer|\.click\(|fetch\(/);
  const registration=picker.slice(picker.indexOf("return register((command,receive)=>"),picker.indexOf("},[register,canEdit,pending,rfqId,groupScope"));
