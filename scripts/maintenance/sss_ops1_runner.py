@@ -44,11 +44,12 @@ import sss_ops1_autonomous_admission as auto_staging
 import sss_ops1_stock_adapter as stock
 import sss_ops1_stock_production_adapter as stock_production
 import sss_ops1_cloud_recovery_adapter as cloud_recovery
+import sss_ops1_cloud_performance_adapter as cloud_performance
 
 SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime, super_ai1_cutover.BATCH:super_ai1_cutover, super_ai1_tci.BATCH:super_ai1_tci, super_ai1_tci_e1.BATCH:super_ai1_tci_e1, super_ai1_tci_e2.BATCH:super_ai1_tci_e2, super_ai1_tci_e2c.BATCH:super_ai1_tci_e2c}
 
 STAGING_ADAPTERS = {**SUPER_AI1_ADAPTERS, stock.BATCH: stock, b2c1.BATCH: b2c1}
-CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production, cloud_recovery.BATCH: cloud_recovery}
+CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production, cloud_recovery.BATCH: cloud_recovery, cloud_performance.BATCH: cloud_performance}
 
 REPO = "ctimaru/steel-sales-ai"
 OWNER, OWNER_ID = "ctimaru", 22219219
@@ -97,6 +98,8 @@ def versions_for(batch):
         return (b2c1.VERSION,)
     if batch == cloud_recovery.BATCH:
         return (cloud_recovery.VERSION,)
+    if batch == cloud_performance.BATCH:
+        return (cloud_performance.VERSION,)
     if batch == stock.BATCH:
         return stock.VERSIONS
     if batch == stock_production.BATCH:
@@ -129,13 +132,15 @@ def parse_command(body):
             "Batch not authorized for this target")
     require((batch != V1_READBACK or action == "SSS_OPS1_READBACK")
             and (action != "SSS_OPS1_READBACK" or
-                 (batch in (V1_READBACK, cloud_recovery.BATCH) and target == "staging")),
+                 (batch in (V1_READBACK, cloud_recovery.BATCH, cloud_performance.BATCH) and target == "staging")),
             "Installed-state evidence is scoped to registered staging readback")
     # The registry is executable approval scope, not a mutable PR comment.
     require(REGISTRY["batches"][batch]["accepted_sha"] == sha, "Release SHA not registered")
     require(batch not in SUPER_AI1_ADAPTERS,"SUPER-AI1 requires dedicated workflow dispatch")
     require(batch not in (stock.BATCH,stock_production.BATCH),"Stock requires dedicated workflow dispatch")
     require(batch != b2c1.BATCH,"B2C1 requires dedicated workflow dispatch")
+    if batch == cloud_performance.BATCH:
+        return cloud_performance.parse(p,RUNID,DIGEST)
     if batch == v1_batch.BATCH:
         require(action in ("SSS_OPS1_PLAN","SSS_OPS1_APPLY") and target == "production", "V1 production only")
     apply = action == "SSS_OPS1_APPLY"
@@ -179,7 +184,7 @@ def owner_event(env=None, event=None, now=None):
             and owner(repo["owner"]) and owner(event["sender"]) and owner(c["user"])
             and c["author_association"] == "OWNER" and c["created_at"] == c["updated_at"]
             and type(c["id"]) is int and c["id"] > 0
-            and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"] in (NETWORK_C1,autofeed5.RECOVERY,V1_READBACK,v1_batch.BATCH,cloud_recovery.BATCH) else ("open",)))
+            and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"] in (NETWORK_C1,autofeed5.RECOVERY,V1_READBACK,v1_batch.BATCH,cloud_recovery.BATCH,cloud_performance.BATCH) else ("open",)))
             and bool(issue.get("pull_request"))
             and issue["number"] == REGISTRY["batches"][cmd["batch"]]["pr"],
             "Unexpected or edited owner command")
@@ -660,6 +665,46 @@ def cloud_installed_readback(cmd,tooling,files,root):
     (out/"receipt.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
     print("SSS_OPS1 "+json.dumps(receipt,sort_keys=True))
 
+def cloud_performance_staging_proof(cmd,tooling,root):
+    mode=cmd["stage_mode"]
+    proof=receipt_from(cmd["staging_run"],tooling,mode,"staging",cmd,root)
+    cloud_performance.check_stage_receipt(proof,mode,tooling,cmd["staging_run"])
+    return digest(proof)
+
+def cloud_performance_installed_readback(cmd,tooling,files,root):
+    cloud_performance.authorize(cmd)
+    old_run=cmd["source_apply_run"]
+    r=api(f"repos/{REPO}/actions/runs/{old_run}")
+    old_tooling=r.get("head_sha") or ""
+    require(re.fullmatch(SHA,old_tooling),"Performance APPLY provenance missing")
+    ancestry=api(f"repos/{REPO}/compare/{old_tooling}...{tooling}")
+    require(ancestry.get("status") in ("identical","ahead") and ancestry.get("behind_by")==0,
+            "Performance APPLY tooling is not an ancestor of current protected main")
+    old=receipt_from(old_run,old_tooling,"apply","staging",cmd,root)
+    cloud_performance.check_stage_receipt(old,"apply",old_tooling,old_run)
+    ca=configured_ca(root,os.environ.get("OPS1_DB_CA_PEM"))
+    _,env=connection("staging",os.environ.get("OPS1_DB_URL"),ca)
+    evidence=cloud_performance.installed_evidence(env,cmd,read_json,ledger)
+    require(command_live()==cmd and candidate(cmd)==files and
+            cloud_performance.installed_evidence(env,cmd,read_json,ledger)==evidence,
+            "Cloud performance installed readback changed")
+    installed_digest=digest(evidence)
+    original_digest=digest(old)
+    receipt=dict(schema=1,run_id=int(os.environ["GITHUB_RUN_ID"]),tooling=tooling,
+        mode="readback",target="staging",batch=cloud_performance.BATCH,sha=cmd["sha"],
+        manifest=digest(dict(installed=installed_digest,original=original_digest,
+                             tooling=tooling,ca_sha256=hashlib.sha256(ca.read_bytes()).hexdigest(),
+                             migration=cloud_performance.DIGEST)),
+        result="installed_verified",pending=[],versions=[cloud_performance.VERSION],
+        history_count=len(evidence["history"]),created_at=datetime.now(timezone.utc).isoformat(),
+        authorization=cloud_performance.READBACK_AUTH,apply_authorized=False,
+        source_apply_run=old_run,source_apply_digest=original_digest,
+        installed_state_digest=installed_digest)
+    out=Path(os.environ["RUNNER_TEMP"])/"sss-ops1-receipt"
+    out.mkdir(mode=0o700)
+    (out/"receipt.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+    print("SSS_OPS1 "+json.dumps(receipt,sort_keys=True))
+
 def execute():
     cmd=command_live()
     tooling, _=trusted_tooling()
@@ -669,6 +714,9 @@ def execute():
     require(os.environ.get("OPS1_TARGET")==cmd["target"], "Workflow target mismatch")
     with tempfile.TemporaryDirectory(prefix="sss-ops1-") as tmp:
         root=Path(tmp); os.chmod(root,0o700)
+        if cmd["batch"]==cloud_performance.BATCH and cmd["mode"]=="readback":
+            cloud_performance_installed_readback(cmd,tooling,files,root)
+            return
         if cmd["batch"]==cloud_recovery.BATCH and cmd["mode"]=="readback":
             cloud_installed_readback(cmd,tooling,files,root)
             return
@@ -700,6 +748,8 @@ def execute():
             stage_receipt=stock_production_evidence(cmd)
         elif cmd["batch"]==cloud_recovery.BATCH and cmd["target"]=="production":
             stage_receipt=cloud_staging_proof(cmd,tooling,root)
+        elif cmd["batch"]==cloud_performance.BATCH and cmd["target"]=="production":
+            stage_receipt=cloud_performance_staging_proof(cmd,tooling,root)
         elif cmd["target"]=="production":
             p=receipt_from(cmd["staging_run"],tooling,"apply","staging",cmd,root)
             require(p.get("result")=="verified" and p.get("versions")==list(versions),
