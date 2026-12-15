@@ -11,7 +11,7 @@ export type IndustrialPending = {kind:"country"|"row";revision:string} |
   {kind:"thickness";revision:string;rowId:string};
 export type IndustrialContext = {
   lines: readonly BuyerDistintaDraftLine[]; locale: CoverageLocale;
-  country: string; pending: IndustrialPending | null; allComplete: boolean; allowExploratory?:boolean;
+  country: string; pending: IndustrialPending | null; allComplete: boolean; allowExploratory?:boolean; producerSearchOnly?:boolean;
 };
 export type IndustrialPlan = {
   kind:"reply"|"sources"|"rfq"; message:string; pending:IndustrialPending|null;
@@ -38,10 +38,15 @@ export function industrialRevision(lines:readonly BuyerDistintaDraftLine[],local
   // Local only; never transmitted, persisted or treated as authority.
   return JSON.stringify([locale,lines]);
 }
-function command(message:string,pending:IndustrialPending|null):Command|null {
+function command(message:string,pending:IndustrialPending|null,allowStandaloneCountry=false):Command|null {
   if(typeof message!=="string"||message.length>240||/[\r\n\x00-\x1f]/.test(message))return null;
   const s=fold(message).replace(/[.?!]+$/,"").trim().replace(/\s+/g," ");
   if(!s)return null;
+  // In the saved RFQ supplier phase, one explicit country name is a fresh
+  // read-only discovery request even after a reload or opening another tab.
+  // Bare ISO codes still need a pending question; do not revive stale state.
+  if(allowStandaloneCountry&&!pending&&countryCode(s)!==null&&
+    !/^[a-z]{2}$/.test(s.replace(/^(?:in|nel paese)\s+/,"")))return {kind:"search",territory:s};
   if(/^(?:aiuto|cosa puoi fare|come funziona|help|what can you do)$/.test(s))return {kind:"help"};
   if(/^(?:annulla|cancella chiarimento|cancel)$/.test(s))return {kind:"cancel"};
   if(/^(?:(?:mostra|consulta|show|view)\s+)?(?:(?:le|the)\s+)?(?:fonti|cataloghi|sources|catalogues|catalogs)$/.test(s))return {kind:"sources"};
@@ -78,7 +83,7 @@ export function isIndustrialDialogTurn(message:string,pending:IndustrialPending|
 /** Campaign preparation may reuse technical discovery, not local bill edits
  * or commercial preparation/execution commands. */
 export function isIndustrialProducerSearchTurn(message:string,pending:IndustrialPending|null):boolean{
-  const c=command(message,pending?.kind==="country"?pending:null);
+  const c=command(message,pending?.kind==="country"?pending:null,pending===null);
   return Boolean(c&&(c.kind==="search"||c.kind==="country_reply"||c.kind==="sources"||
     (c.kind==="cancel"&&pending?.kind==="country")));
 }
@@ -88,7 +93,7 @@ function wallValue(s:string):number|null{
   return Number.isFinite(n)&&n>0&&n<=10000?n:null;
 }
 export function planIndustrialTurn(message:string,ctx:IndustrialContext):IndustrialPlan|null {
-  const cmd=command(message,ctx.pending);
+  const cmd=command(message,ctx.pending,ctx.producerSearchOnly===true);
   if(!cmd)return null;
   const it=ctx.locale==="it",rev=industrialRevision(ctx.lines,ctx.locale);
   const say=(itText:string,enText:string,pending:IndustrialPending|null=null):IndustrialPlan=>
