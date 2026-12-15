@@ -82,6 +82,15 @@ class EUProduction(unittest.TestCase):
         self.assertIn(changed,sql)
         self.assertIn(orig_empty,a.installed_sql("staging"))
 
+    def test_disabled_de_probe_is_rollback_only(self):
+        probe="private.net_de_cycle_claim(6)->>'status'<>'disabled'"
+        for target in ("staging","production"):
+            self.assertNotIn(probe,a.installed_sql(target))
+            self.assertIn("DE policy must remain disabled",a.installed_sql(target))
+            self.assertIn("net_de_overture1_reconcile(ARRAY",a.installed_sql(target))
+        self.assertIn(probe,a.installed_sql("production",readonly=False))
+        self.assertIn("Integrated default-closed violation",a.installed_sql("production"))
+
     def test_receipt_requires_fresh_readback_not_apply(self):
         p=dict(schema=1,run_id=123,tooling="a"*40,mode="readback",target="staging",
                batch=a.BATCH,sha=a.SOURCE_SHA,result="installed_verified",
