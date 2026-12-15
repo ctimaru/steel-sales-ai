@@ -7,11 +7,13 @@ import {projectCoverageDraft,type CoverageLocale} from "@/lib/super-ai1-chat-cov
 import type {GenerativeChatActions,GenerativeReviewInput,ReviewedPlan} from "@/lib/super-ai1-generative-review-contract";
 import {isIndustrialDialogTurn,isIndustrialProducerSearchTurn,planIndustrialTurn,industrialRevision,type IndustrialPending} from "@/lib/super-ai1-industrial-dialog";
 import type {IndustrialCoverageHandle} from "./super-ai1-industrial-coverage-panel";
+import type {ProducerDecisionList} from "@/lib/super-ai1-campaign-document";
 
 export type IndustrialDialogControls = {
   locale:CoverageLocale;
   matches:(message:string)=>boolean;
   reset:()=>void;
+  hasBroaderOffer?:()=>boolean;
   billEditPending?:boolean;
   turn:(message:string,hasProposals:boolean)=>Promise<string>;
 };
@@ -19,12 +21,13 @@ export type IndustrialDialogControls = {
 /** One local conversation context for the existing intake composer. It may
  * request gated read-only evidence or propose local draft changes. Never commercial writes.
  * No transcript or pending clarification crosses the server boundary. */
-export function useIndustrialConversation({enabled,lines,locale,ready,allComplete,generative,revealBill,applyBillEdit,producerSearchOnly=false,allowExploratory=producerSearchOnly}:{
+export function useIndustrialConversation({enabled,lines,locale,ready,allComplete,generative,revealBill,applyBillEdit,producerSearchOnly=false,allowExploratory=producerSearchOnly,onProducerRecommendation}:{
   enabled:boolean;lines:readonly BuyerDistintaDraftLine[];locale:CoverageLocale;ready:boolean;allComplete:boolean;generative?:GenerativeChatActions;
   revealBill?:()=>void;
   applyBillEdit?:(review:BillEditReview)=>boolean;
   producerSearchOnly?:boolean;
   allowExploratory?:boolean;
+  onProducerRecommendation?:(recommendation:ProducerDecisionList)=>void;
 }){
   const coverageRef=useRef<IndustrialCoverageHandle>(null);
   const pendingRef=useRef<IndustrialPending|null>(null);
@@ -49,6 +52,7 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
     locale,
     matches:message=>producerSearchOnly?isIndustrialProducerSearchTurn(message,pendingRef.current):Boolean(applyBillEdit&&parseBillEditCommand(message))||isIndustrialDialogTurn(message,pendingRef.current)||Boolean(generative&&(/^(?:pianifica|plan)\s*:/i.test(message.trim())||/^(?:conferma piano|annulla piano|confirm plan|cancel plan)$/i.test(message.trim()))),
     reset:clear,
+    hasBroaderOffer:()=>producerSearchOnly&&pendingRef.current?.kind==="broader_offer"&&pendingRef.current.revision===revision&&coverageRef.current?.country()===pendingRef.current.country,
     billEditPending:Boolean(currentBillReview),
     turn:async(message,hasProposals)=>{
       if(producerSearchOnly&&!isIndustrialProducerSearchTurn(message,pendingRef.current))return text("Questa ricerca consulta solo evidenze tecniche dei produttori.","This search only consults technical producer evidence.");
@@ -143,8 +147,9 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       // A new ordinary turn abandons any pending generative review, but
       // does not change the existing deterministic clarification flow.
       reviewRef.current=null;generation.current++;
-      const plan=planIndustrialTurn(message,{lines,locale,country:coverageRef.current?.country()??"",pending:pendingRef.current,allComplete,allowExploratory});
+      const plan=planIndustrialTurn(message,{lines,locale,country:coverageRef.current?.country()??"",pending:pendingRef.current,allComplete,allowExploratory,producerSearchOnly});
       if(!plan)return text("Non ho riconosciuto una richiesta industriale supportata.","I did not recognise a supported industrial request.");
+      const offer=pendingRef.current,turnId=generation.current;
       pendingRef.current=plan.pending;
       if(plan.kind==="reply")return plan.message;
       if(plan.kind==="rfq"){
@@ -156,12 +161,25 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       if(plan.kind==="sources")return coverageRef.current?.revealSources()?plan.message:
         text("Non ci sono fonti consultabili per questa analisi. Cerca prima i produttori per la Distinta attuale.","There are no sources to review for this analysis. Search producers for the current bill first.");
       if(plan.kind!=="search")return plan.message;
-      const outcome=await coverageRef.current?.search(plan.country);
+      const outcome=plan.broaden?await coverageRef.current?.search(plan.country,true):await coverageRef.current?.search(plan.country);
       if(currentRevision.current!==revision||outcome==="stale")return text("La Distinta è cambiata durante l'analisi. Ripeti la ricerca.","The bill changed during analysis. Search again.");
-      if(outcome==="ready")return plan.message;
-      if(outcome==="locked"||outcome==="disabled")return text("La ricerca non è autorizzata per questo profilo o territorio. Controlla l'accesso Produttori PRO.","Search is not authorised for this profile or territory. Check Producer PRO access.");
+      if(typeof outcome==="object"&&outcome.status==="ready"){
+        if(producerSearchOnly&&outcome.recommendation&&turnId===generation.current)onProducerRecommendation?.(outcome.recommendation);
+        if(producerSearchOnly&&plan.country==="IT"&&outcome.offerBroaderSearch)
+          pendingRef.current={kind:"broader_offer",revision,country:"IT"};
+        return outcome.reply;
+      }
+      if(outcome==="locked"||outcome==="disabled")return text("Non posso cercare produttori in questo Paese con il tuo accesso attuale.","I can’t search for producers in this country with your current access.");
+      // Preserve the question, never schedule a retry. Only a fresh reply can
+      // request another lookup, subject to the same access and cooldown checks.
+      if(outcome==="busy"&&producerSearchOnly&&plan.broaden&&offer?.kind==="broader_offer"&&
+        turnId===generation.current&&offer.revision===revision&&coverageRef.current?.country()===offer.country){
+        pendingRef.current=offer;
+        return text("Attendi qualche secondo, poi rispondi di nuovo «sì» per ampliare la ricerca in Italia.",
+          "Wait a few seconds, then reply “yes” again to broaden the search in Italy.");
+      }
       if(outcome==="busy")return text("Una ricerca è in corso o è appena terminata. Riprova tra qualche secondo.","A search is running or has just finished. Try again shortly.");
-      return text("Non ho potuto verificare le evidenze. Controlla la Distinta e riprova; non è una conferma di assenza di fornitori.","I could not verify the evidence. Review the bill and try again; this does not establish that no suppliers exist.");
+      return text("Non sono riuscito a completare la ricerca. Possiamo riprovare, ma per ora non posso dirti se ci siano produttori adatti.","I couldn’t complete the search. We can try again, but for now I can’t tell you whether there are suitable producers.");
     }
   }:undefined;
   return {coverageRef,industrialDialog,billEditReview:currentBillReview};

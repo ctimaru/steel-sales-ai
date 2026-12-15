@@ -1,0 +1,16 @@
+# EU-ENGINE1 Production Activation A — protected promotion
+
+15 Dec 2026 live reconciliation: 320 published RO companies, 5 DE, 592 RO private seeds, 355 RO evidence rows, 271 Overture leads and 320 publication links. The original four portable RO baseline migrations have real historical aliases (20261118145750, 20261118145757, 20261119091941, 20261119123239). The three native first-party publisher/discovery routine bodies match the original official files exactly. Preserve the existing validated constraints, including the historical FK name/action, and existing records. No fabricated history or baseline replay.
+
+All nine shared cross-catalog relations match the previous qualified catalog exactly in production and staging. All 19 original migration/prerequisite files match the immutable candidate on current main. Original #1712 accepted source aa05d527315489b72d00b549b7381f357bedd32a, integrated #1714 073583eec961a1c4a6e8e6893e53b1c7f4949281, merge 7c0cafca9fd1c60c90a54c2994d93e7d1e8fb456. Original staging APPLY 47377692453 succeeded, but its expired receipt is not authorization. Staging currently has all twenty version/name pairs, 35 EU/RO/DE relations and 52 relevant routines; DE 224 jobs/6 completed attempts, RO auto1 and EU queue/periodic/AI remain disabled. Production has two legacy relevant routines, no new relations or EU cron.
+
+Exactly fourteen already-qualified migration files are missing in production: native RO cycle, two DE prerequisite files, eleven EU migrations. Promote this complete dormant schema together to preserve the final RO publication fence and cross-country protections. Do not copy the staging restore schema or reapply the historical RO baseline. Pin before/after catalog signatures and preserve existing RO/DE rows by private digest, not counts alone. Reuse original full integrated and DE guards; only exempt the two genuinely pre-existing RO historical tables from the new-table empty assertion in production. Protected rollback rehearsal must pass with exact post-catalog parity before CLI APPLY, then independent readback. Any drift or partial install stops, no retries.
+
+New isolated batch network-eu-production-1712, closed original PR #1712. First fresh owner staging READBACK from current protected main, no installation; bind new readback receipt to fresh production PLAN/APPLY via existing trusted receipt parser. No generic receipt exception. No activation of policies, scheduled processes, AI credentials or spend, no change to Italian crawler. After verified installation, separate owner-approved Romania-only evidence canary and refill, real publication after explicit factual-use attestation and actual evidence. DE remains disabled; European coordinator activation follows independently verified national results.
+
+Commands (only after exact admission CI/merge):
+- SSS_OPS1_READBACK staging network-eu-production-1712 aa05d527315489b72d00b549b7381f357bedd32a
+- SSS_OPS1_PLAN production network-eu-production-1712 aa05d527315489b72d00b549b7381f357bedd32a STAGING_READBACK_RUN
+- SSS_OPS1_APPLY production network-eu-production-1712 aa05d527315489b72d00b549b7381f357bedd32a PLAN_RUN PLAN_MANIFEST STAGING_READBACK_RUN
+
+No local founder commands. Existing owner-authenticated release path only. No policy change, paid AI or new service in this PR.

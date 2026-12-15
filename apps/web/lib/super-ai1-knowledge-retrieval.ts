@@ -118,16 +118,19 @@ export async function retrieveIndustrialKnowledgeForSpec(
  * Matching a dimension tuple is evidence about that tuple alone, not stock,
  * grade, standard, manufacturing capability or commercial eligibility. */
 type ReadyKnowledge=Extract<KnowledgeResult,{status:"ready"}>;
+export type DimensionalObservationStatus="dimension_observed"|"within_outer_and_wall_ranges"|"within_outer_range_only"|"outside_reported_range";
+export type DimensionalObservation={sourceId:string;status:DimensionalObservationStatus};
 export type ExploratoryProducer={
-  companyId:string;name:string;level:"dimension_observed"|"technical_clues"|"directory_only";
-  observations:AtomicClaim[];catalogs:CatalogLink[];
+  companyId:string;name:string;level:"dimension_observed"|"range_axes_observed"|"range_outer_observed"|"technical_clues"|"outside_observed_range"|"directory_only";
+  observations:AtomicClaim[];dimensions:DimensionalObservation[];
+  catalogs:CatalogLink[];otherCatalogs:CatalogLink[];
   exactCombinationConfirmed:false;availabilityConfirmed:false;
 };
 export type ExploratoryLineResult={
   lineId:string;spec:TubeRequest;genericGrade:boolean;totalDirectoryCandidates:number;
   hasMore:boolean;claimsAtLimit:boolean;catalogsAtLimit:boolean;producers:ExploratoryProducer[];
 };
-export type ExploratorySearchResult={country:string;lines:ExploratoryLineResult[];coverage:"first_pages_only";availabilityConfirmed:false;dispatchAuthorized:false};
+export type ExploratorySearchResult={country:string;discoveryScope?:"broader";lines:ExploratoryLineResult[];coverage:"first_pages_only";availabilityConfirmed:false;dispatchAuthorized:false};
 
 /** Only an unambiguous single explicit mm tuple can count as a dimensional
  * observation. Arbitrary ranges, prose, inch values or unrelated axes cannot. */
@@ -142,22 +145,109 @@ function dimensionObserved(value:string,spec:TubeRequest):boolean{
   if(!round&&mm[0]<mm[1])[mm[0],mm[1]]=[mm[1],mm[0]];
   return mm.length===spec.mm.length&&mm.every((n,i)=>n===spec.mm[i]);
 }
+// Scope is a label from the validated first-party evidence reader, not a
+// substitute for a technical standard. Do not mix stainless and carbon
+// observations or promote an unrelated structural standard.
+function relevantScope(scope:string,spec:TubeRequest):boolean{
+  const v=scope.trim().toLowerCase();
+  if(/(?:inox|stainless|aisi)/.test(v))return false;
+  const family=/^en[- ]?102(10|19)(?:[- ]|$)/.exec(v);
+  if(family)return spec.standard.startsWith("EN 102"+family[1]);
+  return ["carbon-welded","welded-steel-tubes","hfi-structural-tubes","longitudinal-welded-tubes","structural","structural tubes"].includes(v);
+}
+const sectionAliases:Record<TubeRequest["shape"],readonly string[]>={
+  CHS:["CHS","TONDO","ROUND CHS","ROUND HOLLOW SECTIONS"],
+  SHS:["SHS","QUADRO","SQUARE SHS","SQUARE HOLLOW SECTIONS"],
+  RHS:["RHS","RETTANGOLARE","RECTANGULAR RHS","RECTANGULAR HOLLOW SECTIONS"]
+};
+
+/** Interpret only the explicit shapes, metric units and min/max axes of
+ * existing first-party atomic observations. A range is a bounding envelope,
+ * never a set of orderable sizes. Do not combine independent claims. */
+export function assessDimensionalObservation(claim:AtomicClaim,spec:TubeRequest):DimensionalObservationStatus|null{
+  if(claim.kind!=="dimension_range"||!relevantScope(claim.productScope,spec))return null;
+  if(dimensionObserved(claim.value,spec))return "dimension_observed";
+  const v=claim.value.trim();
+  const number="(\\d{1,5}(?:[.,]\\d{1,3})?)";
+  const dash="\\s*[-–—]\\s*";
+  const cross="\\s*[x×]\\s*";
+  const wall="(?:\\s*;\\s*(?:sp\\.|spessore|wall thickness)\\s*"+number+dash+number+"\\s*mm)?";
+  // A bounded optional known annotation, not arbitrary catalogue prose.
+  const tail="(?:\\s*\\((published range|gamma EN\\s*102(?:10|19))\\))?$";
+  const round=new RegExp("^(?:Tondo:\\s*Ø\\s*|CHS:\\s*outside diameter\\s*|Round tube outside diameter\\s*Ø\\s*)"+number+dash+number+"\\s*mm"+wall+tail,"iu").exec(v);
+  const rectangle=new RegExp("^(Quadro|SHS|Rettangolare|RHS):\\s*"+number+cross+number+dash+number+cross+number+"\\s*mm"+wall+tail,"iu").exec(v);
+  let minOuter:number[],maxOuter:number[],minWall:number|undefined,maxWall:number|undefined;
+  const parse=(raw:string|undefined)=>raw!==undefined&& !/^[1-9]\d{0,2}[.,]\d{3}$/.test(raw)?Number(raw.replace(",",".")):NaN;
+  let annotation:string|undefined;
+  if(round&&spec.shape==="CHS"){
+    minOuter=[parse(round[1])];maxOuter=[parse(round[2])];
+    if(round[3]!==undefined){minWall=parse(round[3]);maxWall=parse(round[4]);}
+    annotation=round[5];
+  }else if(rectangle&&spec.shape!=="CHS"){
+    const label=rectangle[1].toUpperCase();
+    const shape=label==="QUADRO"||label==="SHS"?"SHS":"RHS";
+    if(spec.shape!==shape)return null;
+    minOuter=[parse(rectangle[2]),parse(rectangle[3])];
+    maxOuter=[parse(rectangle[4]),parse(rectangle[5])];
+    // Preserve the reported axis orientation. Reject ambiguous RHS bounds.
+    if(shape==="SHS"&&(minOuter[0]!==minOuter[1]||maxOuter[0]!==maxOuter[1])||
+      shape==="RHS"&&(minOuter[0]<=minOuter[1]||maxOuter[0]<=maxOuter[1]))return null;
+    if(rectangle[6]!==undefined){minWall=parse(rectangle[6]);maxWall=parse(rectangle[7]);}
+    annotation=rectangle[8];
+  }else return null;
+  if(annotation?.toLowerCase().startsWith("gamma")&&!annotation.replace(/\s+/g,"").toUpperCase().includes(spec.standard.slice(0,8).replace(/\s+/g,"")))return null;
+  const valid=(n:number)=>Number.isFinite(n)&&n>0&&n<=10000;
+  if(![...minOuter,...maxOuter].every(valid)||minOuter.some((n,i)=>n>maxOuter[i]))return null;
+  if(minWall!==undefined&&(maxWall===undefined||!valid(minWall)||!valid(maxWall)||minWall>maxWall))return null;
+  const outer=spec.mm.slice(0,-1),thickness=spec.mm[spec.mm.length-1];
+  if(outer.length!==minOuter.length)return null;
+  if(outer.some((n,i)=>n<minOuter[i]||n>maxOuter[i])||
+    minWall!==undefined&&maxWall!==undefined&&(thickness<minWall||thickness>maxWall))return "outside_reported_range";
+  return minWall===undefined?"within_outer_range_only":"within_outer_and_wall_ranges";
+}
+
+/** Rank only links already authorized by B.2. Exact links backing a visible
+ * observation come first; title metadata is a navigation hint, not content
+ * analysis or a grant to download/extract. All other links remain accessible. */
+export function organizeExploratoryCatalogs(catalogs:CatalogLink[],observations:AtomicClaim[],spec:TubeRequest):{catalogs:CatalogLink[];otherCatalogs:CatalogLink[]}{
+  const cited=new Set(observations.map(o=>o.sourceUrl));
+  const family=spec.standard.startsWith("EN 10219")?"10219":"10210";
+  const classify=(c:CatalogLink)=>{
+    if(cited.has(c.sourceUrl))return 0;
+    const t=c.title.toLowerCase();
+    if(/\b(?:inox|stainless|epd|environmental|carbon footprint|iso 14064|ambientale|impronta)\b/.test(t))return 2;
+    if(new RegExp("\\ben\\s*"+family+"\\b","i").test(t)||/\b(?:structural|strutturali?|hollow sections)\b/i.test(t))return 1;
+    return 2;
+  };
+  const ordered=[...catalogs].sort((a,b)=>classify(a)-classify(b)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
+  return {catalogs:ordered.filter(c=>classify(c)<2),otherCatalogs:ordered.filter(c=>classify(c)===2)};
+}
 export function classifyExploratoryLine(lineId:string,genericGrade:boolean,result:ReadyKnowledge):ExploratoryLineResult{
   const q=result.request;
   const normalize=(s:string)=>s.trim().toUpperCase().replace(/\s+/g," ");
   const classOf=(s:string)=>/^(S(?:235|275|355|420|460))(?:JRH|J0H|J2H|K2H|NH|NLH|MH|MLH)?$/.exec(normalize(s))?.[1]??null;
   const producers:ExploratoryProducer[]=result.matches.map(m=>{
-    const atoms=result.observations.filter(a=>a.companyId===m.companyId&&(
+    const relevant=result.observations.filter(a=>a.companyId===m.companyId&&relevantScope(a.productScope,q));
+    const dimensions:DimensionalObservation[]=relevant.flatMap(a=>{
+      const status=assessDimensionalObservation(a,q);
+      return status?[{sourceId:a.id,status}]:[];
+    });
+    const dimensionIds=new Set(dimensions.map(d=>d.sourceId));
+    const atoms=relevant.filter(a=>
       a.kind==="technical_standard"&&normalize(a.value)===normalize(q.standard)||
       a.kind==="steel_grade"&&(genericGrade?classOf(a.value)===q.grade:normalize(a.value)===q.grade)||
-      a.kind==="section_shape"&&normalize(a.value)===q.shape||
-      a.kind==="dimension_range"&&dimensionObserved(a.value,q)
-    ));
-    const dimensional=atoms.some(a=>a.kind==="dimension_range");
-    return {companyId:m.companyId,name:m.name,level:dimensional?"dimension_observed":atoms.length?"technical_clues":"directory_only",
-      observations:atoms,catalogs:result.catalogs.filter(c=>c.companyId===m.companyId),exactCombinationConfirmed:false,availabilityConfirmed:false};
+      a.kind==="section_shape"&&sectionAliases[q.shape].includes(normalize(a.value))||
+      dimensionIds.has(a.id)
+    );
+    const has=(status:DimensionalObservationStatus)=>dimensions.some(d=>d.status===status);
+    const level:ExploratoryProducer["level"]=has("dimension_observed")?"dimension_observed":
+      has("within_outer_and_wall_ranges")?"range_axes_observed":has("within_outer_range_only")?"range_outer_observed":
+      has("outside_reported_range")?"outside_observed_range":atoms.length?"technical_clues":"directory_only";
+    return {companyId:m.companyId,name:m.name,level,observations:atoms,dimensions,
+      ...organizeExploratoryCatalogs(result.catalogs.filter(c=>c.companyId===m.companyId),atoms,q),
+      exactCombinationConfirmed:false,availabilityConfirmed:false};
   });
-  const rank={dimension_observed:0,technical_clues:1,directory_only:2};
+  const rank={dimension_observed:0,range_axes_observed:1,range_outer_observed:2,technical_clues:3,directory_only:4,outside_observed_range:5};
   producers.sort((a,b)=>rank[a.level]-rank[b.level]||
     new Set(b.observations.map(c=>c.kind)).size-new Set(a.observations.map(c=>c.kind)).size||a.companyId.localeCompare(b.companyId));
   return {lineId,spec:q,genericGrade,totalDirectoryCandidates:result.totalDirectoryCandidates,hasMore:result.hasMore,

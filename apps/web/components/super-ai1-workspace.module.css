@@ -146,3 +146,6 @@
   position: static;
 }
 .campaignPreview { overflow-wrap: anywhere; }
+
+/* The campaign workspace already has a compact progress indicator. */
+.campaignPreview :global([data-testid="super-ai1-legacy-request-steps"]) { display: none; }

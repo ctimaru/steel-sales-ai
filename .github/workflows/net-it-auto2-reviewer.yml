@@ -6,8 +6,24 @@ name: "NET-IT-AUTO2 — Hourly first-party identity review"
 # Publication stays behind the Platform Owner's NET-IT-AUTO3 policy.
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/net-it-auto2-reviewer.yml"
+      - "services/worker/scripts/net_it_cloud_recovery.py"
+      - "services/worker/tests/test_net_it_cloud_recovery.py"
+      - "services/worker/tests/sql/net_it_cloud_recovery_*"
+      - "supabase/audits/crawler_recovery1_d2c_cloud_reader_candidate.sql"
+      - "supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql"
+      - "supabase/migrations/*_crawler_recovery1_cloud_reader.sql"
+      - "supabase/migrations/*_crawler_recovery1_cloud_reader_performance.sql"
   workflow_dispatch:
     inputs:
+      mode:
+        description: "Standard review or read-only recovery of up to 12 held identities"
+        required: true
+        default: "standard"
+        type: choice
+        options: ["standard", "recovery-preview"]
       limit:
         description: "Company websites to review in this run (1–50)"
         required: true
@@ -15,7 +31,7 @@ on:
         type: choice
         options: ["5", "25", "50"]
       persist:
-        description: "Record private evidence (unchecked = read-only dry run)"
+        description: "Standard mode only: record private evidence (ignored in recovery-preview)"
         required: true
         default: true
         type: boolean
@@ -27,14 +43,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: net-it-auto2-reviewer
+  group: ${{ github.event_name == 'pull_request' && format('net-it-cloud-recovery-contract-{0}', github.event.pull_request.number) || 'net-it-auto2-reviewer' }}
   cancel-in-progress: false
 
 jobs:
   review:
     name: "Review up to 50 official company websites"
     # Forks, pull requests and feature branches can never reach the database.
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'standard'))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -71,3 +87,118 @@ jobs:
           else
             python -m app.net_it_auto2_reviewer --limit "$LIMIT"
           fi
+
+  recovery-preview:
+    name: "Recovery preview — up to 12, no database writes"
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'recovery-preview' && github.actor == 'ctimaru' && github.triggering_actor == 'ctimaru'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install existing worker
+        working-directory: services/worker
+        run: python -m pip install -e .
+      - name: Select bounded private manifest from existing protected worker RPC
+        working-directory: services/worker
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python -m scripts.net_it_cloud_recovery read --private-file "$RUNNER_TEMP/sss-cloud-recovery.json"
+      - name: Run existing deep reviewer without database credentials
+        working-directory: services/worker
+        run: |
+          set -euo pipefail
+          python -m scripts.net_it_cloud_recovery review --private-file "$RUNNER_TEMP/sss-cloud-recovery.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Remove private manifest
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sss-cloud-recovery.json"
+
+  recovery-contract:
+    name: "Cloud recovery contract — isolated SQL and migration candidate"
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-only
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.118.0
+      - name: Check reader and ACLs on isolated PostgreSQL, never a remote project
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          cat services/worker/tests/sql/net_it_cloud_recovery_fixture.sql \
+              supabase/audits/crawler_recovery1_d2c_cloud_reader_candidate.sql \
+              services/worker/tests/sql/net_it_cloud_recovery_performance_before.sql \
+              supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql \
+              services/worker/tests/sql/net_it_cloud_recovery_performance_after.sql \
+              supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql \
+              services/worker/tests/sql/net_it_cloud_recovery_acceptance.sql |
+            docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1
+      - name: Create migration candidate with canonical Supabase CLI
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(supabase/migrations/*_crawler_recovery1_cloud_reader.sql)
+          if [ "${#files[@]}" -eq 1 ]; then
+            cmp "${files[0]}" supabase/audits/crawler_recovery1_d2c_cloud_reader_candidate.sql
+            exit 0
+          fi
+          test "${#files[@]}" -eq 0
+          mkdir -p "$RUNNER_TEMP/cloud-recovery-migration"
+          cd "$RUNNER_TEMP/cloud-recovery-migration"
+          supabase migration new crawler_recovery1_cloud_reader < "$GITHUB_WORKSPACE/supabase/audits/crawler_recovery1_d2c_cloud_reader_candidate.sql"
+          files=(supabase/migrations/*_crawler_recovery1_cloud_reader.sql)
+          test "${#files[@]}" -eq 1
+          cmp "${files[0]}" "$GITHUB_WORKSPACE/supabase/audits/crawler_recovery1_d2c_cloud_reader_candidate.sql"
+          sha256sum "${files[0]}"
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('supabase/migrations/*_crawler_recovery1_cloud_reader.sql') == ''
+        with:
+          name: cloud-recovery-migration-candidate
+          path: ${{ runner.temp }}/cloud-recovery-migration/supabase/migrations/*_crawler_recovery1_cloud_reader.sql
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Create exact performance migration with the existing Supabase CLI
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(supabase/migrations/*_crawler_recovery1_cloud_reader_performance.sql)
+          if [ "${#files[@]}" -eq 1 ]; then
+            cmp "${files[0]}" supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql
+            exit 0
+          fi
+          test "${#files[@]}" -eq 0
+          mkdir -p "$RUNNER_TEMP/cloud-recovery-performance-migration"
+          cd "$RUNNER_TEMP/cloud-recovery-performance-migration"
+          supabase migration new crawler_recovery1_cloud_reader_performance < "$GITHUB_WORKSPACE/supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql"
+          files=(supabase/migrations/*_crawler_recovery1_cloud_reader_performance.sql)
+          test "${#files[@]}" -eq 1
+          cmp "${files[0]}" "$GITHUB_WORKSPACE/supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql"
+          sha256sum "${files[0]}"
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('supabase/migrations/*_crawler_recovery1_cloud_reader_performance.sql') == ''
+        with:
+          name: cloud-recovery-performance-migration-candidate
+          path: ${{ runner.temp }}/cloud-recovery-performance-migration/supabase/migrations/*_crawler_recovery1_cloud_reader_performance.sql
+          if-no-files-found: error
+          retention-days: 3

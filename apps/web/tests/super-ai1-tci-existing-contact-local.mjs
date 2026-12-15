@@ -1,7 +1,7 @@
 /** A.6.8.B.1.B — real local GoTrue + PostgREST + installed TCI DDL.
  * Synthetic identities, company and mailbox only; no provider/send/hosted DB.
  * Reuses the existing five-persona entitlement fixture, then seeds a sixth
- * disposable reviewer with ONLY the canonical privacy-review permission.
+ * disposable Platform Owner for the root-only LR4 action, separate from all buyers.
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -23,12 +23,16 @@ assert.match(domain,/^[a-z0-9.-]+\.example\.test$/);
 const contact="00000000-0000-4000-8000-0000000963d1";
 const historical="00000000-0000-4000-8000-0000000963d2";
 const reviewerEmail="dt23-tci-existing-reviewer@example.test";
-const role="tci_existing_fixture_review";
-const guard=(users,reviewerId=null)=>"DO $g$ BEGIN IF (SELECT count(*) FROM auth.users)<>"+users+
+const guard=(users,reviewerId=null,bootstrap=false)=>"DO $g$ BEGIN IF (SELECT count(*) FROM auth.users)<>"+users+
  " OR (SELECT count(*) FROM public.organizations WHERE slug LIKE 'dt23-%')<>4"+
  " OR EXISTS(SELECT 1 FROM cron.job WHERE active)"+
  " OR NOT EXISTS(SELECT 1 FROM public.network_companies WHERE id="+id(company)+" AND website_domain="+q(domain)+")"+
- (reviewerId?" OR NOT EXISTS(SELECT 1 FROM auth.users WHERE id="+id(reviewerId)+" AND email="+q(reviewerEmail)+")":"")+
+ (reviewerId?" OR NOT EXISTS(SELECT 1 FROM auth.users WHERE id="+id(reviewerId)+" AND email="+q(reviewerEmail)+")"+
+   " OR EXISTS(SELECT 1 FROM public.organization_memberships WHERE user_id="+id(reviewerId)+")"+
+   " OR EXISTS(SELECT 1 FROM public.platform_staff WHERE user_id="+id(reviewerId)+")"+
+   (bootstrap?" OR EXISTS(SELECT 1 FROM public.platform_user_roles WHERE role='platform_superadmin' AND status='active')":
+     " OR (SELECT count(*) FROM public.platform_user_roles WHERE role='platform_superadmin' AND status='active')<>1"+
+     " OR NOT EXISTS(SELECT 1 FROM public.platform_user_roles WHERE user_id="+id(reviewerId)+" AND role='platform_superadmin' AND status='active')"):"")+
  " THEN RAISE EXCEPTION 'Not disposable TCI existing-contact fixture'; END IF; END $g$;";
 const counts=()=>db("SELECT jsonb_build_object('suppliers',(SELECT count(*) FROM public.buyer_rfq_suppliers),'dispatches',(SELECT count(*) FROM public.buyer_rfq_dispatches),'messages',(SELECT count(*) FROM public.buyer_rfq_dispatch_messages),'confirmations',(SELECT count(*) FROM private.super_ai1_e1b2_confirmations),'events',(SELECT count(*) FROM private.super_ai1_e1b2_verified_events),'intents',(SELECT count(*) FROM rfqh_assisted_private.transport_intents),'admissions',(SELECT count(*) FROM private.super_ai1_c1_admissions));");
 const facts=()=>db("SELECT jsonb_build_object('contact',to_jsonb(c)-'display_name','new_path',private.super_ai1_tci_existing_reviewed_company_contact(c.company_id,c.id,c.email),'system_path',private.super_ai1_tci_auto_company_contact(c.company_id,c.id,c.email),'current_path',private.super_ai1_tci_company_contact_current(c.company_id,c.id,c.email),'canonical',EXISTS(SELECT 1 FROM private.rfqh2_best_network_contact(c.company_id) b WHERE b.network_contact_id=c.id AND b.email=c.email),'assertion',v.source_assertion_id,'reviews',(SELECT count(*) FROM public.network_data_governance_events g WHERE g.subject_type='network_contact' AND g.subject_id=c.id AND g.action='contact_privacy_reviewed')) FROM public.network_contacts c LEFT JOIN private.netcontact1_verified_company_mailboxes v ON v.company_id=c.company_id AND v.email=c.email WHERE c.id="+id(contact)+";");
@@ -37,20 +41,20 @@ assert.ok(typeof key==="string"&&key.length>20);
 const localFetch=(input,init)=>{const u=new URL(typeof input==="string"?input:input instanceof URL?input.href:input.url);assert.equal(u.origin,origin);return fetch(input,{...init,redirect:"error",signal:AbortSignal.timeout(15000)});};
 const admin=createClient(origin,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:localFetch}});
 const password=randomBytes(24).toString("base64url")+"Aa1!";
-assert.equal(db("SELECT to_jsonb((SELECT count(*) FROM auth.users)=5 AND NOT EXISTS(SELECT 1 FROM public.network_contacts WHERE company_id="+id(company)+") AND NOT EXISTS(SELECT 1 FROM public.platform_roles WHERE role_key="+q(role)+") AND EXISTS(SELECT 1 FROM public.platform_permissions WHERE permission_key='network.privacy_governance_review'));"),true);
+assert.equal(db("SELECT to_jsonb((SELECT count(*) FROM auth.users)=5 AND NOT EXISTS(SELECT 1 FROM public.network_contacts WHERE company_id="+id(company)+") AND NOT EXISTS(SELECT 1 FROM public.platform_user_roles WHERE role='platform_superadmin' AND status='active') AND EXISTS(SELECT 1 FROM public.platform_permissions WHERE permission_key='network.privacy_governance_review' AND is_root_only) AND NOT EXISTS(SELECT 1 FROM public.platform_role_permissions WHERE permission_key='network.privacy_governance_review'));"),true);
 const {data:created,error:createError}=await admin.auth.admin.createUser({email:reviewerEmail,password,email_confirm:true});
 assert.ok(!createError&&uuid.test(created?.user?.id??""),"Local reviewer fixture creation failed");
 const reviewerId=created.user.id;
-// Only this new synthetic actor gets a single fixture permission; no admin or
-// service-role credentials are used for either authenticated review or RFQ RPC.
-const tx=s=>sql("BEGIN;\n"+guard(6,reviewerId)+"\n"+s+"\nCOMMIT;");
-tx("INSERT INTO public.platform_roles(role_key,label,description,status,is_system_role) VALUES ("+q(role)+",'Synthetic TCI reviewer','Disposable one-permission role','active',false);\n"+
- "INSERT INTO public.platform_role_permissions(role_key,permission_key) VALUES ("+q(role)+",'network.privacy_governance_review');\n"+
- "INSERT INTO public.platform_staff(user_id,status) VALUES ("+id(reviewerId)+",'active');\n"+
- "INSERT INTO public.platform_staff_roles(user_id,role_key,status,reason) VALUES ("+id(reviewerId)+","+q(role)+",'active','Disposable TCI acceptance');\n"+
+// LR4 is deliberately root-only (SA2 rejects staff assignment with 42501).
+// Bootstrap exactly one synthetic owner in the fresh loopback database; the
+// actual review uses this actor's genuine GoTrue session, not the SQL role.
+// No buyer becomes an owner; no production grants or ACL changes.
+const tx=(s,bootstrap=false)=>sql("BEGIN;\n"+guard(6,reviewerId,bootstrap)+"\n"+s+"\nCOMMIT;");
+tx("INSERT INTO public.platform_user_roles(user_id,role,status,reason) VALUES ("+id(reviewerId)+",'platform_superadmin','active','Disposable LR4 owner acceptance');\n"+
  "INSERT INTO public.network_data_assertions(id,entity_type,entity_id,field_path,asserted_value,source_type,source_reference,ownership_type,review_state) VALUES ("+id(historical)+",'company',"+id(company)+",'tci_fixture_legacy_contact',jsonb_build_object('synthetic',true,'email',"+q(email)+"),'public_web',"+q(source)+",'platform_curated','accepted');\n"+
- "INSERT INTO public.network_contacts(id,company_id,contact_type,email,publication_status,source_reference,source_assertion_id,source_obtained_at) VALUES ("+id(contact)+","+id(company)+",'sales',"+q(email)+",'pending_review',"+q(source)+","+id(historical)+",now());");
-assert.equal(db("SELECT to_jsonb(count(*)) FROM public.platform_role_permissions WHERE role_key="+q(role)+";"),1);
+ "INSERT INTO public.network_contacts(id,company_id,contact_type,email,publication_status,source_reference,source_assertion_id,source_obtained_at) VALUES ("+id(contact)+","+id(company)+",'sales',"+q(email)+",'pending_review',"+q(source)+","+id(historical)+",now());",true);
+assert.equal(db("SELECT to_jsonb(count(*)) FROM public.platform_user_roles WHERE role='platform_superadmin' AND status='active' AND user_id="+id(reviewerId)+";"),1);
+assert.equal(db("SELECT to_jsonb(count(*)) FROM public.platform_role_permissions WHERE permission_key='network.privacy_governance_review';"),0);
 const clients=[];
 async function session(p){const c=await login(p);clients.push(c);return c;}
 async function rpc(c,name,args){const r=await c.rpc(name,args);assert.ok(!r.error,name+" SQLSTATE="+(r.error?.code??"unknown"));return r.data;}
@@ -75,9 +79,15 @@ try{
  const buyer=await session(people.buyer), other=await session(people.trader);
  const viewer=await session(people.buyerViewer), free=await session(people.processor), expired=await session(people.producer);
  await access(buyer,people.buyer,true,false);
+ assert.equal(await rpc(reviewer,"is_platform_superadmin",{}),true);
+ assert.equal(await rpc(reviewer,"has_platform_permission",{p_permission_key:"network.privacy_governance_review"}),true);
+ for(const c of [buyer,other,viewer,free,expired]){
+  assert.equal(await rpc(c,"is_platform_superadmin",{}),false);
+  assert.equal(await rpc(c,"has_platform_permission",{p_permission_key:"network.privacy_governance_review"}),false);
+  await deny(c,"lr4_review_contact_privacy",reviewArgs("Unauthorized review"));
+ }
  const before=counts();
  for(const k of ["dispatches","messages","confirmations","events","intents","admissions"])assert.equal(before[k],0,k+" must be empty");
- await deny(buyer,"lr4_review_contact_privacy",reviewArgs("Unauthorized review"));
  const originalReview=await rpc(reviewer,"lr4_review_contact_privacy",reviewArgs("Synthetic legacy company channel"));
  assert.equal(originalReview.publication_status,"published");
  assert.equal(facts().contact.privacy_reviewed_by,reviewerId);
@@ -143,7 +153,7 @@ try{
  assert.equal(facts().current_path,false);
  await deny(buyer,"rfqh2_add_supplier",addArgs());
  assert.deepEqual(counts(),{...before,suppliers:before.suppliers+1});
- console.log("TCI_EXISTING_AUTH_RFQ_PASS: genuine platform review, current assertion receipt, exact canonical picker/search/add, wrong actor/tenant/recipient, changed source, suppression and revocation denied, one synthetic selection, zero transport");
+ console.log("TCI_EXISTING_AUTH_RFQ_PASS: genuine root-only platform review, current assertion receipt, exact canonical picker/search/add, wrong actor/tenant/recipient, changed source, suppression and revocation denied, one synthetic selection, zero transport");
 }finally{
  for(const c of clients){const r=await c.auth.signOut({scope:"local"});assert.ok(!r.error,"Disposable sign-out failed");}
 }

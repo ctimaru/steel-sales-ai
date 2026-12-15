@@ -94,8 +94,10 @@ const numeric = (v: unknown): number | null => {
   const value = Number(source.replace(",", "."));
   return Number.isFinite(value) ? value : null;
 };
+// These strings are parsed again by the bill editor. A grouping dot
+// would be read as a decimal point, e.g. 10 000 metres becoming 10.
 const display = (n: number, digits = 3): string =>
-  n.toLocaleString("it-IT", { maximumFractionDigits: digits });
+  n.toLocaleString("it-IT", { useGrouping: false, maximumFractionDigits: digits });
 const std = (v: unknown): GuidedTubeStandard | null => {
   const value = trimmed(v, 40).replace(/\s+/g, " ").toUpperCase();
   return value === "EN 10219" || value === "EN10219" ? "EN 10219" :

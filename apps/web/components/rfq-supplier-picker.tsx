@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } f
 import { rfqNetworkScope, type RfqNetworkScope } from "@/lib/rfq-network-scope-display";
 import { NETWORK_PRO_MODULES } from "@/lib/network-pro-catalog";
 import {useCampaignUiBridge} from "./super-ai1-campaign-ui-context";
+import {contactSearchReadback,existingContactsReadback,pickerCompanyContactHints,uniqueVerifiedContact,CAMPAIGN_DECISION_TTL,type CampaignDraftCommand,type ContactSearchReadback} from "@/lib/super-ai1-campaign-document";
 
 import {
   addSupplierToBuyerRfq,
@@ -88,6 +89,8 @@ export function RfqSupplierPicker({
   const [families, setFamilies] = useState<string[]>([]);
   const [groups, setGroups] = useState<Row[]>([]);
   const [query, setQuery] = useState("");
+  const [candidateFocus,setCandidateFocus]=useState<{companyId:string;query:string}|null>(null);
+  const [searchRevision,setSearchRevision]=useState(0);
   const [searchRows, setSearchRows] = useState<Row[] | null>(null);
   const [searchReadback,setSearchReadback]=useState<{query:string;state:"ready"|"unavailable"}|null>(null);
   const [checked, setChecked] = useState<Record<string, Row>>({});
@@ -98,6 +101,16 @@ export function RfqSupplierPicker({
   const [expanded, setExpanded] = useState(false);
   const [pending, startTransition] = useTransition();
   const searchSeq = useRef(0);
+  // A chat readback belongs to exactly one execution of the existing picker
+  // search, not to the previous query, cached rows or a different RFQ.
+  const contactCheck=useRef<{rfqId:string;groupScope:string;command:Extract<CampaignDraftCommand,{kind:"search"}>;receive:(result:ContactSearchReadback)=>void}|null>(null);
+  const verifiedSelection=useRef<{rfqId:string;groupScope:string;seq:number;query:string;companyId:string;identityKey:string;savedAt:number}|null>(null);
+  function cancelContactCheck(){
+    const check=contactCheck.current;
+    contactCheck.current=null;verifiedSelection.current=null;
+    check?.receive({status:"cancelled"});
+  }
+  useEffect(()=>()=>{cancelContactCheck();},[rfqId,canEdit]);
   // DISTINTA2B: the starting company is proposed (and pre-checked once), never added.
   const [pinnedRow, setPinnedRow] = useState<Row | "unreachable" | null>(null);
   const pinnedPrechecked = useRef(false);
@@ -105,8 +118,12 @@ export function RfqSupplierPicker({
 
   // Reload the groups whenever the recipients change (added or removed).
   const selectedKey = selected.map((supplier) => supplier.id).join(",");
+  const groupScope=JSON.stringify([rfqId,selectedKey]);
+  const currentGroupScope=useRef(groupScope);currentGroupScope.current=groupScope;
+  const loadedGroupScope=useRef<string|null>(null);
   useEffect(() => {
     let cancelled = false;
+    loadedGroupScope.current=null;
     setLoading(true);
     setNetworkEnabled(false);
     setNetworkScope(rfqNetworkScope(false, null));
@@ -121,10 +138,14 @@ export function RfqSupplierPicker({
       setNetworkEnabled(result.networkEnabled === true);
       setNetworkScope(result.networkScope ?? rfqNetworkScope(result.networkEnabled === true, null));
       setFamilies(result.families ?? []);
+      loadedGroupScope.current=groupScope;
       setGroups((result.candidates ?? []) as Row[]);
+    }).catch(()=>{
+      if(cancelled)return;
+      setLoading(false);setLoadError("Non è stato possibile caricare i fornitori.");
     });
-    return () => { cancelled = true; };
-  }, [rfqId, selectedKey]);
+    return () => { cancelled = true;loadedGroupScope.current=null; };
+  }, [rfqId, selectedKey, groupScope]);
 
   useEffect(() => {
     if (!pinned || loading || pinnedAlreadySelected) return;
@@ -151,30 +172,50 @@ export function RfqSupplierPicker({
   useEffect(() => {
     const clean = query.trim();
     const seq = ++searchSeq.current;
+    const ticket=contactCheck.current;
+    const settle=(rows:Row[]|null)=>{
+      if(!ticket||contactCheck.current!==ticket||seq!==searchSeq.current)return;
+      contactCheck.current=null;
+      const readback=ticket.rfqId===rfqId&&ticket.groupScope===currentGroupScope.current&&ticket.command.value===clean&&canEdit
+        ?contactSearchReadback(ticket.command,rows):{status:"cancelled" as const};
+      const companyId=ticket.command.networkCompanyId;
+      const row=companyId&&readback.status==="ready"&&readback.count===1?uniqueVerifiedContact(rows,companyId):null;
+      if(row&&companyId&&readback.status==="ready"&&loadedGroupScope.current===ticket.groupScope&&
+        (!pinned||pinned.id!==companyId)&&!selected.some(s=>s.networkCompanyId===companyId)){
+        verifiedSelection.current={rfqId,groupScope:ticket.groupScope,seq,query:clean,companyId,identityKey:row.identity_key,savedAt:Date.now()};
+        ticket.receive({...readback,canSelect:true});
+      }else ticket.receive(readback);
+    };
     if (clean.length < 2) { setSearchRows(null);setSearchReadback(null);return; }
     setSearchReadback(null);
     const timer = window.setTimeout(() => {
       searchBuyerRfqSuppliers(rfqId, clean).then((result) => {
         if (seq !== searchSeq.current) return;
-        setSearchRows(result.ok
+        const rows:Row[]=result.ok
           ? (result.candidates ?? []).map((candidate) => ({ ...candidate, group: "search" as const, reachable: true, reason: null }))
-          : []);
+          : [];
+        setSearchRows(rows);
         setSearchReadback({query:clean,state:result.ok?"ready":"unavailable"});
+        settle(result.ok?rows:null);
       }).catch(()=>{
         if(seq!==searchSeq.current)return;
-        setSearchRows([]);setSearchReadback({query:clean,state:"unavailable"});
+        setSearchRows([]);setSearchReadback({query:clean,state:"unavailable"});settle(null);
       });
     }, 250);
-    return () => {window.clearTimeout(timer);if(searchSeq.current===seq)searchSeq.current++;};
-  }, [query, rfqId]);
+    return () => {
+      window.clearTimeout(timer);if(searchSeq.current===seq)searchSeq.current++;
+      if(ticket&&contactCheck.current===ticket)cancelContactCheck();
+    };
+  }, [query, rfqId, searchRevision, canEdit]);
 
   const sections = useMemo<Array<{ group: SupplierPickerGroup | "search"; rows: Row[] }>>(() => {
     if (searchRows) return [{ group: "search" as const, rows: searchRows
-      .filter((row) => !(pinned && row.supplier_network_company_id === pinned.id)) }];
+      .filter((row) => !(pinned && row.supplier_network_company_id === pinned.id))
+      .filter(row=>!candidateFocus||candidateFocus.query!==query.trim()||row.supplier_network_company_id===candidateFocus.companyId) }];
     return (["saved", "recent", "contacts", "recommended"] as const)
       .map((group) => ({ group, rows: groups.filter((row) => row.group === group
         && !(pinned && row.supplier_network_company_id === pinned.id)) }));
-  }, [groups, searchRows, pinned]);
+  }, [groups, searchRows, pinned,candidateFocus,query]);
 
   const checkedRows = Object.values(checked);
   const familyText = families.map((key) => familyLabels[key] ?? key).join(", ");
@@ -217,7 +258,7 @@ export function RfqSupplierPicker({
         for (const key of result.addedKeys) delete next[key];
         return next;
       });
-      if (added) setQuery("");
+      if (added) {cancelContactCheck();setCandidateFocus(null);setQuery("");}
       setMessage(result.failed.length
         ? { tone: "error", text: (added ? added + (added === 1 ? " fornitore aggiunto alla RFQ. " : " fornitori aggiunti alla RFQ. ") : "")
             + "Non aggiunti: " + result.failed.map((item) => item.error).filter(Boolean).slice(0, 2).join(" ") }
@@ -257,7 +298,7 @@ export function RfqSupplierPicker({
 
   // DISTINTA2D: one group at a time (tabs), a few rows at a time.
   const visibleGroups = (["saved", "recent", "contacts", "recommended"] as const)
-    .filter((group) => group === "recommended" || sections.some((section) => section.group === group && section.rows.length > 0));
+    .filter((group) => group === "recommended" || (group==="contacts"&&tab==="contacts") || sections.some((section) => section.group === group && section.rows.length > 0));
   // Open the first group with someone who can actually be invited.
   const hasInvitable = (group: SupplierPickerGroup) =>
     sections.some((section) => section.group === group && section.rows.some((row) => row.reachable));
@@ -270,22 +311,63 @@ export function RfqSupplierPicker({
     ? (sections[0]?.rows ?? [])
     : (sections.find((section) => section.group === activeTab)?.rows ?? []);
   const shownRows = expanded ? activeRows : activeRows.slice(0, ROWS_PER_PAGE);
+  // This is the only chat-driven checkbox operation. The existing Add button
+  // remains the only way to save checked recipients to the RFQ.
+  function preselectVerifiedContact(command:Extract<CampaignDraftCommand,{kind:"select_contact"}>):boolean{
+    const proof=verifiedSelection.current;verifiedSelection.current=null;
+    const age=proof?Date.now()-proof.savedAt:Infinity;
+    if(!proof||!canEdit||pending||loading||loadError||proof.rfqId!==rfqId||proof.groupScope!==groupScope||
+      currentGroupScope.current!==groupScope||loadedGroupScope.current!==groupScope||proof.seq!==searchSeq.current||
+      age<0||age>CAMPAIGN_DECISION_TTL||proof.query!==command.value||proof.companyId!==command.networkCompanyId||
+      query.trim()!==proof.query||candidateFocus?.companyId!==proof.companyId||candidateFocus.query!==proof.query||
+      searchReadback?.query!==proof.query||searchReadback.state!=="ready"||
+      selected.some(s=>s.networkCompanyId===proof.companyId))return false;
+    const row=uniqueVerifiedContact(searchRows,proof.companyId);
+    if(!row||row.identity_key!==proof.identityKey||(!checked[row.identity_key]&&checkedRows.length>=MAX_BATCH))return false;
+    setChecked(current=>({...current,[row.identity_key]:row}));
+    setMessage(null);setExpanded(true);return true;
+  }
   useEffect(()=>{
     if(!register)return;
-    return register(command=>{
+    return register((command,receive)=>{
+      if(command.kind==="select_contact")return preselectVerifiedContact(command);
+      if(command.kind==="contacts"||command.kind==="manual_contact"){
+        if(!canEdit||pending)return false;
+        cancelContactCheck();searchSeq.current++;setSearchReadback(null);setSearchRows(null);
+        setCandidateFocus(null);setQuery("");setMessage(null);setExpanded(false);
+        if(command.kind==="manual_contact"){setManualOpen(true);return true;}
+        setTab("contacts");
+        const current=loadedGroupScope.current===groupScope&&currentGroupScope.current===groupScope&&!loading&&!loadError;
+        receive?.(existingContactsReadback(current?groups.filter(row=>!(pinned&&row.supplier_network_company_id===pinned.id)):null));
+        return true;
+      }
       if(command.kind!=="search"||!canEdit||pending)return false;
-      setQuery(command.value);setMessage(null);setExpanded(false);return true;
+      const value=command.value.trim();
+      if(value.length<2||value.length>120)return false;
+      if(command.networkCompanyId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(command.networkCompanyId))return false;
+      // A new explicit check must not reuse a stale response or select a
+      // same-name company. Keep previously reviewed checked rows unchanged.
+      cancelContactCheck();
+      if(receive)contactCheck.current={rfqId,groupScope,command:{...command,value},receive};
+      searchSeq.current++;setSearchReadback(null);setSearchRows([]);
+      setCandidateFocus(command.networkCompanyId?{companyId:command.networkCompanyId,query:value}:null);
+      setSearchRevision(x=>x+1);setQuery(value);setMessage(null);setExpanded(false);return true;
     });
-  },[register,canEdit,pending]);
+  },[register,canEdit,pending,rfqId,groupScope,groups,loading,loadError,pinned,selected,query,candidateFocus,searchRows,searchReadback,checked]);
   useEffect(()=>{
     if(!publish)return;
     const clean=query.trim(),isSearch=clean.length>=2;
     const state=isSearch?(searchReadback?.query===clean?searchReadback.state:"loading"):
       loading?"loading":loadError||activeTab==="recommended"&&!networkEnabled?"unavailable":"ready";
     const rows=state==="ready"?activeRows.slice(0,12):[];
-    publish({rfqId,query:isSearch?clean:"",label:groupTitles[activeTab].title,state,count:state==="ready"?activeRows.length:null,
-      rows:rows.map(row=>({key:row.identity_key,name:row.company_name||row.email||"Fornitore",country:row.country_code??null,reachable:row.reachable,checked:Boolean(checked[row.identity_key])}))});
-  },[publish,rfqId,query,searchReadback,activeRows,activeTab,loading,loadError,networkEnabled,checked]);
+    // Include all loaded groups, not only the visible page. Include search
+    // rows only from the accepted current query. Never match by name/email.
+    const groupsCurrent=canEdit&&!pending&&loadedGroupScope.current===groupScope&&currentGroupScope.current===groupScope&&!loading&&!loadError;
+    const searchCurrent=groupsCurrent&&isSearch&&searchReadback?.query===clean&&searchReadback.state==="ready";
+    const companyHints=pickerCompanyContactHints(groupsCurrent?[...groups,...(searchCurrent?activeRows:[])]:null);
+    publish({rfqId,query:isSearch?clean:"",label:groupTitles[activeTab].title,state,count:state==="ready"?activeRows.length:null,companyHints,
+      rows:rows.map(row=>({key:row.identity_key,name:row.company_name||row.email||"Fornitore",country:row.country_code??null,reachable:row.reachable,checked:Boolean(checked[row.identity_key]),networkCompanyId:row.supplier_network_company_id??null}))});
+  },[publish,rfqId,query,searchReadback,activeRows,activeTab,loading,loadError,networkEnabled,checked,groups,groupScope,canEdit,pending]);
 
   function renderRow(row: Row) {
     const name = row.company_name || row.email || "Fornitore";
@@ -312,6 +394,7 @@ export function RfqSupplierPicker({
   }
 
   function emptyText() {
+    if (searchRows&&candidateFocus) return "Nessun recapito selezionabile trovato per questa identità aziendale nei risultati autorizzati. La compatibilità tecnica resta distinta.";
     if (searchRows) return "Nessun fornitore selezionabile per questa ricerca. Puoi usare un contatto aziendale che conosci.";
     if (activeTab !== "recommended") return "Nessuno in questo gruppo.";
     return familyText
@@ -395,7 +478,7 @@ export function RfqSupplierPicker({
           <label htmlFor="rfq-picker-search" className="sr-only">Cerca un fornitore</label>
           <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#4a6155]">⌕</span>
           <input id="rfq-picker-search" type="search" value={query} autoComplete="off"
-            onChange={(event) => { setQuery(event.target.value); setMessage(null); setExpanded(false); }}
+            onChange={(event) => { cancelContactCheck();searchSeq.current++;setSearchReadback(null);setSearchRows(null);setCandidateFocus(null);setQuery(event.target.value); setMessage(null); setExpanded(false); }}
             placeholder="Cerca per nome, email, P.IVA o sito"
             className="h-11 w-full rounded-xl border border-[#bfd0c5] bg-white pl-9 pr-3 text-sm text-[#173f35] outline-none focus:border-[#175640] focus:ring-2 focus:ring-[#175640]/15" />
         </div>

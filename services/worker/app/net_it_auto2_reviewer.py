@@ -206,7 +206,7 @@ def _same_host_root_fallback(candidate: dict, source: str, domain: str) -> str |
 
 
 async def inspect_candidate(client: httpx.AsyncClient, candidate: dict,
-                            *, deep_recovery: bool = False) -> dict:
+                            *, deep_recovery: bool = False, operator_observer=None) -> dict:
     """Return bounded evidence fields only; never a human approval decision."""
     reasons: list[str] = []
     try:
@@ -403,6 +403,13 @@ async def inspect_candidate(client: httpx.AsyncClient, candidate: dict,
     )
     if correction and verdict == "identity_supported":
         finding["_identity_correction"] = correction
+    # Only the explicit read-only pilot supplies this observer. It receives
+    # an aggregate status, never an identity correction or raw source text.
+    if deep_recovery and operator_observer is not None:
+        from .net_it_operator_evidence import recovery_operator_status
+        operator_observer(recovery_operator_status(
+            pages, domain, verdict=verdict, reasons=reasons,
+            clean_name=publisher_legal_name_is_clean))
     return finding
 
 
@@ -428,7 +435,7 @@ def _finding(candidate: dict, verdict: str, reasons: list[str],
 
 
 async def review_batch(candidates: list[dict], *, pause_seconds: float = 0.3,
-                       deep_recovery: bool = False) -> list[dict]:
+                       deep_recovery: bool = False, operator_observer=None) -> list[dict]:
     if not 1 <= len(candidates) <= MAX_BATCH:
         raise ValueError("batch must contain 1 to 50 company records")
     found_ids = [str(c.get("id")) for c in candidates]
@@ -451,6 +458,10 @@ async def review_batch(candidates: list[dict], *, pause_seconds: float = 0.3,
                     if index and pause_seconds:
                         await asyncio.sleep(pause_seconds)
                     try:
+                        if deep_recovery and operator_observer is not None:
+                            return await inspect_candidate(
+                                client, candidate, deep_recovery=True,
+                                operator_observer=operator_observer)
                         return await inspect_candidate(
                             client, candidate, deep_recovery=deep_recovery)
                     except (ValueError, CompanyDiscoveryError) as exc:
