@@ -21,7 +21,7 @@ const STANDARD = /^(?:(?:norma|secondo|conforme\s+a|standard)\s*:?\s*)?EN\s*102(
 const GRADE = /^(?:(?:qualit[aà]|grado|in\s+acciaio|acciaio|grade|steel)\s*:?\s*)?S\s*(?:235|275|355|420|460)(?:\s*(?:JRH|J0H|J2H|K2H|NLH|MLH|NH|MH|JR|J0|J2|K2|H))?\b\s*/i;
 const SEARCH = /^(?:cerca(?:mi)?|trova(?:mi)?|individua|find|search for)\s+(?:(?:i|gli|the)\s+)?(?:produttori|fornitori|producers|suppliers)(?:\s+(?:(?:italiani|italian)(?:\s+compatibili)?|compatibili\s+italiani|compatibili\s+in\s+(?:Italia|Italy|Europa|Europe)|in\s+(?:Italia|Italy|Europa|Europe)|compatibili))?$/i;
 const REQUEST_PREFIX = /^(?:(?:per favore|please)[,\s]+)?(?:(?:preparami|prepara|fammi|crea|componi|genera|predisponi|prepare|create|build)\s+(?:(?:una|la|un|il|a|the)\s+)?(?:distinta(?:\s+(?:base|materiali))?|bill(?:\s+of\s+materials)?|lista\s+materiali)\s*(?:per|con|di|for|with|:)\s*|(?:mi servono|mi serve|mi servirebbero|mi occorrono|mi occorre|avrei bisogno di|ho bisogno di|vorrei|vorremmo|richiedo|cerco|cerchiamo|i need|we need|please quote|aggiungi(?: anche)?|inserisci(?: anche)?)\s+)/i;
-const ITEM_SEPARATOR = /[;\r\n]+|\.(?=\s|$)|(?:,\s*|\s+)(?:e(?:\s+(?:poi|anche))?|and(?:\s+also)?|poi|anche|oltre a|inoltre|aggiungi(?: anche)?)\s+(?=\d|(?:tub[oi]|profil[oi]|quadr[oi]|quadrat[oi]|rettangolar[ei]|tond[oi]|circolar[ei]|square|rectangular|round|SHS|RHS|CHS)\b)|,\s*(?=\d{1,6}(?:[.,]\d{1,2})?\s+(?:(?:barre|barra|pezzi|pz|tubi|tubo|metri|tonnellate|bars|pieces|tubes|meters|metres|tonnes)\s+)?(?:di\s+)?(?:(?:tub[oi]|profil[oi])\s+)?(?:quadr[oi]|quadrat[oi]|rettangolar[ei]|tond[oi]|circolar[ei]|square|rectangular|round|SHS|RHS|CHS)\b)|(?:,\s*|\s+e\s+|\s+and\s+)(?=(?:cerca(?:mi)?|trova(?:mi)?|individua|find|search for)\s+(?:(?:i|gli|the)\s+)?(?:produttori|fornitori|producers|suppliers)\b)/i;
+const ITEM_SEPARATOR = /[;\r\n]+|\.(?=\s|$)|(?:,\s*|\s+)(?:e(?:\s+(?:poi|anche))?|and(?:\s+also)?|poi|anche|oltre a|inoltre|aggiungi(?: anche)?)\s+(?=\d|(?:tub[oi]|profil[oi]|quadr[oi]|quadrat[oi]|rettangolar[ei]|tond[oi]|circolar[ei]|square|rectangular|round|SHS|RHS|CHS)\b)|,\s*(?=\d{1,6}(?:[.,]\d{1,2})?\s+(?:(?:barre|barra|pezzi|pz|tubi|tubo|metri|tonnellate|bars|pieces|tubes|meters|metres|tonnes)\s+)?(?:di\s+)?(?:(?:tub[oi]|profil[oi])\s+)?(?:quadr[oi]|quadrat[oi]|rettangolar[ei]|tond[oi]|circolar[ei]|square|rectangular|round|SHS|RHS|CHS)\b)|(?:,\s*|\s+e\s+|\s+and\s+)(?=(?:cerca(?:mi)?|trova(?:mi)?|individua|find|search for)\s+(?:(?:i|gli|the)\s+)?(?:produttori|fornitori|producers|suppliers)\b)/gi;
 const decimal = (n: string) => Number(n.replace(",", "."));
 const clean = (s: string) => s.replace(/^[\s,]+/, "").trim();
 const failure = () => new Error("Non riesco a distinguere con certezza gli articoli. Indica forma e misure; se un dato manca, posso lasciarlo da completare. Nessuna riga è stata importata.");
@@ -37,7 +37,25 @@ const quantityKind = (unit: string): QuantityUnit =>
 export function extractV1RfqText(input: string): { rows: V1RfqTextRow[]; warnings: string[] } {
   const text = input.trim();
   if (text.length < 12 || text.length > 12000 || text.includes("\u0000")) throw failure();
-  const parts = text.split(ITEM_SEPARATOR).map(s => s.trim()).filter(Boolean);
+  const parts: string[] = [];
+  let start = 0;
+  for (const separator of text.matchAll(ITEM_SEPARATOR)) {
+    const at = separator.index;
+    const item = text.slice(start, at).trim();
+    // "Aggiungi anche" is a request prefix before the first quantity.
+    const head = item + separator[0];
+    if (REQUEST_PREFIX.exec(head)?.[0] === head) continue;
+    // In "12,5 metri di tubo quadro" the fractional part also looks like
+    // a new item. Protect only a leading quantity, never a preceding grade
+    // or standard (e.g. "EN 10219,5 metri ..."). Keep source offsets intact.
+    if (separator[0] === "," && /\d/.test(text[at - 1]) &&
+        /^\d{1,2}\s/.test(text.slice(at + 1)) &&
+        /^\d{1,6}$/.test(item.replace(REQUEST_PREFIX, ""))) continue;
+    if (item) parts.push(item);
+    start = at + separator[0].length;
+  }
+  const last = text.slice(start).trim();
+  if (last) parts.push(last);
   if (parts.length > 31) throw failure();
   const warnings: string[] = [];
   if (parts.length > 1 && SEARCH.test(parts[parts.length - 1])) {

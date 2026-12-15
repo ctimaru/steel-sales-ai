@@ -19,7 +19,7 @@ const integration=compile("super-ai1-integrated-coverage",{"./super-ai1-agent-co
 const countries=compile("network-eu-countries");
 const contract=compile("super-ai1-chat-coverage-input",{"./super-ai1-industrial-evidence":evidence,"./super-ai1-industrial-reasoning":d1,"./network-eu-countries":countries,"./super-ai1-multi-item-reasoning":d2});
 const pilot=compile("super-ai1-industrial-chat-pilot");
-const {projectCoverageDraft:project,normalizeCoverageDraft:normalize}=await import(contract);
+const {projectCoverageDraft:project,normalizeCoverageDraft:normalize,normalizeExploratoryCoverageDraft:normalizeExploratory}=await import(contract);
 const {industrialChatPilotAllowed:allowed,industrialChatPilotConfigured:configured,industrialChatV1Allowed:v1Allowed,industrialChatV1Configured:v1Configured,industrialChatAccessAllowed:accessAllowed,industrialChatAccessConfigured:accessConfigured}=await import(pilot);
 const uid=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const row=(id="A",patch={})=>({id,description:"Tubo rettangolare 200 × 100 × 6 mm",standard:"EN 10219",grade:"S355J2H",quantityMode:"bars",quantity:"40",barLengthM:"12",...patch});
@@ -76,8 +76,8 @@ test("V1 admission is default-off, exact-target, exact-actor and explicit-write-
 const names=["createClient","isNetworkFrontendEnabled","isSupportedNetworkCountry","getNetworkProAccess","getNetworkProScopedDirectory","getProducerFilteredDirectory","getProducerTechnicalClaims","getNetworkProducerCatalogLinks"];
 const bridge=url(names.map(n=>"export const "+n+"=(...a)=>globalThis.__sssD4Fixture."+n+"(...a);").join("\n"));
 const serverB2=url(lib("super-ai1-knowledge-server").replace('import "server-only";',"").replace(/"@\/lib\/[^"\n]+"/g,JSON.stringify(bridge)).replace('"./super-ai1-knowledge-retrieval"',JSON.stringify(knowledge)));
-const runner=url(lib("super-ai1-chat-coverage-server").replace('import "server-only";',"").replace('"./super-ai1-knowledge-server"',JSON.stringify(serverB2)).replace('"./super-ai1-industrial-chat-pilot"',JSON.stringify(pilot)).replace('"./super-ai1-chat-coverage-input"',JSON.stringify(contract)).replace('"./super-ai1-integrated-coverage"',JSON.stringify(integration)));
-const {executeIndustrialChatCoverage:execute}=await import(runner);
+const runner=url(lib("super-ai1-chat-coverage-server").replace('import "server-only";',"").replace('"./super-ai1-knowledge-server"',JSON.stringify(serverB2)).replace('"./super-ai1-industrial-chat-pilot"',JSON.stringify(pilot)).replace('"./super-ai1-chat-coverage-input"',JSON.stringify(contract)).replace('"./super-ai1-integrated-coverage"',JSON.stringify(integration)).replace('"./super-ai1-knowledge-retrieval"',JSON.stringify(knowledge)));
+const {executeIndustrialChatCoverage:execute,executeIndustrialCandidateSearch:explore}=await import(runner);
 let serial=100;
 function fixture(){
  const scope={organizationId:uid(serial++),userId:uid(serial++)};
@@ -142,4 +142,154 @@ test("the canonical screen has one existing composer and sheet; deterministic ad
  assert.match(b,/analyze=\{analyzeIndustrialDistinta\}/);assert.match(b,/industrialChatPilot && workspace && authenticated/);assert.match(p,/industrialChatPilot=\{industrialChatAccessAllowed\(context\)\}/);assert.match(p,/generativeActions=\{hostedGenerativePilotAllowed\(context\)/);assert.match(p,/privatePdfPilot=\{privatePdfPilotAllowed\(context\)\}/);
  assert.match(a,/"use server"/);assert.match(a,/executeIndustrialChatCoverage\(input\)/);assert.doesNotMatch(a,/createBuyerRfq|saveBuyerDistinta|dispatch|\.insert\(/);
  assert.match(ui,/response\?\.key===key/);assert.match(ui,/projectCoverageDraft\(lines,requestedCountry,locale\)/);assert.match(ui,/rel="noopener noreferrer"/);assert.doesNotMatch(ui,/sessionStorage\.|localStorage\.|createBuyerRfqCampaign\(/);
+});
+
+
+test("A.6.7.B generic grade stays generic and strict exact analysis remains unchanged",()=>{
+ const generic=row("A",{description:"Tubo tondo Ø 323,9 × 10 mm",grade:"S355",quantityMode:"meters",quantity:"500",barLengthM:""});
+ assert.equal(normalize(input([generic])).ok,false);
+ const result=normalizeExploratory(input([generic,row("B")]));
+ assert.equal(result.ok,true);
+ assert.deepEqual(result.batch.items.map(i=>[i.id,i.spec.grade,i.genericGrade]),[["A","S355",true],["B","S355J2H",false]]);
+ assert.deepEqual(result.batch.items[0].spec.mm,[323.9,10]);
+ for(const patch of [{description:"323,9x10"},{standard:""},{grade:"S355?"},{description:"Ø 323,9x10 o 300x10"},{quantityMode:{toString:"invalid"}}])
+  assert.equal(normalizeExploratory(input([{...generic,...patch}])).ok,false,JSON.stringify(patch));
+ assert.equal(normalizeExploratory(input([generic,generic])).reason,"review_lines");
+ assert.equal(normalizeExploratory(input(Array.from({length:5},(_,i)=>({...generic,id:"R"+i})))).reason,"line_limit");
+ assert.equal(normalizeExploratory({...input([generic]),organizationId:uid(1)}).reason,"invalid_input");
+ assert.equal(normalizeExploratory(input([row()])).reason,"invalid_input");
+});
+test("A.6.7.B authenticated exploration ranks dimensional observations but never combines them into exact evidence",async()=>withFixture(async f=>{
+ const generic=row("A",{description:"Tubo tondo Ø 323,9 × 10 mm",grade:"S355",quantityMode:"meters",quantity:"500",barLengthM:""});
+ const existing=f.f.getProducerFilteredDirectory;
+ f.f.getProducerFilteredDirectory=async a=>{assert.deepEqual(a.filters.standards,["EN 10219"]);assert.deepEqual(a.filters.grades,[]);return existing(a);};
+ const source=(id,kind,value,company=10)=>({id:uid(id),companyId:uid(company),productScope:"structural",sourceUrl:"https://example.test/technical",sourceTitle:"Synthetic evidence",observedAt:new Date(Date.now()-10000).toISOString(),rightsStatus:"link_only",evidenceStatus:"first_party_observed",kind,value});
+ f.f.getProducerTechnicalClaims=async()=>[
+  source(20,"technical_standard","EN 10219"),source(21,"steel_grade","S355J2H"),source(22,"dimension_range","Ø 323,9 × 10 mm"),
+  source(23,"dimension_range","Ø 323,9 × 10"),source(24,"dimension_range","Ø 100–323,9 × 10 mm"),
+  source(25,"steel_grade","S235JRH",11),source(26,"section_shape","CHS",11)
+ ];
+ const r=await explore(input([generic,{...generic,id:"B"}]));
+ assert.equal(r.ok,true);
+ assert.equal(r.result.lines.length,2);
+ assert.equal(r.result.lines[0].spec.grade,"S355");
+ assert.equal(r.result.lines[0].producers[0].level,"dimension_observed");
+ assert.deepEqual(r.result.lines[0].producers[0].observations.map(o=>o.id).sort(),[uid(20),uid(21),uid(22)].sort());
+ assert.equal(r.result.lines[0].producers[1].level,"technical_clues");
+ assert.equal(r.result.lines[0].producers[0].exactCombinationConfirmed,false);
+ assert.equal(r.result.availabilityConfirmed,false);assert.equal(r.result.dispatchAuthorized,false);
+ assert.equal(f.calls.directory,1);
+ assert.equal((await execute(input())).reason,"busy");
+}));
+test("A.6.7.B exploration respects Auth, PRO, actor revocation and empty/unavailable separation",async()=>{
+ const generic=row("A",{grade:"S355"});
+ for(const patch of [{italy:false},{role:"viewer"},{suspended:true},{legal:false},{user:uid(999)}])await withFixture(async f=>{
+  enableV1(f);Object.assign(f.state,patch);const r=await explore(input([generic]));
+  assert.equal(r.reason,"locked");assert.equal(f.calls.directory,0);
+ });
+ await withFixture(async f=>{enableV1(f);const original=f.f.getProducerTechnicalClaims;
+  f.f.getProducerTechnicalClaims=async(...a)=>{const v=await original(...a);f.state.role="viewer";return v;};
+  assert.deepEqual(await explore(input([generic])),{ok:false,reason:"locked",rows:[]});
+ });
+ await withFixture(async f=>{enableV1(f);f.f.getProducerFilteredDirectory=async()=>null;
+  assert.equal((await explore(input([generic]))).reason,"unavailable");
+ });
+ await withFixture(async f=>{enableV1(f);f.f.getProducerFilteredDirectory=async()=>({result:{status:"ready",data:{module:"producers",country:"IT",page:1,limit:18,total:0,items:[]}}});
+  const r=await explore(input([generic]));assert.equal(r.ok,true);assert.deepEqual(r.result.lines[0].producers,[]);
+ });
+});
+
+test("Mixed saved bill keeps both reviewed rows through exploratory search without selecting recipients",async()=>{
+ const parser=compile("rfq-ai-v1-text");
+ const {extractV1RfqText}=await import(parser);
+ const {appendRfqTextProposals}=await import(compile("rfq-ai-conversation-intent",{"@/lib/rfq-ai-v1-text":parser}));
+ const guidance=compile("buyer-tube-guidance",{"@/lib/international-tube-mass":mass});
+ const {makeRfqAiIntakeBatch,normalizeRfqAiCandidate}=await import(compile("rfq-ai-intake-contract",{
+   "@/lib/buyer-distinta":buyer,"@/lib/buyer-tube-guidance":guidance
+ }));
+ const {parseRfqReviewReply,canConfirmRfqAiCandidate}=await import(compile("rfq-ai-conversational-review",{
+   "@/lib/buyer-distinta":buyer,"@/lib/commercial-rfq-line-correction":compile("commercial-rfq-line-correction")
+ }));
+ const {calculateBuyerDistintaLine,calculateBuyerDistintaTotals}=await import(buyer);
+ const {projectSavedCampaignCoverage}=await import(compile("super-ai1-campaign-producer-search"));
+ const {answerCampaignConversation}=await import(compile("super-ai1-commercial-continuity"));
+ function draft(text,id){
+   const {rows,warnings}=extractV1RfqText(text);
+   const {candidates}=makeRfqAiIntakeBatch({sourceId:"text:"+uid(id),channel:"free_text"},"buyer_request",rows);
+   return {candidates,warnings,rawById:Object.fromEntries(rows.map(r=>[r.candidateId,r.raw]))};
+ }
+ const a=draft("40 barre quadro 100x100x5 S355J2H da 12 m EN 10219",801);
+ const b=draft("500 m di 323,9x10 s355",802);
+ const {candidates,rawById}=appendRfqTextProposals(a,b,1);
+ assert.equal(candidates.length,2);
+ const [first,second]=candidates;
+ assert.equal(canConfirmRfqAiCandidate(second),false);
+ const fix=parseRfqReviewReply("EN 10219",candidates,rawById);
+ assert.equal(fix.index,1);
+ const corrected=normalizeRfqAiCandidate(second.source,second.candidateId,second.locator,second.sourceIntent,
+   {...rawById[second.candidateId],...fix.patch});
+ assert.ok([first,corrected].every(c=>canConfirmRfqAiCandidate(c)&&c.approvalState==="pending_human_review"));
+
+ // Simulate the saved snapshot after both explicit approvals. No database or recipient writes.
+ const lines=[first.proposedLine,corrected.proposedLine];
+ const totals=calculateBuyerDistintaTotals(lines.map(calculateBuyerDistintaLine));
+ assert.equal(totals.totalMeters,980);
+ assert.ok(Math.abs(totals.totalTonnes-45.6228)<1e-6);
+ const saved=projectSavedCampaignCoverage(lines.map((l,i)=>({
+   id:uid(810+i),description:l.description,standard_code:l.standard,grade_code:l.grade,
+   quantity_mode:l.quantityMode,quantity:l.quantity,bar_length_m:l.barLengthM||null
+ })));
+ assert.deepEqual(saved.map(l=>[l.quantityMode,l.quantity,l.barLengthM]),[["bars","40","12"],["meters","500",""]]);
+ for(const role of ["admin","member"])await withFixture(async f=>{
+   enableV1(f);f.state.role=role;
+   const filters=[];
+   const directory=f.f.getProducerFilteredDirectory;
+   f.f.getProducerFilteredDirectory=async args=>{filters.push(args.filters.grades);return directory(args);};
+   const response=await explore(project(saved,"IT","it"));
+   assert.equal(response.ok,true);
+   assert.deepEqual(filters,[["S355J2H"],[]]);
+   assert.deepEqual(response.result.lines.map(l=>[l.lineId,l.spec.grade,l.genericGrade]),[
+     [uid(810),"S355J2H",false],[uid(811),"S355",true]
+   ]);
+   assert.equal(response.result.dispatchAuthorized,false);
+   assert.equal(response.result.availabilityConfirmed,false);
+   const summary={phase:"suppliers",lineCount:saved.length,...totals,selectedNames:[]};
+   assert.equal(answerCampaignConversation("Apri anteprima RFQ",summary,"it").open,"suppliers");
+   const selected={...summary,selectedNames:["Synthetic recipient"]};
+   assert.equal(answerCampaignConversation("Apri anteprima RFQ",selected,"it").open,"review");
+   assert.equal(answerCampaignConversation("Invia RFQ",selected,"it").open,null);
+   assert.deepEqual(summary.selectedNames,[]);
+ });
+});
+
+test("broader discovery preserves the original standard and grade with a bounded authorized directory read",async()=>withFixture(async f=>{
+ enableV1(f);
+ const generic=row("A",{description:"Tubo tondo Ø 323,9 × 10 mm",standard:"EN 10210",grade:"S355",quantityMode:"meters",quantity:"500",barLengthM:""});
+ const existing=f.f.getProducerFilteredDirectory;
+ f.f.getProducerFilteredDirectory=async a=>{
+  assert.deepEqual(a.filters.standards,[]);assert.deepEqual(a.filters.grades,[]);
+  assert.equal(a.filters.documentedOnly,true);assert.equal(a.filters.includeMentions,false);
+  return existing(a);
+ };
+ const claim={id:uid(20),companyId:uid(10),productScope:"carbon-welded",sourceUrl:"https://example.test/technical",sourceTitle:"Synthetic evidence",observedAt:new Date(Date.now()-10000).toISOString(),rightsStatus:"link_only",evidenceStatus:"first_party_observed",kind:"dimension_range",value:"Tondo: Ø 20–508 mm; sp. 1,5–12,5 mm"};
+ f.f.getProducerTechnicalClaims=async()=>[claim];
+ const before=JSON.stringify(generic);
+ const r=await explore(input([generic,{...generic,id:"B"}]),"broader");
+ assert.equal(r.ok,true);assert.equal(r.result.discoveryScope,"broader");
+ assert.equal(r.result.lines.length,2);
+ assert.ok(r.result.lines.every(l=>l.spec.standard==="EN 10210"&&l.spec.grade==="S355"));
+ assert.equal(r.result.lines[0].producers[0].level,"range_axes_observed");
+ assert.equal(r.result.lines[0].producers[1].level,"directory_only");
+ assert.equal(r.result.availabilityConfirmed,false);assert.equal(r.result.dispatchAuthorized,false);
+ assert.equal(f.calls.directory,1);assert.equal(JSON.stringify(generic),before);
+ assert.equal((await explore(input([generic]),"broader")).reason,"busy");
+}));
+test("broader discovery also accepts explicit full grades, while preserving all access and error boundaries",async()=>{
+ await withFixture(async f=>{enableV1(f);const r=await explore(input([row()]),"broader");assert.equal(r.ok,true);assert.equal(r.result.lines[0].spec.grade,"S355J2H");assert.equal(r.result.lines[0].genericGrade,false);assert.equal(f.calls.directory,1);});
+ for(const patch of [{italy:false},{role:"viewer"},{suspended:true},{legal:false},{user:uid(999)}])await withFixture(async f=>{
+  enableV1(f);Object.assign(f.state,patch);const r=await explore(input([row()]),"broader");assert.equal(r.reason,"locked");assert.equal(f.calls.directory,0);
+ });
+ await withFixture(async f=>{enableV1(f);f.f.getProducerFilteredDirectory=async()=>null;assert.equal((await explore(input([row()]),"broader")).reason,"unavailable");assert.equal(f.calls.directory,0);});
+ await withFixture(async f=>{enableV1(f);assert.equal((await explore(input([row()],"RO","en"),"broader")).reason,"invalid_input");assert.equal((await explore(input([row()]),"anything")).reason,"invalid_input");assert.equal(f.calls.auth,0);});
+ await withFixture(async f=>{enableV1(f);const original=f.f.getProducerTechnicalClaims;f.f.getProducerTechnicalClaims=async(...a)=>{const v=await original(...a);f.state.role="viewer";return v;};assert.deepEqual(await explore(input([row()]),"broader"),{ok:false,reason:"locked",rows:[]});assert.equal(f.calls.catalog,0);});
 });

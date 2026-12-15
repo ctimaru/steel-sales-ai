@@ -143,7 +143,7 @@ function quantityLabel(line: BuyerDistintaCalculatedLine) {
   if (line.quantityMode === "tonnes") return formatNumber(line.quantity, 3) + " t";
   return (
     formatNumber(line.quantity, 0) +
-    " barre × " +
+    (line.quantity === 1 ? " barra × " : " barre × ") +
     formatNumber(line.barLengthM, 2) +
     " m"
   );

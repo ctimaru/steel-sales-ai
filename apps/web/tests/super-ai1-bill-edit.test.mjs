@@ -65,3 +65,16 @@ test("UX2.A.4 integrates into the one gated chat and keeps commercial actions se
  assert.equal((builder.match(/<DistintaSmartBox/g)||[]).length,1);
  assert.doesNotMatch(read("../lib/super-ai1-bill-edit.ts"),/fetch\(|localStorage|sessionStorage|saveBuyerDistinta|createBuyerRfqCampaign/);
 });
+
+test("UX2.A.4 singular piece edits stay in bars with an explicit review",()=>{
+ for(const word of ["barra","pezzo","tubo","tube"]){
+   const cmd=parse("Porta la quantità della riga 2 a 1 "+word);
+   assert.deepEqual(cmd,{kind:"quantity",row:2,amount:"1",unit:"bars"});
+   const edit=propose(cmd,lines,"it");
+   assert.equal(edit.review.rows[1].quantity,"1");
+   assert.equal(edit.review.after.totalMeters,246);
+   assert.equal(lines[1].quantity,"20");
+   assert.equal(propose(cmd,[lines[0],row("B",{quantityMode:"meters"})],"it").ok,false);
+ }
+ for(const word of ["barr","barra e invia"])assert.equal(parse("Porta la quantità della riga 2 a 1 "+word),null);
+});

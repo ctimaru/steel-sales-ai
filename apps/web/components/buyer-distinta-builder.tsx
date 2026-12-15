@@ -24,7 +24,7 @@ import type { GenerativeChatActions } from "@/lib/super-ai1-generative-review-co
 import type { RfqAiTextDraftResult } from "@/lib/rfq-ai-free-text";
 import {SuperAi1BillPreview} from "@/components/super-ai1-bill-preview";
 import {billEditRevision,type BillEditReview} from "@/lib/super-ai1-bill-edit";
-import { analyzeIndustrialDistinta } from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
+import { analyzeIndustrialDistinta, analyzeIndustrialCandidates } from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
 import { isAutomaticDistintaTitle, LEGACY_DEFAULT_TITLE } from "@/lib/distinta-defaults";
 import { quickAddWeightText } from "@/lib/distinta-quick-add";
 import { guidedTubeMassKgM, guidedTubeMeasurement,  type GuidedTubeDraft } from "@/lib/buyer-tube-guidance";
@@ -274,7 +274,7 @@ export function BuyerDistintaBuilder({
     calculated.length > 0 && calculated.every((line) => line.complete);
   const {coverageRef,industrialDialog,billEditReview}=useIndustrialConversation({
     enabled:industrialCoverageEnabled,lines:activeLineCount>0?lines:[],locale:uiLocale==="en"?"en":"it",
-    ready:draftReady&&!savePending&&!rfqPending&&!restoreCandidate,allComplete,
+    ready:draftReady&&!savePending&&!rfqPending&&!restoreCandidate,allComplete,allowExploratory:true,
     generative:industrialCoverageEnabled?generativeActions:undefined,
     revealBill:industrialCoverageEnabled?()=>showWorkspaceSection("bill"):undefined,
     applyBillEdit:industrialCoverageEnabled?applyConversationalBillEdit:undefined,
@@ -1257,6 +1257,7 @@ export function BuyerDistintaBuilder({
                 locale={uiLocale === "en" ? "en" : "it"}
                 ready={draftReady && !savePending && !rfqPending && !restoreCandidate}
                 analyze={analyzeIndustrialDistinta}
+                analyzeCandidates={analyzeIndustrialCandidates}
                 onReveal={() => showWorkspaceSection("producers")}
               />
               </div>

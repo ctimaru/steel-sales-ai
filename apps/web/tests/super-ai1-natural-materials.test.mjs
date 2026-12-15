@@ -79,3 +79,50 @@ test("A.6.5 new requests go through authorised intake; one reviewer retains prio
   assert.match(intake,/if \(!onInsertTextLines\(items\)\) return false/);
   assert.doesNotMatch(intake,/analyzeRfqAiFreeText\((?:conversationTurns|history|messages)/);
 });
+
+test("A.6.5 keeps decimal quantities before full unit names and separates adjacent items",()=>{
+  const square="12,5 metri di tubo quadro 100x100x5 S355J2H EN 10219";
+  const round="1,25 tonnellate di tubo tondo Ø 323,9x10 S355 EN 10219";
+  for(const text of [square,round,"Mi servono "+square,"Aggiungi anche "+round]){
+    assert.equal(isNew(text),true,text);
+    const x=result(text,"text:decimal"),row=x.candidates[0];
+    assert.equal(x.candidates.length,1);
+    assert.equal(x.rawById[row.candidateId].sourceText,text);
+    assert.equal(row.approvalState,"pending_human_review");
+    const line=calculateBuyerDistintaLine(row.proposedLine);
+    if(text.endsWith(square))assert.equal(line.meters,12.5);
+    else assert.equal(line.tonnes,1.25);
+  }
+  for(const separator of [", ",",","; "," e ","\n"]){
+    const x=extract(square+separator+round);
+    assert.deepEqual(x.rows.map(r=>[r.raw.sourceText,r.raw.quantity,r.raw.quantityUnit,r.locator.line]),
+      [[square,"12,5","M",1],[round,"1,25","T",separator==="\n"?2:1]]);
+  }
+  for(const prefix of ["12,500 metri","12, 5 metri","12;5 metri","1,5 barre","1,5,2 metri"]){
+    assert.equal(isNew(prefix+" di tubo quadro 100x100x5 S355J2H EN 10219"),false,prefix);
+  }
+  assert.equal(isNew(square+" e invia RFQ"),false);
+});
+
+test("A.6.5 does not turn thousands into fractions when passing a reviewed quantity to the bill",()=>{
+  for(const [amount,unit,mode,expected] of [
+    ["10000","metri","meters",10000],
+    ["10250,25","metri","meters",10250.25],
+    ["125000","barre","bars",125000],
+    ["12500,5","tonnellate","tonnes",12500.5],
+  ]){
+    const text=amount+" "+unit+" di tubo quadro 100x100x5 S355J2H EN 10219"+(mode==="bars"?" da 3 m":"");
+    const x=result(text,"text:large"),row=x.candidates[0];
+    assert.equal(x.rawById[row.candidateId].quantity,amount);
+    assert.equal(row.proposedLine.quantity,amount);
+    const line=calculateBuyerDistintaLine(row.proposedLine);
+    assert.equal(line.quantityMode,mode);
+    assert.equal(line.quantity,expected);
+    if(mode==="tonnes")assert.equal(line.tonnes,expected);
+    else assert.equal(line.meters,expected*(mode==="bars"?3:1));
+    assert.equal(ready(row),true);
+    assert.equal(row.approvalState,"pending_human_review");
+  }
+  for(const input of ["10.000","10,000"])
+    assert.equal(isNew(input+" metri di tubo quadro 100x100x5 S355J2H EN 10219"),false);
+});

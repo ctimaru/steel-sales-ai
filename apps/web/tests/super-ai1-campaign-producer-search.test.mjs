@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import test from "node:test";
+import ts from "typescript";
+const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
+const lib=ts.transpileModule(read("../lib/super-ai1-campaign-producer-search.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const {projectSavedCampaignCoverage:project}=await import("data:text/javascript;base64,"+Buffer.from(lib).toString("base64"));
+const saved={id:"line-1",description:"Tubo tondo Ø 323,9 × 10 mm",standard_code:"EN 10219",grade_code:"S355",quantity_mode:"meters",quantity:500,bar_length_m:null,weight_kg_m:77.412,note:"private",target_eur_t:900};
+test("A.6.7 saved source projection preserves material and omits commercial data",()=>{
+ const [line]=project([saved]);
+ assert.deepEqual(line,{id:"line-1",description:saved.description,standard:"EN 10219",grade:"S355",quantityMode:"meters",quantity:"500",barLengthM:"",finish:"",weightKgM:"",targetEurT:"",note:""});
+ assert.equal(project([{...saved,grade_code:null}])[0].grade,"");
+ assert.equal(project([{...saved,quantity_mode:"bars",quantity:"40",bar_length_m:12}])[0].barLengthM,"12");
+ assert.equal(project([{...saved,quantity_mode:"bars",bar_length_m:null}])[0].barLengthM,"");
+ assert.equal(project([{...saved,quantity_mode:"tonnes",quantity:"5.25",bar_length_m:12}])[0].barLengthM,"");
+ assert.equal(project([saved,saved]),null);
+ assert.equal(project([{...saved,quantity_mode:"unknown"}]),null);
+ assert.equal(project([{...saved,quantity:NaN}]),null);
+});
+test("A.6.7 campaign discovery stays owner-bound, read-only and uses existing authorised search",()=>{
+ const page=read("../app/(italian)/(workspace)/marketplace/rfq-hub/[rfqId]/page.tsx"),ui=read("../components/super-ai1-campaign-workspace.tsx"),hook=read("../components/use-super-ai1-industrial-conversation.ts");
+ assert.match(page,/producerLines=\{currentStep===1&&sourceAvailable\?projectSavedCampaignCoverage\(lineRows\):null\}/);
+ assert.match(page,/campaign\.owner_user_id===workspace\.userId/);
+ assert.match(page,/campaign\.organization_id===workspace\.organizationId/);
+ assert.match(ui,/producerSearchOnly:true/);
+ assert.match(ui,/producerDialog\.turn\(text,false\)/);
+ assert.match(ui,/producerContextRef\.current!==key/);
+ assert.match(ui,/analyze=\{analyzeIndustrialDistinta\}/);
+ assert.match(hook,/producerSearchOnly\?isIndustrialProducerSearchTurn/);
+ assert.doesNotMatch(ui,/addSupplierToBuyerRfq|launchBuyerRfq|createBuyerRfqCampaign|removeSupplierFromBuyerRfq/);
+});
