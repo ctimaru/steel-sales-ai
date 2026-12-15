@@ -94,3 +94,16 @@ test("A.6.14 alternatives exclude the previously checked producer and do not pro
  assert.match(empty.reply,/Non ho altri produttori da suggerire/);
  assert.doesNotMatch(empty.reply,/Demo A|Demo B|Demo C/);
 });
+
+test("A.6.15 refreshed alternatives are explicit, bounded and do not resurrect excluded or directory-only companies",()=>{
+ const result={kind:"exploratory",result:{discoveryScope:"broader",lines:[line([p("A","Demo A","range_axes_observed"),p("B","Demo B","directory_only"),p("C","Demo C","technical_clues")])]}};
+ const answer=respond(result,"IT","it",false,{excludeCompanyIds:["A"],fresh:true});
+ assert.match(answer.reply,/Ho aggiornato la ricerca in Italia, mantenendo la ricerca più ampia/);
+ assert.match(answer.reply,/Demo C \(alcuni dati tecnici pertinenti\)/);
+ assert.doesNotMatch(answer.reply,/Demo A|Demo B/);
+ assert.equal(answer.offerBroaderSearch,false);
+ const zero=respond({kind:"exploratory",result:{lines:[line()]}},"IT","it",false,{excludeCompanyIds:[],fresh:true});
+ assert.match(zero.reply,/Ho aggiornato la ricerca in Italia/);
+ assert.match(zero.reply,/Puoi chiedermi di ampliare la ricerca/);
+ assert.equal(zero.offerBroaderSearch,false);
+});

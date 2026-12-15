@@ -145,6 +145,7 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       reviewRef.current=null;generation.current++;
       const plan=planIndustrialTurn(message,{lines,locale,country:coverageRef.current?.country()??"",pending:pendingRef.current,allComplete,allowExploratory,producerSearchOnly});
       if(!plan)return text("Non ho riconosciuto una richiesta industriale supportata.","I did not recognise a supported industrial request.");
+      const offer=pendingRef.current,turnId=generation.current;
       pendingRef.current=plan.pending;
       if(plan.kind==="reply")return plan.message;
       if(plan.kind==="rfq"){
@@ -164,6 +165,14 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
         return outcome.reply;
       }
       if(outcome==="locked"||outcome==="disabled")return text("Non posso cercare produttori in questo Paese con il tuo accesso attuale.","I can’t search for producers in this country with your current access.");
+      // Preserve the question, never schedule a retry. Only a fresh reply can
+      // request another lookup, subject to the same access and cooldown checks.
+      if(outcome==="busy"&&producerSearchOnly&&plan.broaden&&offer?.kind==="broader_offer"&&
+        turnId===generation.current&&offer.revision===revision&&coverageRef.current?.country()===offer.country){
+        pendingRef.current=offer;
+        return text("Attendi qualche secondo, poi rispondi di nuovo «sì» per ampliare la ricerca in Italia.",
+          "Wait a few seconds, then reply “yes” again to broaden the search in Italy.");
+      }
       if(outcome==="busy")return text("Una ricerca è in corso o è appena terminata. Riprova tra qualche secondo.","A search is running or has just finished. Try again shortly.");
       return text("Non sono riuscito a completare la ricerca. Possiamo riprovare, ma per ora non posso dirti se ci siano produttori adatti.","I couldn’t complete the search. We can try again, but for now I can’t tell you whether there are suitable producers.");
     }

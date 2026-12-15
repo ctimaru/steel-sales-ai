@@ -13,7 +13,7 @@ type Lead = { id: string; name: string; score: number; reason: string };
 
 export function producerSearchConversation(
   readback: SearchReadback, country: string, locale: CoverageLocale, canBroaden = false,
-  alternatives?:{excludeCompanyIds:readonly string[]},
+  alternatives?:{excludeCompanyIds:readonly string[];fresh?:true},
 ): {reply:string;offerBroaderSearch:boolean} {
   const it = locale === "it";
   const tr = (a: string, b: string) => it ? a : b;
@@ -72,10 +72,13 @@ export function producerSearchConversation(
   if(alternatives){
     const others=leads.filter(p=>!alternatives.excludeCompanyIds.includes(p.id));
     const partialNote=partial?tr(" La ricerca è parziale."," The search is partial."):"";
-    const next=tr(" Possiamo cercare in un altro Paese incluso nel tuo accesso o controllare i tuoi contatti."," We can search another country included in your access or check your contacts.");
-    if(!others.length)return {offerBroaderSearch:false,reply:tr("Non ho altri produttori da suggerire sulla base dei dati consultati per questa Distinta.","I don't have other producers to suggest from the results checked for this bill.")+partialNote+next};
+    const next=alternatives.fresh&&!broader&&country==="IT"&&!partial
+      ?tr(" Puoi chiedermi di ampliare la ricerca in Italia oppure controllare i tuoi contatti."," You can ask me to broaden the search in Italy or check your contacts.")
+      :tr(" Possiamo cercare in un altro Paese incluso nel tuo accesso o controllare i tuoi contatti."," We can search another country included in your access or check your contacts.");
+    const refreshed=alternatives.fresh?tr("Ho aggiornato la ricerca in "+region+(broader?", mantenendo la ricerca più ampia. ":". "),"I refreshed the search in "+region+(broader?", keeping the broader scope. ":". ")):"";
+    if(!others.length)return {offerBroaderSearch:false,reply:refreshed+tr("Non ho altri produttori da suggerire sulla base dei dati consultati per questa Distinta.","I don't have other producers to suggest from the results checked for this bill.")+partialNote+next};
     const names=new Intl.ListFormat([locale],{style:"long",type:"conjunction"}).format(others.slice(0,3).map(p=>p.name+" ("+p.reason+")"));
-    return {offerBroaderSearch:false,reply:tr("Tra i produttori già consultati, verificherei ","Among the producers already checked, I'd look at ")+names+tr(". La compatibilità completa, la disponibilità e i contatti restano da verificare.",". Full compatibility, availability and contacts still need to be checked.")+partialNote};
+    return {offerBroaderSearch:false,reply:refreshed+(alternatives.fresh?tr("Verificherei ","I'd look at "):tr("Tra i produttori già consultati, verificherei ","Among the producers already checked, I'd look at "))+names+tr(". La compatibilità completa, la disponibilità e i contatti restano da verificare.",". Full compatibility, availability and contacts still need to be checked.")+partialNote};
   }
   const names = new Intl.ListFormat([locale], { style: "long", type: "conjunction" })
     .format(leads.slice(0,3).map(p=>p.name+" ("+p.reason+")"));

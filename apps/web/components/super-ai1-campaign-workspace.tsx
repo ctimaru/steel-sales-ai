@@ -11,6 +11,8 @@ import {IndustrialCoveragePanel} from "./super-ai1-industrial-coverage-panel";
 import {useIndustrialConversation} from "./use-super-ai1-industrial-conversation";
 import {analyzeIndustrialDistinta,analyzeIndustrialCandidates} from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
 import type {BuyerDistintaDraftLine} from "@/lib/buyer-distinta";
+import {planIndustrialTurn} from "@/lib/super-ai1-industrial-dialog";
+import {searchHintFingerprint,readCampaignSearchHint,writeCampaignSearchHint,resumeSearchHint,CAMPAIGN_SEARCH_HINT_TTL,type CampaignSearchHint} from "@/lib/super-ai1-campaign-search-checkpoint";
 import {candidateContactSearch,parseCampaignDraftCommand,parseSupplierContactIntent,resolveSupplierContactIntent,supplierContactReply,parseCampaignContinuityIntent,existingContactsReply,excludedProducerIds,campaignPreparationPlan,type CampaignCommandHandler,type ContactSearchReadback,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
 
 type DocumentPanel="summary"|"producers"|"operations";
@@ -26,7 +28,9 @@ export function SuperAi1CampaignWorkspace(props:Props){
   const [panel,setPanel]=useState<DocumentPanel>(props.summary.phase==="review"?"operations":"summary");
   const [contactFeedback,setContactFeedback]=useState("");
   const [fullPreviewKey,setFullPreviewKey]=useState<string|null>(null);
-  const lastMissingContact=useRef<{key:string;name:string;companyId?:string}|null>(null);
+  const lastMissingContact=useRef<{key:string;name:string;companyId?:string;savedAt:number}|null>(null);
+  const searchHintRef=useRef<{key:string;hint:CampaignSearchHint;savedAt:number}|null>(null);
+  const hintEpoch=useRef(0);
   const phaseRef=useRef(props.summary.phase);
   const previewRef=useRef<HTMLDivElement>(null);
   const showPanel=useCallback((next:DocumentPanel)=>{
@@ -75,6 +79,41 @@ export function SuperAi1CampaignWorkspace(props:Props){
   },[lastId,props.summary.phase]);
   if(!context||!sameScope(context.scope,props.binding))return props.children;
 
+  function rememberSearchHint(hint:CampaignSearchHint){
+    const key=producerContextKey;
+    if(!producerEnabled||!producerAlive.current||producerContextRef.current!==key)return;
+    const epoch=++hintEpoch.current,savedAt=Date.now();
+    searchHintRef.current={key,hint,savedAt};
+    void searchHintFingerprint(key).then(digest=>{
+      if(digest&&producerAlive.current&&producerContextRef.current===key&&hintEpoch.current===epoch)
+        writeCampaignSearchHint(digest,hint,undefined,savedAt);
+    });
+  }
+  function currentSearchHint(key:string):CampaignSearchHint|null{
+    const current=searchHintRef.current;
+    const age=current?Date.now()-current.savedAt:Infinity;
+    return current?.key===key&&age>=0&&age<=CAMPAIGN_SEARCH_HINT_TTL?current.hint:null;
+  }
+  function currentMissingContact(key:string){
+    const current=lastMissingContact.current;
+    const age=current?Date.now()-current.savedAt:Infinity;
+    return current?.key===key&&age>=0&&age<=CAMPAIGN_SEARCH_HINT_TTL?current:null;
+  }
+  function acceptedSearch(hint:CampaignSearchHint){
+    const previous=currentSearchHint(producerContextKey);
+    const checked=hint.lastCheckedProducerId??currentMissingContact(producerContextKey)?.companyId;
+    rememberSearchHint({...hint,...(checked?{lastCheckedProducerId:checked}:previous?.country===hint.country&&previous.lastCheckedProducerId?{lastCheckedProducerId:previous.lastCheckedProducerId}:{})});
+  }
+  async function recallSearchHint(key:string):Promise<CampaignSearchHint|null>{
+    if(!producerEnabled||!producerAlive.current||producerContextRef.current!==key)return null;
+    const current=currentSearchHint(key);
+    if(current)return current;
+    const digest=await searchHintFingerprint(key);
+    if(!digest||!producerAlive.current||producerContextRef.current!==key)return null;
+    // Do not renew the lifetime of a stored hint by merely reading it.
+    return readCampaignSearchHint(digest);
+  }
+
   function checkProducerContact(company:{companyId:string;name:string}){
     if(!producerEnabled||producerLock.current||!context||!sameScope(context.scope,props.binding))return;
     const command=candidateContactSearch(company);
@@ -88,7 +127,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
     const text=raw.trim();
     if(producerLock.current||!text||text.length>12000||!context||!sameScope(context.scope,props.binding))return;
     const requested=parseCampaignContinuityIntent(text);
-    const missing=lastMissingContact.current?.key===producerContextKey?lastMissingContact.current:null;
+    const missing=currentMissingContact(producerContextKey);
     // A natural "what now?" after a failed contact check can immediately
     // show the existing private contact group. No external query or write.
     const continuation=requested==="next"&&missing&&props.document.recipients?.length===0?"contacts":requested;
@@ -115,8 +154,49 @@ export function SuperAi1CampaignWorkspace(props:Props){
     if(props.summary.phase==="suppliers"&&producerEnabled&&continuation==="alternatives"){
       producerDialog?.reset();setContactFeedback("");showPanel("producers");follow.current=true;setValue("");
       const observed=coverageRef.current?.observedCompanies()??[];
-      const reply=coverageRef.current?.alternativeReply(excludedProducerIds(missing,observed));
-      context.append(props.binding,locale,text,reply??tr("La ricerca tecnica precedente non è più disponibile. Possiamo cercare di nuovo i produttori per la tua Distinta o controllare i tuoi contatti.","The previous technical search is no longer available. We can search for producers for your bill again or check your contacts."));
+      const currentHint=resumeSearchHint(coverageRef.current?.country()??"",currentSearchHint(producerContextKey));
+      const activePrevious=missing??(currentHint?.lastCheckedProducerId?{companyId:currentHint.lastCheckedProducerId,name:""}:null);
+      const reply=coverageRef.current?.alternativeReply(excludedProducerIds(activePrevious,observed));
+      if(reply!==null&&reply!==undefined){
+        context.append(props.binding,locale,text,reply);return;
+      }
+      // A prior result is deliberately not restored. The explicit current
+      // request permits a new bounded read of the current saved bill.
+      const key=producerContextKey;
+      producerLock.current=true;setProducerPending(true);
+      try{
+        const remembered=await recallSearchHint(key);
+        if(!producerAlive.current||producerContextRef.current!==key)return;
+        const hint=resumeSearchHint(coverageRef.current?.country()??"",remembered);
+        if(!hint){
+          const answer=await producerDialog?.turn(it?"Cerca produttori":"Find producers",false);
+          if(producerAlive.current&&producerContextRef.current===key)
+            context.append(props.binding,locale,text,answer??tr("In quale Paese cerchiamo altri produttori?","Which country should we search for other producers in?"));
+          return;
+        }
+        // Reuse the same deterministic plan and server action. The stored
+        // hint is a search preference, not evidence, access or consent.
+        const plan=planIndustrialTurn(hint.mode==="broader"?(it?"Amplia la ricerca":"Broaden the search"):(it?"Cerca produttori":"Find producers"),
+          {lines:producerLines,locale,country:hint.country,pending:null,allComplete:true,allowExploratory:true,producerSearchOnly:true});
+        if(!plan||plan.kind!=="search"){
+          if(producerAlive.current&&producerContextRef.current===key)
+            context.append(props.binding,locale,text,plan?.message??tr("Controlliamo il Paese e la Distinta prima di cercare.","Let's check the country and bill before searching."));
+          return;
+        }
+        const previous=missing??(hint.lastCheckedProducerId?{companyId:hint.lastCheckedProducerId,name:""}:null);
+        const outcome=await coverageRef.current?.searchAlternatives(plan.country,plan.broaden===true,previous);
+        if(!producerAlive.current||producerContextRef.current!==key)return;
+        const answer=typeof outcome==="object"&&outcome.status==="ready"?outcome.reply:
+          outcome==="busy"?tr("La ricerca è ancora in attesa. Tra poco puoi chiedermi di verificare altri produttori, senza riscrivere il Paese.","The search is still cooling down. You can ask me to check other producers shortly without repeating the country."):
+          outcome==="locked"||outcome==="disabled"?tr("Non posso aggiornare la ricerca in questo Paese con il tuo accesso attuale.","I cannot refresh the search in this country with your current access."):
+          tr("Non sono riuscito ad aggiornare i risultati. Possiamo riprovare o verificare i tuoi contatti; non ho una nuova conferma tecnica.","I couldn't refresh the results. We can try again or review your contacts; I don't have new technical confirmation.");
+        context.append(props.binding,locale,text,answer);
+      }catch{
+        if(producerAlive.current&&producerContextRef.current===key)
+          context.append(props.binding,locale,text,tr("Non riesco ad aggiornare la ricerca in questo momento.","I can't refresh the search right now."));
+      }finally{
+        producerLock.current=false;if(producerAlive.current)setProducerPending(false);
+      }
       return;
     }
     const contactName=props.summary.phase==="suppliers"&&producerEnabled?parseSupplierContactIntent(text):null;
@@ -143,7 +223,15 @@ export function SuperAi1CampaignWorkspace(props:Props){
           }catch{finish({status:"unavailable"});}
         });
         if(!producerAlive.current||producerContextRef.current!==key)return;
-        lastMissingContact.current=result.status==="ready"&&result.count===0?{key,name:intent.name,companyId:intent.command.networkCompanyId}:null;
+        lastMissingContact.current=result.status==="ready"&&result.count===0?{key,name:intent.name,companyId:intent.command.networkCompanyId,savedAt:Date.now()}:null;
+        // Only a current canonical public company identity may be retained
+        // as a navigation exclusion. Never store name-only or contact results.
+        const previous=currentSearchHint(key);
+        if(previous&&result.status==="ready"){
+          const {country,mode}=previous;
+          const companyId=lastMissingContact.current?.companyId;
+          rememberSearchHint({country,mode,...(companyId?{lastCheckedProducerId:companyId}:{})});
+        }
         follow.current=true;
         context.append(props.binding,locale,text,supplierContactReply(intent,result,locale));
       }finally{
@@ -261,7 +349,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
       <div id="campaign-producer-evidence" hidden={panel!=="producers"} className={styles.previewBody}>
         {producerEnabled?<>
           <p className="mb-3 text-xs leading-5 text-[#52685b]">{tr("Evidenze tecniche e cataloghi, non disponibilità o autorizzazione al contatto.","Technical evidence and catalogues, not availability or contact permission.")}</p>
-          <IndustrialCoveragePanel ref={coverageRef} lines={producerLines} locale={locale} ready={producerEnabled} analyze={analyzeIndustrialDistinta} analyzeCandidates={analyzeIndustrialCandidates} campaign commercialCompanyIds={supplierDocument?.rfqId===props.binding.rfqId&&supplierDocument.state==="ready"?supplierDocument.rows.filter(row=>row.reachable).flatMap(row=>row.networkCompanyId?[row.networkCompanyId]:[]):[]} onCheckContact={checkProducerContact} onReveal={()=>showPanel("producers")}/>
+          <IndustrialCoveragePanel ref={coverageRef} lines={producerLines} locale={locale} ready={producerEnabled} analyze={analyzeIndustrialDistinta} analyzeCandidates={analyzeIndustrialCandidates} campaign commercialCompanyIds={supplierDocument?.rfqId===props.binding.rfqId&&supplierDocument.state==="ready"?supplierDocument.rows.filter(row=>row.reachable).flatMap(row=>row.networkCompanyId?[row.networkCompanyId]:[]):[]} onCheckContact={checkProducerContact} onSearchAccepted={acceptedSearch} onReveal={()=>showPanel("producers")}/>
         </>:<p className="text-xs text-[#52685b]">{tr("Ricerca tecnica non disponibile per questa Distinta.","Technical search is unavailable for this bill.")}</p>}
       </div>
       <div id="campaign-operations" data-testid="super-ai1-commercial-chat-tools" hidden={panel!=="operations"} className={styles.previewBody}>
