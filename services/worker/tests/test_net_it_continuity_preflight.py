@@ -7,8 +7,25 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from scripts.net_it_continuity_preflight import (FIELDS, REGISTRIES, delta_rows,
-    identity_replay, known_domains, scan_release, validate_manifest, write_delta)
+# The installed worker intentionally packages app*, not repository CLI scripts.
+# Load the exact checked-in script without changing global sys.path or CI routing.
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+
+_script = Path(__file__).resolve().parents[1] / "scripts" / "net_it_continuity_preflight.py"
+_spec = spec_from_file_location("net_it_continuity_preflight", _script)
+assert _spec is not None and _spec.loader is not None
+_preflight = module_from_spec(_spec)
+_spec.loader.exec_module(_preflight)
+
+FIELDS = _preflight.FIELDS
+REGISTRIES = _preflight.REGISTRIES
+delta_rows = _preflight.delta_rows
+identity_replay = _preflight.identity_replay
+known_domains = _preflight.known_domains
+scan_release = _preflight.scan_release
+validate_manifest = _preflight.validate_manifest
+write_delta = _preflight.write_delta
 
 NOW = datetime(2026, 12, 15, 9, tzinfo=timezone.utc)
 RELEASE = "2026-12-16.0"  # synthetic only; no live dataset is accessed
