@@ -198,3 +198,66 @@ test("A.6.7.B exploration respects Auth, PRO, actor revocation and empty/unavail
   const r=await explore(input([generic]));assert.equal(r.ok,true);assert.deepEqual(r.result.lines[0].producers,[]);
  });
 });
+
+test("Mixed saved bill keeps both reviewed rows through exploratory search without selecting recipients",async()=>{
+ const parser=compile("rfq-ai-v1-text");
+ const {extractV1RfqText}=await import(parser);
+ const {appendRfqTextProposals}=await import(compile("rfq-ai-conversation-intent",{"@/lib/rfq-ai-v1-text":parser}));
+ const guidance=compile("buyer-tube-guidance",{"@/lib/international-tube-mass":mass});
+ const {makeRfqAiIntakeBatch,normalizeRfqAiCandidate}=await import(compile("rfq-ai-intake-contract",{
+   "@/lib/buyer-distinta":buyer,"@/lib/buyer-tube-guidance":guidance
+ }));
+ const {parseRfqReviewReply,canConfirmRfqAiCandidate}=await import(compile("rfq-ai-conversational-review",{
+   "@/lib/buyer-distinta":buyer,"@/lib/commercial-rfq-line-correction":compile("commercial-rfq-line-correction")
+ }));
+ const {calculateBuyerDistintaLine,calculateBuyerDistintaTotals}=await import(buyer);
+ const {projectSavedCampaignCoverage}=await import(compile("super-ai1-campaign-producer-search"));
+ const {answerCampaignConversation}=await import(compile("super-ai1-commercial-continuity"));
+ function draft(text,id){
+   const {rows,warnings}=extractV1RfqText(text);
+   const {candidates}=makeRfqAiIntakeBatch({sourceId:"text:"+uid(id),channel:"free_text"},"buyer_request",rows);
+   return {candidates,warnings,rawById:Object.fromEntries(rows.map(r=>[r.candidateId,r.raw]))};
+ }
+ const a=draft("40 barre quadro 100x100x5 S355J2H da 12 m EN 10219",801);
+ const b=draft("500 m di 323,9x10 s355",802);
+ const {candidates,rawById}=appendRfqTextProposals(a,b,1);
+ assert.equal(candidates.length,2);
+ const [first,second]=candidates;
+ assert.equal(canConfirmRfqAiCandidate(second),false);
+ const fix=parseRfqReviewReply("EN 10219",candidates,rawById);
+ assert.equal(fix.index,1);
+ const corrected=normalizeRfqAiCandidate(second.source,second.candidateId,second.locator,second.sourceIntent,
+   {...rawById[second.candidateId],...fix.patch});
+ assert.ok([first,corrected].every(c=>canConfirmRfqAiCandidate(c)&&c.approvalState==="pending_human_review"));
+
+ // Simulate the saved snapshot after both explicit approvals. No database or recipient writes.
+ const lines=[first.proposedLine,corrected.proposedLine];
+ const totals=calculateBuyerDistintaTotals(lines.map(calculateBuyerDistintaLine));
+ assert.equal(totals.totalMeters,980);
+ assert.ok(Math.abs(totals.totalTonnes-45.6228)<1e-6);
+ const saved=projectSavedCampaignCoverage(lines.map((l,i)=>({
+   id:uid(810+i),description:l.description,standard_code:l.standard,grade_code:l.grade,
+   quantity_mode:l.quantityMode,quantity:l.quantity,bar_length_m:l.barLengthM||null
+ })));
+ assert.deepEqual(saved.map(l=>[l.quantityMode,l.quantity,l.barLengthM]),[["bars","40","12"],["meters","500",""]]);
+ for(const role of ["admin","member"])await withFixture(async f=>{
+   enableV1(f);f.state.role=role;
+   const filters=[];
+   const directory=f.f.getProducerFilteredDirectory;
+   f.f.getProducerFilteredDirectory=async args=>{filters.push(args.filters.grades);return directory(args);};
+   const response=await explore(project(saved,"IT","it"));
+   assert.equal(response.ok,true);
+   assert.deepEqual(filters,[["S355J2H"],[]]);
+   assert.deepEqual(response.result.lines.map(l=>[l.lineId,l.spec.grade,l.genericGrade]),[
+     [uid(810),"S355J2H",false],[uid(811),"S355",true]
+   ]);
+   assert.equal(response.result.dispatchAuthorized,false);
+   assert.equal(response.result.availabilityConfirmed,false);
+   const summary={phase:"suppliers",lineCount:saved.length,...totals,selectedNames:[]};
+   assert.equal(answerCampaignConversation("Apri anteprima RFQ",summary,"it").open,"suppliers");
+   const selected={...summary,selectedNames:["Synthetic recipient"]};
+   assert.equal(answerCampaignConversation("Apri anteprima RFQ",selected,"it").open,"review");
+   assert.equal(answerCampaignConversation("Invia RFQ",selected,"it").open,null);
+   assert.deepEqual(summary.selectedNames,[]);
+ });
+});

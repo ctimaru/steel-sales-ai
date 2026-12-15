@@ -447,7 +447,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="truncate text-xl font-bold tracking-[-0.02em] text-[#0f2e23]">{campaign.title}</h1>
-          <RequestSteps current={currentStep} />
+          <RequestSteps current={currentStep} testId="super-ai1-legacy-request-steps" />
         </div>
         <Link href={appRoutes.rfqHub.home}
           className="inline-flex min-h-9 items-center rounded-full border border-[#7a9585] bg-white px-3 text-sm font-semibold !text-[#175640] hover:border-[#175640] hover:bg-[#f2f8f4]">

@@ -48,7 +48,7 @@ export function nextRfqReviewQuestion(candidates:readonly RfqAiLineCandidate[],r
   }
   return null;
 }
-const UNIT=/^(?:barre?|pezzi|pz|bars?|pieces?|metri|metro|metres?|meters?|m|tonnellate|tonnellata|tonnes?|t)$/i;
+const UNIT=/^(?:barr[ae]|pezz[oi]|pz|tub[oi]|tubes?|pcs|bars?|pieces?|metri|metro|metres?|meters?|m|tonnellate|tonnellata|tonnes?|t)$/i;
 const number=/^\d{1,6}(?:[.,]\d{1,3})?$/;
 const toItUnit=(s:string)=>/^(?:bars?|pieces?)$/i.test(s)?"barre":/^(?:metres?|meters?)$/i.test(s)?"metri":/^tonnes?$/i.test(s)?"tonnellate":s;
 const unitFor=(mode:RfqAiLineCandidate["proposedLine"]["quantityMode"])=>mode==="bars"?"barre":mode==="meters"?"metri":"tonnellate";
@@ -63,7 +63,7 @@ export function parseRfqReviewReply(message:string,candidates:readonly RfqAiLine
   const row=candidates[question.index];
   let command:string|null=null;
   if(question.field==="standard"&&/^(?:EN\s*)?102(?:10|19)$/i.test(s))command="norma EN "+s.replace(/^EN\s*/i,"");
-  if(question.field==="grade"&&/^S?(?:235|275|355|420|460)(?:(?:JR|J0|J2|K2)H?|NH|NL|MH|ML|H)?$/i.test(s))command="qualità "+(s.toUpperCase().startsWith("S")?s:"S"+s);
+  if(question.field==="grade"&&/^S?(?:235|275|355|420|460)(?:(?:JR|J0|J2|K2)H?|NH|NLH?|MH|MLH?|H)?$/i.test(s))command="qualità "+(s.toUpperCase().startsWith("S")?s:"S"+s);
   if(question.field==="lengthMm"&&/^\d{1,6}(?:[.,]\d{1,3})?\s*(?:m|metr[io]|metres?|meters?)?$/i.test(s))
     command="lunghezza "+s.replace(/\s*(?:m|metr[io]|metres?|meters?)$/i,"")+" m";
   if(question.field==="thicknessMm"&&/^\d{1,6}(?:[.,]\d{1,3})?\s*(?:mm|millimetr[io]|millimetres?|millimeters?)?$/i.test(s))

@@ -37,7 +37,7 @@ function quantityLabel(line: Rfqh3EmailLine) {
   if (line.quantityMode === "tonnes") return number(line.quantity, 3) + " t";
   if (line.quantityMode === "bars") {
     const length = line.barLengthM ? " × " + number(line.barLengthM, 2) + " m" : "";
-    return number(line.quantity, 0) + " barre" + length;
+    return number(line.quantity, 0) + (line.quantity === 1 ? " barra" : " barre") + length;
   }
   return number(line.quantity, 2) + " m";
 }

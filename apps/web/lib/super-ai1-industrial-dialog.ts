@@ -11,7 +11,7 @@ export type IndustrialPending = {kind:"country"|"row";revision:string} |
   {kind:"thickness";revision:string;rowId:string};
 export type IndustrialContext = {
   lines: readonly BuyerDistintaDraftLine[]; locale: CoverageLocale;
-  country: string; pending: IndustrialPending | null; allComplete: boolean; allowExploratory?:boolean;
+  country: string; pending: IndustrialPending | null; allComplete: boolean; allowExploratory?:boolean; producerSearchOnly?:boolean;
 };
 export type IndustrialPlan = {
   kind:"reply"|"sources"|"rfq"; message:string; pending:IndustrialPending|null;
@@ -38,10 +38,15 @@ export function industrialRevision(lines:readonly BuyerDistintaDraftLine[],local
   // Local only; never transmitted, persisted or treated as authority.
   return JSON.stringify([locale,lines]);
 }
-function command(message:string,pending:IndustrialPending|null):Command|null {
+function command(message:string,pending:IndustrialPending|null,allowStandaloneCountry=false):Command|null {
   if(typeof message!=="string"||message.length>240||/[\r\n\x00-\x1f]/.test(message))return null;
   const s=fold(message).replace(/[.?!]+$/,"").trim().replace(/\s+/g," ");
   if(!s)return null;
+  // In the saved RFQ supplier phase, one explicit country name is a fresh
+  // read-only discovery request even after a reload or opening another tab.
+  // Bare ISO codes still need a pending question; do not revive stale state.
+  if(allowStandaloneCountry&&!pending&&countryCode(s)!==null&&
+    !/^[a-z]{2}$/.test(s.replace(/^(?:in|nel paese)\s+/,"")))return {kind:"search",territory:s};
   if(/^(?:aiuto|cosa puoi fare|come funziona|help|what can you do)$/.test(s))return {kind:"help"};
   if(/^(?:annulla|cancella chiarimento|cancel)$/.test(s))return {kind:"cancel"};
   if(/^(?:(?:mostra|consulta|show|view)\s+)?(?:(?:le|the)\s+)?(?:fonti|cataloghi|sources|catalogues|catalogs)$/.test(s))return {kind:"sources"};
@@ -78,7 +83,7 @@ export function isIndustrialDialogTurn(message:string,pending:IndustrialPending|
 /** Campaign preparation may reuse technical discovery, not local bill edits
  * or commercial preparation/execution commands. */
 export function isIndustrialProducerSearchTurn(message:string,pending:IndustrialPending|null):boolean{
-  const c=command(message,pending?.kind==="country"?pending:null);
+  const c=command(message,pending?.kind==="country"?pending:null,pending===null);
   return Boolean(c&&(c.kind==="search"||c.kind==="country_reply"||c.kind==="sources"||
     (c.kind==="cancel"&&pending?.kind==="country")));
 }
@@ -88,14 +93,14 @@ function wallValue(s:string):number|null{
   return Number.isFinite(n)&&n>0&&n<=10000?n:null;
 }
 export function planIndustrialTurn(message:string,ctx:IndustrialContext):IndustrialPlan|null {
-  const cmd=command(message,ctx.pending);
+  const cmd=command(message,ctx.pending,ctx.producerSearchOnly===true);
   if(!cmd)return null;
   const it=ctx.locale==="it",rev=industrialRevision(ctx.lines,ctx.locale);
   const say=(itText:string,enText:string,pending:IndustrialPending|null=null):IndustrialPlan=>
     ({kind:"reply",message:it?itText:enText,pending});
   const fmt=(n:number)=>n.toLocaleString(it?"it-IT":"en-GB",{maximumFractionDigits:3});
-  const countryQuestion=()=>say("In quale Paese vuoi cercare i produttori? Indica un solo Paese del Network, per esempio Italia o Romania.",
-    "Which country should I search for producers in? Specify one Network country, for example Italy or Romania.",{kind:"country",revision:rev});
+  const countryQuestion=()=>say("In quale Paese vuoi cercare i produttori?",
+    "Which country should I search for producers in?",{kind:"country",revision:rev});
   const rowQuestion=()=>say("Quale articolo della Distinta vuoi confrontare? Scrivi il numero della riga, per esempio «riga 2».",
     "Which bill item should I compare? Enter its row number, for example “line 2”.",{kind:"row",revision:rev});
   const continuation=cmd.kind==="country_reply"||cmd.kind==="row_reply"||cmd.kind==="thickness_reply";
@@ -118,8 +123,8 @@ export function planIndustrialTurn(message:string,ctx:IndustrialContext):Industr
       if(ctx.allowExploratory&&ctx.lines.some(l=>/^S(?:235|275|355|420|460)$/i.test(l.grade.trim()))){
         const exploration=normalizeExploratoryCoverageDraft(projectCoverageDraft(ctx.lines,country,ctx.locale));
         if(exploration.ok)return {kind:"search",country,pending:null,message:it?
-          "Ho consultato i candidati sulla base delle specifiche disponibili. È una ricerca esplorativa: il grado generico non conferma una variante; le evidenze dimensionali e i singoli indizi non provano la combinazione completa. Consulta il pannello e verifica separatamente i destinatari.":
-          "I checked candidates using the available specifications. This is exploratory: a strength class does not establish a subgrade, and dimensional or individual observations do not prove the full combination. Review the panel and verify recipients separately."};
+          "Ho consultato le evidenze. Trovi l’esito nel documento: è una ricerca esplorativa, non una conferma della misura, del grado completo o della disponibilità.":
+          "I checked the evidence. See the document for the results: this is exploratory, not confirmation of the exact size, full grade or availability."};
         if(exploration.reason==="line_limit")return say("La ricerca esplorativa esamina al massimo quattro articoli alla volta. Nessuna riga è stata esclusa: restringi la distinta o completa i gradi.","Exploratory search reviews up to four items at a time. No row was omitted: narrow the bill or complete the grades.");
       }
       const generic=validated.rows.filter(i=>/^S(?:235|275|355|420|460)$/i.test(ctx.lines[i-1]?.grade?.trim()??""));
@@ -129,7 +134,7 @@ export function planIndustrialTurn(message:string,ctx:IndustrialContext):Industr
         "Before searching, review rows "+validated.rows.join(", ")+": explicit dimensions, EN 10219/10210, full grade and quantity/length where required."+
         (generic.length?" Grade "+details+" identifies only the strength class. An exact technical check requires the requested subgrade; I will not assume one.":""));
     }
-    return {kind:"search",country,pending:null,message:it?"Consulta il pannello per le evidenze osservate. La ricerca è limitata e non conferma disponibilità o capacità esatte.":"Review the evidence panel for observed results. Search is limited and does not confirm availability or exact capabilities."};
+    return {kind:"search",country,pending:null,message:it?"Ho consultato le evidenze. Trovi i risultati nel documento; disponibilità e capacità esatte restano da verificare.":"I checked the evidence. See the document for the results; availability and exact capabilities still need verification."};
   }
   const pendingRowId=ctx.pending?.kind==="thickness"?ctx.pending.rowId:null;
   const rowIndex=cmd.kind==="thickness_reply"&&pendingRowId!==null?

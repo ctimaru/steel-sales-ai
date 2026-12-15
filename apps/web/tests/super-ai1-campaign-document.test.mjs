@@ -16,7 +16,7 @@ test("A.6.4 explicit chat commands affect only the current preparation step",()=
   assert.deepEqual(parse("Scadenza: 2027-01-20 12:00","review"),{kind:"deadline",value:"2027-01-20T12:00"});
   for(const s of ["Invia RFQ","Conferma invio","Aggiungi azienda X","Elimina destinatario","Scadenza: 2027-02-31 12:00","Scadenza: domani alle 12","Messaggio: ","Cerca fornitore: A"])for(const phase of ["suppliers","review"])assert.equal(parse(s,phase),null,s);
 });
-test("A.6.4 one canonical picker/review in chat, no inputs or mutations in the live document",()=>{
+test("A.6.4 one canonical picker/review in the document, no inputs or mutations in the read-only summary",()=>{
   const ui=read("../components/super-ai1-campaign-workspace.tsx");
   const document=read("../components/super-ai1-campaign-document.tsx");
   const picker=read("../components/rfq-supplier-picker.tsx");
@@ -25,6 +25,16 @@ test("A.6.4 one canonical picker/review in chat, no inputs or mutations in the l
   assert.doesNotMatch(document,/<(?:button|input|select|textarea|form)\b|onClick=|onChange=/);
   assert.match(ui,/data-testid="super-ai1-commercial-chat-tools"[\s\S]*?\{props.children\}/);
   assert.match(ui,/<SuperAi1CampaignDocument/);
+  const thread=ui.slice(ui.indexOf('data-testid="super-ai1-continued-thread"'),ui.indexOf('data-testid="super-ai1-bottom-composer"'));
+  assert.doesNotMatch(thread,/props.children|IndustrialCoveragePanel|super-ai1-commercial-chat-tools|SuperAi1CampaignDocument|super-ai1-document-progress/);
+  assert.ok(ui.indexOf('id="super-ai1-commercial-preview"')<ui.indexOf('data-testid="super-ai1-document-progress"'));
+  assert.ok(ui.indexOf('data-testid="super-ai1-document-progress"')<ui.indexOf('data-testid="super-ai1-commercial-chat-tools"'));
+  assert.ok(ui.includes('hidden={panel!=="operations"}'));
+  assert.ok(ui.includes('hidden={panel!=="producers"}'));
+  assert.ok(ui.includes('context.append(props.binding,locale,text,answer.message)'));
+  const check=ui.slice(ui.indexOf("function checkProducerContact("),ui.indexOf("async function submit("));
+  assert.doesNotMatch(check,/context.append/);
+  assert.match(check,/showPanel\("operations"\)/);
   assert.equal((ui.match(/\{props.children\}/g)||[]).length,1);
   assert.match(ui,/handler\.current\?\.\(command\)===true/);
   assert.match(page,/recipients:suppliersError\?null:pickerSelected\.map/);
