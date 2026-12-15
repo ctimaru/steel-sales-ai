@@ -1,5 +1,6 @@
 import copy
 import unittest
+from pathlib import Path
 
 import sss_ops1_eu_production_adapter as a
 import sss_ops1_runner as runner
@@ -39,6 +40,24 @@ class EUProduction(unittest.TestCase):
         self.assertEqual(a.phase(final,"production"),"installed")
         with self.assertRaises(RuntimeError):a.expected_pending(command(),final,[])
         with self.assertRaises(RuntimeError):a.verify_file(next(iter(a.FILES)),b"changed")
+
+    def test_exact_historical_de_envelopes(self):
+        root=Path(__file__).resolve().parents[2]/"supabase"/"migrations"
+        self.assertEqual(len(a.DE_WRAPPED),2)
+        for name in a.FILES:
+            with self.subTest(name=name):
+                raw=(root/name).read_bytes()
+                self.assertEqual(a.verify_file(name,raw),raw)
+                body=a.verified_rehearsal_body(name,raw)
+                a.eu.check_sql(body.encode("utf-8"))
+                if name in a.DE_WRAPPED:
+                    with self.assertRaises(RuntimeError):a.eu.check_sql(raw)
+                    self.assertEqual(body,a.de.migration_body(raw))
+                    self.assertNotEqual(body.encode("utf-8"),raw)
+                else:
+                    self.assertEqual(body.encode("utf-8"),raw)
+                with self.assertRaises(RuntimeError):
+                    a.verified_rehearsal_body(name,raw+b"\nCOMMIT;\n")
 
     def test_catalog_pins(self):
         for target,present,expected in (("production",False,a.PROD_BEFORE),
