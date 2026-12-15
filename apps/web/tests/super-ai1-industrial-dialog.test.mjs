@@ -203,3 +203,30 @@ test("saved RFQ interprets ordinary producer questions and geographic follow-ups
    assert.equal(plan(message,c),null,message);
  }
 });
+
+test("broader discovery is an explicit campaign intent, bound to the current country and bill",()=>{
+ const c=ctx({producerSearchOnly:true,allowExploratory:true,country:"IT"});
+ const before=JSON.stringify(c.lines);
+ const broad=plan("Amplia la ricerca",c);
+ assert.equal(broad.kind,"search");assert.equal(broad.country,"IT");assert.equal(broad.broaden,true);
+ const question=plan("Amplia la ricerca",{...c,country:""});
+ assert.equal(question.pending.kind,"country");assert.equal(question.pending.broaden,true);
+ assert.equal(plan("Italia",{...c,country:"",pending:question.pending}).broaden,true);
+ assert.equal(plan("Romania",{...c,country:"",pending:question.pending}).kind,"reply");
+ assert.equal(plan("Amplia la ricerca in Germania",c).kind,"reply");
+ assert.equal(plan("Cerca produttori in Italia",c).broaden,undefined);
+ const pending={kind:"broader_offer",revision:JSON.stringify([c.locale,c.lines]),country:"IT"};
+ for(const phrase of ["Sì","Va bene","Certo","Yes please"]){
+  assert.equal(producerMatches(phrase,pending),true);
+  assert.equal(plan(phrase,{...c,pending}).broaden,true);
+ }
+ assert.equal(producerMatches("Sì",null),false);
+ assert.equal(plan("Sì",{...c,pending,country:"RO"}).kind,"reply");
+ assert.equal(plan("Sì",{...c,pending,lines:[]}).kind,"reply");
+ assert.equal(plan("Germania",{...c,pending}).country,"DE");
+ assert.equal(plan("Germania",{...c,pending}).broaden,undefined);
+ assert.equal(producerMatches("Amplia la ricerca in Italia e invia RFQ",null),false);
+ assert.equal(plan("Amplia la ricerca in Italia",{...c,producerSearchOnly:false}),null);
+ assert.equal(plan("Amplia la ricerca",{...c,lines:Array.from({length:5},(_,i)=>({...c.lines[0],id:"R"+i}))}).kind,"reply");
+ assert.equal(JSON.stringify(c.lines),before);
+});

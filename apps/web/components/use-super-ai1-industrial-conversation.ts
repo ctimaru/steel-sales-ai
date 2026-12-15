@@ -156,9 +156,13 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       if(plan.kind==="sources")return coverageRef.current?.revealSources()?plan.message:
         text("Non ci sono fonti consultabili per questa analisi. Cerca prima i produttori per la Distinta attuale.","There are no sources to review for this analysis. Search producers for the current bill first.");
       if(plan.kind!=="search")return plan.message;
-      const outcome=await coverageRef.current?.search(plan.country);
+      const outcome=plan.broaden?await coverageRef.current?.search(plan.country,true):await coverageRef.current?.search(plan.country);
       if(currentRevision.current!==revision||outcome==="stale")return text("La Distinta è cambiata durante l'analisi. Ripeti la ricerca.","The bill changed during analysis. Search again.");
-      if(typeof outcome==="object"&&outcome.status==="ready")return outcome.reply;
+      if(typeof outcome==="object"&&outcome.status==="ready"){
+        if(producerSearchOnly&&plan.country==="IT"&&outcome.offerBroaderSearch)
+          pendingRef.current={kind:"broader_offer",revision,country:"IT"};
+        return outcome.reply;
+      }
       if(outcome==="locked"||outcome==="disabled")return text("Non posso cercare produttori in questo Paese con il tuo accesso attuale.","I can’t search for producers in this country with your current access.");
       if(outcome==="busy")return text("Una ricerca è in corso o è appena terminata. Riprova tra qualche secondo.","A search is running or has just finished. Try again shortly.");
       return text("Non sono riuscito a completare la ricerca. Possiamo riprovare, ma per ora non posso dirti se ci siano produttori adatti.","I couldn’t complete the search. We can try again, but for now I can’t tell you whether there are suitable producers.");

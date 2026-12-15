@@ -130,7 +130,7 @@ export type ExploratoryLineResult={
   lineId:string;spec:TubeRequest;genericGrade:boolean;totalDirectoryCandidates:number;
   hasMore:boolean;claimsAtLimit:boolean;catalogsAtLimit:boolean;producers:ExploratoryProducer[];
 };
-export type ExploratorySearchResult={country:string;lines:ExploratoryLineResult[];coverage:"first_pages_only";availabilityConfirmed:false;dispatchAuthorized:false};
+export type ExploratorySearchResult={country:string;discoveryScope?:"broader";lines:ExploratoryLineResult[];coverage:"first_pages_only";availabilityConfirmed:false;dispatchAuthorized:false};
 
 /** Only an unambiguous single explicit mm tuple can count as a dimensional
  * observation. Arbitrary ranges, prose, inch values or unrelated axes cannot. */

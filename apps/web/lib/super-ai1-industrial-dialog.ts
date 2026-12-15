@@ -7,7 +7,8 @@ import { MAX_REASONING_ITEMS } from "./super-ai1-multi-item-reasoning";
 /** Local, bounded dialogue policy. No model, source retrieval, writer, or
  * authority issuer. Only a recognized explicit search can request D.4.A.
  * Ordinary material intake and existing numbered corrections stay canonical. */
-export type IndustrialPending = {kind:"country"|"row";revision:string} |
+export type IndustrialPending = {kind:"country";revision:string;broaden?:true} | {kind:"row";revision:string} |
+  {kind:"broader_offer";revision:string;country:"IT"} |
   {kind:"thickness";revision:string;rowId:string};
 export type IndustrialContext = {
   lines: readonly BuyerDistintaDraftLine[]; locale: CoverageLocale;
@@ -15,9 +16,9 @@ export type IndustrialContext = {
 };
 export type IndustrialPlan = {
   kind:"reply"|"sources"|"rfq"; message:string; pending:IndustrialPending|null;
-} | {kind:"search";country:string;message:string;pending:null};
+} | {kind:"search";country:string;message:string;pending:null;broaden?:true};
 type Command =
-  | {kind:"search";territory:string}
+  | {kind:"search"|"broaden"|"broader_accept";territory:string}
   | {kind:"country_reply";territory:string}
   | {kind:"alternative";row:number|null}
   | {kind:"row_reply";row:number}
@@ -45,6 +46,11 @@ export function industrialRevision(lines:readonly BuyerDistintaDraftLine[],local
  */
 function campaignDiscoveryIntent(input:string,pending:IndustrialPending|null):Command|null {
   const clean=input.replace(/^(?:per favore,?\s+|please\s+)/,"").replace(/(?:,\s*|\s+)(?:per favore|please)$/,"").trim();
+  // A positive answer is meaningful only for a current, specific offer.
+  if(pending?.kind==="broader_offer"&&/^(?:si(?: grazie)?|va bene|certo|procedi|yes(?: please)?|sure|go ahead)$/.test(clean))
+    return {kind:"broader_accept",territory:pending.country};
+  const broaden=/^(?:(?:amplia|allarga|estendi|ampliamo|allarghiamo|estendiamo)(?: la)? ricerca|(?:cerca|cerchiamo)(?: anche)? (?:altri produttori|produttori potenziali)|(?:broaden|expand|widen)(?: the)? search|find other producers)(?: in (.+))?$/.exec(clean);
+  if(broaden&&(!broaden[1]||countryCode(broaden[1])!==null))return {kind:"broaden",territory:broaden[1]??""};
   const follow=/^(?:(?:e|anche|proviamo|cerchiamo)(?: anche)? in|(?:and|also|what about|try) in) (.+)$/.exec(clean);
   if(follow&&countryCode(follow[1])!==null&&!/^[a-z]{2}$/.test(follow[1])){
     return {kind:pending?.kind==="country"?"country_reply":"search",territory:follow[1]};
@@ -70,7 +76,7 @@ function command(message:string,pending:IndustrialPending|null,allowStandaloneCo
   // In the saved RFQ supplier phase, one explicit country name is a fresh
   // read-only discovery request even after a reload or opening another tab.
   // Bare ISO codes still need a pending question; do not revive stale state.
-  if(allowStandaloneCountry&&!pending&&countryCode(s)!==null&&
+  if(allowStandaloneCountry&&(!pending||pending.kind==="broader_offer")&&countryCode(s)!==null&&
     !/^[a-z]{2}$/.test(s.replace(/^(?:in|nel paese)\s+/,"")))return {kind:"search",territory:s};
   if(/^(?:aiuto|cosa puoi fare|come funziona|help|what can you do)$/.test(s))return {kind:"help"};
   if(/^(?:annulla|cancella chiarimento|cancel)$/.test(s))return {kind:"cancel"};
@@ -108,9 +114,9 @@ export function isIndustrialDialogTurn(message:string,pending:IndustrialPending|
 /** Campaign preparation may reuse technical discovery, not local bill edits
  * or commercial preparation/execution commands. */
 export function isIndustrialProducerSearchTurn(message:string,pending:IndustrialPending|null):boolean{
-  const c=command(message,pending?.kind==="country"?pending:null,pending===null||pending.kind==="country");
-  return Boolean(c&&(c.kind==="search"||c.kind==="country_reply"||c.kind==="sources"||
-    (c.kind==="cancel"&&pending?.kind==="country")));
+  const c=command(message,pending?.kind==="country"||pending?.kind==="broader_offer"?pending:null,pending===null||pending.kind==="country"||pending.kind==="broader_offer");
+  return Boolean(c&&(c.kind==="search"||c.kind==="broaden"||c.kind==="broader_accept"||c.kind==="country_reply"||c.kind==="sources"||
+    (c.kind==="cancel"&&(pending?.kind==="country"||pending?.kind==="broader_offer"))));
 }
 function wallValue(s:string):number|null{
   if(s.length>20||!/^[0-9]+(?:[.,][0-9]{1,3})?$/.test(s)||/^[1-9]\d{0,2}[.,]\d{3}$/.test(s))return null;
@@ -124,12 +130,14 @@ export function planIndustrialTurn(message:string,ctx:IndustrialContext):Industr
   const say=(itText:string,enText:string,pending:IndustrialPending|null=null):IndustrialPlan=>
     ({kind:"reply",message:it?itText:enText,pending});
   const fmt=(n:number)=>n.toLocaleString(it?"it-IT":"en-GB",{maximumFractionDigits:3});
-  const countryQuestion=()=>say("In quale Paese vuoi cercare i produttori?",
-    "Which country should I search for producers in?",{kind:"country",revision:rev});
+  const countryQuestion=(broaden=false)=>say("In quale Paese vuoi cercare i produttori?",
+    "Which country should I search for producers in?",{kind:"country",revision:rev,...(broaden?{broaden:true as const}:{})});
   const rowQuestion=()=>say("Quale articolo della Distinta vuoi confrontare? Scrivi il numero della riga, per esempio «riga 2».",
     "Which bill item should I compare? Enter its row number, for example “line 2”.",{kind:"row",revision:rev});
-  const continuation=cmd.kind==="country_reply"||cmd.kind==="row_reply"||cmd.kind==="thickness_reply";
+  const continuation=cmd.kind==="country_reply"||cmd.kind==="row_reply"||cmd.kind==="thickness_reply"||cmd.kind==="broader_accept";
   if(continuation&&ctx.pending?.revision!==rev)return say("La Distinta o la lingua è cambiata. Ripeti la richiesta per evitare di usare un contesto precedente.","The bill or language has changed. Repeat the request to avoid using stale context.");
+  if(cmd.kind==="broader_accept"&&(ctx.pending?.kind!=="broader_offer"||ctx.country!==ctx.pending.country))
+    return say("La ricerca è cambiata. Vuoi ampliare quella in Italia?","The search has changed. Would you like to broaden the search in Italy?");
   if(cmd.kind==="help")return say("Posso cercare produttori per la Distinta («cerca produttori in Italia»), confrontare uno spessore («confronta riga 1 con spessore 8 mm»), mostrarti le fonti e guidarti nella preparazione RFQ. Per nuovi articoli continua a usare lo stesso campo. Nessun invio automatico.",
     "I can search producers for your bill (“find producers in Italy”), compare a wall thickness (“compare line 1 with thickness 8 mm”), show sources and guide RFQ preparation. Use this same field for new items. Nothing is sent automatically.");
   if(cmd.kind==="cancel")return say("Chiarimento annullato. La Distinta e le analisi non sono state modificate.","Clarification cancelled. Your bill and analyses have not changed.");
@@ -139,10 +147,19 @@ export function planIndustrialTurn(message:string,ctx:IndustrialContext):Industr
     {kind:"rfq",pending:null,message:it?"La Distinta è compilata. Usa «Scegli i fornitori» per creare una bozza privata e verificare i destinatari. Nessuna RFQ è stata creata o inviata dalla chat.":"The bill is complete. Use “Choose suppliers” to create a private draft and review recipients. No RFQ was created or sent by chat."}:
     say("Completa prima tutte le righe della Distinta, poi scegli i fornitori. Non ho creato alcuna RFQ.","Complete all bill rows before choosing suppliers. No RFQ has been created.");
   if(!ctx.lines.length)return say("Aggiungi e conferma almeno un articolo nella Distinta prima di procedere.","Add and review at least one item in the bill before continuing.");
-  if(cmd.kind==="search"||cmd.kind==="country_reply"){
+  if(cmd.kind==="search"||cmd.kind==="country_reply"||cmd.kind==="broaden"||cmd.kind==="broader_accept"){
     if(ctx.lines.length>MAX_REASONING_ITEMS)return say("Il pilot analizza al massimo 12 articoli. Nessuna riga sarà esclusa in automatico.","The pilot analyses at most 12 items. No row will be silently excluded.");
     const country=cmd.territory?countryCode(cmd.territory):validCountry(ctx.country)?ctx.country:null;
-    if(!country)return countryQuestion();
+    const broaden=cmd.kind==="broaden"||cmd.kind==="broader_accept"||(cmd.kind==="country_reply"&&ctx.pending?.kind==="country"&&ctx.pending.broaden===true);
+    if(!country)return countryQuestion(broaden);
+    if(broaden){
+      if(!ctx.producerSearchOnly||country!=="IT")return say("La ricerca più ampia è disponibile per l'Italia. Possiamo cercare normalmente nel Paese che hai scelto.","Broader discovery is available for Italy. We can run a normal search in your chosen country.");
+      const exploration=normalizeExploratoryCoverageDraft(projectCoverageDraft(ctx.lines,country,ctx.locale),true);
+      if(!exploration.ok)return exploration.reason==="line_limit"
+        ?say("Posso ampliare la ricerca per un massimo di quattro articoli alla volta, senza escludere righe.","I can broaden a search for up to four items at a time, without omitting rows.")
+        :say("Prima di ampliare la ricerca, controlliamo le misure e i dati degli articoli nella Distinta.","Before broadening the search, let's check the sizes and item details in the bill.");
+      return {kind:"search",country,pending:null,broaden:true,message:it?"Cerco anche produttori da verificare, lasciando invariata la Distinta.":"I'll look for additional producers to check, keeping the bill unchanged."};
+    }
     const validated=normalizeCoverageDraft(projectCoverageDraft(ctx.lines,country,ctx.locale));
     if(!validated.ok){
       if(ctx.allowExploratory&&ctx.lines.some(l=>/^S(?:235|275|355|420|460)$/i.test(l.grade.trim()))){

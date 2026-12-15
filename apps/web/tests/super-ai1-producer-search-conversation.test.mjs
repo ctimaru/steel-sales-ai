@@ -4,7 +4,8 @@ import test from "node:test";
 import ts from "typescript";
 const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 const js=ts.transpileModule(read("../lib/super-ai1-producer-search-conversation.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {producerSearchConversation:reply}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {producerSearchConversation:respond}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const reply=(...args)=>respond(...args).reply;
 const p=(companyId,name,level)=>({companyId,name,level});
 const line=(producers=[],patch={})=>({producers,totalDirectoryCandidates:producers.length,hasMore:false,claimsAtLimit:false,catalogsAtLimit:false,...patch});
 const explore=(lines,locale="it")=>reply({kind:"exploratory",result:{lines}},"IT",locale);
@@ -18,18 +19,18 @@ test("live zero-result shape answers directly, never declares absence from the m
 test("named leads come from the same authorized search, deduplicated and ranked without inferred compatibility",()=>{
  const message=explore([line([p("A","Demo A","range_axes_observed"),p("B","Demo B","directory_only")]),line([p("A","Demo A","dimension_observed"),p("C","Demo C","technical_clues")],{hasMore:true})]);
  assert.match(message,/3 produttori da valutare in Italia/);
- assert.match(message,/Demo A e Demo C/);
+ assert.match(message,/Demo A \(misura riportata separatamente\) e Demo C \(alcuni dati tecnici pertinenti\)/);
  assert.equal((message.match(/Demo A/g)||[]).length,1);
  assert.doesNotMatch(message,/Demo B/);
- assert.match(message,/compatibilità completa e disponibilità restano da confermare/);
+ assert.match(message,/compatibilità completa e la disponibilità restano da confermare/);
  assert.match(message,/ricerca è parziale/);
  assert.doesNotMatch(message,/aggiunto|inviato|disponibilità confermata/);
 });
 test("directory-only and out-of-range names are not recommended as matches",()=>{
  const message=explore([line([p("A","Demo A","directory_only"),p("B","Demo B","outside_observed_range")])]);
- assert.match(message,/2 produttori da valutare/);
- assert.match(message,/Demo A e Demo B/);
- assert.match(message,/Non ho però elementi sufficienti/);
+ assert.match(message,/2 produttori in Italia/);
+ assert.doesNotMatch(message,/Demo A|Demo B/);
+ assert.match(message,/non ho riscontri sufficienti/);
  assert.doesNotMatch(message,/Inizierei a verificare/);
 });
 test("positive directory total without observed names is not reported as zero",()=>{
@@ -52,9 +53,31 @@ test("the chat uses the current accepted result instead of a generic plan messag
  const panel=read("../components/super-ai1-industrial-coverage-panel.tsx");
  const hook=read("../components/use-super-ai1-industrial-conversation.ts");
  assert.match(panel,/if\(current!==requestId\.current\)return "stale";/);
- assert.match(panel,/producerSearchConversation\(\{kind:"exploratory",result:answer\.result\},requestedCountry,locale\)/);
- assert.match(panel,/producerSearchConversation\(\{kind:"documented",result:answer\.result\},requestedCountry,locale\)/);
+ assert.match(panel,/producerSearchConversation\(\{kind:"exploratory",result:answer\.result\},requestedCountry,locale,campaign&&Boolean\(analyzeCandidates\)&&lines\.length<=4\)/);
+ assert.match(panel,/producerSearchConversation\(\{kind:"documented",result:answer\.result\},requestedCountry,locale,campaign&&Boolean\(analyzeCandidates\)&&lines\.length<=4\)/);
  assert.match(hook,/if\(currentRevision\.current!==revision\|\|outcome==="stale"\)/);
- assert.match(hook,/if\(typeof outcome==="object"&&outcome\.status==="ready"\)return outcome\.reply/);
+ assert.match(hook,/if\(typeof outcome==="object"&&outcome\.status==="ready"\)\{/);
+ assert.match(hook,/outcome\.offerBroaderSearch/);
+ assert.match(hook,/return outcome\.reply/);
  assert.doesNotMatch(read("../lib/super-ai1-producer-search-conversation.ts"),/fetch\(|localStorage|sessionStorage|launchBuyerRfq|addSupplierToBuyerRfq/);
+});
+
+test("offer a broader Italy search only for an accepted complete first result without useful leads",()=>{
+ const zero={kind:"exploratory",result:{lines:[line()]}};
+ assert.equal(respond(zero,"IT","it",true).offerBroaderSearch,true);
+ assert.match(respond(zero,"IT","it",true).reply,/allarghi la ricerca.*senza cambiare la Distinta/);
+ assert.equal(respond(zero,"IT","it").offerBroaderSearch,false);
+ assert.equal(respond(zero,"RO","it",true).offerBroaderSearch,false);
+ assert.equal(respond({kind:"exploratory",result:{lines:[line([],{hasMore:true})]}},"IT","it",true).offerBroaderSearch,false);
+ assert.equal(respond({kind:"exploratory",result:{discoveryScope:"broader",lines:[line()]}},"IT","it",true).offerBroaderSearch,false);
+ const partial={kind:"documented",result:{lookups:[{status:"unavailable"}],reasoning:null,assessments:[]}};
+ assert.equal(respond(partial,"IT","it",true).offerBroaderSearch,false);
+});
+test("broader search distinguishes potential producers from directory-only and incompatible results",()=>{
+ const r=respond({kind:"exploratory",result:{discoveryScope:"broader",lines:[line([p("A","Demo A","range_axes_observed"),p("B","Demo B","directory_only"),p("C","Demo C","outside_observed_range")])]}},"IT","it",true);
+ assert.equal(r.offerBroaderSearch,false);
+ assert.match(r.reply,/1 produttore presenta indicazioni utili, su 3 consultati/);
+ assert.match(r.reply,/Demo A \(dimensioni e spessore nelle gamme pubblicate\)/);
+ assert.match(r.reply,/norma e il grado richiesti non sono stati modificati/);
+ assert.doesNotMatch(r.reply,/Demo B|Demo C/);
 });
