@@ -11,12 +11,31 @@ export type CampaignDocumentData={
   materials:readonly {id:string;description:string;detail:string}[]|null;
   recipients:readonly {id:string;name:string;email:string|null}[]|null;
 };
+/** Presentation hints from the authenticated picker, not contact identity
+ * inference, current dispatch eligibility or permission. */
+export type CompanyContactHints={
+  selectableCompanyIds:readonly string[];
+  privateContactCompanyIds:readonly string[];
+};
+export function pickerCompanyContactHints(rows:readonly {group:string;reachable:boolean;supplier_network_company_id?:string|null}[]|null):CompanyContactHints|null{
+  if(rows===null)return null;
+  const selectable=new Set<string>(),contacts=new Set<string>();
+  for(const row of rows){
+    const id=row.supplier_network_company_id;
+    if(!row.reachable||typeof id!=="string"||!["saved","recent","contacts","recommended","search"].includes(row.group)||
+       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))continue;
+    selectable.add(id);
+    if(row.group==="contacts")contacts.add(id);
+  }
+  return {selectableCompanyIds:[...selectable].sort(),privateContactCompanyIds:[...contacts].sort()};
+}
 export type SupplierDocumentState={
   rfqId:string;
   query:string;
   label:string;
   state:"loading"|"unavailable"|"ready";
   count:number|null;
+  companyHints?:CompanyContactHints|null;
   rows:readonly {key:string;name:string;country:string|null;reachable:boolean;checked:boolean;networkCompanyId?:string|null}[];
 };
 export type DispatchDocumentState={
@@ -58,6 +77,37 @@ export function candidateContactSearch(company:{companyId:string;name:string}):E
 /** Read-only, revision-local contact checking. Only the canonical picker
  * supplies results. Neither a name nor a technical observation is permission. */
 export type ObservedProducer={companyId:string;name:string};
+/** A short answer refers only to the ordered companies actually presented in
+ * the last assistant turn. This ephemeral snapshot is not a permission or
+ * a recipient list; it expires with the industrial evidence. */
+export type ProducerDecisionList={version:number;companies:readonly ObservedProducer[]};
+export type CampaignDecisionSnapshot=ProducerDecisionList&{
+  scope:string;turnId:number;savedAt:number;allowAffirmation:boolean;
+};
+export const CAMPAIGN_DECISION_TTL=120000;
+export type CampaignShortDecision={kind:"affirm"}|{kind:"ordinal";index:number};
+export function parseCampaignShortDecision(input:string):CampaignShortDecision|null{
+  const s=input.trim().normalize("NFD").replace(/\p{M}/gu,"").replace(/[’‘]/g,"'").toLowerCase().replace(/[.!?]+$/,"").trim();
+  if(/^(?:si(?:,? (?:grazie|procedi|procediamo|andiamo avanti))?|va bene(?:,? (?:procedi|procediamo))?|certo|ok|okay|procedi|procediamo|andiamo avanti|continuiamo|yes(?:,? (?:please|go ahead|let's proceed))?|sure|go ahead|let's proceed)$/.test(s))return {kind:"affirm"};
+  const m=/^(?:(?:verifica|controlla|proviamo con|prova con) (?:il )?|(?:check|verify|try) (?:the )?|(?:il|the) )?(primo|secondo|terzo|first|second|third)$/.exec(s);
+  if(!m)return null;
+  const index=["primo","first"].includes(m[1])?0:["secondo","second"].includes(m[1])?1:2;
+  return {kind:"ordinal",index};
+}
+export function resolveCampaignProducerDecision(
+  decision:CampaignShortDecision,snapshot:CampaignDecisionSnapshot|null,
+  current:{scope:string;turnId:number|null;version:number|null},now:number,
+):Extract<SupplierContactIntent,{kind:"search"}>|null{
+  if(!snapshot||current.version===null||snapshot.scope!==current.scope||snapshot.turnId!==current.turnId||
+     snapshot.version!==current.version||now<snapshot.savedAt||now-snapshot.savedAt>CAMPAIGN_DECISION_TTL||
+     !Number.isFinite(now)||!Number.isFinite(snapshot.savedAt))return null;
+  if(decision.kind==="affirm"&&!snapshot.allowAffirmation)return null;
+  const index=decision.kind==="affirm"?0:decision.index;
+  if(!Number.isInteger(index)||index<0||index>=3)return null;
+  const company=snapshot.companies[index];
+  const command=company?candidateContactSearch(company):null;
+  return company&&command?{kind:"search",command,name:company.name,exact:true}:null;
+}
 export type ContactSearchReadback =
   | {status:"ready";count:number}
   | {status:"unavailable"|"cancelled"};
@@ -120,12 +170,13 @@ export function supplierContactReply(intent:SupplierContactIntent,result:Contact
 
 /** Next steps remain presentation-only. Exact, whole-turn intents avoid
  * turning a combined instruction into a recipient mutation or dispatch. */
-export type CampaignContinuityIntent="contacts"|"manual_contact"|"alternatives"|"prepare"|"preview"|"next";
+export type CampaignContinuityIntent="contacts"|"manual_contact"|"alternatives"|"recommend"|"prepare"|"preview"|"next";
 export function parseCampaignContinuityIntent(input:string):CampaignContinuityIntent|null{
   const s=input.trim().replace(/[’‘]/g,"'").replace(/[.!?]+$/,"").trim().toLowerCase();
   if(!s||s.length>200||/[\r\n\x00-\x1f;]/.test(s))return null;
   if(/^(?:(?:controlla|verifica|mostra|mostrami|consulta|vediamo|controlliamo|verifichiamo) (?:i )?(?:(?:miei|nostri) )?contatti(?: aziendali)?|(?:quali contatti|che contatti) (?:abbiamo|ho)(?: già)?|abbiamo (?:già )?(?:dei )?contatti(?: aziendali)?|(?:check|review|show) (?:my|our|the) (?:business )?contacts|what contacts do we have)$/.test(s))return "contacts";
   if(/^(?:ho un contatto(?: aziendale)?|conosco un (?:contatto|fornitore)|(?:vorrei|voglio|possiamo) (?:inserire|aggiungere|usare) un (?:mio )?contatto(?: aziendale| conosciuto)?|(?:inserisci|apri) (?:un contatto manuale|il modulo contatto)|aggiungi un contatto manualmente|i have a (?:business )?contact|(?:can we|i want to) (?:enter|use|add) a (?:business )?contact|open (?:the )?manual contact form)$/.test(s))return "manual_contact";
+  if(/^(?:a chi (?:mi consigli|ci consigli|consigli) di chiedere (?:un'offerta|un preventivo)|(?:quali|che) (?:produttori|fornitori) (?:mi consigli|ci consigli|consiglieresti|consigli)|chi (?:mi consigli|ci consigli) di contattare|da chi iniziamo|da quale (?:produttore|fornitore) iniziamo|(?:who|which suppliers|which producers) (?:would you recommend|do you recommend)|who should we (?:contact|ask for a quote)|who should we start with)$/.test(s))return "recommend";
   if(/^(?:quali altri produttori(?: possiamo (?:verificare|contattare))?|possiamo contattare altri produttori|hai altri produttori(?: da suggerire)?|(?:mostra|mostrami|proponi|proponimi|suggerisci|suggeriscimi) altri produttori|(?:show|suggest) (?:me )?(?:other|alternative) producers|what other producers can we (?:check|contact))$/.test(s))return "alternatives";
   if(/^(?:(?:prepara|preparami|prepariamo|scrivi|scrivimi) (?:il testo|una bozza)(?: (?:della|per la) richiesta(?: d'offerta| di offerta)?)?|(?:prepara|prepariamo) (?:la|una) richiesta(?: d'offerta| di offerta)?|(?:prepare|draft) (?:the |a )?(?:rfq message|request for quotation|quote request|draft message)|let's prepare the request)$/.test(s))return "prepare";
   if(/^(?:anteprima completa|(?:mostra|mostrami|fammi vedere|apri) (?:la richiesta completa|l'anteprima completa)|(?:show|open) (?:the )?(?:full preview|complete request|complete rfq))$/.test(s))return "preview";

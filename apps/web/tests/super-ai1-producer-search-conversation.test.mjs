@@ -53,8 +53,8 @@ test("the chat uses the current accepted result instead of a generic plan messag
  const panel=read("../components/super-ai1-industrial-coverage-panel.tsx");
  const hook=read("../components/use-super-ai1-industrial-conversation.ts");
  assert.match(panel,/if\(current!==requestId\.current\)return "stale";/);
- assert.match(panel,/producerSearchConversation\(\{kind:"exploratory",result:answer\.result\},requestedCountry,locale,campaign&&Boolean\(analyzeCandidates\)&&lines\.length<=4\)/);
- assert.match(panel,/producerSearchConversation\(\{kind:"documented",result:answer\.result\},requestedCountry,locale,campaign&&Boolean\(analyzeCandidates\)&&lines\.length<=4\)/);
+ assert.match(panel,/producerSearchConversation\(\{kind:"exploratory",result:answer\.result\},requestedCountry,locale,campaign&&Boolean\(analyzeCandidates\)&&lines\.length<=4,undefined,commercialRef\.current\)/);
+ assert.match(panel,/producerSearchConversation\(\{kind:"documented",result:answer\.result\},requestedCountry,locale,campaign&&Boolean\(analyzeCandidates\)&&lines\.length<=4,undefined,commercialRef\.current\)/);
  assert.match(hook,/if\(currentRevision\.current!==revision\|\|outcome==="stale"\)/);
  assert.match(hook,/if\(typeof outcome==="object"&&outcome\.status==="ready"\)\{/);
  assert.match(hook,/outcome\.offerBroaderSearch/);
@@ -106,4 +106,56 @@ test("A.6.15 refreshed alternatives are explicit, bounded and do not resurrect e
  assert.match(zero.reply,/Ho aggiornato la ricerca in Italia/);
  assert.match(zero.reply,/Puoi chiedermi di ampliare la ricerca/);
  assert.equal(zero.offerBroaderSearch,false);
+});
+
+
+test("A.6.15.B technical strength wins; known contacts break technical ties only",()=>{
+ const result={kind:"exploratory",result:{lines:[line([p("A","Demo A","range_axes_observed"),p("B","Demo B","range_axes_observed"),p("C","Demo C","dimension_observed"),p("D","Demo D","directory_only"),p("E","Demo E","outside_observed_range")])]}};
+ const hints={selectableCompanyIds:["B","D","E"],privateContactCompanyIds:["B","D","E"]};
+ const r=respond(result,"IT","it",false,undefined,hints).reply;
+ assert.ok(r.indexOf("Demo C")<r.indexOf("Demo B"));assert.ok(r.indexOf("Demo B")<r.indexOf("Demo A"));
+ assert.match(r,/Demo B \(dimensioni e spessore nelle gamme pubblicate; contatto già presente tra i tuoi contatti\)/);
+ assert.match(r,/Demo C \(misura riportata separatamente; recapito da verificare\)/);
+ assert.doesNotMatch(r,/Demo D|Demo E/);
+ assert.match(r,/compatibilità completa e la disponibilità restano da confermare/);
+ assert.match(r,/Come prossimo passo verificherei il recapito del primo produttore/);
+});
+test("A.6.15.B multi-line support is explicit, never fabricated into whole-bill compatibility",()=>{
+ const result={kind:"exploratory",result:{lines:[line([p("A","Demo A","range_axes_observed"),p("B","Demo B","range_axes_observed")]),line([p("B","Demo B","technical_clues"),p("B","Demo B","technical_clues")])]}};
+ const r=respond(result,"IT","it",false,undefined,{selectableCompanyIds:["A"],privateContactCompanyIds:["A"]}).reply;
+ assert.ok(r.indexOf("Demo B")<r.indexOf("Demo A"));
+ assert.match(r,/Demo B \(dimensioni e spessore nelle gamme pubblicate; riscontri su 2\/2 righe; recapito da verificare\)/);
+ assert.match(r,/Demo A \(dimensioni e spessore nelle gamme pubblicate; riscontri su 1\/2 righe; contatto già presente/);
+ assert.doesNotMatch(r,/compatibilità confermata|disponibilità confermata/);
+});
+test("A.6.15.B exact identity, unknown contact and conflicting evidence remain distinct",()=>{
+ const result={kind:"documented",result:{lookups:[{status:"ready",totalDirectoryCandidates:3,hasMore:false}],reasoning:{items:[{}],supplierCoverage:[{companyId:"A",name:"Demo A"},{companyId:"B",name:"Demo B"},{companyId:"C",name:"Demo C"}]},assessments:[{companyId:"A",status:"all_lines_exact_or_range",supportedOriginalLines:1},{companyId:"B",status:"all_lines_exact_or_range",supportedOriginalLines:1},{companyId:"C",status:"conflicting",supportedOriginalLines:1}]}};
+ const r=respond(result,"IT","en",false,undefined,{selectableCompanyIds:["B","C"],privateContactCompanyIds:["C","A"]}).reply;
+ assert.ok(r.indexOf("Demo B")<r.indexOf("Demo A"));
+ assert.match(r,/Demo B \(documented or in-range sizes; contact in loaded picker results\)/);
+ assert.match(r,/Demo A \(documented or in-range sizes; contact to check\)/);
+ assert.doesNotMatch(r,/Demo C|contact in your existing contacts/);
+ const unavailable=respond(result,"IT","it",false,undefined,null).reply;
+ assert.match(unavailable,/recapito da verificare/);assert.doesNotMatch(unavailable,/contatto già presente|recapito presente nei risultati/);
+});
+test("A.6.15.B document and chat share the technical ordering and exact-ID hints",()=>{
+ const panel=read("../components/super-ai1-industrial-coverage-panel.tsx");
+ assert.match(panel,/commercialRef.current=commercial/);
+ assert.match(panel,/orderProducers\(line.producers\)\.slice/);
+ assert.match(panel,/exploratoryTechnicalRank\[b.level\]-exploratoryTechnicalRank\[a.level\]/);
+ assert.match(panel,/commercialContactRank\(b.companyId,commercial\)-commercialContactRank\(a.companyId,commercial\)/);
+ assert.match(panel,/documentedTechnicalRank\[b.assessment.status\]/);
+ assert.match(panel,/producerSearchConversation\(\{kind:"exploratory",result:candidate\},country,locale,false,\{excludeCompanyIds\},commercialRef.current\)/);
+});
+
+test("A.6.15.B.4 short-reply list contains exactly the presented order, not the directory or a later ranking",()=>{
+ const result={kind:"exploratory",result:{lines:[line([p("A","Demo A","range_axes_observed"),p("B","Demo B","range_axes_observed"),p("C","Demo C","dimension_observed"),p("D","Demo D","technical_clues"),p("E","Demo E","directory_only")])]}};
+ const commercial={selectableCompanyIds:["B"],privateContactCompanyIds:["B"]};
+ const first=respond(result,"IT","it",false,undefined,commercial);
+ assert.deepEqual(first.recommendedCompanies,[{companyId:"C",name:"Demo C"},{companyId:"B",name:"Demo B"},{companyId:"A",name:"Demo A"}]);
+ assert.match(first.reply,/Vuoi che lo verifichi/);
+ const other=respond(result,"IT","en",false,{excludeCompanyIds:["C","B"]},commercial);
+ assert.deepEqual(other.recommendedCompanies,[{companyId:"A",name:"Demo A"},{companyId:"D",name:"Demo D"}]);
+ assert.equal(respond(result,"IT","it").recommendedCompanies,undefined);
+ assert.equal(respond({kind:"exploratory",result:{lines:[line([p("E","Demo E","directory_only")]) ]}},"IT","it",true,undefined,commercial).recommendedCompanies,undefined);
 });

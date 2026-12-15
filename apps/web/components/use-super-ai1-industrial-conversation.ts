@@ -7,11 +7,13 @@ import {projectCoverageDraft,type CoverageLocale} from "@/lib/super-ai1-chat-cov
 import type {GenerativeChatActions,GenerativeReviewInput,ReviewedPlan} from "@/lib/super-ai1-generative-review-contract";
 import {isIndustrialDialogTurn,isIndustrialProducerSearchTurn,planIndustrialTurn,industrialRevision,type IndustrialPending} from "@/lib/super-ai1-industrial-dialog";
 import type {IndustrialCoverageHandle} from "./super-ai1-industrial-coverage-panel";
+import type {ProducerDecisionList} from "@/lib/super-ai1-campaign-document";
 
 export type IndustrialDialogControls = {
   locale:CoverageLocale;
   matches:(message:string)=>boolean;
   reset:()=>void;
+  hasBroaderOffer?:()=>boolean;
   billEditPending?:boolean;
   turn:(message:string,hasProposals:boolean)=>Promise<string>;
 };
@@ -19,12 +21,13 @@ export type IndustrialDialogControls = {
 /** One local conversation context for the existing intake composer. It may
  * request gated read-only evidence or propose local draft changes. Never commercial writes.
  * No transcript or pending clarification crosses the server boundary. */
-export function useIndustrialConversation({enabled,lines,locale,ready,allComplete,generative,revealBill,applyBillEdit,producerSearchOnly=false,allowExploratory=producerSearchOnly}:{
+export function useIndustrialConversation({enabled,lines,locale,ready,allComplete,generative,revealBill,applyBillEdit,producerSearchOnly=false,allowExploratory=producerSearchOnly,onProducerRecommendation}:{
   enabled:boolean;lines:readonly BuyerDistintaDraftLine[];locale:CoverageLocale;ready:boolean;allComplete:boolean;generative?:GenerativeChatActions;
   revealBill?:()=>void;
   applyBillEdit?:(review:BillEditReview)=>boolean;
   producerSearchOnly?:boolean;
   allowExploratory?:boolean;
+  onProducerRecommendation?:(recommendation:ProducerDecisionList)=>void;
 }){
   const coverageRef=useRef<IndustrialCoverageHandle>(null);
   const pendingRef=useRef<IndustrialPending|null>(null);
@@ -49,6 +52,7 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
     locale,
     matches:message=>producerSearchOnly?isIndustrialProducerSearchTurn(message,pendingRef.current):Boolean(applyBillEdit&&parseBillEditCommand(message))||isIndustrialDialogTurn(message,pendingRef.current)||Boolean(generative&&(/^(?:pianifica|plan)\s*:/i.test(message.trim())||/^(?:conferma piano|annulla piano|confirm plan|cancel plan)$/i.test(message.trim()))),
     reset:clear,
+    hasBroaderOffer:()=>producerSearchOnly&&pendingRef.current?.kind==="broader_offer"&&pendingRef.current.revision===revision&&coverageRef.current?.country()===pendingRef.current.country,
     billEditPending:Boolean(currentBillReview),
     turn:async(message,hasProposals)=>{
       if(producerSearchOnly&&!isIndustrialProducerSearchTurn(message,pendingRef.current))return text("Questa ricerca consulta solo evidenze tecniche dei produttori.","This search only consults technical producer evidence.");
@@ -160,6 +164,7 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       const outcome=plan.broaden?await coverageRef.current?.search(plan.country,true):await coverageRef.current?.search(plan.country);
       if(currentRevision.current!==revision||outcome==="stale")return text("La Distinta è cambiata durante l'analisi. Ripeti la ricerca.","The bill changed during analysis. Search again.");
       if(typeof outcome==="object"&&outcome.status==="ready"){
+        if(producerSearchOnly&&outcome.recommendation&&turnId===generation.current)onProducerRecommendation?.(outcome.recommendation);
         if(producerSearchOnly&&plan.country==="IT"&&outcome.offerBroaderSearch)
           pendingRef.current={kind:"broader_offer",revision,country:"IT"};
         return outcome.reply;

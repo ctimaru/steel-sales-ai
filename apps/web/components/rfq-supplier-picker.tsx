@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } f
 import { rfqNetworkScope, type RfqNetworkScope } from "@/lib/rfq-network-scope-display";
 import { NETWORK_PRO_MODULES } from "@/lib/network-pro-catalog";
 import {useCampaignUiBridge} from "./super-ai1-campaign-ui-context";
-import {contactSearchReadback,existingContactsReadback,type CampaignDraftCommand,type ContactSearchReadback} from "@/lib/super-ai1-campaign-document";
+import {contactSearchReadback,existingContactsReadback,pickerCompanyContactHints,type CampaignDraftCommand,type ContactSearchReadback} from "@/lib/super-ai1-campaign-document";
 
 import {
   addSupplierToBuyerRfq,
@@ -335,9 +335,14 @@ export function RfqSupplierPicker({
     const state=isSearch?(searchReadback?.query===clean?searchReadback.state:"loading"):
       loading?"loading":loadError||activeTab==="recommended"&&!networkEnabled?"unavailable":"ready";
     const rows=state==="ready"?activeRows.slice(0,12):[];
-    publish({rfqId,query:isSearch?clean:"",label:groupTitles[activeTab].title,state,count:state==="ready"?activeRows.length:null,
+    // Include all loaded groups, not only the visible page. Include search
+    // rows only from the accepted current query. Never match by name/email.
+    const groupsCurrent=canEdit&&!pending&&loadedGroupScope.current===groupScope&&currentGroupScope.current===groupScope&&!loading&&!loadError;
+    const searchCurrent=groupsCurrent&&isSearch&&searchReadback?.query===clean&&searchReadback.state==="ready";
+    const companyHints=pickerCompanyContactHints(groupsCurrent?[...groups,...(searchCurrent?activeRows:[])]:null);
+    publish({rfqId,query:isSearch?clean:"",label:groupTitles[activeTab].title,state,count:state==="ready"?activeRows.length:null,companyHints,
       rows:rows.map(row=>({key:row.identity_key,name:row.company_name||row.email||"Fornitore",country:row.country_code??null,reachable:row.reachable,checked:Boolean(checked[row.identity_key]),networkCompanyId:row.supplier_network_company_id??null}))});
-  },[publish,rfqId,query,searchReadback,activeRows,activeTab,loading,loadError,networkEnabled,checked]);
+  },[publish,rfqId,query,searchReadback,activeRows,activeTab,loading,loadError,networkEnabled,checked,groups,groupScope,canEdit,pending]);
 
   function renderRow(row: Row) {
     const name = row.company_name || row.email || "Fornitore";

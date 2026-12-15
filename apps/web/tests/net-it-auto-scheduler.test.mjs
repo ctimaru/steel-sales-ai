@@ -16,14 +16,16 @@ test("hourly jobs only call the two owner-gated publishers, bounded", () => {
   assert.doesNotMatch(cron, /set local role|service_role/i);
 });
 
-// OPS1 binds the installed cloud-recovery reader to this exact operational
-// workflow. Reuse its qualified blob, rather than altering the live workflow
-// or removing the remote-database isolation requirement.
+// OPS1 #1840 registers the qualified #1838 performance successor and its
+// exact operational workflow. Keep the immutable pin and remote-database
+// isolation requirements; a subsequent workflow change must be requalified.
 test("AUTO2 workflow matches the exact registered OPS1 workflow", () => {
   const blob = createHash("sha1")
     .update("blob " + Buffer.byteLength(workflow, "utf8") + "\0")
     .update(workflow, "utf8").digest("hex");
-  assert.equal(blob, "f2814f358b723acc2e19c03acf08d78438602f91");
+  assert.equal(blob, "c4c8eee07c9e5a220a2debef356bb2f195742808");
+  const registration = file("../../../scripts/maintenance/sss_ops1_cloud_performance_adapter.py");
+  assert.ok(registration.includes('".github/workflows/net-it-auto2-reviewer.yml","' + blob + '"'));
 });
 
 function jobsOf(source) {
@@ -75,6 +77,14 @@ test("AUTO2 pull request only rehearses the contract in a synthetic database, ne
   assert.match(contract, /net_it_cloud_recovery_fixture\.sql/);
   assert.match(contract, /crawler_recovery1_d2c_cloud_reader_candidate\.sql/);
   assert.match(contract, /net_it_cloud_recovery_acceptance\.sql/);
+  assert.match(contract, /net_it_cloud_recovery_performance_before\.sql/);
+  assert.match(contract, /net_it_cloud_recovery_performance_after\.sql/);
+  assert.match(contract, /crawler_recovery1_d2c_cloud_reader_performance_candidate\.sql/);
+  assert.match(contract, /supabase migration new crawler_recovery1_cloud_reader_performance/);
+  const performance = file("../../../supabase/migrations/20261215135255_crawler_recovery1_cloud_reader_performance.sql");
+  assert.equal(performance, file("../../../supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql"));
+  const performanceBlob = createHash("sha1").update("blob " + Buffer.byteLength(performance, "utf8") + "\0").update(performance, "utf8").digest("hex");
+  assert.equal(performanceBlob, "a904d9facb001bd8e5884a01bcb9174acf1dabea");
   assert.match(contract, /supabase migration new crawler_recovery1_cloud_reader/);
   assert.doesNotMatch(contract, /secrets\.|SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY|workflow_dispatch|python -m|--linked|--db-url|supabase (?:db push|link|migration repair)/i);
 });

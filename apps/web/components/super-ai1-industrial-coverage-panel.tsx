@@ -7,8 +7,8 @@ import { projectCoverageDraft, type CoverageDraftInput, type CoverageLocale } fr
 import type { IntegratedCoverageResult } from "@/lib/super-ai1-integrated-coverage";
 import type { ChatCoverageReply, ExploratoryChatReply } from "@/lib/super-ai1-chat-coverage-server";
 import type { ExploratorySearchResult } from "@/lib/super-ai1-knowledge-retrieval";
-import { producerSearchConversation } from "@/lib/super-ai1-producer-search-conversation";
-import {excludedProducerIds,type ObservedProducer} from "@/lib/super-ai1-campaign-document";
+import {producerSearchConversation,commercialContactRank,exploratoryTechnicalRank,documentedTechnicalRank,type ProducerConversationReply} from "@/lib/super-ai1-producer-search-conversation";
+import {excludedProducerIds,type ObservedProducer,type CompanyContactHints,type ProducerDecisionList} from "@/lib/super-ai1-campaign-document";
 import type {CampaignSearchHint} from "@/lib/super-ai1-campaign-search-checkpoint";
 
 type Result = NonNullable<IntegratedCoverageResult["reasoning"]>;
@@ -50,18 +50,24 @@ const copy = {
   }
 } as const;
 
-export type IndustrialSearchOutcome = {status:"ready";reply:string;offerBroaderSearch:boolean} | "stale" | "unavailable" | "busy" | Extract<ChatCoverageReply,{ok:false}>["reason"];
+export type IndustrialSearchOutcome = {status:"ready";reply:string;offerBroaderSearch:boolean;recommendation?:ProducerDecisionList} | "stale" | "unavailable" | "busy" | Extract<ChatCoverageReply,{ok:false}>["reason"];
 export type IndustrialCoverageHandle = {
   country: () => string;
   search: (country: string,broaden?:boolean) => Promise<IndustrialSearchOutcome>;
   searchAlternatives: (country:string,broaden:boolean,previous:{companyId?:string;name:string}|null)=>Promise<IndustrialSearchOutcome>;
   revealSources: () => boolean;
   observedCompanies: () => readonly ObservedProducer[];
-  alternativeReply: (excludeCompanyIds:readonly string[]) => string|null;
+  alternativeReply: (excludeCompanyIds:readonly string[]) => Extract<IndustrialSearchOutcome,{status:"ready"}>|null;
+  decisionVersion: () => number|null;
   showReviewedCoverage: (country:string,result:IntegratedCoverageResult)=>boolean;
 };
 
-export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal,campaign=false,analyzeCandidates,commercialCompanyIds,onCheckContact,onSearchAccepted}: {
+function readyOutcome(answer:ProducerConversationReply,version:number):Extract<IndustrialSearchOutcome,{status:"ready"}>{
+  return {status:"ready",reply:answer.reply,offerBroaderSearch:answer.offerBroaderSearch,
+    ...(answer.recommendedCompanies?.length?{recommendation:{version,companies:answer.recommendedCompanies}}:{})};
+}
+
+export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal,campaign=false,analyzeCandidates,commercialCompanyIds,companyHints,onCheckContact,onSearchAccepted}: {
   lines: readonly BuyerDistintaDraftLine[]; locale: CoverageLocale; ready: boolean;
   analyze: (input: CoverageDraftInput) => Promise<ChatCoverageReply>;
   ref?: Ref<IndustrialCoverageHandle>;
@@ -70,6 +76,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
   campaign?: boolean;
   analyzeCandidates?: (input:CoverageDraftInput,mode?:"broader")=>Promise<ExploratoryChatReply>;
   commercialCompanyIds?: readonly string[];
+  companyHints?:CompanyContactHints|null;
   onCheckContact?: (company:{companyId:string;name:string})=>void;
   onSearchAccepted?: (hint:CampaignSearchHint)=>void;
 }) {
@@ -108,9 +115,13 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
   const reasoning=result?.reasoning??null;
   const observed=reasoning?.supplierCoverage.length??0;
   const assessments=result?.assessments??[];
+  const commercial=campaign?companyHints??null:undefined;
+  const commercialRef=useRef(commercial);commercialRef.current=commercial;
   const suppliers=(reasoning?.supplierCoverage??[]).map(company=>({company,assessment:assessments.find(a=>a.companyId===company.companyId)}))
     .sort((a,b)=>(a.assessment?.status==="conflicting"?1:0)-(b.assessment?.status==="conflicting"?1:0)||
-      (b.assessment?.supportedOriginalLines??0)-(a.assessment?.supportedOriginalLines??0)||a.company.companyId.localeCompare(b.company.companyId));
+      (campaign?(b.assessment?documentedTechnicalRank[b.assessment.status]:0)-(a.assessment?documentedTechnicalRank[a.assessment.status]:0):0)||
+      (b.assessment?.supportedOriginalLines??0)-(a.assessment?.supportedOriginalLines??0)||
+      (campaign&&a.assessment&&b.assessment&&documentedTechnicalRank[a.assessment.status]>0&&documentedTechnicalRank[b.assessment.status]>0?commercialContactRank(b.company.companyId,commercial)-commercialContactRank(a.company.companyId,commercial):0)||a.company.companyId.localeCompare(b.company.companyId));
 
   async function submit(requestedCountry=country,broaden=false,alternatives?:{previous:{companyId?:string;name:string}|null}):Promise<IndustrialSearchOutcome>{
     if(inFlight.current)return "busy";
@@ -134,10 +145,10 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
           const observed=answer.result.lines.flatMap(line=>line.producers.map(p=>({companyId:p.companyId,name:p.name})));
           const previousId=alternatives.previous?.companyId;
           if(campaign)onSearchAccepted?.({country:requestedCountry,mode:broaden?"broader":"standard",...(previousId&&observed.some(p=>p.companyId===previousId)?{lastCheckedProducerId:previousId}:{})});
-          return {status:"ready",...producerSearchConversation({kind:"exploratory",result:answer.result},requestedCountry,locale,false,{excludeCompanyIds:excludedProducerIds(alternatives.previous,observed),fresh:true})};
+          return readyOutcome(producerSearchConversation({kind:"exploratory",result:answer.result},requestedCountry,locale,false,{excludeCompanyIds:excludedProducerIds(alternatives.previous,observed),fresh:true},commercialRef.current),current);
         }
         if(campaign)onSearchAccepted?.({country:requestedCountry,mode:broaden?"broader":"standard"});
-        return {status:"ready",...producerSearchConversation({kind:"exploratory",result:answer.result},requestedCountry,locale,campaign&&Boolean(analyzeCandidates)&&lines.length<=4)};
+        return readyOutcome(producerSearchConversation({kind:"exploratory",result:answer.result},requestedCountry,locale,campaign&&Boolean(analyzeCandidates)&&lines.length<=4,undefined,commercialRef.current),current);
       }
       const answer=await analyze(projectCoverageDraft(lines,requestedCountry,locale));
       if(current!==requestId.current)return "stale";
@@ -148,10 +159,10 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
         const observed=(answer.result.reasoning?.supplierCoverage??[]).flatMap(p=>p.name?[{companyId:p.companyId,name:p.name}]:[]);
         const previousId=alternatives.previous?.companyId;
         if(campaign)onSearchAccepted?.({country:requestedCountry,mode:"standard",...(previousId&&observed.some(p=>p.companyId===previousId)?{lastCheckedProducerId:previousId}:{})});
-        return {status:"ready",...producerSearchConversation({kind:"documented",result:answer.result},requestedCountry,locale,false,{excludeCompanyIds:excludedProducerIds(alternatives.previous,observed),fresh:true})};
+        return readyOutcome(producerSearchConversation({kind:"documented",result:answer.result},requestedCountry,locale,false,{excludeCompanyIds:excludedProducerIds(alternatives.previous,observed),fresh:true},commercialRef.current),current);
       }
       if(campaign)onSearchAccepted?.({country:requestedCountry,mode:"standard"});
-      return {status:"ready",...producerSearchConversation({kind:"documented",result:answer.result},requestedCountry,locale,campaign&&Boolean(analyzeCandidates)&&lines.length<=4)};
+      return readyOutcome(producerSearchConversation({kind:"documented",result:answer.result},requestedCountry,locale,campaign&&Boolean(analyzeCandidates)&&lines.length<=4,undefined,commercialRef.current),current);
     }catch{
       if(current!==requestId.current)return "stale";
       setResponse({key:requestedKey,reply:{ok:false,reason:"unavailable",rows:[]}});
@@ -169,10 +180,12 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
     },
     alternativeReply:(excludeCompanyIds)=>{
       if(!ready||inFlight.current||response?.key!==key)return null;
-      if(candidate)return producerSearchConversation({kind:"exploratory",result:candidate},country,locale,false,{excludeCompanyIds}).reply;
-      if(result&&result.lookups.some(l=>l.status==="ready"))return producerSearchConversation({kind:"documented",result},country,locale,false,{excludeCompanyIds}).reply;
+      if(candidate)return readyOutcome(producerSearchConversation({kind:"exploratory",result:candidate},country,locale,false,{excludeCompanyIds},commercialRef.current),requestId.current);
+      if(result&&result.lookups.some(l=>l.status==="ready"))return readyOutcome(producerSearchConversation({kind:"documented",result},country,locale,false,{excludeCompanyIds},commercialRef.current),requestId.current);
       return null;
     },
+    decisionVersion:()=>ready&&!inFlight.current&&response?.key===key&&
+      (candidate||result?.lookups.some(l=>l.status==="ready"))?requestId.current:null,
     showReviewedCoverage:(requestedCountry,value)=>{
       if(!ready||inFlight.current||requestedCountry!==country||value.status!=="ready_for_review"||!value.reasoning||
         value.reasoning.items.length!==lines.length||!value.reasoning.items.every((item,i)=>item.id===lines[i].id)||
@@ -204,9 +217,14 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
   const failureText=reply&&!reply.ok?(reply.reason==="disabled"?t.disabled:reply.reason==="locked"?t.locked:
     reply.reason==="busy"?t.cooldown:reply.reason==="line_limit"?(exploratory?exploratoryLimit:t.limit):reply.reason==="review_lines"?t.review+": "+reply.rows.join(", ")+". "+(exploratory?exploratoryInvalid:t.invalid):
     reply.reason==="invalid_input"?(exploratory?exploratoryInvalid:t.invalid):t.unavailable):null;
-  const contactText=(companyId:string)=>commercialCompanyIds?.includes(companyId)
-    ?(it?"Recapito raggiungibile nei risultati commerciali visibili; verifica prima di aggiungere.":"Reachable contact in visible commercial results; verify before adding.")
-    :(it?"Idoneità al contatto da verificare nella selezione commerciale.":"Contact eligibility to verify in the commercial picker.");
+  const contactText=(companyId:string)=>commercialContactRank(companyId,commercial)===2
+    ?(it?"Contatto già presente tra i tuoi contatti · verifica prima di aggiungere.":"Contact in your existing contacts · verify before adding.")
+    :commercialCompanyIds?.includes(companyId)
+    ?(it?"Recapito presente nei risultati del selettore · verifica prima di aggiungere.":"Contact in loaded picker results · verify before adding.")
+    :(it?"Recapito da verificare nel selettore RFQ.":"Contact to check in RFQ picker.");
+  const orderProducers=(rows:ExploratorySearchResult["lines"][number]["producers"])=>campaign?[...rows].sort((a,b)=>
+    exploratoryTechnicalRank[b.level]-exploratoryTechnicalRank[a.level]||
+    (exploratoryTechnicalRank[a.level]>0&&exploratoryTechnicalRank[b.level]>0?commercialContactRank(b.companyId,commercial)-commercialContactRank(a.companyId,commercial):0)):rows;
   const levelText=(level:string)=>level==="dimension_observed"?(it?"Dimensione osservata separatamente":"Independently observed dimension"):
     level==="range_axes_observed"?(it?"Dimensioni e spessore nelle gamme dichiarate":"Dimensions and thickness within reported ranges"):
     level==="range_outer_observed"?(it?"Dimensioni esterne nella gamma · spessore da verificare":"Outer dimensions within reported range · verify wall thickness"):
@@ -264,7 +282,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
             {line.hasMore||line.claimsAtLimit||line.catalogsAtLimit?<p className="text-xs text-[#78531d]">{it?"Risultato parziale: limite di consultazione raggiunto.":"Partial result: consultation limit reached."}</p>:null}
             {!line.producers.length?<p className="text-xs text-[#52645a]">{t.noMatches}</p>:null}
             <ul className="divide-y divide-[#d3e0d7]">
-              {line.producers.slice(0,expanded?line.producers.length:6).map(p=><li key={p.companyId} className="py-2">
+              {orderProducers(line.producers).slice(0,expanded?line.producers.length:6).map(p=><li key={p.companyId} className="py-2">
                 <details open={expanded||undefined}>
                   <summary className="cursor-pointer rounded-md py-1 focus-visible:outline-2">
                     <span className="block break-words text-sm font-semibold text-[#173f35]">{p.name}</span>

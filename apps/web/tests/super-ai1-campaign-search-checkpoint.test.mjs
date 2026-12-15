@@ -5,7 +5,7 @@ import ts from "typescript";
 const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 const lib=read("../lib/super-ai1-campaign-search-checkpoint.ts");
 const js=ts.transpileModule(lib,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {CAMPAIGN_SEARCH_HINT_TTL:ttl,searchHintFingerprint:fingerprint,encodeCampaignSearchHint:encode,decodeCampaignSearchHint:decode,readCampaignSearchHint:load,writeCampaignSearchHint:save,resumeSearchHint:resume}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {campaignSearchKeys:keys,CAMPAIGN_SEARCH_HINT_TTL:ttl,searchHintFingerprint:fingerprint,encodeCampaignSearchHint:encode,decodeCampaignSearchHint:decode,readCampaignSearchHint:load,writeCampaignSearchHint:save,resumeSearchHint:resume}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 const id="00000000-0000-4000-8000-000000000001";
 const fp="a".repeat(64),other="b".repeat(64),now=100000000;
 const hint={country:"IT",mode:"broader",lastCheckedProducerId:id};
@@ -72,4 +72,23 @@ test("A.6.15 only an explicit alternatives turn may recover and re-read; old evi
  assert.match(panel,/if\(current!==requestId.current\)return "stale"/);
  assert.doesNotMatch(ui+panel,/window\.sessionStorage|window\.localStorage/);
  assert.doesNotMatch(lib,/fetch\(|localStorage|launchBuyerRfq|addSupplierToBuyerRfq|pendingRef/);
+});
+
+test("an English search survives an Italian UI fallback without sharing live replies or other bills",async()=>{
+ const binding={organizationId:"org",userId:"user",rfqId:"request",distintaId:"bill"};
+ const lines=[{id:"A",quantity:"500",grade:"S355"},{id:"B",quantity:"20",grade:"S355J2H"}];
+ const en=keys(binding,"suppliers","en",lines,true);
+ const it=keys({...binding},"suppliers","it",structuredClone(lines),true);
+ assert.notEqual(en.producerContextKey,it.producerContextKey);
+ const raw=encode(await fingerprint(en.searchHintScope),hint,now);
+ assert.deepEqual(decode(raw,await fingerprint(it.searchHintScope),now+1),hint);
+ assert.equal(decode(raw,await fingerprint(it.searchHintScope),now+ttl+1),null);
+ for(const changed of [
+   ...Object.keys(binding).map(k=>keys({...binding,[k]:"other"},"suppliers","it",lines,true)),
+   keys(binding,"review","it",lines,true),keys(binding,"suppliers","it",lines,false),
+   keys(binding,"suppliers","it",[lines[0],{...lines[1],quantity:"21"}],true)
+ ])assert.equal(decode(raw,await fingerprint(changed.searchHintScope),now+1),null);
+ const ui=read("../components/super-ai1-campaign-workspace.tsx");
+ assert.equal((ui.match(/searchHintFingerprint\(searchHintScope\)/g)||[]).length,2);
+ assert.match(ui,/campaignSearchKeys\(props.binding,props.summary.phase,locale,producerLines,producerEnabled\)/);
 });
