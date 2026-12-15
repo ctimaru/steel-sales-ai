@@ -131,6 +131,7 @@ export function RfqDispatchPanel({
     if(!register)return;
     return register(command=>{
       if(!isDraft||!canExecute||launchPending||command.kind==="search")return false;
+      if(command.kind!=="message"&&command.kind!=="deadline")return false;
       if(command.kind==="deadline"){
         const due=new Date(command.value);
         if(!Number.isFinite(due.getTime())||due.getTime()<=Date.now())return false;

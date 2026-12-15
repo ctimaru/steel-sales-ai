@@ -55,6 +55,7 @@ export type IndustrialCoverageHandle = {
   search: (country: string,broaden?:boolean) => Promise<IndustrialSearchOutcome>;
   revealSources: () => boolean;
   observedCompanies: () => readonly ObservedProducer[];
+  alternativeReply: (excludeCompanyIds:readonly string[]) => string|null;
   showReviewedCoverage: (country:string,result:IntegratedCoverageResult)=>boolean;
 };
 
@@ -147,6 +148,12 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
       if(!ready||inFlight.current||response?.key!==key)return [];
       if(candidate)return candidate.lines.flatMap(line=>line.producers.map(p=>({companyId:p.companyId,name:p.name})));
       return (reasoning?.supplierCoverage??[]).flatMap(p=>p.name?[{companyId:p.companyId,name:p.name}]:[]);
+    },
+    alternativeReply:(excludeCompanyIds)=>{
+      if(!ready||inFlight.current||response?.key!==key)return null;
+      if(candidate)return producerSearchConversation({kind:"exploratory",result:candidate},country,locale,false,{excludeCompanyIds}).reply;
+      if(result&&result.lookups.some(l=>l.status==="ready"))return producerSearchConversation({kind:"documented",result},country,locale,false,{excludeCompanyIds}).reply;
+      return null;
     },
     showReviewedCoverage:(requestedCountry,value)=>{
       if(!ready||inFlight.current||requestedCountry!==country||value.status!=="ready_for_review"||!value.reasoning||

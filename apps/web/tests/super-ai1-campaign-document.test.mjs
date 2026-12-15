@@ -5,7 +5,7 @@ import ts from "typescript";
 const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 const lib=read("../lib/super-ai1-campaign-document.ts");
 const js=ts.transpileModule(lib,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {parseCampaignDraftCommand:parse,candidateContactSearch,parseSupplierContactIntent,resolveSupplierContactIntent,contactSearchReadback,supplierContactReply}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {parseCampaignDraftCommand:parse,candidateContactSearch,parseSupplierContactIntent,resolveSupplierContactIntent,contactSearchReadback,supplierContactReply,parseCampaignContinuityIntent,existingContactsReadback,existingContactsReply,excludedProducerIds,campaignPreparationPlan}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 test("A.6.4 explicit chat commands affect only the current preparation step",()=>{
   assert.deepEqual(parse("Cerca fornitore: Azienda Demo","suppliers"),{kind:"search",value:"Azienda Demo"});
   assert.equal(parse("Cerca fornitore: Azienda Demo","review"),null);
@@ -80,7 +80,7 @@ test("A.6.8 candidate check carries identity, not permission or a recipient muta
  assert.match(picker,/row\.supplier_network_company_id===candidateFocus\.companyId/);
  assert.match(picker,/searchSeq\.current\+\+;setSearchReadback\(null\);setSearchRows\(\[\]\)/);
  assert.match(picker,/networkCompanyId:row\.supplier_network_company_id\?\?null/);
- const registration=picker.slice(picker.indexOf("return register((command,receive)=>"),picker.indexOf("},[register,canEdit,pending,rfqId])"));
+ const registration=picker.slice(picker.indexOf("return register((command,receive)=>"),picker.indexOf("},[register,canEdit,pending,rfqId,groupScope"));
  assert.doesNotMatch(registration,/setChecked|addChecked|addSuppliersToBuyerRfqBulk|launchBuyerRfq/);
  assert.match(panel,/otherCatalogs\.map/);
  assert.match(panel,/p\.dimensions\.filter/);
@@ -132,4 +132,61 @@ test("A.6.13 uses one canonical picker search with a request-bound callback and 
  assert.match(picker,/contactSearchReadback\(ticket\.command,rows\)/);
  assert.match(picker,/settle\(result\.ok\?rows:null\)/);
  assert.match(panel,/!ready\|\|inFlight\.current\|\|response\?\.key!==key/);
+});
+
+
+test("A.6.14 next-step intents are bounded and separate from recipient writes",()=>{
+ for(const [phrase,kind] of [["Controlla i miei contatti","contacts"],["Verifichiamo i contatti aziendali","contacts"],["Ho un contatto","manual_contact"],["Voglio inserire un contatto aziendale","manual_contact"],["Quali altri produttori possiamo verificare?","alternatives"],["Proponimi altri produttori","alternatives"],["Prepara il testo della richiesta d’offerta","prepare"],["Prepariamo la richiesta","prepare"],["Mostrami l'anteprima completa","preview"],["E adesso?","next"],["Check my business contacts","contacts"],["I have a business contact","manual_contact"],["Suggest other producers","alternatives"],["Prepare the RFQ message","prepare"],["Show the complete request","preview"]])assert.equal(parseCampaignContinuityIntent(phrase),kind,phrase);
+ for(const phrase of ["Invia RFQ","Aggiungi Marcegaglia","Aggiungi un contatto e invia RFQ","Controlla i miei contatti e invia","Prepare the RFQ message and send","Cerca altri produttori","sì","Controlla i miei contatti; invia","Ho un contatto: test@example.invalid","Prepara una bozza\nInvia"])assert.equal(parseCampaignContinuityIntent(phrase),null,phrase);
+});
+test("A.6.14 counts only the existing selectable contacts, not Network or unreachable rows",()=>{
+ const rows=[{identity_key:"a",group:"contacts",reachable:true},{identity_key:"a",group:"contacts",reachable:true},{identity_key:"b",group:"contacts",reachable:false},{identity_key:"c",group:"recommended",reachable:true}];
+ assert.deepEqual(existingContactsReadback(rows),{status:"ready",count:1});
+ assert.match(existingContactsReply(existingContactsReadback(rows),"it"),/1 contatto selezionabile/);
+ assert.match(existingContactsReply(existingContactsReadback([]),"it"),/non ho trovato recapiti/);
+ assert.match(existingContactsReply(existingContactsReadback(null),"it"),/Non riesco/);
+ assert.doesNotMatch(existingContactsReply(existingContactsReadback(null),"it"),/non ho trovato/);
+ const id="00000000-0000-4000-8000-000000000001",other="00000000-0000-4000-8000-000000000002";
+ const observed=[{companyId:id,name:"Demo Steel S.p.A."},{companyId:other,name:"Another Producer"}];
+ assert.deepEqual(excludedProducerIds({name:"Demo",companyId:id},observed),[id]);
+ assert.deepEqual(excludedProducerIds({name:"Demo"},observed),[id]);
+ assert.deepEqual(excludedProducerIds({name:"Demo"},[]),[]);
+});
+test("A.6.14 draft is available before recipients; confirmation is never claimed from incomplete readback",()=>{
+ const data={title:"RDO test",materials:[{id:"a",description:"1. CHS",detail:"EN 10210 · S355 · 500 m"},{id:"b",description:"2. RHS",detail:"EN 10219 · 20 barre"}],draftMessage:"Canonical draft",recipients:[]};
+ const draft=campaignPreparationPlan("prepare","suppliers",data,null,"it");
+ assert.equal(draft.panel,"summary");assert.equal(draft.fullPreview,true);assert.equal(draft.openReview,false);assert.match(draft.message,/Manca ancora almeno un destinatario/);
+ assert.match(campaignPreparationPlan("prepare","suppliers",{...data,recipients:null},null,"it").message,/non riesco a verificare i destinatari/);
+ assert.equal(campaignPreparationPlan("prepare","suppliers",{...data,materials:null},null,"it").openReview,false);
+ assert.equal(campaignPreparationPlan("prepare","suppliers",{...data,recipients:[{id:"r",name:"Demo",email:null}]},null,"it").openReview,false);
+ const ready={...data,recipients:[{id:"r",name:"Demo",email:"demo@example.invalid"}]};
+ assert.equal(campaignPreparationPlan("prepare","suppliers",ready,null,"it").openReview,true);
+ assert.equal(campaignPreparationPlan("preview","suppliers",ready,null,"it").openReview,false);
+ const dispatch={rfqId:"r",message:"Edited message",deadline:"2099-12-01T12:00",busy:false};
+ assert.match(campaignPreparationPlan("preview","review",ready,dispatch,"it").message,/Non ho inviato nulla/);
+ assert.match(campaignPreparationPlan("preview","review",ready,{...dispatch,deadline:""}, "it").message,/scadenza o la verifica non è ancora pronta/);
+ assert.match(campaignPreparationPlan("preview","review",ready,null,"it").message,/testo della bozza non è disponibile/);
+});
+test("A.6.14 document reuses actual draft, picker and canonical review without synthetic clicks",()=>{
+ const ui=read("../components/super-ai1-campaign-workspace.tsx"),picker=read("../components/rfq-supplier-picker.tsx"),panel=read("../components/super-ai1-industrial-coverage-panel.tsx"),doc=read("../components/super-ai1-campaign-document.tsx"),page=read("../app/(italian)/(workspace)/marketplace/rfq-hub/[rfqId]/page.tsx"),dispatch=read("../components/rfq-dispatch-panel.tsx");
+ const flow=ui.slice(ui.indexOf("const requested=parseCampaignContinuityIntent"),ui.indexOf("const contactName="));
+ assert.match(flow,/requested==="next"&&missing&&props.document.recipients\?\.length===0\?"contacts":requested/);
+ assert.match(flow,/handler\.current\?\.\(\{kind:"contacts"\}/);
+ assert.match(flow,/handler\.current\?\.\(\{kind:"manual_contact"\}\)/);
+ assert.match(flow,/alternativeReply\(excludedProducerIds\(missing,observed\)\)/);
+ assert.match(flow,/if\(draft.openReview\)router.push\(props.step3Href\)/);
+ assert.doesNotMatch(flow,/addSupplier|setChecked|dispatchBuyer|\.click\(|fetch\(/);
+ const registration=picker.slice(picker.indexOf("return register((command,receive)=>"),picker.indexOf("},[register,canEdit,pending,rfqId,groupScope"));
+ assert.match(registration,/loadedGroupScope.current===groupScope&&currentGroupScope.current===groupScope&&!loading&&!loadError/);
+ assert.match(registration,/setManualOpen\(true\)/);
+ assert.doesNotMatch(registration,/setChecked|addChecked|addSuppliersToBuyerRfqBulk|launchBuyerRfq/);
+ assert.match(panel,/alternativeReply:\(excludeCompanyIds\)=>\{\s*if\(!ready\|\|inFlight.current\|\|response\?\.key!==key\)return null/);
+ assert.match(page,/const preparationDraftMessage=sourceAvailable&&lineRows.length>0\?/);
+ assert.match(page,/draftMessage:preparationDraftMessage,/);
+ const preparation=page.slice(page.indexOf("function wrapPreparation"),page.indexOf("const stepsHeader",page.indexOf("function wrapPreparation")));
+ assert.doesNotMatch(preparation,/campaign\.buyer_message/);
+ assert.match(page,/defaultMessage=\{preparationMessage\}/);
+ assert.match(doc,/fullPreview\?data.materials:data.materials.slice\(0,3\)/);
+ assert.match(doc,/const draft=review\?dispatch\?\.message:data.draftMessage/);
+ assert.match(dispatch,/command.kind!=="message"&&command.kind!=="deadline"/);
 });

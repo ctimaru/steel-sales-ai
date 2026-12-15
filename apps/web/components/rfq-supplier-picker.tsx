@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } f
 import { rfqNetworkScope, type RfqNetworkScope } from "@/lib/rfq-network-scope-display";
 import { NETWORK_PRO_MODULES } from "@/lib/network-pro-catalog";
 import {useCampaignUiBridge} from "./super-ai1-campaign-ui-context";
-import {contactSearchReadback,type CampaignDraftCommand,type ContactSearchReadback} from "@/lib/super-ai1-campaign-document";
+import {contactSearchReadback,existingContactsReadback,type CampaignDraftCommand,type ContactSearchReadback} from "@/lib/super-ai1-campaign-document";
 
 import {
   addSupplierToBuyerRfq,
@@ -117,8 +117,12 @@ export function RfqSupplierPicker({
 
   // Reload the groups whenever the recipients change (added or removed).
   const selectedKey = selected.map((supplier) => supplier.id).join(",");
+  const groupScope=JSON.stringify([rfqId,selectedKey]);
+  const currentGroupScope=useRef(groupScope);currentGroupScope.current=groupScope;
+  const loadedGroupScope=useRef<string|null>(null);
   useEffect(() => {
     let cancelled = false;
+    loadedGroupScope.current=null;
     setLoading(true);
     setNetworkEnabled(false);
     setNetworkScope(rfqNetworkScope(false, null));
@@ -133,10 +137,14 @@ export function RfqSupplierPicker({
       setNetworkEnabled(result.networkEnabled === true);
       setNetworkScope(result.networkScope ?? rfqNetworkScope(result.networkEnabled === true, null));
       setFamilies(result.families ?? []);
+      loadedGroupScope.current=groupScope;
       setGroups((result.candidates ?? []) as Row[]);
+    }).catch(()=>{
+      if(cancelled)return;
+      setLoading(false);setLoadError("Non è stato possibile caricare i fornitori.");
     });
-    return () => { cancelled = true; };
-  }, [rfqId, selectedKey]);
+    return () => { cancelled = true;loadedGroupScope.current=null; };
+  }, [rfqId, selectedKey, groupScope]);
 
   useEffect(() => {
     if (!pinned || loading || pinnedAlreadySelected) return;
@@ -282,7 +290,7 @@ export function RfqSupplierPicker({
 
   // DISTINTA2D: one group at a time (tabs), a few rows at a time.
   const visibleGroups = (["saved", "recent", "contacts", "recommended"] as const)
-    .filter((group) => group === "recommended" || sections.some((section) => section.group === group && section.rows.length > 0));
+    .filter((group) => group === "recommended" || (group==="contacts"&&tab==="contacts") || sections.some((section) => section.group === group && section.rows.length > 0));
   // Open the first group with someone who can actually be invited.
   const hasInvitable = (group: SupplierPickerGroup) =>
     sections.some((section) => section.group === group && section.rows.some((row) => row.reachable));
@@ -298,6 +306,16 @@ export function RfqSupplierPicker({
   useEffect(()=>{
     if(!register)return;
     return register((command,receive)=>{
+      if(command.kind==="contacts"||command.kind==="manual_contact"){
+        if(!canEdit||pending)return false;
+        cancelContactCheck();searchSeq.current++;setSearchReadback(null);setSearchRows(null);
+        setCandidateFocus(null);setQuery("");setMessage(null);setExpanded(false);
+        if(command.kind==="manual_contact"){setManualOpen(true);return true;}
+        setTab("contacts");
+        const current=loadedGroupScope.current===groupScope&&currentGroupScope.current===groupScope&&!loading&&!loadError;
+        receive?.(existingContactsReadback(current?groups.filter(row=>!(pinned&&row.supplier_network_company_id===pinned.id)):null));
+        return true;
+      }
       if(command.kind!=="search"||!canEdit||pending)return false;
       const value=command.value.trim();
       if(value.length<2||value.length>120)return false;
@@ -310,7 +328,7 @@ export function RfqSupplierPicker({
       setCandidateFocus(command.networkCompanyId?{companyId:command.networkCompanyId,query:value}:null);
       setSearchRevision(x=>x+1);setQuery(value);setMessage(null);setExpanded(false);return true;
     });
-  },[register,canEdit,pending,rfqId]);
+  },[register,canEdit,pending,rfqId,groupScope,groups,loading,loadError,pinned]);
   useEffect(()=>{
     if(!publish)return;
     const clean=query.trim(),isSearch=clean.length>=2;
