@@ -17,6 +17,13 @@ BEGIN
   IF auth.jwt()->>'role' IS DISTINCT FROM 'service_role' THEN
     RAISE EXCEPTION 'Server worker identity required' USING ERRCODE='42501';
   END IF;
+  -- Older campaigns are part of the exclusion contract. Staging may
+  -- intentionally lack their historical ledgers. Never silently omit them.
+  IF to_regclass('private.net_it_overture4_recovery_attempts') IS NULL
+     OR to_regclass('private.net_it_mass11c_recovery_attempts') IS NULL
+     OR to_regclass('private.net_it_mass11g_recovery_attempts') IS NULL THEN
+    RETURN jsonb_build_object('contract',v_contract,'status','history_unavailable','items','[]'::jsonb);
+  END IF;
   IF NOT coalesce(private.net_it_seed1_policy_active(),false) THEN
     RETURN jsonb_build_object('contract',v_contract,'status','policy_disabled','items','[]'::jsonb);
   END IF;

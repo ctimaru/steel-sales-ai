@@ -22,3 +22,11 @@ No private payload in the public repository, run inputs, artifacts or logs.
   If policy, queue, reader or credentials are unavailable, fail closed.
 - The result is a diagnostic, not permission to correct, restore or publish.
   Keep all earlier exclusion, source and publication rules intact.
+
+Staging preflight on 15 Dec 2026 found that the Overture4/MASS11C/MASS11G
+historical recovery attempt tables are absent there. Production has them.
+A missing ledger returns `history_unavailable` before any candidate selection;
+do not create empty stand-in tables or drop historical exclusions. Validate
+the positive selection in the isolated SQL fixture; staging acceptance must
+verify the explicit hold and ACLs against the actual environment. A later
+production readback must verify the live bounded result before manual execution.

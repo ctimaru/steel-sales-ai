@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 CONTRACT = "net-it-auto2-cloud-recovery-v1"
 RPC = "/rest/v1/rpc/net_it_auto2_cloud_recovery_manifest"
-STOP = {"empty", "policy_disabled", "ordinary_queue_busy", "capacity_unavailable"}
+STOP = {"empty", "policy_disabled", "ordinary_queue_busy", "capacity_unavailable", "history_unavailable"}
 CREDENTIALS = ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY",
                "OPS1_DB_URL", "SSS_OPS1_PRODUCTION_DB_URL")
 OUTCOMES = {"identity_supported", "needs_human", "blocked", "review_error",

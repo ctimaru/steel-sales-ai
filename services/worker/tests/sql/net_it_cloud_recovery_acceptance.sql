@@ -56,3 +56,15 @@ DO $$ BEGIN
 END $$;
 ROLLBACK;
 SELECT 'cloud reader fixture passed: read-only, bounded, grants, holds, expiry' AS result;
+
+-- Match the observed staging shape without fabricating historical attempts.
+DROP TABLE private.net_it_mass11g_recovery_attempts;
+BEGIN READ ONLY;
+SET LOCAL ROLE service_role;
+SET LOCAL request.jwt.claims = '{"role":"service_role"}';
+DO $$ BEGIN
+ IF public.net_it_auto2_cloud_recovery_manifest()->>'status' IS DISTINCT FROM 'history_unavailable'
+ THEN RAISE EXCEPTION 'missing historical exclusions bypassed'; END IF;
+END $$;
+ROLLBACK;
+SELECT 'missing historical ledger correctly held' AS result;
