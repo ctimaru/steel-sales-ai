@@ -107,13 +107,7 @@ BEGIN
         AND ev.reviewer_version='net-it-auto2-firstparty-v4' AND ev.verdict='needs_human'
         AND 'no_company_name_on_site'=ANY(ev.reason_codes)
         AND NOT (ev.reason_codes && ARRAY['robots_blocked_or_unavailable','fetch_rejected_or_unavailable','invalid_or_untrusted_domain']::text[])
-        AND ev.page_evidence_hash ~ '^[a-f0-9]{64}
-  ) m CROSS JOIN LATERAL jsonb_array_elements(m.manifest) WITH ORDINALITY t(x,ord);
-  RETURN jsonb_build_object('contract',v_contract,
-    'status',CASE WHEN jsonb_array_length(v_items)=0 THEN 'empty' ELSE 'ready' END,
-    'items',v_items);
-END
-$function$; AND ev.source_rights_state='unknown'
+        AND ev.page_evidence_hash ~ '^[a-f0-9]{64}$' AND ev.source_rights_state='unknown'
         AND NOT ('historical_sole_trader_vat_context'=ANY(c.quality_flags))
         AND p.source_license='CDLA-Permissive-2.0'
         AND private.net_it_legal_name_quality_ok(c.legal_name)
