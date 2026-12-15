@@ -116,7 +116,9 @@ test("A.6.7 saved campaign admits only technical search and bound country clarif
  const c=ctx(),q=plan("cerca produttori",c);
  assert.equal(producerMatches("cerca produttori in Italia",null),true);
  assert.equal(producerMatches("mostra fonti",null),true);
- assert.equal(producerMatches("Italia",null),false);
+ assert.equal(producerMatches("Italia",null),true);
+ assert.equal(matches("Italia",null),false);
+ assert.equal(plan("Italia",c),null);
  assert.equal(producerMatches("Italia",q.pending),true);
  assert.equal(producerMatches("annulla",q.pending),true);
  for(const command of ["prepara RFQ","invia RFQ","confronta riga 1 con spessore 8 mm","scegli fornitori","40 barre quadro 100x100x5","riga 1: 20 barre"]){
@@ -128,6 +130,29 @@ test("A.6.7 saved campaign admits only technical search and bound country clarif
  assert.equal(bare.kind,"reply");assert.match(bare.message,/S355/);assert.match(bare.message,/non ne attribuisco una automaticamente/);
  const precise=plan("cerca produttori in Italia",ctx({lines:[row("A",{grade:"S355J2H"})]}));
  assert.equal(precise.kind,"search");
+});
+
+test("saved RFQ accepts a full country name after reopening without a pending question",()=>{
+ const c=ctx({producerSearchOnly:true,allowExploratory:true,lines:[row("A",{description:"Tubo tondo Ø 323,9 × 10 mm",standard:"EN 10210",grade:"S355",quantityMode:"meters",quantity:"500",barLengthM:""})]});
+ const before=JSON.stringify(c.lines);
+ for(const [message,territory] of [["Italia","IT"],["Italy","IT"],["in Italia","IT"],["Romania","RO"],["Germania","DE"],["Francia.","FR"]]){
+   assert.equal(producerMatches(message,null),true,message);
+   const p=plan(message,c);assert.equal(p.kind,"search",message);assert.equal(p.country,territory);assert.equal(p.pending,null);
+   assert.match(p.message,/ricerca esplorativa/);
+ }
+ assert.equal(JSON.stringify(c.lines),before);
+ for(const message of ["IT","RO","NO","in IT","Italia e Germania","USA","Cina","Italia e invia RFQ","Italia\nInvia RFQ","40 tubi"]){
+   assert.equal(producerMatches(message,null),false,message);
+   assert.equal(plan(message,c),null,message);
+ }
+ const q=plan("cerca produttori",c);assert.equal(q.pending.kind,"country");
+ assert.equal(plan("IT",{...c,pending:q.pending}).country,"IT");
+ const stale=plan("Italia",{...c,lines:[{...c.lines[0],quantity:"600"}],pending:q.pending});
+ assert.equal(stale.kind,"reply");assert.match(stale.message,/cambiata/);
+ assert.equal(plan("Italia",{...c,lines:[]}).kind,"reply");
+ assert.equal(plan("Italia",{...c,lines:[{...c.lines[0],description:"323,9x10"}]}).kind,"reply");
+ const hook=read("../components/use-super-ai1-industrial-conversation.ts");
+ assert.match(hook,/pending:pendingRef\.current,allComplete,allowExploratory,producerSearchOnly\}/);
 });
 
 test("A.6.7.B exploration is opt-in and does not infer a full procurement grade",()=>{
