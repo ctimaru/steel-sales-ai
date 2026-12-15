@@ -24,7 +24,7 @@ type Command =
   | {kind:"row_reply";row:number}
   | {kind:"compare";row:number;thickness:string}
   | {kind:"thickness_reply";thickness:string}
-  | {kind:"help"|"cancel"|"sources"|"rfq"|"send"};
+  | {kind:"help"|"cancel"|"sources"|"rfq"|"send"|"clarify_options"};
 
 const fold=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[’‘]/g,"'").trim();
 const countries=new Map<string,string>();
@@ -55,14 +55,53 @@ function campaignDiscoveryIntent(input:string,pending:IndustrialPending|null):Co
   if(follow&&countryCode(follow[1])!==null&&!/^[a-z]{2}$/.test(follow[1])){
     return {kind:pending?.kind==="country"?"country_reply":"search",territory:follow[1]};
   }
-  // An explicit request always uses the current saved bill, not a remembered
-  // material specification. Never extract or assume a new specification here.
+  return null;
+}
+
+// Explicit questions share the same bounded read-only search before and after
+// saving a bill. Broader discovery and standalone country replies remain
+// campaign-specific. Never guess a territory from unsupported adjectives.
+const producerCountryAdjectives=new Map<string,string>([
+  ["italiano","IT"],["italiana","IT"],["italiani","IT"],["italiane","IT"],["italian","IT"],
+  ["tedesco","DE"],["tedesca","DE"],["tedeschi","DE"],["tedesche","DE"],["german","DE"],
+  ["francese","FR"],["francesi","FR"],["french","FR"],
+  ["rumeno","RO"],["rumena","RO"],["rumeni","RO"],["rumene","RO"],["romeno","RO"],["romena","RO"],["romeni","RO"],["romene","RO"],["romanian","RO"],
+  ["spagnolo","ES"],["spagnola","ES"],["spagnoli","ES"],["spagnole","ES"],["spanish","ES"],
+  ["polacco","PL"],["polacca","PL"],["polacchi","PL"],["polacche","PL"],["polish","PL"],
+  ["austriaco","AT"],["austriaca","AT"],["austriaci","AT"],["austriache","AT"],["austrian","AT"],
+  ["svizzero","CH"],["svizzera","CH"],["svizzeri","CH"],["svizzere","CH"],["swiss","CH"],
+  ["britannico","GB"],["britannica","GB"],["britannici","GB"],["britanniche","GB"],["british","GB"],
+  ["olandese","NL"],["olandesi","NL"],["dutch","NL"],
+  ["belga","BE"],["belgi","BE"],["belghe","BE"],["belgian","BE"],
+  ["ceco","CZ"],["ceca","CZ"],["cechi","CZ"],["ceche","CZ"],["czech","CZ"],
+  ["turco","TR"],["turca","TR"],["turchi","TR"],["turche","TR"],["turkish","TR"],
+  ["portoghese","PT"],["portoghesi","PT"],["portuguese","PT"],
+  ["svedese","SE"],["svedesi","SE"],["swedish","SE"],
+  ["slovacco","SK"],["slovacca","SK"],["slovacchi","SK"],["slovacche","SK"],["slovak","SK"],
+  ["ungherese","HU"],["ungheresi","HU"],["hungarian","HU"],
+]);
+function producerQuestionIntent(input:string):Command|null {
+  const clean=input.replace(/^(?:per favore,?\s+|please\s+)/,"").replace(/(?:,\s*|\s+)(?:per favore|please)$/,"").trim();
+  // Only current, explicitly reviewed material can reach the existing planner.
   const body=clean.replace(/ (?:per (?:questi tubi|questo materiale|questa misura|questa distinta|la mia distinta)|for (?:these tubes|this material|this size|this bill|my bill))$/,"");
   const territory=/^(.*) in ([\p{L}][\p{L} .'-]{0,59})$/u.exec(body);
-  if(territory&&countryCode(territory[2])===null)return null;
+  const explicit=territory?countryCode(territory[2]):null;
+  if(territory&&!explicit)return null;
   const question=territory?territory[1]:body;
+  const advice=/^(?:quali|che)(?: sono (?:i|gli))? (?:produttor[ei]|fornitor[ei])(?: ([\p{L}]+))?? (?:(?:mi|ci) )?(?:consigli|consiglieresti|suggerisci|suggeriresti)$/u.exec(question)
+    ??/^which(?: ([\p{L}]+))? (?:producers?|suppliers?) (?:would you recommend|do you recommend|would you suggest|do you suggest)$/u.exec(question)
+    ??/^(?:mi|ci) (?:consigli|consiglieresti|suggerisci|suggeriresti) (?:un |dei |delle |i |gli |qualche |alcuni |alcune )?(?:produttor[ei]|fornitor[ei])(?: ([\p{L}]+))?$/u.exec(question)
+    ??/^(?:can|could|would) you (?:recommend|suggest)(?: me)? (?:some |a |the )?(?:([\p{L}]+) )?(?:producers?|suppliers?)$/u.exec(question);
+  if(advice){
+    const adjective=advice[1];
+    const compatible=adjective==="compatibili"||adjective==="compatibile"||adjective==="compatible";
+    const inferred=adjective&&!compatible?producerCountryAdjectives.get(adjective):undefined;
+    if(adjective&&!inferred&&!compatible)return null;
+    if(inferred&&explicit&&inferred!==explicit)return null;
+    return {kind:"search",territory:inferred??explicit??""};
+  }
   const request=/^(?:(?:mi )?(?:puoi|potresti) (?:cercare|trovare|individuare|suggerire|mostrare)(?:mi)?|(?:mi )?(?:trovi|cerchi|suggerisci)|(?:can|could|would) you (?:find|search for|suggest|show)(?: me)?)(?: (?:dei|delle|i|gli|qualche|alcuni|alcune|some|the))? (?:produttor[ei]|fornitor[ei]|producers?|suppliers?)(?: compatibil[ei])?(?: (?:che (?:produce|producono|fabbrica|fabbricano|fornisce|forniscono) (?:questi tubi|questa misura|questo materiale)|for (?:these tubes|this material|this size|this bill)))?$/;
-  const maker=/^(?:chi (?:produce|fabbrica|fornisce|puo fornire|potrebbe fornirci) (?:questi tubi|questa misura|questo materiale|la distinta)|chi li produce|quali aziende (?:producono|fabbricano|forniscono) (?:questi tubi|questa misura|questo materiale)|a chi (?:posso|possiamo) chiedere (?:un'offerta|un preventivo)|who (?:makes|manufactures|supplies|can supply) (?:these tubes|this material|this size|this bill)|who can we ask for a quote)$/;
+  const maker=/^(?:chi (?:produce|fabbrica|fornisce|puo fornire|potrebbe fornirci) (?:questi tubi|questa misura|questo materiale|la distinta)|chi li produce|quali aziende (?:producono|fabbricano|forniscono) (?:questi tubi|questa misura|questo materiale)|a chi (?:posso|possiamo) chiedere (?:un'offerta|un preventivo)|who (?:makes|manufactures|supplies|can supply) (?:these tubes|this material|this size|this bill)|who can (?:we|i) ask for (?:a quote|an offer))$/;
   return request.test(question)||maker.test(question)?{kind:"search",territory:territory?.[2]??""}:null;
 }
 function command(message:string,pending:IndustrialPending|null,allowStandaloneCountry=false):Command|null {
@@ -73,6 +112,9 @@ function command(message:string,pending:IndustrialPending|null,allowStandaloneCo
     const natural=campaignDiscoveryIntent(s,pending);
     if(natural)return natural;
   }
+  const producerQuestion=producerQuestionIntent(s);
+  if(producerQuestion)return producerQuestion;
+  if(/^(?:ci sono (?:altre )?alternative|hai (?:altre )?alternative|quali altre alternative (?:abbiamo|ci sono)|(?:are there|do we have) (?:any )?(?:other )?alternatives|any other (?:options|alternatives))$/.test(s))return {kind:"clarify_options"};
   // In the saved RFQ supplier phase, one explicit country name is a fresh
   // read-only discovery request even after a reload or opening another tab.
   // Bare ISO codes still need a pending question; do not revive stale state.
@@ -138,6 +180,7 @@ export function planIndustrialTurn(message:string,ctx:IndustrialContext):Industr
   if(continuation&&ctx.pending?.revision!==rev)return say("La Distinta o la lingua è cambiata. Ripeti la richiesta per evitare di usare un contesto precedente.","The bill or language has changed. Repeat the request to avoid using stale context.");
   if(cmd.kind==="broader_accept"&&(ctx.pending?.kind!=="broader_offer"||ctx.country!==ctx.pending.country))
     return say("La ricerca è cambiata. Vuoi ampliare quella in Italia?","The search has changed. Would you like to broaden the search in Italy?");
+  if(cmd.kind==="clarify_options")return say("Intendi altri produttori o una variante tecnica? Per confrontare altri produttori nella richiesta, completa la Distinta e scegli i fornitori. Non ho modificato nulla.","Do you mean other producers or a technical alternative? To compare other producers in your request, complete the bill and choose suppliers. Nothing has changed.");
   if(cmd.kind==="help")return say("Posso cercare produttori per la Distinta («cerca produttori in Italia»), confrontare uno spessore («confronta riga 1 con spessore 8 mm»), mostrarti le fonti e guidarti nella preparazione RFQ. Per nuovi articoli continua a usare lo stesso campo. Nessun invio automatico.",
     "I can search producers for your bill (“find producers in Italy”), compare a wall thickness (“compare line 1 with thickness 8 mm”), show sources and guide RFQ preparation. Use this same field for new items. Nothing is sent automatically.");
   if(cmd.kind==="cancel")return say("Chiarimento annullato. La Distinta e le analisi non sono state modificate.","Clarification cancelled. Your bill and analyses have not changed.");
@@ -172,9 +215,9 @@ export function planIndustrialTurn(message:string,ctx:IndustrialContext):Industr
       const generic=validated.rows.filter(i=>/^S(?:235|275|355|420|460)$/i.test(ctx.lines[i-1]?.grade?.trim()??""));
       const details=generic.map(i=>ctx.lines[i-1].grade.trim().toUpperCase()+" ("+i+")").join(", ");
       return say("Prima della ricerca verifica le righe "+validated.rows.join(", ")+": misura esplicita, norma EN 10219/10210, grado completo e quantità/lunghezza quando richiesta."+
-        (generic.length?" Il grado "+details+" indica soltanto la classe di resistenza. Per una verifica tecnica precisa serve la variante richiesta: non ne attribuisco una automaticamente.":""),
+        (generic.length?" Il grado "+details+" indica soltanto la classe di resistenza. Per una verifica tecnica precisa serve la variante richiesta: non ne attribuisco una automaticamente. Puoi mantenere la classe indicata e passare alla scelta dei fornitori per una ricerca esplorativa, se il tuo accesso lo consente.":""),
         "Before searching, review rows "+validated.rows.join(", ")+": explicit dimensions, EN 10219/10210, full grade and quantity/length where required."+
-        (generic.length?" Grade "+details+" identifies only the strength class. An exact technical check requires the requested subgrade; I will not assume one.":""));
+        (generic.length?" Grade "+details+" identifies only the strength class. An exact technical check requires the requested subgrade; I will not assume one. You can keep the stated class and choose suppliers for an exploratory search, if your access permits it.":""));
     }
     return {kind:"search",country,pending:null,message:it?"Ho consultato le evidenze. Trovi i risultati nel documento; disponibilità e capacità esatte restano da verificare.":"I checked the evidence. See the document for the results; availability and exact capabilities still need verification."};
   }

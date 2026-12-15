@@ -5,7 +5,7 @@ import ts from "typescript";
 const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 const lib=read("../lib/super-ai1-campaign-document.ts");
 const js=ts.transpileModule(lib,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {parseCampaignDraftCommand:parse,candidateContactSearch,parseSupplierContactIntent,resolveSupplierContactIntent,contactSearchReadback,supplierContactReply,parseCampaignContinuityIntent,existingContactsReadback,existingContactsReply,excludedProducerIds,campaignPreparationPlan,pickerCompanyContactHints,parseCampaignShortDecision,resolveCampaignProducerDecision,CAMPAIGN_DECISION_TTL}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {parseCampaignDraftCommand:parse,candidateContactSearch,parseSupplierContactIntent,resolveSupplierContactIntent,contactSearchReadback,supplierContactReply,parseCampaignContinuityIntent,existingContactsReadback,existingContactsReply,excludedProducerIds,campaignPreparationPlan,pickerCompanyContactHints,parseCampaignShortDecision,resolveCampaignProducerDecision,currentCampaignDecisionSnapshot,CAMPAIGN_DECISION_TTL}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 test("A.6.4 explicit chat commands affect only the current preparation step",()=>{
   assert.deepEqual(parse("Cerca fornitore: Azienda Demo","suppliers"),{kind:"search",value:"Azienda Demo"});
   assert.equal(parse("Cerca fornitore: Azienda Demo","review"),null);
@@ -175,7 +175,9 @@ test("A.6.14 document reuses actual draft, picker and canonical review without s
  assert.match(flow,/handler\.current\?\.\(\{kind:"contacts"\}/);
  assert.match(flow,/handler\.current\?\.\(\{kind:"manual_contact"\}\)/);
  assert.match(flow,/const activePrevious=continuation==="recommend"\?null:missing\?\?\(currentHint\?\.lastCheckedProducerId/);
- assert.match(flow,/alternativeReply\(excludedProducerIds\(activePrevious,observed\)\)/);
+ assert.match(flow,/excludedProducerIds\(activePrevious,observed\)/);
+ assert.match(flow,/presented\.flatMap\(company=>excludedProducerIds\(company,observed\)\)/);
+ assert.match(flow,/alternativeReply\(exclusions\)/);
  assert.match(flow,/if\(draft.openReview\)router.push\(props.step3Href\)/);
  assert.doesNotMatch(flow,/addSupplier|setChecked|dispatchBuyer|\.click\(|fetch\(/);
  const registration=picker.slice(picker.indexOf("return register((command,receive)=>"),picker.indexOf("},[register,canEdit,pending,rfqId,groupScope"));
@@ -264,4 +266,23 @@ test("A.6.15.B.4 scoped chat decision reuses the existing readback and cannot di
  assert.match(hook,/outcome.recommendation&&turnId===generation.current/);
  const shortFlow=ui.slice(ui.indexOf("const short=parseCampaignShortDecision"),ui.indexOf("const requested=parseCampaignContinuityIntent"));
  assert.doesNotMatch(shortFlow,/addSupplier|setChecked|launchBuyerRfq|dispatchBuyer|\.click\(|fetch\(/);
+});
+
+test("A.6.15.B.5.C natural commercial follow-ups stay in the current evidence and never add or send",()=>{
+ for(const phrase of ["Chi produce questi tubi?","A chi posso chiedere un'offerta?","Who makes these tubes?","Who can I ask for a quote?"])
+  assert.equal(parseCampaignContinuityIntent(phrase),"recommend",phrase);
+ for(const phrase of ["Ci sono altre alternative?","Hai altre alternative?","Quali altre alternative abbiamo?","Any other options?","Are there any alternatives?"])
+  assert.equal(parseCampaignContinuityIntent(phrase),"alternatives",phrase);
+ for(const phrase of ["Ci sono altre alternative e invia RFQ?","Ci sono altre alternative; aggiungile","A chi posso chiedere un'offerta e invia?","Any other options and send?","Quali produttori italiani mi consigli?"])
+  assert.equal(parseCampaignContinuityIntent(phrase),null,phrase);
+ const companies=[{companyId:"00000000-0000-4000-8000-000000000001",name:"Demo A"},{companyId:"00000000-0000-4000-8000-000000000002",name:"Demo B"}];
+ const snapshot={scope:"test-scope",turnId:8,version:3,savedAt:1000,allowAffirmation:false,companies};
+ const current={scope:snapshot.scope,turnId:8,version:3};
+ assert.equal(currentCampaignDecisionSnapshot(snapshot,current,1001),snapshot);
+ for(const c of [{...current,scope:"other"},{...current,turnId:9},{...current,version:4},{...current,version:null}])
+  assert.equal(currentCampaignDecisionSnapshot(snapshot,c,1001),null);
+ assert.equal(currentCampaignDecisionSnapshot(snapshot,current,1000+CAMPAIGN_DECISION_TTL+1),null);
+ assert.deepEqual(companies.flatMap(p=>excludedProducerIds(p,[companies[1]])),[companies[1].companyId]);
+ const ui=read("../components/super-ai1-campaign-workspace.tsx");
+ assert.match(ui,/continuation==="alternatives"\?currentCampaignDecisionSnapshot\(previousDecision/);
 });

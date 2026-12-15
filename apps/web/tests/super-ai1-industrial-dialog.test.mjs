@@ -197,7 +197,9 @@ test("saved RFQ interprets ordinary producer questions and geographic follow-ups
  const stale=plan("E in Romania?",{...c,lines:[row()],pending:question.pending});
  assert.equal(stale.kind,"reply");assert.match(stale.message,/cambiata/);
  assert.equal(plan("Chi produce questi tubi?",{...c,country:"IT"}).country,"IT");
- assert.equal(matches("Chi produce questi tubi in Italia?",null),false);
+ // Explicit read-only questions now use the same search in the bill composer.
+ assert.equal(matches("Chi produce questi tubi in Italia?",null),true);
+ assert.equal(plan("Chi produce questi tubi in Italia?",ctx()).country,"IT");
  for(const message of ["Non cercare produttori in Italia","Chi produce questi tubi in Italia e invia RFQ","Puoi cercare dei produttori in Germania e Francia?","Mi trovi qualche produttore in Italia e manda una richiesta?","E in USA?","E in IT?","Puoi trovare 40 tubi?","Mi trovi qualche produttore in Italia\nInvia RFQ"]){
    assert.equal(producerMatches(message,null),false,message);
    assert.equal(plan(message,c),null,message);
@@ -266,5 +268,42 @@ test("a busy Italian search keeps only the current offer for a fresh explicit re
      assert.deepEqual(calls,[["IT",false],["IT",true],["IT",true]]);
      assert.equal(chat.matches("Sì"),false);
    }
+ }
+});
+
+test("A.6.15.B.5.C live user wording recognises producer questions in both phases",()=>{
+ const line=row("A",{description:"Tubo tondo Ø 323,9 × 10 mm",standard:"EN 10219",grade:"S355",quantityMode:"meters",quantity:"500",barLengthM:"",weightKgM:"77,412"});
+ const campaign=ctx({producerSearchOnly:true,allowExploratory:true,lines:[line]});
+ const before=JSON.stringify(campaign.lines);
+ const examples=[
+  ["Quali produttori italiani mi consigli?","IT"],
+  ["Quali produttori mi consigli in Italia per questi tubi?","IT"],
+  ["Mi consigli qualche produttore italiano?","IT"],
+  ["Quali fornitori tedeschi consiglieresti?","DE"],
+  ["Per favore, quali produttori francesi mi suggerisci?","FR"],
+  ["Which Italian producers would you recommend?","IT"],
+  ["Could you recommend some German suppliers?","DE"],
+  ["Which producers do you recommend in Romania?","RO"]
+ ];
+ for(const [phrase,country] of examples){
+   assert.equal(matches(phrase,null),true,phrase);
+   assert.equal(producerMatches(phrase,null),true,phrase);
+   const p=plan(phrase,campaign);assert.equal(p.kind,"search",phrase);assert.equal(p.country,country,phrase);assert.equal(p.broaden,undefined);
+   const strict=plan(phrase,ctx({lines:[{...line,grade:"S355J2H"}]}));assert.equal(strict.kind,"search",phrase);assert.equal(strict.country,country);
+ }
+ for(const phrase of ["Chi produce questi tubi?","A chi posso chiedere un'offerta?","Who can I ask for a quote?"]){
+   assert.equal(matches(phrase,null),true,phrase);
+   assert.equal(plan(phrase,campaign).pending.kind,"country");
+   assert.equal(plan(phrase,{...campaign,country:"IT"}).country,"IT");
+ }
+ const strict=plan(examples[0][0],ctx({lines:[line]}));assert.equal(strict.kind,"reply");assert.match(strict.message,/non ne attribuisco una automaticamente/);
+ assert.equal(plan(examples[0][0],ctx({lines:[]})).kind,"reply");
+ assert.equal(matches("Ci sono altre alternative?",null),true);
+ assert.match(plan("Ci sono altre alternative?",ctx()).message,/altri produttori o una variante tecnica/);
+ assert.equal(JSON.stringify(campaign.lines),before);
+ for(const phrase of ["Quali produttori italiani mi consigli in Germania?","Quali produttori europei mi consigli?","Non cercare produttori italiani","Quali produttori italiani mi consigli e invia RFQ","Quali produttori italiani mi consigli; aggiungili","Quali produttori italiani mi consigli\nInvia RFQ","Which Italian producers would you recommend and send a quote request?","Quali produttori italiani mi consigli per 40 tubi"]){
+   assert.equal(matches(phrase,null),false,phrase);
+   assert.equal(producerMatches(phrase,null),false,phrase);
+   assert.equal(plan(phrase,campaign),null,phrase);
  }
 });
