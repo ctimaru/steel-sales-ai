@@ -41,7 +41,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: net-it-auto2-reviewer
+  group: ${{ github.event_name == 'pull_request' && format('net-it-cloud-recovery-contract-{0}', github.event.pull_request.number) || 'net-it-auto2-reviewer' }}
   cancel-in-progress: false
 
 jobs:
