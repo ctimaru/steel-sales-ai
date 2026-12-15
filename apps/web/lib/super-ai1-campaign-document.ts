@@ -88,7 +88,7 @@ export const CAMPAIGN_DECISION_TTL=120000;
 export type CampaignShortDecision={kind:"affirm"}|{kind:"ordinal";index:number};
 export function parseCampaignShortDecision(input:string):CampaignShortDecision|null{
   const s=input.trim().normalize("NFD").replace(/\p{M}/gu,"").replace(/[’‘]/g,"'").toLowerCase().replace(/[.!?]+$/,"").trim();
-  if(/^(?:si(?: grazie)?|va bene|certo|ok|okay|procedi|procediamo|andiamo avanti|continuiamo|yes(?: please)?|sure|go ahead|let's proceed)$/.test(s))return {kind:"affirm"};
+  if(/^(?:si(?:,? (?:grazie|procedi|procediamo|andiamo avanti))?|va bene(?:,? (?:procedi|procediamo))?|certo|ok|okay|procedi|procediamo|andiamo avanti|continuiamo|yes(?:,? (?:please|go ahead|let's proceed))?|sure|go ahead|let's proceed)$/.test(s))return {kind:"affirm"};
   const m=/^(?:(?:verifica|controlla|proviamo con|prova con) (?:il )?|(?:check|verify|try) (?:the )?|(?:il|the) )?(primo|secondo|terzo|first|second|third)$/.exec(s);
   if(!m)return null;
   const index=["primo","first"].includes(m[1])?0:["secondo","second"].includes(m[1])?1:2;

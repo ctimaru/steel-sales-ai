@@ -223,13 +223,13 @@ test("A.6.15.B recommendation is a bounded read-only intent using current or ref
 });
 
 test("A.6.15.B.4 short replies are exact read-only decisions, not general confirmations",()=>{
- for(const q of ["Sì","Va bene","Procediamo","andiamo avanti","yes please","go ahead"])
+ for(const q of ["Sì","Va bene","Procediamo","andiamo avanti","Sì, procediamo.","Va bene, procedi","yes please","Yes, go ahead","go ahead"])
   assert.deepEqual(parseCampaignShortDecision(q),{kind:"affirm"},q);
  for(const q of ["Verifica il primo","Check the first","il primo"])
   assert.deepEqual(parseCampaignShortDecision(q),{kind:"ordinal",index:0},q);
  for(const q of ["Proviamo con il secondo","try the second","secondo"])
   assert.deepEqual(parseCampaignShortDecision(q),{kind:"ordinal",index:1},q);
- for(const q of ["Invia RFQ","sì e invia","aggiungi il primo","conferma ordine","proviamo con il secondo e invia","sì\ninvia","no","500 m","SI IT"])
+ for(const q of ["Invia RFQ","sì e invia","sì, procediamo e invia","yes, go ahead and send","aggiungi il primo","conferma ordine","proviamo con il secondo e invia","sì\ninvia","no","500 m","SI IT"])
   assert.equal(parseCampaignShortDecision(q),null,q);
 });
 test("A.6.15.B.4 decisions use the displayed canonical IDs and fail closed for expired or changed evidence",()=>{
