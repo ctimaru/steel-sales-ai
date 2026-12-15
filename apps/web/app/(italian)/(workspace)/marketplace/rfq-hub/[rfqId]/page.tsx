@@ -426,14 +426,21 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
     const sourceAvailable=!distintaError&&!linesError&&distinta?.id===campaign.source_distinta_id&&Number(distinta?.line_count)===lineRows.length;
     const finite=(value:number|string|null|undefined)=>value===null||value===undefined||value===""||!Number.isFinite(Number(value))?null:Number(value);
     const preparationTitle=campaign.title;
+    const preparationMessage=defaultSupplierMessage({
+      title:campaign.title,
+      lineCount:lineRows.length,
+      totalTonnes:distinta?.total_tonnes==null?null:Number(distinta.total_tonnes),
+      documents:normalizeBuyerDocumentRequirements(distinta?.document_requirements),
+    });
     function wrapPreparation(content:ReactNode){
       if(!continuityBinding)return content;
       return <SuperAi1CampaignWorkspace key={continuityBinding.rfqId} binding={continuityBinding}
         producerLines={currentStep===1&&sourceAvailable?projectSavedCampaignCoverage(lineRows):null}
         step2Href={step2Href} step3Href={step3Href} document={{
           title:preparationTitle,
+          draftMessage:sourceAvailable&&lineRows.length>0?(campaign.buyer_message?.trim()?campaign.buyer_message:preparationMessage):null,
           materials:sourceAvailable?lineRows.map(line=>({id:line.id,description:line.line_position+". "+line.description,
-            detail:[line.standard_code,line.grade_code,formatNumber(line.quantity,line.quantity_mode==="bars"?0:3)+" "+(line.quantity_mode==="bars"?"barre":line.quantity_mode==="tonnes"?"t":"m")].filter(Boolean).join(" · ")})):null,
+            detail:[line.standard_code,line.grade_code,line.finish_code,formatNumber(line.quantity,line.quantity_mode==="bars"?0:3)+" "+(line.quantity_mode==="bars"?"barre":line.quantity_mode==="tonnes"?"t":"m"),line.quantity_mode==="bars"&&line.bar_length_m!=null?formatNumber(line.bar_length_m,3)+" m/barra":null].filter(Boolean).join(" · ")})):null,
           recipients:suppliersError?null:pickerSelected.map(supplier=>({id:supplier.id,name:supplier.name,email:supplier.email}))
         }} summary={{
           phase:currentStep===2?"review":"suppliers",
@@ -498,12 +505,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
             <RfqDispatchPanel protectedTrustedReview={isProtectedReviewMode()} commercialPreviewOnly={commercialPreviewMode()}
               layout="side"
               editRecipientsHref={step2Href}
-              defaultMessage={defaultSupplierMessage({
-                title: campaign.title,
-                lineCount: lineRows.length,
-                totalTonnes: distinta?.total_tonnes == null ? null : Number(distinta.total_tonnes),
-                documents: normalizeBuyerDocumentRequirements(distinta?.document_requirements),
-              })}
+              defaultMessage={preparationMessage}
               rfqId={campaign.id}
               campaignStatus={campaign.status}
               dueAt={campaign.due_at}

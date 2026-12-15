@@ -11,7 +11,7 @@ import {IndustrialCoveragePanel} from "./super-ai1-industrial-coverage-panel";
 import {useIndustrialConversation} from "./use-super-ai1-industrial-conversation";
 import {analyzeIndustrialDistinta,analyzeIndustrialCandidates} from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
 import type {BuyerDistintaDraftLine} from "@/lib/buyer-distinta";
-import {candidateContactSearch,parseCampaignDraftCommand,parseSupplierContactIntent,resolveSupplierContactIntent,supplierContactReply,type CampaignCommandHandler,type ContactSearchReadback,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
+import {candidateContactSearch,parseCampaignDraftCommand,parseSupplierContactIntent,resolveSupplierContactIntent,supplierContactReply,parseCampaignContinuityIntent,existingContactsReply,excludedProducerIds,campaignPreparationPlan,type CampaignCommandHandler,type ContactSearchReadback,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
 
 type DocumentPanel="summary"|"producers"|"operations";
 type Props={binding:ContinuityBinding;summary:CampaignSummary;document:CampaignDocumentData;step2Href:string;step3Href:string;children:ReactNode;producerLines?:readonly BuyerDistintaDraftLine[]|null};
@@ -25,6 +25,8 @@ export function SuperAi1CampaignWorkspace(props:Props){
   const [previewState,setPreviewState]=useState<"auto"|"open"|"closed">(props.summary.phase==="review"?"open":"auto");
   const [panel,setPanel]=useState<DocumentPanel>(props.summary.phase==="review"?"operations":"summary");
   const [contactFeedback,setContactFeedback]=useState("");
+  const [fullPreviewKey,setFullPreviewKey]=useState<string|null>(null);
+  const lastMissingContact=useRef<{key:string;name:string;companyId?:string}|null>(null);
   const phaseRef=useRef(props.summary.phase);
   const previewRef=useRef<HTMLDivElement>(null);
   const showPanel=useCallback((next:DocumentPanel)=>{
@@ -61,6 +63,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
   const producerContextKey=JSON.stringify([props.binding,props.summary.phase,locale,producerLines,producerEnabled]);
   const producerContextRef=useRef(producerContextKey);
   producerContextRef.current=producerContextKey;
+  const documentKey=JSON.stringify([props.binding,props.summary.phase,props.document]);
   useEffect(()=>{producerAlive.current=true;return()=>{producerAlive.current=false;};},[]);
   const {coverageRef,industrialDialog:producerDialog}=useIndustrialConversation({
     enabled:producerEnabled,lines:producerLines,locale,ready:producerEnabled,allComplete:true,producerSearchOnly:true
@@ -84,6 +87,38 @@ export function SuperAi1CampaignWorkspace(props:Props){
   async function submit(raw:string){
     const text=raw.trim();
     if(producerLock.current||!text||text.length>12000||!context||!sameScope(context.scope,props.binding))return;
+    const requested=parseCampaignContinuityIntent(text);
+    const missing=lastMissingContact.current?.key===producerContextKey?lastMissingContact.current:null;
+    // A natural "what now?" after a failed contact check can immediately
+    // show the existing private contact group. No external query or write.
+    const continuation=requested==="next"&&missing&&props.document.recipients?.length===0?"contacts":requested;
+    if(continuation==="prepare"||continuation==="preview"){
+      producerDialog?.reset();setContactFeedback("");
+      const draft=campaignPreparationPlan(continuation,props.summary.phase,props.document,dispatchDocument?.rfqId===props.binding.rfqId?dispatchDocument:null,locale);
+      setFullPreviewKey(draft.fullPreview?documentKey:null);showPanel(draft.panel);
+      follow.current=true;context.append(props.binding,locale,text,draft.message);setValue("");
+      if(draft.openReview)router.push(props.step3Href);
+      return;
+    }
+    if(props.summary.phase==="suppliers"&&continuation==="contacts"){
+      producerDialog?.reset();setContactFeedback("");showPanel("operations");follow.current=true;setValue("");
+      let readback:ContactSearchReadback|null=null;
+      try{handler.current?.({kind:"contacts"},result=>{readback=result;});}catch{/* No usable readback. */}
+      context.append(props.binding,locale,text,existingContactsReply(readback,locale));return;
+    }
+    if(props.summary.phase==="suppliers"&&continuation==="manual_contact"){
+      producerDialog?.reset();setContactFeedback("");showPanel("operations");follow.current=true;setValue("");
+      const opened=handler.current?.({kind:"manual_contact"})===true;
+      context.append(props.binding,locale,text,opened?tr("Ti ho aperto il modulo nei Destinatari. Inserisci il nome e l'email aziendale che conosci, poi scegli Aggiungi. Non inserire il recapito nella chat: nulla viene inviato da questo passaggio.","I've opened the form in Recipients. Enter the business name and email you know, then choose Add. Keep the address out of the chat: nothing is sent from this step."):tr("Non riesco ad aprire il modulo in questo momento. Controlla i Destinatari nel documento.","I can't open the form right now. Check Recipients in the document."));
+      return;
+    }
+    if(props.summary.phase==="suppliers"&&producerEnabled&&continuation==="alternatives"){
+      producerDialog?.reset();setContactFeedback("");showPanel("producers");follow.current=true;setValue("");
+      const observed=coverageRef.current?.observedCompanies()??[];
+      const reply=coverageRef.current?.alternativeReply(excludedProducerIds(missing,observed));
+      context.append(props.binding,locale,text,reply??tr("La ricerca tecnica precedente non è più disponibile. Possiamo cercare di nuovo i produttori per la tua Distinta o controllare i tuoi contatti.","The previous technical search is no longer available. We can search for producers for your bill again or check your contacts."));
+      return;
+    }
     const contactName=props.summary.phase==="suppliers"&&producerEnabled?parseSupplierContactIntent(text):null;
     if(contactName){
       producerDialog?.reset();
@@ -108,6 +143,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
           }catch{finish({status:"unavailable"});}
         });
         if(!producerAlive.current||producerContextRef.current!==key)return;
+        lastMissingContact.current=result.status==="ready"&&result.count===0?{key,name:intent.name,companyId:intent.command.networkCompanyId}:null;
         follow.current=true;
         context.append(props.binding,locale,text,supplierContactReply(intent,result,locale));
       }finally{
@@ -218,7 +254,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
         </nav>
       </div>
       <div id="campaign-summary" hidden={panel!=="summary"} className={styles.previewBody}>
-        <SuperAi1CampaignDocument data={props.document} summary={props.summary} locale={locale}
+        <SuperAi1CampaignDocument data={props.document} summary={props.summary} locale={locale} fullPreview={fullPreviewKey===documentKey}
           suppliers={supplierDocument?.rfqId===props.binding.rfqId?supplierDocument:null}
           dispatch={dispatchDocument?.rfqId===props.binding.rfqId?dispatchDocument:null}/>
       </div>

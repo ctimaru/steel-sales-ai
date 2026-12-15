@@ -2,9 +2,12 @@
 export type CampaignDraftCommand =
   | {kind:"search";value:string;networkCompanyId?:string}
   | {kind:"message";value:string}
-  | {kind:"deadline";value:string};
+  | {kind:"deadline";value:string}
+  | {kind:"contacts"}
+  | {kind:"manual_contact"};
 export type CampaignDocumentData={
   title:string;
+  draftMessage?:string|null;
   materials:readonly {id:string;description:string;detail:string}[]|null;
   recipients:readonly {id:string;name:string;email:string|null}[]|null;
 };
@@ -109,7 +112,66 @@ export function supplierContactReply(intent:SupplierContactIntent,result:Contact
   if(intent.kind==="ambiguous")return tr("Ho trovato più aziende con quel nome: ","I found more than one company with that name: ")+intent.names.join("; ")+tr(". Quale intendi? Non ho avviato la verifica.",". Which do you mean? I haven't started a check.");
   const name=intent.name;
   if(!result||result.status!=="ready")return tr("Non sono riuscito a verificare i contatti per ","I couldn't check contacts for ")+name+tr(" in questo momento. Possiamo riprovare. Non ho aggiunto destinatari."," right now. We can try again. I haven't added recipients.");
-  if(result.count===0)return (intent.exact?tr("Non ho trovato un recapito selezionabile per ","I couldn't find a selectable contact for "):tr("Non ho trovato recapiti selezionabili cercando ","I couldn't find selectable contacts when searching for "))+name+tr(" nei risultati autorizzati di questa richiesta. Possiamo verificare un altro produttore o usare un tuo contatto aziendale. Questo non esclude che possa fornire il materiale."," in the authorised results for this request. We can check another producer or use one of your business contacts. This doesn't rule out a material match.");
+  if(result.count===0)return (intent.exact?tr("Non ho trovato un recapito selezionabile per ","I couldn't find a selectable contact for "):tr("Non ho trovato recapiti selezionabili cercando ","I couldn't find selectable contacts when searching for "))+name+tr(" nei risultati autorizzati di questa richiesta. Possiamo controllare i tuoi contatti, valutare altri produttori o inserire un contatto aziendale che conosci. Questo non esclude che possa fornire il materiale."," in the authorised results for this request. We can review your contacts, look at other producers or enter a business contact you know. This doesn't rule out a material match.");
   if(!intent.exact)return tr("La ricerca per ","The search for ")+name+tr(" ha restituito "," returned ")+result.count+tr(result.count===1?" risultato selezionabile. Controlla l'identità in Destinatari prima di aggiungerlo.":" risultati selezionabili. Controlla le identità in Destinatari prima di scegliere.",result.count===1?" selectable result. Check its identity in Recipients before adding it.":" selectable results. Check their identities in Recipients before choosing.")+tr(" Non ho aggiunto nessuno."," I haven't added anyone.");
   return tr(result.count===1?"Ho trovato un recapito selezionabile per ":"Ho trovato recapiti selezionabili per ",result.count===1?"I found a selectable contact for ":"I found selectable contacts for ")+name+tr(". Puoi verificarli in Destinatari e scegliere se aggiungerli. La compatibilità del materiale resta da confermare. Non ho contattato nessuno.",". You can review them in Recipients and choose whether to add them. Material compatibility still needs confirmation. I haven't contacted anyone.");
+}
+
+
+/** Next steps remain presentation-only. Exact, whole-turn intents avoid
+ * turning a combined instruction into a recipient mutation or dispatch. */
+export type CampaignContinuityIntent="contacts"|"manual_contact"|"alternatives"|"prepare"|"preview"|"next";
+export function parseCampaignContinuityIntent(input:string):CampaignContinuityIntent|null{
+  const s=input.trim().replace(/[’‘]/g,"'").replace(/[.!?]+$/,"").trim().toLowerCase();
+  if(!s||s.length>200||/[\r\n\x00-\x1f;]/.test(s))return null;
+  if(/^(?:(?:controlla|verifica|mostra|mostrami|consulta|vediamo|controlliamo|verifichiamo) (?:i )?(?:(?:miei|nostri) )?contatti(?: aziendali)?|(?:quali contatti|che contatti) (?:abbiamo|ho)(?: già)?|abbiamo (?:già )?(?:dei )?contatti(?: aziendali)?|(?:check|review|show) (?:my|our|the) (?:business )?contacts|what contacts do we have)$/.test(s))return "contacts";
+  if(/^(?:ho un contatto(?: aziendale)?|conosco un (?:contatto|fornitore)|(?:vorrei|voglio|possiamo) (?:inserire|aggiungere|usare) un (?:mio )?contatto(?: aziendale| conosciuto)?|(?:inserisci|apri) (?:un contatto manuale|il modulo contatto)|aggiungi un contatto manualmente|i have a (?:business )?contact|(?:can we|i want to) (?:enter|use|add) a (?:business )?contact|open (?:the )?manual contact form)$/.test(s))return "manual_contact";
+  if(/^(?:quali altri produttori(?: possiamo (?:verificare|contattare))?|possiamo contattare altri produttori|hai altri produttori(?: da suggerire)?|(?:mostra|mostrami|proponi|proponimi|suggerisci|suggeriscimi) altri produttori|(?:show|suggest) (?:me )?(?:other|alternative) producers|what other producers can we (?:check|contact))$/.test(s))return "alternatives";
+  if(/^(?:(?:prepara|preparami|prepariamo|scrivi|scrivimi) (?:il testo|una bozza)(?: (?:della|per la) richiesta(?: d'offerta| di offerta)?)?|(?:prepara|prepariamo) (?:la|una) richiesta(?: d'offerta| di offerta)?|(?:prepare|draft) (?:the |a )?(?:rfq message|request for quotation|quote request|draft message)|let's prepare the request)$/.test(s))return "prepare";
+  if(/^(?:anteprima completa|(?:mostra|mostrami|fammi vedere|apri) (?:la richiesta completa|l'anteprima completa)|(?:show|open) (?:the )?(?:full preview|complete request|complete rfq))$/.test(s))return "preview";
+  if(/^(?:e adesso|come procediamo|come continuiamo|cosa facciamo|what now|what next|how do we proceed)$/.test(s))return "next";
+  return null;
+}
+
+/** Only the existing authenticated picker group is counted. Never expose
+ * private email addresses to the conversational transcript. */
+export function existingContactsReadback(rows:readonly {identity_key:string;group:string;reachable:boolean}[]|null):ContactSearchReadback{
+  if(rows===null)return {status:"unavailable"};
+  return {status:"ready",count:new Set(rows.filter(r=>r.group==="contacts"&&r.reachable).map(r=>r.identity_key)).size};
+}
+export function existingContactsReply(result:ContactSearchReadback|null,locale:"it"|"en"):string{
+  const it=locale==="it",tr=(a:string,b:string)=>it?a:b;
+  if(!result||result.status!=="ready")return tr("Non riesco a verificare l'elenco dei tuoi contatti in questo momento. Controlliamolo nel documento.","I can't check your contact list right now. Let's review it in the document.");
+  if(!result.count)return tr("Nei contatti disponibili per questa richiesta non ho trovato recapiti selezionabili. Possiamo inserire un contatto che conosci o valutare altri produttori.","There are no selectable contacts in the contact list available for this request. We can enter a contact you know or review other producers.");
+  return tr("Ho trovato ","I found ")+result.count+tr(result.count===1?" contatto selezionabile tra i tuoi contatti.":" contatti selezionabili tra i tuoi contatti.",result.count===1?" selectable contact in your contacts.":" selectable contacts in your contacts.")+tr(" Li trovi in Destinatari: verifica che siano pertinenti al materiale e scegli a chi chiedere l'offerta. Non ho aggiunto nessuno."," You'll find them in Recipients: check whether they are relevant to the material and choose whom to ask for a quote. I haven't added anyone.");
+}
+
+/** Exclude the previously checked identity only from the current, authorised
+ * observations. A name-only search is not a verified company identity. */
+export function excludedProducerIds(previous:{companyId?:string;name:string}|null,observed:readonly ObservedProducer[]):string[]{
+  if(!previous)return [];
+  if(previous.companyId)return observed.filter(p=>p.companyId===previous.companyId).map(p=>p.companyId);
+  const name=companyWords(previous.name);
+  return observed.filter(p=>name.length>=3&&(companyWords(p.name)===name||companyWords(p.name).startsWith(name+" "))).map(p=>p.companyId);
+}
+
+export type CampaignPreparationPlan={message:string;panel:"summary"|"operations";openReview:boolean;fullPreview:boolean};
+/** The saved bill and the existing default/saved draft are the source. Never
+ * claim a commercial preview has been verified or manufacture a deadline. */
+export function campaignPreparationPlan(intent:"prepare"|"preview",phase:"suppliers"|"review",data:CampaignDocumentData,dispatch:DispatchDocumentState|null,locale:"it"|"en"):CampaignPreparationPlan{
+  const it=locale==="it",tr=(a:string,b:string)=>it?a:b;
+  const summary=(message:string):CampaignPreparationPlan=>({message,panel:"summary",openReview:false,fullPreview:true});
+  if(!data.materials?.length)return summary(tr("Non riesco a leggere la Distinta salvata. Prima di preparare la richiesta, controlla il documento.","I can't read the saved bill. Check the document before preparing the request."));
+  const draft=phase==="review"?dispatch?.message:data.draftMessage;
+  if(!draft?.trim())return summary(tr("Il testo della bozza non è disponibile. Controlliamo la richiesta nel documento, senza inviarla.","The draft text is unavailable. Let's review the request in the document without sending it."));
+  if(data.recipients===null)return summary(tr("Il testo è disponibile in bozza, ma non riesco a verificare i destinatari. Controlliamoli prima di continuare.","The draft text is available, but I can't verify the recipients. Let's check them before continuing."));
+  if(!data.recipients.length)return summary(tr("Ti ho preparato il testo della richiesta nel documento. Manca ancora almeno un destinatario: scegli un contatto e poi potremo completare scadenza e verifica.","I've prepared the request text in the document. At least one recipient is still missing: choose a contact, then we can complete the deadline and review."));
+  if(data.recipients.some(r=>!r.email?.trim()))return summary(tr("La bozza è disponibile, ma almeno un destinatario non ha un recapito. Controlla i destinatari prima di procedere.","The draft is available, but at least one recipient has no email address. Check the recipients before proceeding."));
+  if(phase==="suppliers"){
+    if(intent==="preview")return summary(tr("Ecco la bozza con Distinta, destinatari e testo. Per completare la scadenza e la verifica, possiamo preparare la richiesta.","Here is the draft with the bill, recipients and text. To complete the deadline and review, we can prepare the request."));
+    return {message:tr("Ti apro la richiesta per i destinatari scelti, con il testo già predisposto. Controlla la scadenza e il messaggio prima della conferma.","I'll open the request for the chosen recipients with the prepared text. Review the deadline and message before confirmation."),panel:"operations",openReview:true,fullPreview:false};
+  }
+  if(dispatch?.busy||!dispatch?.deadline||!Number.isFinite(new Date(dispatch.deadline).getTime())||new Date(dispatch.deadline).getTime()<=Date.now())
+    return summary(tr("La bozza è nel documento, ma la scadenza o la verifica non è ancora pronta. Controlla i campi in Verifica RFQ.","The draft is in the document, but the deadline or review is not ready yet. Check the fields in Review RFQ."));
+  return summary(tr("Ecco l'anteprima della richiesta: Distinta, destinatari, testo e scadenza. Rileggila e usa Verifica RFQ per il controllo e la conferma finale. Non ho inviato nulla.","Here is the request preview: bill, recipients, text and deadline. Review it and use Review RFQ for the final check and confirmation. I haven't sent anything."));
 }

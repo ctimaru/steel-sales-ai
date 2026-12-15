@@ -81,3 +81,16 @@ test("broader search distinguishes potential producers from directory-only and i
  assert.match(r.reply,/norma e il grado richiesti non sono stati modificati/);
  assert.doesNotMatch(r.reply,/Demo B|Demo C/);
 });
+
+
+test("A.6.14 alternatives exclude the previously checked producer and do not promote directory-only names",()=>{
+ const result={kind:"exploratory",result:{lines:[line([p("A","Demo A","range_axes_observed"),p("B","Demo B","directory_only"),p("C","Demo C","technical_clues")])]}};
+ const answer=respond(result,"IT","it",false,{excludeCompanyIds:["A"]});
+ assert.equal(answer.offerBroaderSearch,false);
+ assert.match(answer.reply,/Demo C \(alcuni dati tecnici pertinenti\)/);
+ assert.doesNotMatch(answer.reply,/Demo A|Demo B/);
+ assert.match(answer.reply,/compatibilità completa, la disponibilità e i contatti restano da verificare/);
+ const empty=respond(result,"IT","it",false,{excludeCompanyIds:["A","C"]});
+ assert.match(empty.reply,/Non ho altri produttori da suggerire/);
+ assert.doesNotMatch(empty.reply,/Demo A|Demo B|Demo C/);
+});
