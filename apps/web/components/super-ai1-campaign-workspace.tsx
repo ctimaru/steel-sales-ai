@@ -12,8 +12,8 @@ import {useIndustrialConversation} from "./use-super-ai1-industrial-conversation
 import {analyzeIndustrialDistinta,analyzeIndustrialCandidates} from "@/app/(italian)/(workspace)/rfq-hub/distinta/industrial-coverage-actions";
 import type {BuyerDistintaDraftLine} from "@/lib/buyer-distinta";
 import {planIndustrialTurn} from "@/lib/super-ai1-industrial-dialog";
-import {searchHintFingerprint,readCampaignSearchHint,writeCampaignSearchHint,resumeSearchHint,CAMPAIGN_SEARCH_HINT_TTL,type CampaignSearchHint} from "@/lib/super-ai1-campaign-search-checkpoint";
-import {candidateContactSearch,parseCampaignDraftCommand,parseSupplierContactIntent,resolveSupplierContactIntent,supplierContactReply,parseCampaignContinuityIntent,existingContactsReply,excludedProducerIds,campaignPreparationPlan,type CampaignCommandHandler,type ContactSearchReadback,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
+import {campaignSearchKeys,searchHintFingerprint,readCampaignSearchHint,writeCampaignSearchHint,resumeSearchHint,CAMPAIGN_SEARCH_HINT_TTL,type CampaignSearchHint} from "@/lib/super-ai1-campaign-search-checkpoint";
+import {candidateContactSearch,parseCampaignDraftCommand,parseSupplierContactIntent,resolveSupplierContactIntent,supplierContactReply,parseCampaignContinuityIntent,existingContactsReply,excludedProducerIds,campaignPreparationPlan,parseCampaignShortDecision,resolveCampaignProducerDecision,CAMPAIGN_DECISION_TTL,type CampaignDecisionSnapshot,type ProducerDecisionList,type CampaignCommandHandler,type ContactSearchReadback,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
 
 type DocumentPanel="summary"|"producers"|"operations";
 type Props={binding:ContinuityBinding;summary:CampaignSummary;document:CampaignDocumentData;step2Href:string;step3Href:string;children:ReactNode;producerLines?:readonly BuyerDistintaDraftLine[]|null};
@@ -28,6 +28,8 @@ export function SuperAi1CampaignWorkspace(props:Props){
   const [panel,setPanel]=useState<DocumentPanel>(props.summary.phase==="review"?"operations":"summary");
   const [contactFeedback,setContactFeedback]=useState("");
   const [fullPreviewKey,setFullPreviewKey]=useState<string|null>(null);
+  const decisionRef=useRef<CampaignDecisionSnapshot|null>(null);
+  const previewOfferRef=useRef<{scope:string;turnId:number;savedAt:number}|null>(null);
   const lastMissingContact=useRef<{key:string;name:string;companyId?:string;savedAt:number}|null>(null);
   const searchHintRef=useRef<{key:string;hint:CampaignSearchHint;savedAt:number}|null>(null);
   const hintEpoch=useRef(0);
@@ -65,15 +67,20 @@ export function SuperAi1CampaignWorkspace(props:Props){
   const [contactPending,setContactPending]=useState(false);
   const producerLock=useRef(false);
   const producerAlive=useRef(true);
-  const producerContextKey=JSON.stringify([props.binding,props.summary.phase,locale,producerLines,producerEnabled]);
+  const {producerContextKey,searchHintScope}=campaignSearchKeys(props.binding,props.summary.phase,locale,producerLines,producerEnabled);
   const producerContextRef=useRef(producerContextKey);
   producerContextRef.current=producerContextKey;
   const documentKey=JSON.stringify([props.binding,props.summary.phase,props.document]);
   useEffect(()=>{producerAlive.current=true;return()=>{producerAlive.current=false;};},[]);
-  const {coverageRef,industrialDialog:producerDialog}=useIndustrialConversation({
-    enabled:producerEnabled,lines:producerLines,locale,ready:producerEnabled,allComplete:true,producerSearchOnly:true
-  });
   const lastId=turns[turns.length-1]?.id;
+  useEffect(()=>{decisionRef.current=null;previewOfferRef.current=null;},[producerContextKey,documentKey]);
+  function rememberDecision(recommendation:ProducerDecisionList){
+    if(!producerEnabled||!producerAlive.current||producerContextRef.current!==producerContextKey)return;
+    decisionRef.current={...recommendation,scope:producerContextKey,turnId:(lastId??0)+2,savedAt:Date.now(),allowAffirmation:true};
+  }
+  const {coverageRef,industrialDialog:producerDialog}=useIndustrialConversation({
+    enabled:producerEnabled,lines:producerLines,locale,ready:producerEnabled,allComplete:true,producerSearchOnly:true,onProducerRecommendation:rememberDecision
+  });
   useEffect(()=>{
     const el=threadRef.current;
     if(el&&follow.current)el.scrollTop=el.scrollHeight;
@@ -85,7 +92,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
     if(!producerEnabled||!producerAlive.current||producerContextRef.current!==key)return;
     const epoch=++hintEpoch.current,savedAt=Date.now();
     searchHintRef.current={key,hint,savedAt};
-    void searchHintFingerprint(key).then(digest=>{
+    void searchHintFingerprint(searchHintScope).then(digest=>{
       if(digest&&producerAlive.current&&producerContextRef.current===key&&hintEpoch.current===epoch)
         writeCampaignSearchHint(digest,hint,undefined,savedAt);
     });
@@ -109,7 +116,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
     if(!producerEnabled||!producerAlive.current||producerContextRef.current!==key)return null;
     const current=currentSearchHint(key);
     if(current)return current;
-    const digest=await searchHintFingerprint(key);
+    const digest=await searchHintFingerprint(searchHintScope);
     if(!digest||!producerAlive.current||producerContextRef.current!==key)return null;
     // Do not renew the lifetime of a stored hint by merely reading it.
     return readCampaignSearchHint(digest);
@@ -117,6 +124,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
 
   function checkProducerContact(company:{companyId:string;name:string}){
     if(!producerEnabled||producerLock.current||!context||!sameScope(context.scope,props.binding))return;
+    decisionRef.current=null;previewOfferRef.current=null;producerDialog?.reset();
     const command=candidateContactSearch(company);
     const accepted=Boolean(command&&handler.current?.(command));
     setContactFeedback(accepted?tr("Verifica del contatto: ","Checking contact: ")+company.name:
@@ -127,7 +135,24 @@ export function SuperAi1CampaignWorkspace(props:Props){
   async function submit(raw:string){
     const text=raw.trim();
     if(producerLock.current||!text||text.length>12000||!context||!sameScope(context.scope,props.binding))return;
-    const requested=parseCampaignContinuityIntent(text);
+    const short=parseCampaignShortDecision(text);
+    const previousDecision=decisionRef.current,previewOffer=previewOfferRef.current;
+    // A reply consumes the previous offer; only an explicitly named ordinal
+    // may use the same list after a successful readback. Never infer consent.
+    decisionRef.current=null;previewOfferRef.current=null;
+    const contextualIntent=producerEnabled&&short?resolveCampaignProducerDecision(short,previousDecision,
+      {scope:producerContextKey,turnId:lastId??null,version:coverageRef.current?.decisionVersion()??null},Date.now()):null;
+    const previewAge=previewOffer?Date.now()-previewOffer.savedAt:Infinity;
+    const previewAccepted=short?.kind==="affirm"&&!contextualIntent&&previewOffer?.scope===documentKey&&
+      previewOffer.turnId===lastId&&previewAge>=0&&previewAge<=CAMPAIGN_DECISION_TTL&&
+      props.summary.phase==="suppliers"&&Boolean(props.document.recipients?.length);
+    const broadenAccepted=short?.kind==="affirm"&&!previousDecision&&!previewOffer&&producerDialog?.hasBroaderOffer?.()===true;
+    if(short&&!contextualIntent&&!previewAccepted&&!broadenAccepted){
+      producerDialog?.reset();follow.current=true;setValue("");
+      context.append(props.binding,locale,text,tr("Quale verifica vuoi fare? Indicami il produttore, chiedimi una nuova raccomandazione o di mostrarti l'anteprima. Non ho avviato azioni.","Which check would you like? Name the producer, ask for a new recommendation or ask to see the preview. I haven't started any action."));
+      return;
+    }
+    const requested=parseCampaignContinuityIntent(previewAccepted?(it?"Anteprima completa":"Full preview"):text);
     const missing=currentMissingContact(producerContextKey);
     // A natural "what now?" after a failed contact check can immediately
     // show the existing private contact group. No external query or write.
@@ -159,7 +184,8 @@ export function SuperAi1CampaignWorkspace(props:Props){
       const activePrevious=continuation==="recommend"?null:missing??(currentHint?.lastCheckedProducerId?{companyId:currentHint.lastCheckedProducerId,name:""}:null);
       const reply=coverageRef.current?.alternativeReply(excludedProducerIds(activePrevious,observed));
       if(reply!==null&&reply!==undefined){
-        context.append(props.binding,locale,text,reply);return;
+        if(reply.recommendation)rememberDecision(reply.recommendation);
+        context.append(props.binding,locale,text,reply.reply);return;
       }
       // A prior result is deliberately not restored. The explicit current
       // request permits a new bounded read of the current saved bill.
@@ -187,6 +213,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
         const previous=continuation==="recommend"?null:missing??(hint.lastCheckedProducerId?{companyId:hint.lastCheckedProducerId,name:""}:null);
         const outcome=await coverageRef.current?.searchAlternatives(plan.country,plan.broaden===true,previous);
         if(!producerAlive.current||producerContextRef.current!==key)return;
+        if(typeof outcome==="object"&&outcome.status==="ready"&&outcome.recommendation)rememberDecision(outcome.recommendation);
         const answer=typeof outcome==="object"&&outcome.status==="ready"?outcome.reply:
           outcome==="busy"?tr("La ricerca è ancora in attesa. Tra poco puoi chiedermi di verificare altri produttori, senza riscrivere il Paese.","The search is still cooling down. You can ask me to check other producers shortly without repeating the country."):
           outcome==="locked"||outcome==="disabled"?tr("Non posso aggiornare la ricerca in questo Paese con il tuo accesso attuale.","I cannot refresh the search in this country with your current access."):
@@ -201,9 +228,9 @@ export function SuperAi1CampaignWorkspace(props:Props){
       return;
     }
     const contactName=props.summary.phase==="suppliers"&&producerEnabled?parseSupplierContactIntent(text):null;
-    if(contactName){
+    if(contextualIntent||contactName){
       producerDialog?.reset();
-      const intent=resolveSupplierContactIntent(contactName,coverageRef.current?.observedCompanies()??[]);
+      const intent=contextualIntent??resolveSupplierContactIntent(contactName!,coverageRef.current?.observedCompanies()??[]);
       follow.current=true;setValue("");
       if(intent.kind==="ambiguous"){
         context.append(props.binding,locale,text,supplierContactReply(intent,null,locale));return;
@@ -234,7 +261,14 @@ export function SuperAi1CampaignWorkspace(props:Props){
           rememberSearchHint({country,mode,...(companyId?{lastCheckedProducerId:companyId}:{})});
         }
         follow.current=true;
-        context.append(props.binding,locale,text,supplierContactReply(intent,result,locale));
+        let answer=supplierContactReply(intent,result,locale);
+        const age=previousDecision?Date.now()-previousDecision.savedAt:Infinity;
+        if(contextualIntent&&previousDecision&&result.status==="ready"&&previousDecision.companies.length>1&&
+          coverageRef.current?.decisionVersion()===previousDecision.version&&age>=0&&age<=CAMPAIGN_DECISION_TTL){
+          decisionRef.current={...previousDecision,turnId:(lastId??0)+2,allowAffirmation:false};
+          answer+=tr(" Se vuoi, indicami un altro produttore della lista precedente."," If you like, name another producer from the previous list.");
+        }
+        context.append(props.binding,locale,text,answer);
       }finally{
         producerLock.current=false;
         if(producerAlive.current){setProducerPending(false);setContactPending(false);}
@@ -250,11 +284,12 @@ export function SuperAi1CampaignWorkspace(props:Props){
       if(accepted){setContactFeedback("");showPanel("operations");}
       return;
     }
-    if(producerDialog?.matches(text)){
+    const industrialText=broadenAccepted?(it?"sì":"yes"):text;
+    if(producerDialog?.matches(industrialText)){
       const key=producerContextKey;
       producerLock.current=true;setProducerPending(true);showPanel("producers");setValue("");
       try{
-        const reply=await producerDialog.turn(text,false);
+        const reply=await producerDialog.turn(industrialText,false);
         if(!producerAlive.current||producerContextRef.current!==key)return;
         follow.current=true;context.append(props.binding,locale,text,reply);
       }catch{
@@ -267,6 +302,8 @@ export function SuperAi1CampaignWorkspace(props:Props){
     }
     producerDialog?.reset();
     const answer=answerCampaignConversation(text,props.summary,locale);
+    if(continuation==="next"&&props.summary.phase==="suppliers"&&props.summary.selectedNames?.length&&props.document.recipients?.length)
+      previewOfferRef.current={scope:documentKey,turnId:(lastId??0)+2,savedAt:Date.now()};
     follow.current=true;
     context.append(props.binding,locale,text,answer.message);
     setValue("");

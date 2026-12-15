@@ -7,8 +7,8 @@ import { projectCoverageDraft, type CoverageDraftInput, type CoverageLocale } fr
 import type { IntegratedCoverageResult } from "@/lib/super-ai1-integrated-coverage";
 import type { ChatCoverageReply, ExploratoryChatReply } from "@/lib/super-ai1-chat-coverage-server";
 import type { ExploratorySearchResult } from "@/lib/super-ai1-knowledge-retrieval";
-import {producerSearchConversation,commercialContactRank,exploratoryTechnicalRank,documentedTechnicalRank} from "@/lib/super-ai1-producer-search-conversation";
-import {excludedProducerIds,type ObservedProducer,type CompanyContactHints} from "@/lib/super-ai1-campaign-document";
+import {producerSearchConversation,commercialContactRank,exploratoryTechnicalRank,documentedTechnicalRank,type ProducerConversationReply} from "@/lib/super-ai1-producer-search-conversation";
+import {excludedProducerIds,type ObservedProducer,type CompanyContactHints,type ProducerDecisionList} from "@/lib/super-ai1-campaign-document";
 import type {CampaignSearchHint} from "@/lib/super-ai1-campaign-search-checkpoint";
 
 type Result = NonNullable<IntegratedCoverageResult["reasoning"]>;
@@ -50,16 +50,22 @@ const copy = {
   }
 } as const;
 
-export type IndustrialSearchOutcome = {status:"ready";reply:string;offerBroaderSearch:boolean} | "stale" | "unavailable" | "busy" | Extract<ChatCoverageReply,{ok:false}>["reason"];
+export type IndustrialSearchOutcome = {status:"ready";reply:string;offerBroaderSearch:boolean;recommendation?:ProducerDecisionList} | "stale" | "unavailable" | "busy" | Extract<ChatCoverageReply,{ok:false}>["reason"];
 export type IndustrialCoverageHandle = {
   country: () => string;
   search: (country: string,broaden?:boolean) => Promise<IndustrialSearchOutcome>;
   searchAlternatives: (country:string,broaden:boolean,previous:{companyId?:string;name:string}|null)=>Promise<IndustrialSearchOutcome>;
   revealSources: () => boolean;
   observedCompanies: () => readonly ObservedProducer[];
-  alternativeReply: (excludeCompanyIds:readonly string[]) => string|null;
+  alternativeReply: (excludeCompanyIds:readonly string[]) => Extract<IndustrialSearchOutcome,{status:"ready"}>|null;
+  decisionVersion: () => number|null;
   showReviewedCoverage: (country:string,result:IntegratedCoverageResult)=>boolean;
 };
+
+function readyOutcome(answer:ProducerConversationReply,version:number):Extract<IndustrialSearchOutcome,{status:"ready"}>{
+  return {status:"ready",reply:answer.reply,offerBroaderSearch:answer.offerBroaderSearch,
+    ...(answer.recommendedCompanies?.length?{recommendation:{version,companies:answer.recommendedCompanies}}:{})};
+}
 
 export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal,campaign=false,analyzeCandidates,commercialCompanyIds,companyHints,onCheckContact,onSearchAccepted}: {
   lines: readonly BuyerDistintaDraftLine[]; locale: CoverageLocale; ready: boolean;
@@ -139,10 +145,10 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
           const observed=answer.result.lines.flatMap(line=>line.producers.map(p=>({companyId:p.companyId,name:p.name})));
           const previousId=alternatives.previous?.companyId;
           if(campaign)onSearchAccepted?.({country:requestedCountry,mode:broaden?"broader":"standard",...(previousId&&observed.some(p=>p.companyId===previousId)?{lastCheckedProducerId:previousId}:{})});
-          return {status:"ready",...producerSearchConversation({kind:"exploratory",result:answer.result},requestedCountry,locale,false,{excludeCompanyIds:excludedProducerIds(alternatives.previous,observed),fresh:true},commercialRef.current)};
+          return readyOutcome(producerSearchConversation({kind:"exploratory",result:answer.result},requestedCountry,locale,false,{excludeCompanyIds:excludedProducerIds(alternatives.previous,observed),fresh:true},commercialRef.current),current);
         }
         if(campaign)onSearchAccepted?.({country:requestedCountry,mode:broaden?"broader":"standard"});
-        return {status:"ready",...producerSearchConversation({kind:"exploratory",result:answer.result},requestedCountry,locale,campaign&&Boolean(analyzeCandidates)&&lines.length<=4,undefined,commercialRef.current)};
+        return readyOutcome(producerSearchConversation({kind:"exploratory",result:answer.result},requestedCountry,locale,campaign&&Boolean(analyzeCandidates)&&lines.length<=4,undefined,commercialRef.current),current);
       }
       const answer=await analyze(projectCoverageDraft(lines,requestedCountry,locale));
       if(current!==requestId.current)return "stale";
@@ -153,10 +159,10 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
         const observed=(answer.result.reasoning?.supplierCoverage??[]).flatMap(p=>p.name?[{companyId:p.companyId,name:p.name}]:[]);
         const previousId=alternatives.previous?.companyId;
         if(campaign)onSearchAccepted?.({country:requestedCountry,mode:"standard",...(previousId&&observed.some(p=>p.companyId===previousId)?{lastCheckedProducerId:previousId}:{})});
-        return {status:"ready",...producerSearchConversation({kind:"documented",result:answer.result},requestedCountry,locale,false,{excludeCompanyIds:excludedProducerIds(alternatives.previous,observed),fresh:true},commercialRef.current)};
+        return readyOutcome(producerSearchConversation({kind:"documented",result:answer.result},requestedCountry,locale,false,{excludeCompanyIds:excludedProducerIds(alternatives.previous,observed),fresh:true},commercialRef.current),current);
       }
       if(campaign)onSearchAccepted?.({country:requestedCountry,mode:"standard"});
-      return {status:"ready",...producerSearchConversation({kind:"documented",result:answer.result},requestedCountry,locale,campaign&&Boolean(analyzeCandidates)&&lines.length<=4,undefined,commercialRef.current)};
+      return readyOutcome(producerSearchConversation({kind:"documented",result:answer.result},requestedCountry,locale,campaign&&Boolean(analyzeCandidates)&&lines.length<=4,undefined,commercialRef.current),current);
     }catch{
       if(current!==requestId.current)return "stale";
       setResponse({key:requestedKey,reply:{ok:false,reason:"unavailable",rows:[]}});
@@ -174,10 +180,12 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
     },
     alternativeReply:(excludeCompanyIds)=>{
       if(!ready||inFlight.current||response?.key!==key)return null;
-      if(candidate)return producerSearchConversation({kind:"exploratory",result:candidate},country,locale,false,{excludeCompanyIds},commercialRef.current).reply;
-      if(result&&result.lookups.some(l=>l.status==="ready"))return producerSearchConversation({kind:"documented",result},country,locale,false,{excludeCompanyIds},commercialRef.current).reply;
+      if(candidate)return readyOutcome(producerSearchConversation({kind:"exploratory",result:candidate},country,locale,false,{excludeCompanyIds},commercialRef.current),requestId.current);
+      if(result&&result.lookups.some(l=>l.status==="ready"))return readyOutcome(producerSearchConversation({kind:"documented",result},country,locale,false,{excludeCompanyIds},commercialRef.current),requestId.current);
       return null;
     },
+    decisionVersion:()=>ready&&!inFlight.current&&response?.key===key&&
+      (candidate||result?.lookups.some(l=>l.status==="ready"))?requestId.current:null,
     showReviewedCoverage:(requestedCountry,value)=>{
       if(!ready||inFlight.current||requestedCountry!==country||value.status!=="ready_for_review"||!value.reasoning||
         value.reasoning.items.length!==lines.length||!value.reasoning.items.every((item,i)=>item.id===lines[i].id)||

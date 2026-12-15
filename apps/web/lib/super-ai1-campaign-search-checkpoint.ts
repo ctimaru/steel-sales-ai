@@ -24,6 +24,16 @@ function validatedHint(value:unknown):CampaignSearchHint|null{
     (value.lastCheckedProducerId!==undefined&&(typeof value.lastCheckedProducerId!=="string"||!UUID.test(value.lastCheckedProducerId))))return null;
   return {country:value.country,mode:value.mode,...(typeof value.lastCheckedProducerId==="string"?{lastCheckedProducerId:value.lastCheckedProducerId}:{})};
 }
+/** Reload drops the in-memory transcript and can reset the UI to Italian.
+ * Bind live responses to the locale, but hash only the unchanged commercial
+ * scope for the tab hint. This never restores results or a pending reply. */
+export function campaignSearchKeys(
+  binding:{organizationId:string;userId:string;rfqId:string;distintaId:string},
+  phase:"suppliers"|"review",locale:"it"|"en",lines:readonly unknown[],enabled:boolean,
+){
+  const searchHintScope=JSON.stringify([binding,phase,lines,enabled]);
+  return {producerContextKey:locale+":"+searchHintScope,searchHintScope};
+}
 /** The raw tenant/user/RFQ/material snapshot never enters the storage value. */
 export async function searchHintFingerprint(revisionScope:string):Promise<string|null>{
   try{

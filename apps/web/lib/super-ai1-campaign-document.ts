@@ -77,6 +77,37 @@ export function candidateContactSearch(company:{companyId:string;name:string}):E
 /** Read-only, revision-local contact checking. Only the canonical picker
  * supplies results. Neither a name nor a technical observation is permission. */
 export type ObservedProducer={companyId:string;name:string};
+/** A short answer refers only to the ordered companies actually presented in
+ * the last assistant turn. This ephemeral snapshot is not a permission or
+ * a recipient list; it expires with the industrial evidence. */
+export type ProducerDecisionList={version:number;companies:readonly ObservedProducer[]};
+export type CampaignDecisionSnapshot=ProducerDecisionList&{
+  scope:string;turnId:number;savedAt:number;allowAffirmation:boolean;
+};
+export const CAMPAIGN_DECISION_TTL=120000;
+export type CampaignShortDecision={kind:"affirm"}|{kind:"ordinal";index:number};
+export function parseCampaignShortDecision(input:string):CampaignShortDecision|null{
+  const s=input.trim().normalize("NFD").replace(/\p{M}/gu,"").replace(/[’‘]/g,"'").toLowerCase().replace(/[.!?]+$/,"").trim();
+  if(/^(?:si(?: grazie)?|va bene|certo|ok|okay|procedi|procediamo|andiamo avanti|continuiamo|yes(?: please)?|sure|go ahead|let's proceed)$/.test(s))return {kind:"affirm"};
+  const m=/^(?:(?:verifica|controlla|proviamo con|prova con) (?:il )?|(?:check|verify|try) (?:the )?|(?:il|the) )?(primo|secondo|terzo|first|second|third)$/.exec(s);
+  if(!m)return null;
+  const index=["primo","first"].includes(m[1])?0:["secondo","second"].includes(m[1])?1:2;
+  return {kind:"ordinal",index};
+}
+export function resolveCampaignProducerDecision(
+  decision:CampaignShortDecision,snapshot:CampaignDecisionSnapshot|null,
+  current:{scope:string;turnId:number|null;version:number|null},now:number,
+):Extract<SupplierContactIntent,{kind:"search"}>|null{
+  if(!snapshot||current.version===null||snapshot.scope!==current.scope||snapshot.turnId!==current.turnId||
+     snapshot.version!==current.version||now<snapshot.savedAt||now-snapshot.savedAt>CAMPAIGN_DECISION_TTL||
+     !Number.isFinite(now)||!Number.isFinite(snapshot.savedAt))return null;
+  if(decision.kind==="affirm"&&!snapshot.allowAffirmation)return null;
+  const index=decision.kind==="affirm"?0:decision.index;
+  if(!Number.isInteger(index)||index<0||index>=3)return null;
+  const company=snapshot.companies[index];
+  const command=company?candidateContactSearch(company):null;
+  return company&&command?{kind:"search",command,name:company.name,exact:true}:null;
+}
 export type ContactSearchReadback =
   | {status:"ready";count:number}
   | {status:"unavailable"|"cancelled"};

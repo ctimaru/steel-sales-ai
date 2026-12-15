@@ -147,3 +147,15 @@ test("A.6.15.B document and chat share the technical ordering and exact-ID hints
  assert.match(panel,/documentedTechnicalRank\[b.assessment.status\]/);
  assert.match(panel,/producerSearchConversation\(\{kind:"exploratory",result:candidate\},country,locale,false,\{excludeCompanyIds\},commercialRef.current\)/);
 });
+
+test("A.6.15.B.4 short-reply list contains exactly the presented order, not the directory or a later ranking",()=>{
+ const result={kind:"exploratory",result:{lines:[line([p("A","Demo A","range_axes_observed"),p("B","Demo B","range_axes_observed"),p("C","Demo C","dimension_observed"),p("D","Demo D","technical_clues"),p("E","Demo E","directory_only")])]}};
+ const commercial={selectableCompanyIds:["B"],privateContactCompanyIds:["B"]};
+ const first=respond(result,"IT","it",false,undefined,commercial);
+ assert.deepEqual(first.recommendedCompanies,[{companyId:"C",name:"Demo C"},{companyId:"B",name:"Demo B"},{companyId:"A",name:"Demo A"}]);
+ assert.match(first.reply,/Vuoi che lo verifichi/);
+ const other=respond(result,"IT","en",false,{excludeCompanyIds:["C","B"]},commercial);
+ assert.deepEqual(other.recommendedCompanies,[{companyId:"A",name:"Demo A"},{companyId:"D",name:"Demo D"}]);
+ assert.equal(respond(result,"IT","it").recommendedCompanies,undefined);
+ assert.equal(respond({kind:"exploratory",result:{lines:[line([p("E","Demo E","directory_only")]) ]}},"IT","it",true,undefined,commercial).recommendedCompanies,undefined);
+});
