@@ -70,3 +70,34 @@ test("UX2.A.5 uses the same canonical private routes, with no automatic commerci
   assert.match(ui,/recordMatches\(context\?\.record\?\?null,props\.binding\)/);
   for(const content of [source,provider,ui])assert.doesNotMatch(content,/localStorage|sessionStorage|fetch\(|launchBuyerRfq|addSupplierToBuyerRfq|postBuyerRfqNegotiation|createBuyerRfqCampaign/);
 });
+
+test("UX2.A.5 formats a single bill item and recipient in the language of the conversation",()=>{
+  const summary={phase:"review",lineCount:1,totalMeters:120,totalTonnes:3.16824,selectedNames:["QA"]};
+  for(const [locale,weight,who,one,many,single,plural] of [
+    ["it","Peso totale","Fornitori scelti","1 articolo, 120 m · 3,168 t","2 articoli,","1 destinatario aggiunto alla bozza: QA","2 destinatari aggiunti alla bozza: QA; QB"],
+    ["en","Total weight","Selected suppliers","1 item, 120 m · 3.168 t","2 items,","1 recipient added to the draft: QA","2 recipients added to the draft: QA; QB"],
+  ]){
+    const multi={...summary,lineCount:2,selectedNames:["QA","QB"]};
+    for(const [data,question,expected] of [[summary,weight,one],[summary,who,single],[multi,weight,many],[multi,who,plural]]){
+      const reply=answerCampaignConversation(question,data,locale);
+      assert.ok(reply.message.includes(expected),reply.message);
+      assert.equal(reply.open,null);
+    }
+  }
+});
+
+test("UX2.A.5 routes the visible RFQ preview labels and explicit requests using only current recipients",()=>{
+  const summary={phase:"suppliers",lineCount:1,totalMeters:500,totalTonnes:38.706};
+  for(const [locale,requests,unsafe] of [
+    ["it",["Anteprima RFQ","Apri l’anteprima RFQ","Mostra l'anteprima","Apri anteprima RFQ"],["Anteprima RFQ e invia","Invia l’anteprima RFQ","Non aprire l’anteprima"]],
+    ["en",["RFQ preview","Open the RFQ preview","Show RFQ preview","Show preview"],["RFQ preview and send","Send RFQ preview","Do not open the RFQ preview"]]
+  ]){
+    const target=(message,selectedNames)=>answerCampaignConversation(message,{...summary,selectedNames},locale).open;
+    for(const request of requests){
+      assert.equal(target(request,["QA"]),"review",request);
+      assert.equal(target(request,[]),"suppliers",request);
+      assert.equal(target(request,null),"suppliers",request);
+    }
+    for(const command of unsafe)assert.equal(target(command,["QA"]),null,command);
+  }
+});

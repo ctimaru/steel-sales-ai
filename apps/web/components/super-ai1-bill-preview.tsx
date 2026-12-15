@@ -17,7 +17,9 @@ export function SuperAi1BillPreview({title,lines,proposals,locale,saved}:{title:
   const allTonnes=proposed.length>0&&proposed.every(x=>x.ready&&x.calc.tonnes!==null&&Number.isFinite(x.calc.tonnes));
   const candidateTotals=calculateBuyerDistintaTotals(proposed.map(x=>x.calc));
   const question=proposals?nextRfqReviewQuestion(candidates,proposals.rawById):null;
-  const unit=(row:BuyerDistintaDraftLine)=>row.quantityMode==="bars"?tr("barre","bars"):row.quantityMode==="meters"?"m":"t";
+  const unit=(row:BuyerDistintaDraftLine,quantity:number)=>row.quantityMode==="bars"
+    ? (quantity===1?tr("barra","bar"):tr("barre","bars"))
+    : row.quantityMode==="meters"?"m":"t";
   const detail=(line:BuyerDistintaDraftLine)=>[line.standard,line.grade,line.quantityMode==="bars"&&line.barLengthM?line.barLengthM+" m":""].filter(Boolean).join(" · ");
   const rows=lines.map((line,i)=>({key:"confirmed-"+line.id,line,calc:calculated[i],pending:false,ready:calculated[i].complete,number:i+1}));
   const display=[...rows,...proposed.map((x,i)=>({key:"proposal-"+x.row.candidateId,line:x.row.proposedLine,calc:x.calc,pending:true,ready:x.ready,number:i+1}))];
@@ -37,7 +39,7 @@ export function SuperAi1BillPreview({title,lines,proposals,locale,saved}:{title:
             {detail(item.line)?<p className="mt-1 break-words text-xs text-[#52685b]">{detail(item.line)}</p>:null}
           </div>
           <div className="shrink-0 text-right">
-            <p className="text-sm font-semibold tabular-nums text-[#173f35]">{item.calc.quantity===null?"—":fmt(item.calc.quantity)+" "+unit(item.line)}</p>
+            <p className="text-sm font-semibold tabular-nums text-[#173f35]">{item.calc.quantity===null?"—":fmt(item.calc.quantity)+" "+unit(item.line,item.calc.quantity)}</p>
             <p className="mt-1 text-xs tabular-nums text-[#52685b]">{item.ready?fmt(item.calc.tonnes)+" t":tr("Peso da definire","Weight pending")}</p>
           </div>
         </div>

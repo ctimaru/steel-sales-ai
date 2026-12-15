@@ -70,3 +70,45 @@ test("A.6 the document is read-only, totals separate, explicit human confirmatio
     assert.deepEqual(ts.createSourceFile(name+".tsx",source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX).parseDiagnostics.map(d=>ts.flattenDiagnosticMessageText(d.messageText,"\n")),[],name);
   }
 });
+
+test("A.6 follow-up quantities and grades match intake without changing another row",async()=>{
+  const {parseCommercialRfqLineCorrection:correct}=await import(correction);
+  const completed=row("a",{proposedLine:{...line,standard:"EN 10219",weightKgM:"14,41"},issues:[]});
+  const pending=(code,fields)=>row("b",{proposedLine:{...completed.proposedLine,id:"b",...fields},issues:[{code,severity:"warning"}]});
+  const qty=pending("missing_quantity",{quantity:""});
+  const grade=pending("missing_grade",{grade:""});
+  const rawRows={a:raw.a,b:{...raw.a,grade:"",quantity:""}};
+  for(const [input,n] of [["40 tubi","40"],["1 tubo","1"],["1 barra","1"],["1 pezzo","1"],["40 tubes","40"],["40 pcs","40"]]){
+    const result=parse(input,[completed,qty],rawRows);
+    assert.equal(result?.index,1,input);
+    assert.deepEqual(result.patch,{quantity:n,quantityUnit:"PZ"});
+  }
+  for(const suffix of ["NLH","MLH","J2H"]){
+    const material="S355"+suffix;
+    assert.deepEqual(parse(material,[completed,grade],rawRows)?.patch,{grade:material});
+    assert.equal(correct(material,1).patch.grade,material);
+    assert.equal(correct("riga 2: qualità "+material,2).index,1);
+    assert.equal(parse(material,[completed,qty],rawRows),null);
+    assert.equal(parse(material+" e invia",[completed,grade],rawRows),null);
+  }
+  for(const input of ["1 barr","1,5 tubi","1.000 metri","1,000 metri","1 barra e invia RFQ"]){
+    assert.notEqual(parse(input,[completed,qty],rawRows)?.ok,true,input);
+    assert.equal(correct("riga 2: "+input,2).ok,false,input);
+  }
+  assert.equal(correct("riga 2: lunghezza 1,000 m",2).ok,false);
+  assert.equal(correct("riga 2: 12,5 metri",2).patch.quantity,"12.5");
+  assert.equal(ready(qty),false);
+  assert.equal(ready(grade),false);
+});
+
+test("A.6 bill and RFQ preview distinguish one bar from multiple bars",async()=>{
+  const {buildBuyerDistintaPlainText,buildBuyerDistintaHtml}=await import(buyer);
+  const source=lib("rfqh3-dispatch");
+  const {quantityLabel}=await import(url(source.slice(source.indexOf("function number("),source.indexOf("function dueLabel("))+"\nexport {quantityLabel};"));
+  for(const [quantity,label] of [["1","1 barra"],["2","2 barre"]]){
+    const item=calculateBuyerDistintaLine({...line,quantity,standard:"EN 10219",weightKgM:"14,41"});
+    assert.equal(quantityLabel(item),label+" × 12 m");
+    assert.ok(buildBuyerDistintaPlainText("QA",[item]).includes(label+" × 12,00 m"));
+    assert.ok(buildBuyerDistintaHtml("QA",[item]).includes(label+" × 12,00 m"));
+  }
+});
