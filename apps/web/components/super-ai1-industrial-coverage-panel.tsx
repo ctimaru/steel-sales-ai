@@ -7,6 +7,7 @@ import { projectCoverageDraft, type CoverageDraftInput, type CoverageLocale } fr
 import type { IntegratedCoverageResult } from "@/lib/super-ai1-integrated-coverage";
 import type { ChatCoverageReply, ExploratoryChatReply } from "@/lib/super-ai1-chat-coverage-server";
 import type { ExploratorySearchResult } from "@/lib/super-ai1-knowledge-retrieval";
+import { producerSearchConversation } from "@/lib/super-ai1-producer-search-conversation";
 
 type Result = NonNullable<IntegratedCoverageResult["reasoning"]>;
 type Coverage = Result["supplierCoverage"][number];
@@ -47,10 +48,10 @@ const copy = {
   }
 } as const;
 
-export type IndustrialSearchOutcome = "ready" | "stale" | "unavailable" | "busy" | Extract<ChatCoverageReply,{ok:false}>["reason"];
+export type IndustrialSearchOutcome = {status:"ready";reply:string;offerBroaderSearch:boolean} | "stale" | "unavailable" | "busy" | Extract<ChatCoverageReply,{ok:false}>["reason"];
 export type IndustrialCoverageHandle = {
   country: () => string;
-  search: (country: string) => Promise<IndustrialSearchOutcome>;
+  search: (country: string,broaden?:boolean) => Promise<IndustrialSearchOutcome>;
   revealSources: () => boolean;
   showReviewedCoverage: (country:string,result:IntegratedCoverageResult)=>boolean;
 };
@@ -62,7 +63,7 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
   /** Local presentation callback only; it never grants access or starts a search. */
   onReveal?: () => void;
   campaign?: boolean;
-  analyzeCandidates?: (input:CoverageDraftInput)=>Promise<ExploratoryChatReply>;
+  analyzeCandidates?: (input:CoverageDraftInput,mode?:"broader")=>Promise<ExploratoryChatReply>;
   commercialCompanyIds?: readonly string[];
   onCheckContact?: (company:{companyId:string;name:string})=>void;
 }) {
@@ -105,8 +106,9 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
     .sort((a,b)=>(a.assessment?.status==="conflicting"?1:0)-(b.assessment?.status==="conflicting"?1:0)||
       (b.assessment?.supportedOriginalLines??0)-(a.assessment?.supportedOriginalLines??0)||a.company.companyId.localeCompare(b.company.companyId));
 
-  async function submit(requestedCountry=country):Promise<IndustrialSearchOutcome>{
+  async function submit(requestedCountry=country,broaden=false):Promise<IndustrialSearchOutcome>{
     if(inFlight.current)return "busy";
+    if(broaden&&(!campaign||!analyzeCandidates||requestedCountry!=="IT"))return "invalid_input";
     if(!ready||!EUROPE_NETWORK_COUNTRIES.some(c=>c.code===requestedCountry)||lines.length<1||lines.length>12)return "invalid_input";
     onReveal?.();
     const current=++requestId.current;
@@ -117,16 +119,19 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
     setCountry(requestedCountry);
     hasSearched.current=true;inFlight.current=true;setPending(true);setChanged(false);setResponse(null);setExpanded(false);
     try{
-      if(analyzeCandidates&&exploratory){
-        const answer=await analyzeCandidates(projectCoverageDraft(lines,requestedCountry,locale));
+      if(analyzeCandidates&&(exploratory||broaden)){
+        const answer=broaden?await analyzeCandidates(projectCoverageDraft(lines,requestedCountry,locale),"broader"):await analyzeCandidates(projectCoverageDraft(lines,requestedCountry,locale));
         if(current!==requestId.current)return "stale";
         if(!answer.ok){setResponse({key:requestedKey,reply:answer});return answer.reason;}
-        setResponse({key:requestedKey,candidate:answer.result});return "ready";
+        setResponse({key:requestedKey,candidate:answer.result});
+        return {status:"ready",...producerSearchConversation({kind:"exploratory",result:answer.result},requestedCountry,locale,campaign&&Boolean(analyzeCandidates)&&lines.length<=4)};
       }
       const answer=await analyze(projectCoverageDraft(lines,requestedCountry,locale));
       if(current!==requestId.current)return "stale";
       setResponse({key:requestedKey,reply:answer});
-      return !answer.ok?answer.reason:answer.result.lookups.some(l=>l.status==="ready")?"ready":"unavailable";
+      if(!answer.ok)return answer.reason;
+      if(!answer.result.lookups.some(l=>l.status==="ready"))return "unavailable";
+      return {status:"ready",...producerSearchConversation({kind:"documented",result:answer.result},requestedCountry,locale,campaign&&Boolean(analyzeCandidates)&&lines.length<=4)};
     }catch{
       if(current!==requestId.current)return "stale";
       setResponse({key:requestedKey,reply:{ok:false,reason:"unavailable",rows:[]}});
@@ -214,9 +219,10 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
         </div>
         {candidate?<div className="space-y-4 border-t border-[#d3e0d7] pt-3" data-testid="industrial-candidate-result">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-[#173f35]">{it?"Candidati industriali · ricerca esplorativa":"Industrial candidates · exploratory search"}</h3>
+            <h3 className="text-sm font-bold text-[#173f35]">{candidate.discoveryScope==="broader"?(it?"Altri produttori da verificare":"Additional producers to check"):(it?"Candidati industriali · ricerca esplorativa":"Industrial candidates · exploratory search")}</h3>
             <button type="button" onClick={()=>{requestId.current++;setResponse(null);setChanged(false);}} className="min-h-10 rounded-md px-2 text-xs font-semibold text-[#175640] underline focus-visible:outline-2">{t.clear}</button>
           </div>
+          {candidate.discoveryScope==="broader"?<p className="text-xs leading-5 text-[#52645a]">{it?"Ricerca più ampia: norma e grado non sono filtri di ingresso. Le specifiche originali restano obbligatorie nella Distinta e vanno verificate con il produttore.":"Broader discovery: standard and grade are not directory filters. Your original requirements remain in the bill and must be checked with the producer."}</p>:null}
           <p className="text-xs leading-5 text-[#52645a]">{it?"Nessuna combinazione esatta o disponibilità confermata. Misure, norme e gradi sono osservazioni indipendenti; le quantità della distinta restano invariate.":"No exact combination or availability confirmed. Dimensions, standards and grades are independent observations; bill quantities are unchanged."}</p>
           <p className="text-xs leading-5 text-[#52645a]">{it?"Le gamme sono limiti riportati dalle fonti, non un elenco di tutte le misure ordinabili. Una gamma fuori misura non esclude altri prodotti dello stesso produttore.":"Ranges are reported bounds, not a list of all orderable sizes. An out-of-range observation does not exclude other products from the same producer."} {t.bounds}</p>
           {candidate.lines.map((line,i)=><section key={line.lineId} className="space-y-2 rounded-xl border border-[#d3e0d7] p-3">

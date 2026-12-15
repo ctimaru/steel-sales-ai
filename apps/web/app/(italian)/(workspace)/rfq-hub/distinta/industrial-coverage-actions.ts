@@ -8,6 +8,6 @@ export async function analyzeIndustrialDistinta(input: unknown): Promise<ChatCov
 }
 
 /** Explicit read-only exploratory discovery, separate from exact analysis. */
-export async function analyzeIndustrialCandidates(input:unknown):Promise<ExploratoryChatReply>{
-  return executeIndustrialCandidateSearch(input);
+export async function analyzeIndustrialCandidates(input:unknown,mode:unknown="standard"):Promise<ExploratoryChatReply>{
+  return executeIndustrialCandidateSearch(input,mode);
 }

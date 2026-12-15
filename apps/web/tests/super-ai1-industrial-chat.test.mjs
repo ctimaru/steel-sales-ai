@@ -261,3 +261,35 @@ test("Mixed saved bill keeps both reviewed rows through exploratory search witho
    assert.deepEqual(summary.selectedNames,[]);
  });
 });
+
+test("broader discovery preserves the original standard and grade with a bounded authorized directory read",async()=>withFixture(async f=>{
+ enableV1(f);
+ const generic=row("A",{description:"Tubo tondo Ø 323,9 × 10 mm",standard:"EN 10210",grade:"S355",quantityMode:"meters",quantity:"500",barLengthM:""});
+ const existing=f.f.getProducerFilteredDirectory;
+ f.f.getProducerFilteredDirectory=async a=>{
+  assert.deepEqual(a.filters.standards,[]);assert.deepEqual(a.filters.grades,[]);
+  assert.equal(a.filters.documentedOnly,true);assert.equal(a.filters.includeMentions,false);
+  return existing(a);
+ };
+ const claim={id:uid(20),companyId:uid(10),productScope:"carbon-welded",sourceUrl:"https://example.test/technical",sourceTitle:"Synthetic evidence",observedAt:new Date(Date.now()-10000).toISOString(),rightsStatus:"link_only",evidenceStatus:"first_party_observed",kind:"dimension_range",value:"Tondo: Ø 20–508 mm; sp. 1,5–12,5 mm"};
+ f.f.getProducerTechnicalClaims=async()=>[claim];
+ const before=JSON.stringify(generic);
+ const r=await explore(input([generic,{...generic,id:"B"}]),"broader");
+ assert.equal(r.ok,true);assert.equal(r.result.discoveryScope,"broader");
+ assert.equal(r.result.lines.length,2);
+ assert.ok(r.result.lines.every(l=>l.spec.standard==="EN 10210"&&l.spec.grade==="S355"));
+ assert.equal(r.result.lines[0].producers[0].level,"range_axes_observed");
+ assert.equal(r.result.lines[0].producers[1].level,"directory_only");
+ assert.equal(r.result.availabilityConfirmed,false);assert.equal(r.result.dispatchAuthorized,false);
+ assert.equal(f.calls.directory,1);assert.equal(JSON.stringify(generic),before);
+ assert.equal((await explore(input([generic]),"broader")).reason,"busy");
+}));
+test("broader discovery also accepts explicit full grades, while preserving all access and error boundaries",async()=>{
+ await withFixture(async f=>{enableV1(f);const r=await explore(input([row()]),"broader");assert.equal(r.ok,true);assert.equal(r.result.lines[0].spec.grade,"S355J2H");assert.equal(r.result.lines[0].genericGrade,false);assert.equal(f.calls.directory,1);});
+ for(const patch of [{italy:false},{role:"viewer"},{suspended:true},{legal:false},{user:uid(999)}])await withFixture(async f=>{
+  enableV1(f);Object.assign(f.state,patch);const r=await explore(input([row()]),"broader");assert.equal(r.reason,"locked");assert.equal(f.calls.directory,0);
+ });
+ await withFixture(async f=>{enableV1(f);f.f.getProducerFilteredDirectory=async()=>null;assert.equal((await explore(input([row()]),"broader")).reason,"unavailable");assert.equal(f.calls.directory,0);});
+ await withFixture(async f=>{enableV1(f);assert.equal((await explore(input([row()],"RO","en"),"broader")).reason,"invalid_input");assert.equal((await explore(input([row()]),"anything")).reason,"invalid_input");assert.equal(f.calls.auth,0);});
+ await withFixture(async f=>{enableV1(f);const original=f.f.getProducerTechnicalClaims;f.f.getProducerTechnicalClaims=async(...a)=>{const v=await original(...a);f.state.role="viewer";return v;};assert.deepEqual(await explore(input([row()]),"broader"),{ok:false,reason:"locked",rows:[]});assert.equal(f.calls.catalog,0);});
+});

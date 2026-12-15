@@ -78,7 +78,7 @@ export function normalizeCoverageDraft(input: unknown): CoverageInputResult {
  * Four rows maximum (one bounded directory page per distinct tuple). */
 export type ExploratoryCoverageBatch = {country:string;locale:CoverageLocale;items:Array<{id:string;spec:ReasoningRequest["spec"];genericGrade:boolean}>};
 export type ExploratoryCoverageInputResult = {ok:true;batch:ExploratoryCoverageBatch}|{ok:false;reason:"invalid_input"|"line_limit"|"review_lines";rows:number[]};
-export function normalizeExploratoryCoverageDraft(input:unknown):ExploratoryCoverageInputResult{
+export function normalizeExploratoryCoverageDraft(input:unknown,allowCompleteGrades=false):ExploratoryCoverageInputResult{
   const fail=(reason:Exclude<ExploratoryCoverageInputResult,{ok:true}>["reason"],rows:number[]=[]):ExploratoryCoverageInputResult=>({ok:false,reason,rows});
   if(!record(input)||!keys(input,["country","locale","rows"])||typeof input.country!=="string"||
     !COUNTRIES.has(input.country)||(input.locale!=="it"&&input.locale!=="en")||!Array.isArray(input.rows))return fail("invalid_input");
@@ -97,6 +97,6 @@ export function normalizeExploratoryCoverageDraft(input:unknown):ExploratoryCove
     items.push({id:row.id,spec,genericGrade:/^S(?:235|275|355|420|460)$/.test(spec.grade)});
   }
   if(bad.length)return fail("review_lines",bad);
-  if(!items.some(row=>row.genericGrade))return fail("invalid_input");
+  if(!allowCompleteGrades&&!items.some(row=>row.genericGrade))return fail("invalid_input");
   return {ok:true,batch:{country:input.country,locale:input.locale,items}};
 }
