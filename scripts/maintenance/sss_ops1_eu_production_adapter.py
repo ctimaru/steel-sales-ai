@@ -221,7 +221,7 @@ def validate_catalog(c,target,present):
             and (target!="staging" or present),"EU catalog fingerprint differs from accepted state")
     return c
 
-def installed_sql(target):
+def installed_sql(target,*,readonly=True):
     sql=eu.verify_sql()
     if target=="production":
         # Precisely retain the existing historical RO ledger/evidence rows.
@@ -242,8 +242,15 @@ BEGIN
 END
 $prod_de$;
 """
-    # Original integrated verifier + the existing DE verifier, all disabled.
-    return de.catalog_guard_sql()+"\n"+sql+"\n"+de.verify_de_sql()
+    # The integrated DE claim takes a route lock that increments lock_version
+    # even with the cycle disabled. Never invoke that write-capable probe in
+    # READBACK. Its original assertion is retained inside the rollback rehearsal.
+    de_sql=de.verify_de_sql()
+    if readonly:
+        anchor="\n     OR private.net_de_cycle_claim(6)->>'status'<>'disabled'"
+        require(de_sql.count(anchor)==1,"EU DE disabled probe anchor changed")
+        de_sql=de_sql.replace(anchor,"")
+    return de.catalog_guard_sql()+"\n"+sql+"\n"+de_sql
 
 def state(env,history,cmd,read_json):
     authorize(cmd)
@@ -265,7 +272,11 @@ def rehearse(env,history,files,pending,before,cmd,query,read_json,ledger):
             and state(env,history,cmd,read_json)==before,"EU production changed before rehearsal")
     sql="BEGIN;\nSET LOCAL search_path=public,pg_catalog;\nSET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='90s';\n"
     sql+="\n".join(verified_rehearsal_body(n,files[n]) for n in FILES)
-    sql+="\n"+installed_sql("production")+"\n"+CATALOG_SQL+";\n"+data_sql()+";\nROLLBACK;\n"
+    # Keep the complete operational check, but restore the route-lock counter
+    # before comparing the post-migration state. No probe runs during readback.
+    sql+="\nSAVEPOINT eu_disabled_probe;\n"+installed_sql("production",readonly=False)
+    sql+="\nROLLBACK TO SAVEPOINT eu_disabled_probe;\nRELEASE SAVEPOINT eu_disabled_probe;\n"
+    sql+=installed_sql("production")+"\n"+CATALOG_SQL+";\n"+data_sql()+";\nROLLBACK;\n"
     out=query(env,sql,label="EU fourteen-file production rollback rehearsal")
     rows=[json.loads(line) for line in out.splitlines() if line.strip()]
     require(len(rows)==2,"EU rehearsal evidence incomplete")
