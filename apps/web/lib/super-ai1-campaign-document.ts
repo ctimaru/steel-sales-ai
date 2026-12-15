@@ -94,17 +94,25 @@ export function parseCampaignShortDecision(input:string):CampaignShortDecision|n
   const index=["primo","first"].includes(m[1])?0:["secondo","second"].includes(m[1])?1:2;
   return {kind:"ordinal",index};
 }
+/** Reuse the same validity boundary for decisions and exclusions of the
+ * last presented list. No persisted or stale evidence is revived. */
+export function currentCampaignDecisionSnapshot(
+  snapshot:CampaignDecisionSnapshot|null,current:{scope:string;turnId:number|null;version:number|null},now:number,
+):CampaignDecisionSnapshot|null{
+  if(!snapshot||current.version===null||snapshot.scope!==current.scope||snapshot.turnId!==current.turnId||
+     snapshot.version!==current.version||now<snapshot.savedAt||now-snapshot.savedAt>CAMPAIGN_DECISION_TTL||
+     !Number.isFinite(now)||!Number.isFinite(snapshot.savedAt))return null;
+  return snapshot;
+}
 export function resolveCampaignProducerDecision(
   decision:CampaignShortDecision,snapshot:CampaignDecisionSnapshot|null,
   current:{scope:string;turnId:number|null;version:number|null},now:number,
 ):Extract<SupplierContactIntent,{kind:"search"}>|null{
-  if(!snapshot||current.version===null||snapshot.scope!==current.scope||snapshot.turnId!==current.turnId||
-     snapshot.version!==current.version||now<snapshot.savedAt||now-snapshot.savedAt>CAMPAIGN_DECISION_TTL||
-     !Number.isFinite(now)||!Number.isFinite(snapshot.savedAt))return null;
-  if(decision.kind==="affirm"&&!snapshot.allowAffirmation)return null;
+  const active=currentCampaignDecisionSnapshot(snapshot,current,now);
+  if(!active||decision.kind==="affirm"&&!active.allowAffirmation)return null;
   const index=decision.kind==="affirm"?0:decision.index;
   if(!Number.isInteger(index)||index<0||index>=3)return null;
-  const company=snapshot.companies[index];
+  const company=active.companies[index];
   const command=company?candidateContactSearch(company):null;
   return company&&command?{kind:"search",command,name:company.name,exact:true}:null;
 }
@@ -176,7 +184,8 @@ export function parseCampaignContinuityIntent(input:string):CampaignContinuityIn
   if(!s||s.length>200||/[\r\n\x00-\x1f;]/.test(s))return null;
   if(/^(?:(?:controlla|verifica|mostra|mostrami|consulta|vediamo|controlliamo|verifichiamo) (?:i )?(?:(?:miei|nostri) )?contatti(?: aziendali)?|(?:quali contatti|che contatti) (?:abbiamo|ho)(?: già)?|abbiamo (?:già )?(?:dei )?contatti(?: aziendali)?|(?:check|review|show) (?:my|our|the) (?:business )?contacts|what contacts do we have)$/.test(s))return "contacts";
   if(/^(?:ho un contatto(?: aziendale)?|conosco un (?:contatto|fornitore)|(?:vorrei|voglio|possiamo) (?:inserire|aggiungere|usare) un (?:mio )?contatto(?: aziendale| conosciuto)?|(?:inserisci|apri) (?:un contatto manuale|il modulo contatto)|aggiungi un contatto manualmente|i have a (?:business )?contact|(?:can we|i want to) (?:enter|use|add) a (?:business )?contact|open (?:the )?manual contact form)$/.test(s))return "manual_contact";
-  if(/^(?:a chi (?:mi consigli|ci consigli|consigli) di chiedere (?:un'offerta|un preventivo)|(?:quali|che) (?:produttori|fornitori) (?:mi consigli|ci consigli|consiglieresti|consigli)|chi (?:mi consigli|ci consigli) di contattare|da chi iniziamo|da quale (?:produttore|fornitore) iniziamo|(?:who|which suppliers|which producers) (?:would you recommend|do you recommend)|who should we (?:contact|ask for a quote)|who should we start with)$/.test(s))return "recommend";
+  if(/^(?:a chi (?:(?:mi consigli|ci consigli|consigli) di|posso|possiamo) chiedere (?:un'offerta|un preventivo)|(?:quali|che) (?:produttori|fornitori) (?:mi consigli|ci consigli|consiglieresti|consigli)|chi (?:mi consigli|ci consigli) di contattare|chi (?:produce|fabbrica|fornisce) (?:questi tubi|questa misura|questo materiale)|chi li produce|da chi iniziamo|da quale (?:produttore|fornitore) iniziamo|(?:who|which suppliers|which producers) (?:would you recommend|do you recommend)|who should we (?:contact|ask for a quote)|who can (?:we|i) ask for a quote|who (?:makes|manufactures|supplies|can supply) (?:these tubes|this material|this size)|who should we start with)$/.test(s))return "recommend";
+  if(/^(?:ci sono (?:altre )?alternative|hai (?:altre )?alternative|quali altre alternative (?:abbiamo|ci sono)|(?:are there|do we have) (?:any )?(?:other )?alternatives|any other (?:options|alternatives))$/.test(s))return "alternatives";
   if(/^(?:quali altri produttori(?: possiamo (?:verificare|contattare))?|possiamo contattare altri produttori|hai altri produttori(?: da suggerire)?|(?:mostra|mostrami|proponi|proponimi|suggerisci|suggeriscimi) altri produttori|(?:show|suggest) (?:me )?(?:other|alternative) producers|what other producers can we (?:check|contact))$/.test(s))return "alternatives";
   if(/^(?:(?:prepara|preparami|prepariamo|scrivi|scrivimi) (?:il testo|una bozza)(?: (?:della|per la) richiesta(?: d'offerta| di offerta)?)?|(?:prepara|prepariamo) (?:la|una) richiesta(?: d'offerta| di offerta)?|(?:prepare|draft) (?:the |a )?(?:rfq message|request for quotation|quote request|draft message)|let's prepare the request)$/.test(s))return "prepare";
   if(/^(?:anteprima completa|(?:mostra|mostrami|fammi vedere|apri) (?:la richiesta completa|l'anteprima completa)|(?:show|open) (?:the )?(?:full preview|complete request|complete rfq))$/.test(s))return "preview";

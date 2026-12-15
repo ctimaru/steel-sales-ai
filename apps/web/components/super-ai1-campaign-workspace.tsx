@@ -13,7 +13,7 @@ import {analyzeIndustrialDistinta,analyzeIndustrialCandidates} from "@/app/(ital
 import type {BuyerDistintaDraftLine} from "@/lib/buyer-distinta";
 import {planIndustrialTurn} from "@/lib/super-ai1-industrial-dialog";
 import {campaignSearchKeys,searchHintFingerprint,readCampaignSearchHint,writeCampaignSearchHint,resumeSearchHint,CAMPAIGN_SEARCH_HINT_TTL,type CampaignSearchHint} from "@/lib/super-ai1-campaign-search-checkpoint";
-import {candidateContactSearch,parseCampaignDraftCommand,parseSupplierContactIntent,resolveSupplierContactIntent,supplierContactReply,parseCampaignContinuityIntent,existingContactsReply,excludedProducerIds,campaignPreparationPlan,parseCampaignShortDecision,resolveCampaignProducerDecision,CAMPAIGN_DECISION_TTL,type CampaignDecisionSnapshot,type ProducerDecisionList,type CampaignCommandHandler,type ContactSearchReadback,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
+import {candidateContactSearch,parseCampaignDraftCommand,parseSupplierContactIntent,resolveSupplierContactIntent,supplierContactReply,parseCampaignContinuityIntent,existingContactsReply,excludedProducerIds,campaignPreparationPlan,parseCampaignShortDecision,resolveCampaignProducerDecision,currentCampaignDecisionSnapshot,CAMPAIGN_DECISION_TTL,type CampaignDecisionSnapshot,type ProducerDecisionList,type CampaignCommandHandler,type ContactSearchReadback,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
 
 type DocumentPanel="summary"|"producers"|"operations";
 type Props={binding:ContinuityBinding;summary:CampaignSummary;document:CampaignDocumentData;step2Href:string;step3Href:string;children:ReactNode;producerLines?:readonly BuyerDistintaDraftLine[]|null};
@@ -182,7 +182,13 @@ export function SuperAi1CampaignWorkspace(props:Props){
       const observed=coverageRef.current?.observedCompanies()??[];
       const currentHint=resumeSearchHint(coverageRef.current?.country()??"",currentSearchHint(producerContextKey));
       const activePrevious=continuation==="recommend"?null:missing??(currentHint?.lastCheckedProducerId?{companyId:currentHint.lastCheckedProducerId,name:""}:null);
-      const reply=coverageRef.current?.alternativeReply(excludedProducerIds(activePrevious,observed));
+      const presented=continuation==="alternatives"?currentCampaignDecisionSnapshot(previousDecision,
+        {scope:producerContextKey,turnId:lastId??null,version:coverageRef.current?.decisionVersion()??null},Date.now())?.companies??[]:[];
+      // Exclude the last actually presented companies only while the same
+      // evidence is current. Do not retain the exclusions across a new bill.
+      const exclusions=[...new Set([...excludedProducerIds(activePrevious,observed),
+        ...presented.flatMap(company=>excludedProducerIds(company,observed))])];
+      const reply=coverageRef.current?.alternativeReply(exclusions);
       if(reply!==null&&reply!==undefined){
         if(reply.recommendation)rememberDecision(reply.recommendation);
         context.append(props.binding,locale,text,reply.reply);return;
