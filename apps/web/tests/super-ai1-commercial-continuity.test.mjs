@@ -109,8 +109,29 @@ test("UX2.A.6.9 concise clarification preserves the next action and actual missi
   assert.match(empty.message,/almeno un fornitore/);
   const unclear=answerCampaignConversation("E adesso?",summary,"it");
   assert.equal(unclear.open,null);
-  assert.match(unclear.message,/Non ho capito bene/);
+  assert.match(unclear.message,/In quale Paese/);
+  assert.match(answerCampaignConversation("Richiesta non riconosciuta",summary,"it").message,/Non ho capito bene/);
   const review=answerCampaignConversation("Prepara richiesta",{...summary,selectedNames:["QA"]},"it");
   assert.equal(review.open,"review");
   assert.match(review.message,/prima di confermare/);
+});
+
+test("ordinary commercial questions read the current snapshot and next-step guidance never sends",()=>{
+ const data={phase:"suppliers",lineCount:1,totalMeters:500,totalTonnes:38.706,selectedNames:["QA"]};
+ for(const text of ["Quanto pesa in tutto?","Quante tonnellate sono?","Quanto materiale abbiamo?"]){
+   assert.match(answerCampaignConversation(text,data,"it").message,/500 m · 38,706 t/,text);
+ }
+ assert.match(answerCampaignConversation("Chi abbiamo scelto?",data,"it").message,/1 destinatario.*QA/);
+ for(const text of ["Andiamo avanti","Procediamo","Prepariamo una richiesta di offerta?","Vorrei vedere l’anteprima"]){
+   assert.equal(answerCampaignConversation(text,data,"it").open,"review",text);
+   assert.equal(answerCampaignConversation(text,{...data,selectedNames:[]},"it").open,"suppliers",text);
+   assert.equal(answerCampaignConversation(text,{...data,selectedNames:null},"it").open,"suppliers",text);
+ }
+ for(const text of ["Non procediamo","Andiamo avanti e invia","Inviamo la richiesta","Ok","Grazie"]){
+   assert.equal(answerCampaignConversation(text,data,"it").open,null,text);
+ }
+ assert.equal(answerCampaignConversation("Come procediamo?",data,"it").open,null);
+ assert.match(answerCampaignConversation("E adesso?",{...data,selectedNames:[]},"it").message,/Paese/);
+ assert.match(answerCampaignConversation("How many tonnes?",data,"en").message,/500 m · 38.706 t/);
+ assert.equal(answerCampaignConversation("Let's proceed",data,"en").open,"review");
 });

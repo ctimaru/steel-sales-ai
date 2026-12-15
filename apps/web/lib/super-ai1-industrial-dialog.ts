@@ -38,10 +38,35 @@ export function industrialRevision(lines:readonly BuyerDistintaDraftLine[],local
   // Local only; never transmitted, persisted or treated as authority.
   return JSON.stringify([locale,lines]);
 }
+/** Compose bounded, read-only discovery intents in the saved RFQ context.
+ * Optional courtesy, an explicit material reference and a country are separate
+ * slots. Never interpret a negative, mixed-action or unknown country as a tool call.
+ * A short geographic follow-up stays bound to an existing clarification if present.
+ */
+function campaignDiscoveryIntent(input:string,pending:IndustrialPending|null):Command|null {
+  const clean=input.replace(/^(?:per favore,?\s+|please\s+)/,"").replace(/(?:,\s*|\s+)(?:per favore|please)$/,"").trim();
+  const follow=/^(?:(?:e|anche|proviamo|cerchiamo)(?: anche)? in|(?:and|also|what about|try) in) (.+)$/.exec(clean);
+  if(follow&&countryCode(follow[1])!==null&&!/^[a-z]{2}$/.test(follow[1])){
+    return {kind:pending?.kind==="country"?"country_reply":"search",territory:follow[1]};
+  }
+  // An explicit request always uses the current saved bill, not a remembered
+  // material specification. Never extract or assume a new specification here.
+  const body=clean.replace(/ (?:per (?:questi tubi|questo materiale|questa misura|questa distinta|la mia distinta)|for (?:these tubes|this material|this size|this bill|my bill))$/,"");
+  const territory=/^(.*) in ([\p{L}][\p{L} .'-]{0,59})$/u.exec(body);
+  if(territory&&countryCode(territory[2])===null)return null;
+  const question=territory?territory[1]:body;
+  const request=/^(?:(?:mi )?(?:puoi|potresti) (?:cercare|trovare|individuare|suggerire|mostrare)(?:mi)?|(?:mi )?(?:trovi|cerchi|suggerisci)|(?:can|could|would) you (?:find|search for|suggest|show)(?: me)?)(?: (?:dei|delle|i|gli|qualche|alcuni|alcune|some|the))? (?:produttor[ei]|fornitor[ei]|producers?|suppliers?)(?: compatibil[ei])?(?: (?:che (?:produce|producono|fabbrica|fabbricano|fornisce|forniscono) (?:questi tubi|questa misura|questo materiale)|for (?:these tubes|this material|this size|this bill)))?$/;
+  const maker=/^(?:chi (?:produce|fabbrica|fornisce|puo fornire|potrebbe fornirci) (?:questi tubi|questa misura|questo materiale|la distinta)|chi li produce|quali aziende (?:producono|fabbricano|forniscono) (?:questi tubi|questa misura|questo materiale)|a chi (?:posso|possiamo) chiedere (?:un'offerta|un preventivo)|who (?:makes|manufactures|supplies|can supply) (?:these tubes|this material|this size|this bill)|who can we ask for a quote)$/;
+  return request.test(question)||maker.test(question)?{kind:"search",territory:territory?.[2]??""}:null;
+}
 function command(message:string,pending:IndustrialPending|null,allowStandaloneCountry=false):Command|null {
   if(typeof message!=="string"||message.length>240||/[\r\n\x00-\x1f]/.test(message))return null;
   const s=fold(message).replace(/[.?!]+$/,"").trim().replace(/\s+/g," ");
   if(!s)return null;
+  if(allowStandaloneCountry){
+    const natural=campaignDiscoveryIntent(s,pending);
+    if(natural)return natural;
+  }
   // In the saved RFQ supplier phase, one explicit country name is a fresh
   // read-only discovery request even after a reload or opening another tab.
   // Bare ISO codes still need a pending question; do not revive stale state.
@@ -83,7 +108,7 @@ export function isIndustrialDialogTurn(message:string,pending:IndustrialPending|
 /** Campaign preparation may reuse technical discovery, not local bill edits
  * or commercial preparation/execution commands. */
 export function isIndustrialProducerSearchTurn(message:string,pending:IndustrialPending|null):boolean{
-  const c=command(message,pending?.kind==="country"?pending:null,pending===null);
+  const c=command(message,pending?.kind==="country"?pending:null,pending===null||pending.kind==="country");
   return Boolean(c&&(c.kind==="search"||c.kind==="country_reply"||c.kind==="sources"||
     (c.kind==="cancel"&&pending?.kind==="country")));
 }

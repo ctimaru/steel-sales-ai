@@ -46,17 +46,27 @@ export type CampaignReply={message:string;open:"suppliers"|"review"|null};
 const fold=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/[.!?]+$/,"").trim().replace(/\s+/g," ");
 export function answerCampaignConversation(message:string,summary:CampaignSummary,locale:ContinuityLocale):CampaignReply{
   const it=locale==="it",tr=(a:string,b:string)=>it?a:b;
-  const s=fold(message);
+  // Match complete, ordinary questions rather than a keyword anywhere in a
+  // message. These are navigation and readback only, never dispatch.
+  const s=fold(message).replace(/[’‘]/g,"'");
   const reply=(message:string,open:CampaignReply["open"]=null):CampaignReply=>({message,open});
   const fmt=(n:number)=>new Intl.NumberFormat(it?"it-IT":"en-GB",{maximumFractionDigits:3}).format(n);
   const selected=summary.selectedNames;
   const count=selected?.length??null;
-  if(/^(?:quanto pesa(?: adesso| ora)?(?: la)? distinta|peso(?: totale)?(?:(?: della)? distinta)?|riepilogo(?: della distinta)?|quanti articoli(?: ci sono)?|how much does the bill weigh(?: now)?|bill summary|total weight|how many items)$/.test(s)){
+  if(/^(?:grazie(?: mille)?|perfetto grazie|thanks|thank you)$/.test(s))
+    return reply(tr("Prego!","You're welcome!"));
+  if(/^(?:e adesso|come procediamo|cosa manca|come continuiamo|what next|what now|how do we proceed)$/.test(s)){
+    if(summary.phase==="review")return reply(tr("Possiamo rivedere il messaggio e la scadenza prima della conferma.","We can review the message and deadline before confirming."));
+    if(count===null)return reply(tr("Non riesco a verificare i destinatari. Controlliamoli nel documento.","I cannot verify the recipients. Let's check them in the document."),"suppliers");
+    if(!count)return reply(tr("Scegliamo prima a chi chiedere l'offerta. In quale Paese vuoi cercare i produttori?","Let's choose who to ask for a quote first. Which country would you like to search?"));
+    return reply(tr("Possiamo preparare la richiesta per i fornitori scelti. Vuoi vedere l'anteprima?","We can prepare the request for the selected suppliers. Would you like to see the preview?"));
+  }
+  if(/^(?:quanto pesa(?: adesso| ora)?(?: la)? distinta|quanto pesa(?: in tutto| il materiale| tutto)?|quante tonnellate(?: sono| in tutto)?|quanto materiale (?:abbiamo|serve)|how much does it weigh|how many tonnes(?: in total)?|peso(?: totale)?(?:(?: della)? distinta)?|riepilogo(?: della distinta)?|quanti articoli(?: ci sono)?|how much does the bill weigh(?: now)?|bill summary|total weight|how many items)$/.test(s)){
     if(summary.lineCount===null||summary.totalMeters===null||summary.totalTonnes===null)return reply(tr("I totali della Distinta salvata non sono disponibili. Controlla il riepilogo nell'anteprima.","Saved bill totals are unavailable. Review the summary in the preview."));
     const items=summary.lineCount===1?tr(" articolo, "," item, "):tr(" articoli, "," items, ");
     return reply(tr("Distinta associata a questa richiesta: ","Bill attached to this request: ")+summary.lineCount+items+fmt(summary.totalMeters)+" m · "+fmt(summary.totalTonnes)+tr(" t. Valori della bozza, non pesi di consegna."," t. Draft values, not delivered weight."));
   }
-  if(/^(?:chi ho selezionato|(?:quali|quanti) fornitori(?: ho selezionato| sono stati scelti)?|fornitori scelti|destinatari(?: selezionati)?|selected suppliers|who have i selected|how many suppliers|recipients)$/.test(s)){
+  if(/^(?:chi ho selezionato|chi abbiamo (?:scelto|selezionato)|chi ho scelto|quanti destinatari abbiamo|who have we (?:chosen|selected)|(?:quali|quanti) fornitori(?: ho selezionato| sono stati scelti)?|fornitori scelti|destinatari(?: selezionati)?|selected suppliers|who have i selected|how many suppliers|recipients)$/.test(s)){
     if(count===null)return reply(tr("L'elenco dei destinatari non è disponibile. Controlla l'anteprima prima di continuare.","The recipient list is unavailable. Review the preview before continuing."));
     if(!count)return reply(tr("Non hai ancora aggiunto destinatari a questa bozza. Puoi sceglierli nell'anteprima.","No recipients have been added to this draft. Choose them in the preview."),"suppliers");
     const recipients=count===1
@@ -69,7 +79,8 @@ export function answerCampaignConversation(message:string,summary:CampaignSummar
   // The workspace labels are also navigation commands. Match the entire
   // request so a second intent cannot piggyback on preview navigation.
   const preview=/^(?:anteprima rfq|rfq preview|(?:mostra|apri|rivedi) (?:la |l['’])?anteprima(?: rfq)?|(?:show|open|review) (?:the )?(?:rfq )?preview)$/.test(s);
-  if(preview||/^(?:prepara(?: la| una)? (?:rfq|richiesta(?: di offerta)?)|(?:mostra|apri|rivedi)(?: la)? (?:rfq|richiesta)|messaggio e scadenza|prepare(?: the)? (?:rfq|request)|review(?: the)? (?:rfq|request))$/.test(s)){
+  const proceed=/^(?:andiamo avanti|procediamo|continuiamo|possiamo (?:preparare|fare) (?:la|una) richiesta(?: di offerta)?|prepariamo (?:la|una) richiesta(?: di offerta)?|vorrei vedere l'anteprima(?: rfq)?|let's proceed|let's prepare the request|can we prepare the request|I'd like to see the preview)$/i.test(s);
+  if(preview||proceed||/^(?:prepara(?: la| una)? (?:rfq|richiesta(?: di offerta)?)|(?:mostra|apri|rivedi)(?: la)? (?:rfq|richiesta)|messaggio e scadenza|prepare(?: the)? (?:rfq|request)|review(?: the)? (?:rfq|request))$/.test(s)){
     if(count===null)return reply(tr("Non posso verificare i destinatari. Controlla la selezione prima di preparare l'invio.","I cannot verify recipients. Review the selection before preparing dispatch."),"suppliers");
     if(!count)return reply(tr("Scegli almeno un fornitore prima di preparare il messaggio e la scadenza.","Choose at least one supplier before preparing the message and deadline."),"suppliers");
     return reply(tr("Prepariamo l'offerta da richiedere. Puoi rivedere il messaggio e la scadenza nel documento prima di confermare.","Let's prepare the request. You can review the message and deadline in the document before confirming."),"review");
