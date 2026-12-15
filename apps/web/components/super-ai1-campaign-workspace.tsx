@@ -13,7 +13,7 @@ import {analyzeIndustrialDistinta,analyzeIndustrialCandidates} from "@/app/(ital
 import type {BuyerDistintaDraftLine} from "@/lib/buyer-distinta";
 import {planIndustrialTurn} from "@/lib/super-ai1-industrial-dialog";
 import {campaignSearchKeys,searchHintFingerprint,readCampaignSearchHint,writeCampaignSearchHint,resumeSearchHint,CAMPAIGN_SEARCH_HINT_TTL,type CampaignSearchHint} from "@/lib/super-ai1-campaign-search-checkpoint";
-import {candidateContactSearch,parseCampaignDraftCommand,parseSupplierContactIntent,resolveSupplierContactIntent,supplierContactReply,parseCampaignContinuityIntent,existingContactsReply,excludedProducerIds,campaignPreparationPlan,parseCampaignShortDecision,resolveCampaignProducerDecision,currentCampaignDecisionSnapshot,parseCampaignContactSelection,currentContactSelectionCommand,CAMPAIGN_DECISION_TTL,type ContactSelectionOffer,type CampaignDecisionSnapshot,type ProducerDecisionList,type CampaignCommandHandler,type ContactSearchReadback,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
+import {candidateContactSearch,parseCampaignDraftCommand,parseSupplierContactIntent,resolveSupplierContactIntent,supplierContactReply,parseCampaignContinuityIntent,existingContactsReply,excludedProducerIds,campaignPreparationPlan,parseCampaignShortDecision,resolveCampaignProducerDecision,currentCampaignDecisionSnapshot,recoverCampaignContactDecision,campaignContactRecoveryReply,parseCampaignContactSelection,currentContactSelectionCommand,CAMPAIGN_DECISION_TTL,type ContactSelectionOffer,type CampaignDecisionSnapshot,type ProducerDecisionList,type CampaignCommandHandler,type ContactSearchReadback,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
 
 type DocumentPanel="summary"|"producers"|"operations";
 type Props={binding:ContinuityBinding;summary:CampaignSummary;document:CampaignDocumentData;step2Href:string;step3Href:string;children:ReactNode;producerLines?:readonly BuyerDistintaDraftLine[]|null};
@@ -139,8 +139,8 @@ export function SuperAi1CampaignWorkspace(props:Props){
     const short=parseCampaignShortDecision(text);
     const previousDecision=decisionRef.current,previewOffer=previewOfferRef.current,contactOffer=contactOfferRef.current;
     const selection=parseCampaignContactSelection(text),selectionScope=JSON.stringify([producerContextKey,documentKey]);
-    // A reply consumes the previous offer; only an explicitly named ordinal
-    // may use the same list after a successful readback. Never infer consent.
+    // A reply consumes the previous offer. Recovery may re-offer only the
+    // exact untried company explicitly presented from the current list.
     decisionRef.current=null;previewOfferRef.current=null;contactOfferRef.current=null;
     const contextualIntent=producerEnabled&&short?resolveCampaignProducerDecision(short,previousDecision,
       {scope:producerContextKey,turnId:lastId??null,version:coverageRef.current?.decisionVersion()??null},Date.now()):null;
@@ -170,11 +170,36 @@ export function SuperAi1CampaignWorkspace(props:Props){
     const broadenAccepted=short?.kind==="affirm"&&!previousDecision&&!previewOffer&&!contactOffer&&producerDialog?.hasBroaderOffer?.()===true;
     if(short&&!contextualIntent&&!previewAccepted&&!broadenAccepted){
       producerDialog?.reset();follow.current=true;setValue("");
-      context.append(props.binding,locale,text,tr("Quale verifica vuoi fare? Indicami il produttore, chiedimi una nuova raccomandazione o di mostrarti l'anteprima. Non ho avviato azioni.","Which check would you like? Name the producer, ask for a new recommendation or ask to see the preview. I haven't started any action."));
+      const failed=producerEnabled&&props.document.recipients?.length===0?currentMissingContact(producerContextKey):null;
+      context.append(props.binding,locale,text,failed
+        ?tr("Il recapito verificato non è selezionabile e non c'è una nuova proposta valida da confermare. Indicami un altro produttore oppure chiedimi di controllare i tuoi contatti. Non ho avviato azioni.","The checked contact is not selectable and there is no current offer to accept. Name another producer or ask me to review your contacts. I haven't started any action.")
+        :tr("Quale verifica vuoi fare? Indicami il produttore, chiedimi una nuova raccomandazione o di mostrarti l'anteprima. Non ho avviato azioni.","Which check would you like? Name the producer, ask for a new recommendation or ask to see the preview. I haven't started any action."));
       return;
     }
     const requested=previewAccepted?"preview":parseCampaignContinuityIntent(text);
     const missing=currentMissingContact(producerContextKey);
+    if(requested==="next"&&producerEnabled&&props.document.recipients?.length===0){
+      const recovery=missing&&previousDecision?.contactRecovery?currentCampaignDecisionSnapshot(previousDecision,
+        {scope:producerContextKey,turnId:lastId??null,version:coverageRef.current?.decisionVersion()??null},Date.now()):null;
+      if(recovery?.allowAffirmation&&recovery.contactRecovery?.nextCompanyId){
+        producerDialog?.reset();setContactFeedback("");follow.current=true;setValue("");
+        decisionRef.current={...recovery,turnId:(lastId??0)+2};
+        context.append(props.binding,locale,text,tr("Manca un destinatario selezionabile.","A selectable recipient is missing.")+campaignContactRecoveryReply(recovery,locale));
+        return;
+      }
+      if(pendingSelection&&contactOffer){
+        producerDialog?.reset();follow.current=true;setValue("");showPanel("operations");
+        contactOfferRef.current={...contactOffer,turnId:(lastId??0)+2};
+        context.append(props.binding,locale,text,tr("Abbiamo un recapito da selezionare per ","We have a contact to select for ")+pendingSelection.value+
+          tr(". Vuoi che lo spunti nella bozza?",". Would you like me to check it in the draft?"));
+        return;
+      }
+      if(supplierDocument?.rfqId===props.binding.rfqId&&supplierDocument.state==="ready"&&supplierDocument.rows.some(row=>row.checked&&row.reachable)){
+        producerDialog?.reset();follow.current=true;setValue("");showPanel("operations");
+        context.append(props.binding,locale,text,tr("Hai già spuntato un recapito. Controllalo in Destinatari e premi Aggiungi alla RFQ; poi prepariamo l'anteprima.","You have already checked a contact. Review it in Recipients and choose Add to RFQ; then we can prepare the preview."));
+        return;
+      }
+    }
     // A natural "what now?" after a failed contact check can immediately
     // show the existing private contact group. No external query or write.
     const continuation=requested==="next"&&missing&&props.document.recipients?.length===0?"contacts":requested;
@@ -289,11 +314,20 @@ export function SuperAi1CampaignWorkspace(props:Props){
         }
         follow.current=true;
         let answer=supplierContactReply(intent,result,locale);
-        const age=previousDecision?Date.now()-previousDecision.savedAt:Infinity;
-        if(contextualIntent&&previousDecision&&result.status==="ready"&&previousDecision.companies.length>1&&
-          coverageRef.current?.decisionVersion()===previousDecision.version&&age>=0&&age<=CAMPAIGN_DECISION_TTL){
-          decisionRef.current={...previousDecision,turnId:(lastId??0)+2,allowAffirmation:false};
-          answer+=tr(" Se vuoi, indicami un altro produttore della lista precedente."," If you like, name another producer from the previous list.");
+        const decisionContext={scope:producerContextKey,turnId:lastId??null,version:coverageRef.current?.decisionVersion()??null};
+        const activeDecision=currentCampaignDecisionSnapshot(previousDecision,decisionContext,Date.now());
+        if(intent.exact&&intent.command.networkCompanyId&&result.status==="ready"&&activeDecision){
+          if(result.count===0){
+            const recovery=recoverCampaignContactDecision(activeDecision,decisionContext,Date.now(),(lastId??0)+2,
+              intent.command.networkCompanyId,coverageRef.current?.observedCompanies()??[]);
+            if(recovery){
+              decisionRef.current=recovery;
+              answer+=campaignContactRecoveryReply(recovery,locale);
+            }
+          }else if(activeDecision.companies.some(company=>company.companyId===intent.command.networkCompanyId)&&activeDecision.companies.length>1){
+            decisionRef.current={...activeDecision,turnId:(lastId??0)+2,allowAffirmation:false};
+            answer+=tr(" Se vuoi, indicami un altro produttore della lista precedente."," If you like, name another producer from the previous list.");
+          }
         }
         if(result.status==="ready"&&result.count===1&&result.canSelect===true&&intent.exact&&intent.command.networkCompanyId){
           contactOfferRef.current={scope:selectionScope,turnId:(lastId??0)+2,savedAt:Date.now(),

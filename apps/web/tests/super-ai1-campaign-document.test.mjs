@@ -349,7 +349,7 @@ test("A.6.16 only a fresh exact contact offer enables a local checkbox selection
   const ctx={...commands,props,locale:"it",it:true,tr:a=>a,context:{append:(_b,_l,_t,a)=>messages.push(a)},sameScope:()=>true,
     decisionRef:{current:null},previewOfferRef:{current:null},contactOfferRef:{current:fresh?{...offer,savedAt:Date.now()}:null},
     lastId:10,documentKey:"draft",producerContextKey:"demo",producerLock:{current:false},producerEnabled:true,coverageRef:{current:null},
-    producerDialog:null,handler:{current:c=>{calls.push(c);return accept;}},setValue(){},setContactFeedback(){},follow:{current:false},showPanel:p=>panels.push(p)};
+    producerDialog:null,currentMissingContact:()=>null,handler:{current:c=>{calls.push(c);return accept;}},setValue(){},setContactFeedback(){},follow:{current:false},showPanel:p=>panels.push(p)};
   await runInNewContext(handler+"\nsubmit",ctx)(phrase);
   assert.equal(calls.length,expected,phrase);
   if(expected)assert.deepEqual(JSON.parse(JSON.stringify(calls[0])),command);
@@ -366,4 +366,72 @@ test("A.6.16 only a fresh exact contact offer enables a local checkbox selection
  assert.match(select,/setChecked/);
  assert.doesNotMatch(select,/addSupplier|addChecked|launchBuyerRfq|dispatchBuyer|\.click\(|fetch\(/);
  assert.match(picker,/command.kind==="select_contact"\)return preselectVerifiedContact\(command\)/);
+});
+
+
+test("A.6.16.E a missing exact contact offers the next untried company without changing original ordinals",async()=>{
+ const commands=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+ const {recoverCampaignContactDecision,campaignContactRecoveryReply,resolveCampaignProducerDecision,parseCampaignShortDecision}=commands;
+ const companies=["Demo A","Demo B","Demo C"].map((name,i)=>({companyId:"00000000-0000-4000-8000-00000000000"+(i+1),name}));
+ const snapshot={scope:"scope",version:2,turnId:10,savedAt:1000,allowAffirmation:true,companies};
+ const current={scope:"scope",version:2,turnId:10};
+ const first=recoverCampaignContactDecision(snapshot,current,1001,12,companies[1].companyId,companies);
+ assert.equal(first.savedAt,1000);assert.deepEqual(first.companies,companies);
+ assert.equal(first.contactRecovery.nextCompanyId,companies[0].companyId);
+ assert.match(campaignContactRecoveryReply(first,"it"),/Demo A\?/);
+ assert.match(campaignContactRecoveryReply(first,"en"),/Demo A\?/);
+ const intent=(s,d,t)=>resolveCampaignProducerDecision(parseCampaignShortDecision(s),d,{...current,turnId:t},1002);
+ assert.equal(intent("Sì",first,12).command.networkCompanyId,companies[0].companyId);
+ assert.equal(intent("Verifica il terzo",first,12).command.networkCompanyId,companies[2].companyId);
+ const second=recoverCampaignContactDecision(first,{...current,turnId:12},1003,14,companies[0].companyId,companies);
+ assert.equal(second.contactRecovery.nextCompanyId,companies[2].companyId);
+ const final=recoverCampaignContactDecision(second,{...current,turnId:14},1004,16,companies[2].companyId,companies);
+ assert.equal(final.allowAffirmation,false);assert.equal(intent("Sì",final,16),null);
+ assert.match(campaignContactRecoveryReply(final,"it"),/esaurito le verifiche/);
+ for(const c of [{...current,scope:"another"},{...current,turnId:11},{...current,version:3},{...current,version:null}])
+  assert.equal(recoverCampaignContactDecision(snapshot,c,1001,12,companies[1].companyId,companies),null);
+ assert.equal(recoverCampaignContactDecision(snapshot,current,1000+CAMPAIGN_DECISION_TTL+1,12,companies[1].companyId,companies),null);
+ assert.equal(recoverCampaignContactDecision(snapshot,current,1001,12,companies[1].companyId,[companies[0]]),null);
+ assert.equal(recoverCampaignContactDecision(snapshot,current,1001,12,companies[1].companyId,companies.slice(0,2)),null);
+ assert.equal(parseCampaignContinuityIntent("Cosa manca?"),"next");
+ assert.equal(parseCampaignContinuityIntent("What's missing?"),"next");
+ assert.equal(parseCampaignContinuityIntent("Cosa manca e invia RFQ?"),null);
+ const ui=read("../components/super-ai1-campaign-workspace.tsx");
+ const source=ui.slice(ui.indexOf("async function submit(raw:"),ui.indexOf("return <CampaignUiContext.Provider"));
+ const handler=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+ const continuity=ts.transpileModule(read("../lib/super-ai1-commercial-continuity.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+ const {answerCampaignConversation}=await import("data:text/javascript;base64,"+Buffer.from(continuity).toString("base64"));
+ const props={binding:{rfqId:"demo"},summary:{phase:"suppliers",selectedNames:[]},document:{materials:[{}],draftMessage:"Draft",recipients:[]}};
+ const calls=[],messages=[],panels=[],previewKeys=[];
+ const ctx={...commands,props,locale:"it",it:true,tr:a=>a,answerCampaignConversation,
+   context:{append:(_b,_l,_t,a)=>{messages.push(a);ctx.lastId+=2;}},sameScope:()=>true,
+   decisionRef:{current:{...snapshot,savedAt:Date.now()}},previewOfferRef:{current:null},contactOfferRef:{current:null},
+   lastId:10,documentKey:"draft",producerContextKey:"scope",producerContextRef:{current:"scope"},
+   producerLock:{current:false},producerAlive:{current:true},producerEnabled:true,
+   coverageRef:{current:{decisionVersion:()=>2,observedCompanies:()=>companies}},producerDialog:null,
+   lastMissingContact:{current:null},currentMissingContact:()=>ctx.lastMissingContact.current,
+   currentSearchHint:()=>null,rememberSearchHint(){},supplierDocument:null,dispatchDocument:null,
+   handler:{current:(c,receive)=>{calls.push(c);if(c.kind==="search")receive(c.networkCompanyId===companies[0].companyId?{status:"ready",count:1,canSelect:true}:{status:"ready",count:0});return true;}},
+   window:{setTimeout,clearTimeout},setValue(){},setContactFeedback(){},setProducerPending(){},setContactPending(){},
+   follow:{current:false},showPanel:p=>panels.push(p),setFullPreviewKey:k=>previewKeys.push(k)};
+ const submit=runInNewContext(handler+"\nsubmit",ctx);
+ await submit("Seleziona Demo B");
+ assert.equal(calls.length,1);assert.equal(calls[0].networkCompanyId,companies[1].companyId);
+ assert.match(messages.at(-1),/Posso verificare ora il recapito di Demo A\?/);
+ await submit("Cosa manca?");
+ assert.equal(calls.length,1);assert.match(messages.at(-1),/Demo A\?/);
+ await submit("Sì, procediamo.");
+ assert.equal(calls.length,2);assert.equal(calls[1].networkCompanyId,companies[0].companyId);
+ assert.match(messages.at(-1),/Vuoi che spunti questo recapito/);
+ await submit("Sì");
+ assert.equal(calls.length,3);assert.equal(calls[2].kind,"select_contact");
+ assert.match(messages.at(-1),/Non ho ancora aggiunto destinatari né inviato nulla/);
+ // Emulate the separate canonical Add button's successful readback.
+ props.document.recipients=[{id:"synthetic",name:"Demo A",email:"qa@example.invalid"}];
+ props.summary.selectedNames=["Demo A"];ctx.documentKey="new-draft";
+ await submit("Cosa manca?");
+ assert.match(messages.at(-1),/Vuoi vedere l'anteprima\?/);
+ await submit("Sì");
+ assert.equal(calls.length,3);assert.equal(previewKeys.at(-1),"new-draft");
+ assert.equal(panels.at(-1),"summary");
 });
