@@ -7,6 +7,7 @@ import { projectCoverageDraft, type CoverageDraftInput, type CoverageLocale } fr
 import type { IntegratedCoverageResult } from "@/lib/super-ai1-integrated-coverage";
 import type { ChatCoverageReply, ExploratoryChatReply } from "@/lib/super-ai1-chat-coverage-server";
 import type { ExploratorySearchResult } from "@/lib/super-ai1-knowledge-retrieval";
+import { producerSearchConversation } from "@/lib/super-ai1-producer-search-conversation";
 
 type Result = NonNullable<IntegratedCoverageResult["reasoning"]>;
 type Coverage = Result["supplierCoverage"][number];
@@ -47,7 +48,7 @@ const copy = {
   }
 } as const;
 
-export type IndustrialSearchOutcome = "ready" | "stale" | "unavailable" | "busy" | Extract<ChatCoverageReply,{ok:false}>["reason"];
+export type IndustrialSearchOutcome = {status:"ready";reply:string} | "stale" | "unavailable" | "busy" | Extract<ChatCoverageReply,{ok:false}>["reason"];
 export type IndustrialCoverageHandle = {
   country: () => string;
   search: (country: string) => Promise<IndustrialSearchOutcome>;
@@ -121,12 +122,15 @@ export function IndustrialCoveragePanel({lines,locale,ready,analyze,ref,onReveal
         const answer=await analyzeCandidates(projectCoverageDraft(lines,requestedCountry,locale));
         if(current!==requestId.current)return "stale";
         if(!answer.ok){setResponse({key:requestedKey,reply:answer});return answer.reason;}
-        setResponse({key:requestedKey,candidate:answer.result});return "ready";
+        setResponse({key:requestedKey,candidate:answer.result});
+        return {status:"ready",reply:producerSearchConversation({kind:"exploratory",result:answer.result},requestedCountry,locale)};
       }
       const answer=await analyze(projectCoverageDraft(lines,requestedCountry,locale));
       if(current!==requestId.current)return "stale";
       setResponse({key:requestedKey,reply:answer});
-      return !answer.ok?answer.reason:answer.result.lookups.some(l=>l.status==="ready")?"ready":"unavailable";
+      if(!answer.ok)return answer.reason;
+      if(!answer.result.lookups.some(l=>l.status==="ready"))return "unavailable";
+      return {status:"ready",reply:producerSearchConversation({kind:"documented",result:answer.result},requestedCountry,locale)};
     }catch{
       if(current!==requestId.current)return "stale";
       setResponse({key:requestedKey,reply:{ok:false,reason:"unavailable",rows:[]}});

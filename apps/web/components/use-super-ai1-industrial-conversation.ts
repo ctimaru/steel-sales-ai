@@ -158,10 +158,10 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       if(plan.kind!=="search")return plan.message;
       const outcome=await coverageRef.current?.search(plan.country);
       if(currentRevision.current!==revision||outcome==="stale")return text("La Distinta è cambiata durante l'analisi. Ripeti la ricerca.","The bill changed during analysis. Search again.");
-      if(outcome==="ready")return plan.message;
-      if(outcome==="locked"||outcome==="disabled")return text("La ricerca non è autorizzata per questo profilo o territorio. Controlla l'accesso Produttori PRO.","Search is not authorised for this profile or territory. Check Producer PRO access.");
+      if(typeof outcome==="object"&&outcome.status==="ready")return outcome.reply;
+      if(outcome==="locked"||outcome==="disabled")return text("Non posso cercare produttori in questo Paese con il tuo accesso attuale.","I can’t search for producers in this country with your current access.");
       if(outcome==="busy")return text("Una ricerca è in corso o è appena terminata. Riprova tra qualche secondo.","A search is running or has just finished. Try again shortly.");
-      return text("Non ho potuto verificare le evidenze. Controlla la Distinta e riprova; non è una conferma di assenza di fornitori.","I could not verify the evidence. Review the bill and try again; this does not establish that no suppliers exist.");
+      return text("Non sono riuscito a completare la ricerca. Possiamo riprovare, ma per ora non posso dirti se ci siano produttori adatti.","I couldn’t complete the search. We can try again, but for now I can’t tell you whether there are suitable producers.");
     }
   }:undefined;
   return {coverageRef,industrialDialog,billEditReview:currentBillReview};
