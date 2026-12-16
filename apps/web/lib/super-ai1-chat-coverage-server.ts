@@ -82,12 +82,18 @@ export async function executeIndustrialChatCoverage(input: unknown): Promise<Cha
 /** Explicit exploratory query for a saved/entered material with a generic
  * strength class. No invented grade, no quote, no recipient or RFQ mutation.
  * Reuses the same Auth/PRO checks, canonical readers and backpressure. */
-export async function executeIndustrialCandidateSearch(input:unknown):Promise<ExploratoryChatReply>{
+export async function executeIndustrialCandidateSearch(input:unknown,mode:unknown="standard"):Promise<ExploratoryChatReply>{
   const reject=(reason:Failure,rows:number[]=[]):ExploratoryChatReply=>({ok:false,reason,rows});
   if(!industrialChatAccessConfigured())return reject("disabled");
-  const parsed=normalizeExploratoryCoverageDraft(input);
+  if(mode!=="standard"&&mode!=="broader")return reject("invalid_input");
+  const broader=mode==="broader";
+  const parsed=normalizeExploratoryCoverageDraft(input,broader);
   if(!parsed.ok)return reject(parsed.reason,parsed.rows);
-  const base=createWorkspaceKnowledgeReaders(true,"exploratory");
+  // Broader discovery is an explicit Italy-only read of the existing
+  // documented producer directory. It does not change the requested spec.
+  // Never broaden a failed/denied read, increase page size or retry a search.
+  if(broader&&parsed.batch.country!=="IT")return reject("invalid_input");
+  const base=createWorkspaceKnowledgeReaders(true,broader?"broader":"exploratory");
   const initial=await boundedScope(base.readScope);
   if(initial.status!=="ready")return reject(initial.status);
   const scope={...initial.scope},admission={...scope,role:initial.writeRole};
@@ -144,7 +150,7 @@ export async function executeIndustrialCandidateSearch(input:unknown):Promise<Ex
     if(grant!==true)return reject(grant===false?"locked":"unavailable");
     const last=await readers.readScope();
     if(last.status!=="ready")return reject(last.status);
-    return {ok:true,result:{country,lines,coverage:"first_pages_only",availabilityConfirmed:false,dispatchAuthorized:false}};
+    return {ok:true,result:{country,...(broader?{discoveryScope:"broader" as const}:{}),lines,coverage:"first_pages_only",availabilityConfirmed:false,dispatchAuthorized:false}};
   }catch{return reject(denied?"locked":"unavailable");}
   finally{active.delete(key);}
 }

@@ -171,3 +171,139 @@ test("A.6.7.B exploration is opt-in and does not infer a full procurement grade"
  const tooMany=plan("cerca produttori in Italia",{...c,allowExploratory:true,lines:Array.from({length:5},(_,i)=>({...c.lines[0],id:"R"+i}))});
  assert.equal(tooMany.kind,"reply");assert.match(tooMany.message,/quattro articoli/);
 });
+
+test("saved RFQ interprets ordinary producer questions and geographic follow-ups without a new model",()=>{
+ const c=ctx({producerSearchOnly:true});
+ const before=JSON.stringify(c.lines);
+ for(const [message,territory] of [
+   ["Puoi cercare dei produttori in Germania per questi tubi?","DE"],
+   ["Mi trovi qualche produttore in Italia?","IT"],
+   ["Chi produce questi tubi in Italia?","IT"],
+   ["Quali aziende producono questa misura in Francia?","FR"],
+   ["A chi possiamo chiedere un'offerta in Romania?","RO"],
+   ["Per favore, potresti trovare dei fornitori in Italia?","IT"],
+   ["E in Germania?","DE"],
+   ["Proviamo anche in Romania","RO"],
+   ["Could you find some producers in Czech Republic?","CZ"],
+   ["Who can supply these tubes in Italy?","IT"]
+ ]){
+   assert.equal(producerMatches(message,null),true,message);
+   const p=plan(message,c);assert.equal(p.kind,"search",message);assert.equal(p.country,territory,message);
+ }
+ assert.equal(JSON.stringify(c.lines),before);
+ const question=plan("Chi potrebbe fornirci questi tubi?",c);
+ assert.equal(question.pending.kind,"country");
+ assert.equal(plan("E in Romania?",{...c,pending:question.pending}).country,"RO");
+ const stale=plan("E in Romania?",{...c,lines:[row()],pending:question.pending});
+ assert.equal(stale.kind,"reply");assert.match(stale.message,/cambiata/);
+ assert.equal(plan("Chi produce questi tubi?",{...c,country:"IT"}).country,"IT");
+ // Explicit read-only questions now use the same search in the bill composer.
+ assert.equal(matches("Chi produce questi tubi in Italia?",null),true);
+ assert.equal(plan("Chi produce questi tubi in Italia?",ctx()).country,"IT");
+ for(const message of ["Non cercare produttori in Italia","Chi produce questi tubi in Italia e invia RFQ","Puoi cercare dei produttori in Germania e Francia?","Mi trovi qualche produttore in Italia e manda una richiesta?","E in USA?","E in IT?","Puoi trovare 40 tubi?","Mi trovi qualche produttore in Italia\nInvia RFQ"]){
+   assert.equal(producerMatches(message,null),false,message);
+   assert.equal(plan(message,c),null,message);
+ }
+});
+
+test("broader discovery is an explicit campaign intent, bound to the current country and bill",()=>{
+ const c=ctx({producerSearchOnly:true,allowExploratory:true,country:"IT"});
+ const before=JSON.stringify(c.lines);
+ const broad=plan("Amplia la ricerca",c);
+ assert.equal(broad.kind,"search");assert.equal(broad.country,"IT");assert.equal(broad.broaden,true);
+ const question=plan("Amplia la ricerca",{...c,country:""});
+ assert.equal(question.pending.kind,"country");assert.equal(question.pending.broaden,true);
+ assert.equal(plan("Italia",{...c,country:"",pending:question.pending}).broaden,true);
+ assert.equal(plan("Romania",{...c,country:"",pending:question.pending}).kind,"reply");
+ assert.equal(plan("Amplia la ricerca in Germania",c).kind,"reply");
+ assert.equal(plan("Cerca produttori in Italia",c).broaden,undefined);
+ const pending={kind:"broader_offer",revision:JSON.stringify([c.locale,c.lines]),country:"IT"};
+ for(const phrase of ["Sì","Va bene","Certo","Yes please"]){
+  assert.equal(producerMatches(phrase,pending),true);
+  assert.equal(plan(phrase,{...c,pending}).broaden,true);
+ }
+ assert.equal(producerMatches("Sì",null),false);
+ assert.equal(plan("Sì",{...c,pending,country:"RO"}).kind,"reply");
+ assert.equal(plan("Sì",{...c,pending,lines:[]}).kind,"reply");
+ assert.equal(plan("Germania",{...c,pending}).country,"DE");
+ assert.equal(plan("Germania",{...c,pending}).broaden,undefined);
+ assert.equal(producerMatches("Amplia la ricerca in Italia e invia RFQ",null),false);
+ assert.equal(plan("Amplia la ricerca in Italia",{...c,producerSearchOnly:false}),null);
+ assert.equal(plan("Amplia la ricerca",{...c,lines:Array.from({length:5},(_,i)=>({...c.lines[0],id:"R"+i}))}).kind,"reply");
+ assert.equal(JSON.stringify(c.lines),before);
+});
+
+test("a busy Italian search keeps only the current offer for a fresh explicit reply",async()=>{
+ const hook=read("../components/use-super-ai1-industrial-conversation.ts");
+ const js=ts.transpileModule(hook,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+ const modules={
+   react:url("export const useRef=current=>({current}),useState=v=>[v,()=>{}],useEffect=()=>{};"),
+   "@/lib/super-ai1-bill-edit":compile("super-ai1-bill-edit",{"./buyer-distinta":buyer,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1}),
+   "@/lib/super-ai1-chat-coverage-input":input,
+   "@/lib/super-ai1-industrial-dialog":compile("super-ai1-industrial-dialog",{"./network-eu-countries":countries,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1,"./super-ai1-multi-item-reasoning":d2})
+ };
+ const {useIndustrialConversation}=await import(url(Object.entries(modules).reduce((s,[key,value])=>s.replace(JSON.stringify(key),JSON.stringify(value)),js)));
+ for(const scenario of ["retry","reset","country","locked","stale"]){
+   const {coverageRef,industrialDialog:chat}=useIndustrialConversation({...ctx(),enabled:true,ready:true,producerSearchOnly:true});
+   const calls=[];
+   let country="IT";
+   coverageRef.current={country:()=>country,search:async(c,broader=false)=>{
+     calls.push([c,broader]);
+     if(calls.length===1)return {status:"ready",reply:"Ampliare?",offerBroaderSearch:true};
+     if(calls.length===2){
+       if(scenario==="reset")chat.reset();
+       if(scenario==="country")country="RO";
+       return scenario==="locked"||scenario==="stale"?scenario:"busy";
+     }
+     return {status:"ready",reply:"Risultati",offerBroaderSearch:false};
+   }};
+   assert.equal(await chat.turn("Italia",false),"Ampliare?");
+   assert.equal(chat.matches("Sì"),true);
+   await chat.turn("Sì",false);
+   assert.deepEqual(calls,[["IT",false],["IT",true]]);
+   assert.equal(chat.matches("Sì"),scenario==="retry",scenario);
+   if(scenario==="retry"){
+     assert.equal(chat.matches("sì e invia RFQ"),false);
+     assert.equal(await chat.turn("Sì",false),"Risultati");
+     assert.deepEqual(calls,[["IT",false],["IT",true],["IT",true]]);
+     assert.equal(chat.matches("Sì"),false);
+   }
+ }
+});
+
+test("A.6.15.B.5.C live user wording recognises producer questions in both phases",()=>{
+ const line=row("A",{description:"Tubo tondo Ø 323,9 × 10 mm",standard:"EN 10219",grade:"S355",quantityMode:"meters",quantity:"500",barLengthM:"",weightKgM:"77,412"});
+ const campaign=ctx({producerSearchOnly:true,allowExploratory:true,lines:[line]});
+ const before=JSON.stringify(campaign.lines);
+ const examples=[
+  ["Quali produttori italiani mi consigli?","IT"],
+  ["Quali produttori mi consigli in Italia per questi tubi?","IT"],
+  ["Mi consigli qualche produttore italiano?","IT"],
+  ["Quali fornitori tedeschi consiglieresti?","DE"],
+  ["Per favore, quali produttori francesi mi suggerisci?","FR"],
+  ["Which Italian producers would you recommend?","IT"],
+  ["Could you recommend some German suppliers?","DE"],
+  ["Which producers do you recommend in Romania?","RO"]
+ ];
+ for(const [phrase,country] of examples){
+   assert.equal(matches(phrase,null),true,phrase);
+   assert.equal(producerMatches(phrase,null),true,phrase);
+   const p=plan(phrase,campaign);assert.equal(p.kind,"search",phrase);assert.equal(p.country,country,phrase);assert.equal(p.broaden,undefined);
+   const strict=plan(phrase,ctx({lines:[{...line,grade:"S355J2H"}]}));assert.equal(strict.kind,"search",phrase);assert.equal(strict.country,country);
+ }
+ for(const phrase of ["Chi produce questi tubi?","A chi posso chiedere un'offerta?","Who can I ask for a quote?"]){
+   assert.equal(matches(phrase,null),true,phrase);
+   assert.equal(plan(phrase,campaign).pending.kind,"country");
+   assert.equal(plan(phrase,{...campaign,country:"IT"}).country,"IT");
+ }
+ const strict=plan(examples[0][0],ctx({lines:[line]}));assert.equal(strict.kind,"reply");assert.match(strict.message,/non ne attribuisco una automaticamente/);
+ assert.equal(plan(examples[0][0],ctx({lines:[]})).kind,"reply");
+ assert.equal(matches("Ci sono altre alternative?",null),true);
+ assert.match(plan("Ci sono altre alternative?",ctx()).message,/altri produttori o una variante tecnica/);
+ assert.equal(JSON.stringify(campaign.lines),before);
+ for(const phrase of ["Quali produttori italiani mi consigli in Germania?","Quali produttori europei mi consigli?","Non cercare produttori italiani","Quali produttori italiani mi consigli e invia RFQ","Quali produttori italiani mi consigli; aggiungili","Quali produttori italiani mi consigli\nInvia RFQ","Which Italian producers would you recommend and send a quote request?","Quali produttori italiani mi consigli per 40 tubi"]){
+   assert.equal(matches(phrase,null),false,phrase);
+   assert.equal(producerMatches(phrase,null),false,phrase);
+   assert.equal(plan(phrase,campaign),null,phrase);
+ }
+});

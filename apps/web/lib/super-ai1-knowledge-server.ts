@@ -52,7 +52,7 @@ export async function readIndustrialKnowledgeForWorkspace(input: unknown, countr
 
 /** The same canonical authenticated B.2 readers, for trusted server composition.
  * No caller-supplied tenant selection or client-facing action. */
-export function createWorkspaceKnowledgeReaders(requireWriteRole = false, mode: "exact" | "exploratory" = "exact"): KnowledgeReaders {
+export function createWorkspaceKnowledgeReaders(requireWriteRole = false, mode: "exact" | "exploratory" | "broader" = "exact"): KnowledgeReaders {
   return {
     isCountry: isSupportedNetworkCountry,
     readScope: async () => isNetworkFrontendEnabled() ? readAuthenticatedScope(requireWriteRole) : { status: "unavailable" },
@@ -60,7 +60,7 @@ export function createWorkspaceKnowledgeReaders(requireWriteRole = false, mode: 
     readDirectory: async (organizationId, country, page, request) => {
       if (country === "IT") {
         // Canonical filters are candidate filters, not proof of a joint SKU.
-        const filtered = await getProducerFilteredDirectory({ organizationId, q: "", page, filters: { products: [], standards: [request.standard], grades: mode === "exploratory" && /^S(?:235|275|355|420|460)$/.test(request.grade) ? [] : [request.grade], region: null, documentedOnly: true, includeMentions: false, sort: "documented" } });
+        const filtered = await getProducerFilteredDirectory({ organizationId, q: "", page, filters: { products: [], standards: mode === "broader" ? [] : [request.standard], grades: mode === "broader" || (mode === "exploratory" && /^S(?:235|275|355|420|460)$/.test(request.grade)) ? [] : [request.grade], region: null, documentedOnly: true, includeMentions: false, sort: "documented" } });
         return filtered?.result ?? null; // No silent broadening on unavailable RPC.
       }
       return getNetworkProScopedDirectory({ organizationId, module: "producers", country, page });
