@@ -87,10 +87,12 @@ export type CampaignDecisionSnapshot=ProducerDecisionList&{
   contactRecovery?:{checkedCompanyIds:readonly string[];nextCompanyId:string|null};
 };
 export const CAMPAIGN_DECISION_TTL=120000;
-export type CampaignShortDecision={kind:"affirm"}|{kind:"ordinal";index:number};
+export type CampaignShortDecision={kind:"affirm"}|{kind:"ordinal";index:number}|{kind:"next"};
 export function parseCampaignShortDecision(input:string):CampaignShortDecision|null{
   const s=input.trim().normalize("NFD").replace(/\p{M}/gu,"").replace(/[’‘]/g,"'").toLowerCase().replace(/[.!?]+$/,"").trim();
   if(/^(?:si(?:,? (?:grazie|procedi|procediamo|andiamo avanti))?|va bene(?:,? (?:procedi|procediamo))?|certo|ok|okay|procedi|procediamo|andiamo avanti|continuiamo|yes(?:,? (?:please|go ahead|let's proceed))?|sure|go ahead|let's proceed)$/.test(s))return {kind:"affirm"};
+  // An explicit next check needs a completed lookup in the current list.
+  if(/^(?:(?:verifica|controlla|proviamo con|prova con) (?:il )?(?:successivo|prossimo)(?: produttore)?|(?:check|verify|try) (?:the )?next(?: producer| one)?)$/.test(s))return {kind:"next"};
   const m=/^(?:(?:verifica|controlla|proviamo con|prova con) (?:il )?|(?:check|verify|try) (?:the )?|(?:il|the) )?(primo|secondo|terzo|first|second|third)$/.exec(s);
   if(!m)return null;
   const index=["primo","first"].includes(m[1])?0:["secondo","second"].includes(m[1])?1:2;
@@ -112,8 +114,14 @@ export function resolveCampaignProducerDecision(
 ):Extract<SupplierContactIntent,{kind:"search"}>|null{
   const active=currentCampaignDecisionSnapshot(snapshot,current,now);
   if(!active||decision.kind==="affirm"&&!active.allowAffirmation)return null;
-  const index=decision.kind==="affirm"?(active.contactRecovery
-    ?active.companies.findIndex(company=>company.companyId===active.contactRecovery?.nextCompanyId):0):decision.index;
+  const recovery=active.contactRecovery;
+  const nextId=recovery?.nextCompanyId;
+  // "Next" is explicit consent to a read-only check, not an acceptance of
+  // the current contact or preview. Without a recorded lookup it is ambiguous.
+  if(decision.kind==="next"&&(!recovery||!recovery.checkedCompanyIds.length||!nextId||recovery.checkedCompanyIds.includes(nextId)))return null;
+  const index=decision.kind==="ordinal"?decision.index:recovery
+    ?active.companies.findIndex(company=>company.companyId===nextId)
+    :decision.kind==="affirm"?0:-1;
   if(!Number.isInteger(index)||index<0||index>=3)return null;
   const company=active.companies[index];
   const command=company?candidateContactSearch(company):null;

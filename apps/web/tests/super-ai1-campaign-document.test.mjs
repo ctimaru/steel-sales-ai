@@ -232,7 +232,9 @@ test("A.6.15.B.4 short replies are exact read-only decisions, not general confir
   assert.deepEqual(parseCampaignShortDecision(q),{kind:"ordinal",index:0},q);
  for(const q of ["Proviamo con il secondo","try the second","secondo"])
   assert.deepEqual(parseCampaignShortDecision(q),{kind:"ordinal",index:1},q);
- for(const q of ["Invia RFQ","sì e invia","sì, procediamo e invia","yes, go ahead and send","aggiungi il primo","conferma ordine","proviamo con il secondo e invia","sì\ninvia","no","500 m","SI IT"])
+ for(const q of ["Verifica il successivo","Controlla il prossimo produttore","Proviamo con il prossimo","Check the next producer","Verify the next one","Try next"])
+  assert.deepEqual(parseCampaignShortDecision(q),{kind:"next"},q);
+ for(const q of ["Verifica il successivo e invia","Check the next and send","Next","Prossimo","Invia RFQ","sì e invia","sì, procediamo e invia","yes, go ahead and send","aggiungi il primo","conferma ordine","proviamo con il secondo e invia","sì\ninvia","no","500 m","SI IT"])
   assert.equal(parseCampaignShortDecision(q),null,q);
 });
 test("A.6.15.B.4 decisions use the displayed canonical IDs and fail closed for expired or changed evidence",()=>{
@@ -245,6 +247,7 @@ test("A.6.15.B.4 decisions use the displayed canonical IDs and fail closed for e
  assert.deepEqual(pick(yes),{kind:"search",exact:true,name:b.name,command:{kind:"search",value:b.name,networkCompanyId:b.companyId}});
  assert.equal(pick(second).command.networkCompanyId,a.companyId);
  assert.equal(pick(parseCampaignShortDecision("terzo")),null);
+ assert.equal(pick(parseCampaignShortDecision("Verifica il successivo")),null);
  assert.equal(pick(yes,null),null);
  for(const changed of [{scope:"other"},{turnId:13},{version:9},{version:null}])assert.equal(pick(yes,snapshot,{...current,...changed}),null);
  assert.equal(pick(yes,snapshot,current,1000+CAMPAIGN_DECISION_TTL+1),null);
@@ -384,11 +387,16 @@ test("A.6.16.E a missing exact contact offers the next untried company without c
  assert.match(campaignContactRecoveryReply(first,"en"),/Demo A\?/);
  const intent=(s,d,t)=>resolveCampaignProducerDecision(parseCampaignShortDecision(s),d,{...current,turnId:t},1002);
  assert.equal(intent("Sì",first,12).command.networkCompanyId,companies[0].companyId);
+ assert.equal(intent("Verifica il successivo",{...first,allowAffirmation:false},12).command.networkCompanyId,companies[0].companyId);
+ assert.equal(intent("Check the next producer",first,12).command.networkCompanyId,companies[0].companyId);
+ assert.equal(intent("Verifica il successivo",first,13),null);
+ assert.equal(intent("Verifica il successivo",{...first,contactRecovery:{checkedCompanyIds:[companies[1].companyId],nextCompanyId:companies[1].companyId}},12),null);
  assert.equal(intent("Verifica il terzo",first,12).command.networkCompanyId,companies[2].companyId);
  const second=recoverCampaignContactDecision(first,{...current,turnId:12},1003,14,companies[0].companyId,companies);
  assert.equal(second.contactRecovery.nextCompanyId,companies[2].companyId);
  const final=recoverCampaignContactDecision(second,{...current,turnId:14},1004,16,companies[2].companyId,companies);
  assert.equal(final.allowAffirmation,false);assert.equal(intent("Sì",final,16),null);
+ assert.equal(intent("Verifica il successivo",final,16),null);
  assert.match(campaignContactRecoveryReply(final,"it"),/esaurito le verifiche/);
  for(const c of [{...current,scope:"another"},{...current,turnId:11},{...current,version:3},{...current,version:null}])
   assert.equal(recoverCampaignContactDecision(snapshot,c,1001,12,companies[1].companyId,companies),null);
@@ -431,13 +439,15 @@ test("A.6.16.E a missing exact contact offers the next untried company without c
   const turn=runInNewContext(handler+"\nsubmit",mixed);
   await turn("Verifica il primo");
   assert.equal(mixed.decisionRef.current.allowAffirmation,false);
-  await turn("Verifica il secondo");
+  await turn("Verifica il successivo");
   assert.match(answers.at(-1),/Posso verificare ora il recapito di Demo C\?/);
   assert.deepEqual(checked,companies.slice(0,2).map(c=>c.companyId));
   await turn("Sì");
   assert.deepEqual(checked,companies.map(c=>c.companyId));
   assert.match(answers.at(-1),/esaurito le verifiche/);
   await turn("Sì");
+  assert.equal(checked.length,3);
+  await turn("Verifica il successivo");
   assert.equal(checked.length,3);
  }
  const submit=runInNewContext(handler+"\nsubmit",ctx);
