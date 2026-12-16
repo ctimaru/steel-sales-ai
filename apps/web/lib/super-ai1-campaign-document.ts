@@ -84,12 +84,15 @@ export type ObservedProducer={companyId:string;name:string};
 export type ProducerDecisionList={version:number;companies:readonly ObservedProducer[]};
 export type CampaignDecisionSnapshot=ProducerDecisionList&{
   scope:string;turnId:number;savedAt:number;allowAffirmation:boolean;
+  contactRecovery?:{checkedCompanyIds:readonly string[];nextCompanyId:string|null};
 };
 export const CAMPAIGN_DECISION_TTL=120000;
-export type CampaignShortDecision={kind:"affirm"}|{kind:"ordinal";index:number};
+export type CampaignShortDecision={kind:"affirm"}|{kind:"ordinal";index:number}|{kind:"next"};
 export function parseCampaignShortDecision(input:string):CampaignShortDecision|null{
   const s=input.trim().normalize("NFD").replace(/\p{M}/gu,"").replace(/[’‘]/g,"'").toLowerCase().replace(/[.!?]+$/,"").trim();
   if(/^(?:si(?:,? (?:grazie|procedi|procediamo|andiamo avanti))?|va bene(?:,? (?:procedi|procediamo))?|certo|ok|okay|procedi|procediamo|andiamo avanti|continuiamo|yes(?:,? (?:please|go ahead|let's proceed))?|sure|go ahead|let's proceed)$/.test(s))return {kind:"affirm"};
+  // An explicit next check needs a completed lookup in the current list.
+  if(/^(?:(?:verifica|controlla|proviamo con|prova con) (?:il )?(?:successivo|prossimo)(?: produttore)?|(?:check|verify|try) (?:the )?next(?: producer| one)?)$/.test(s))return {kind:"next"};
   const m=/^(?:(?:verifica|controlla|proviamo con|prova con) (?:il )?|(?:check|verify|try) (?:the )?|(?:il|the) )?(primo|secondo|terzo|first|second|third)$/.exec(s);
   if(!m)return null;
   const index=["primo","first"].includes(m[1])?0:["secondo","second"].includes(m[1])?1:2;
@@ -111,12 +114,45 @@ export function resolveCampaignProducerDecision(
 ):Extract<SupplierContactIntent,{kind:"search"}>|null{
   const active=currentCampaignDecisionSnapshot(snapshot,current,now);
   if(!active||decision.kind==="affirm"&&!active.allowAffirmation)return null;
-  const index=decision.kind==="affirm"?0:decision.index;
+  const recovery=active.contactRecovery;
+  const nextId=recovery?.nextCompanyId;
+  // "Next" is explicit consent to a read-only check, not an acceptance of
+  // the current contact or preview. Without a recorded lookup it is ambiguous.
+  if(decision.kind==="next"&&(!recovery||!recovery.checkedCompanyIds.length||!nextId||recovery.checkedCompanyIds.includes(nextId)))return null;
+  const index=decision.kind==="ordinal"?decision.index:recovery
+    ?active.companies.findIndex(company=>company.companyId===nextId)
+    :decision.kind==="affirm"?0:-1;
   if(!Number.isInteger(index)||index<0||index>=3)return null;
   const company=active.companies[index];
   const command=company?candidateContactSearch(company):null;
   return company&&command?{kind:"search",command,name:company.name,exact:true}:null;
 }
+/** Preserve the original presented order, evidence version and expiry.
+ * An unsuccessful exact readback can propose one untried company, never
+ * silently perform a second check or create a recipient. */
+export function recoverCampaignContactDecision(
+  snapshot:CampaignDecisionSnapshot|null,current:{scope:string;turnId:number|null;version:number|null},
+  now:number,nextTurnId:number,checkedCompanyId:string,observed:readonly ObservedProducer[],
+):CampaignDecisionSnapshot|null{
+  const active=currentCampaignDecisionSnapshot(snapshot,current,now);
+  if(!active)return null;
+  const observedIds=new Set(observed.filter(company=>candidateContactSearch(company)).map(company=>company.companyId));
+  const companies=active.companies.slice(0,3).filter(company=>candidateContactSearch(company)&&observedIds.has(company.companyId));
+  if(companies.length!==active.companies.length||new Set(companies.map(company=>company.companyId)).size!==companies.length||
+    !companies.some(company=>company.companyId===checkedCompanyId))return null;
+  const availableIds=new Set(companies.map(company=>company.companyId));
+  const checkedCompanyIds=[...new Set([...(active.contactRecovery?.checkedCompanyIds??[]),checkedCompanyId])].filter(id=>availableIds.has(id));
+  const next=companies.find(company=>!checkedCompanyIds.includes(company.companyId));
+  return {...active,turnId:nextTurnId,allowAffirmation:Boolean(next),
+    contactRecovery:{checkedCompanyIds,nextCompanyId:next?.companyId??null}};
+}
+export function campaignContactRecoveryReply(snapshot:CampaignDecisionSnapshot,locale:"it"|"en"):string{
+  const it=locale==="it",tr=(a:string,b:string)=>it?a:b;
+  const next=snapshot.companies.find(company=>company.companyId===snapshot.contactRecovery?.nextCompanyId);
+  if(next&&snapshot.allowAffirmation)return tr(" Posso verificare ora il recapito di "," May I check the contact for ")+next.name+"?";
+  return tr(" Ho esaurito le verifiche di questa lista. Puoi chiedermi di controllare i tuoi contatti o di mostrarti altre alternative."," I have checked the contacts in this list. You can ask me to review your contacts or show other alternatives.");
+}
+
 export type ContactSearchReadback =
   | {status:"ready";count:number;canSelect?:true}
   | {status:"unavailable"|"cancelled"};
@@ -223,7 +259,7 @@ export function parseCampaignContinuityIntent(input:string):CampaignContinuityIn
   if(/^(?:quali altri produttori(?: possiamo (?:verificare|contattare))?|possiamo contattare altri produttori|hai altri produttori(?: da suggerire)?|(?:mostra|mostrami|proponi|proponimi|suggerisci|suggeriscimi) altri produttori|(?:show|suggest) (?:me )?(?:other|alternative) producers|what other producers can we (?:check|contact))$/.test(s))return "alternatives";
   if(/^(?:(?:prepara|preparami|prepariamo|scrivi|scrivimi) (?:il testo|una bozza)(?: (?:della|per la) richiesta(?: d'offerta| di offerta)?)?|(?:prepara|prepariamo) (?:la|una) richiesta(?: d'offerta| di offerta)?|(?:prepare|draft) (?:the |a )?(?:rfq message|request for quotation|quote request|draft message)|let's prepare the request)$/.test(s))return "prepare";
   if(/^(?:anteprima completa|(?:mostra|mostrami|fammi vedere|apri) (?:la richiesta completa|l'anteprima completa)|(?:show|open) (?:the )?(?:full preview|complete request|complete rfq))$/.test(s))return "preview";
-  if(/^(?:e adesso|come procediamo|come continuiamo|cosa facciamo|what now|what next|how do we proceed)$/.test(s))return "next";
+  if(/^(?:e adesso|come procediamo|come continuiamo|cosa facciamo|cosa manca|what now|what next|what is missing|what\x27s missing|how do we proceed)$/.test(s))return "next";
   return null;
 }
 
