@@ -468,3 +468,25 @@ test("A.6.17.A.2 reads explicitly named OD and wall in a buyer's sentence", () =
     request.replace("10 mm", "200 mm"),
   ]) assert.throws(() => v1.extractV1RfqText(invalid));
 });
+
+test("A.6.17.A.3 recognizes comma-separated compact trade requests without guessing facts", () => {
+  const request = "500 m di 323,9x10 S355, 200 m di 219,1x8";
+  const { rows } = v1.extractV1RfqText(request);
+  assert.deepEqual(rows.map(({raw}) => [raw.quantity, raw.quantityUnit, raw.outerDiameterMm, raw.thicknessMm, raw.grade, raw.standard]), [
+    ["500", "M", "323,9", "10", "S355", ""],
+    ["200", "M", "219,1", "8", "", ""],
+  ]);
+  assert.equal(rows[1].raw.sourceText, "200 m di 219,1x8");
+  for (const [source, quantities] of [
+    ["500 m di 323,9x10 S355, 200 m di tubo tondo 219,1x8 S355", ["500", "200"]],
+    ["500 m di 323,9x10 S355, 2,5 t di 219,1x8 S235", ["500", "2,5"]],
+    ["500 m di 323,9x10 S355 e 200 m di 219,1x8 S355", ["500", "200"]],
+    ["323,9x10 S355, 500 m", ["500"]],
+    ["12,5 metri di tubo tondo 323,9x10 S355", ["12,5"]],
+  ]) assert.deepEqual(v1.extractV1RfqText(source).rows.map(({raw}) => raw.quantity), quantities, source);
+  for (const source of [
+    "500 m di 323,9x10 S355, 200 m",
+    "500 m di 323,9x10 S355, 200 m di 219,1x8 invia RFQ",
+    "500 m di 323,9x10 S355, 200 m di 219,1x200 S355",
+  ]) assert.throws(() => v1.extractV1RfqText(source), undefined, source);
+});
