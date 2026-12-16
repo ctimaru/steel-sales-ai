@@ -89,7 +89,8 @@ export function extractV1RfqText(input: string): { rows: V1RfqTextRow[]; warning
       if (!Number.isFinite(n) || n <= 0) throw failure();
       lengthMm = n;
     };
-    const qty = NUMBER.exec(rest);
+    // Dimensions may precede the quantity: do not consume the OD as a count.
+    const qty = DIMENSIONS.test(rest) ? null : NUMBER.exec(rest);
     if (qty) {
       rest = rest.slice(qty[0].length);
       const unit = UNIT.exec(rest);
@@ -113,8 +114,7 @@ export function extractV1RfqText(input: string): { rows: V1RfqTextRow[]; warning
     // In the tube-only workspace a quantity with explicit unit and a
     // two-number section denotes a provisional OD x wall interpretation.
     // Bare triples still need a named shape (or explicit tube noun).
-    if (!shape && (!quantityUnit && !diameterMarker && !tubeNoun ||
-        Boolean(dims[3]) && !tubeNoun)) throw failure();
+    if (!shape && Boolean(dims[3]) && !tubeNoun) throw failure();
     rest = clean(rest.slice(dims[0].length));
     const round = shape ? /^(?:tond|circolar|round|CHS)/i.test(shape[1]) : !dims[3];
     const square = shape ? /^(?:quadr|square|SHS)/i.test(shape[1]) : Boolean(dims[3]) && decimal(dims[1]) === decimal(dims[2]);
@@ -137,6 +137,9 @@ export function extractV1RfqText(input: string): { rows: V1RfqTextRow[]; warning
         rest = clean(rest.slice(suffixQty[0].length + suffixUnit[0].length));
       } else throw failure();
     }
+    // A bare two-number section needs an explicit quantity unit somewhere
+    // in the request, or an explicit tube/diameter marker.
+    if (!shape && !quantityUnit && !diameterMarker && !tubeNoun) throw failure();
     return {
       candidateId: "v1-" + (index + 1), locator: { kind: "text_line", line: text.slice(0, at).split(/\r\n|\r|\n/).length },
       raw: { sourceText: quote, itemRole: "requested", parserValidationStatus: "valid",
