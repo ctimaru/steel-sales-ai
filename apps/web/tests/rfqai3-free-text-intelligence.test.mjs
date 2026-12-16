@@ -424,3 +424,47 @@ test("UX2.A.3 rejects unsupported fragments, offers and contradictory facts rath
     "30 barre quadro 100x100x5, prezzo 99",
   ]) assert.throws(()=>v1.extractV1RfqText(s),undefined,s);
 });
+
+test("A.6.17.A.1 free intake understands industrial shorthand in either field order",()=>{
+  for (const [request, amount, unit] of [
+    ["500 m di 323,9x10 s355", "500", "M"],
+    ["323,9x10 S355, 500 m", "500", "M"],
+    ["Vorrei 323,9x10 S355 EN 10219, 500 metri", "500", "M"],
+    ["10 ton di 323,9x10 s355", "10", "T"],
+    ["323,9x10 S355, 10 tonnellate", "10", "T"],
+  ]) {
+    const {rows} = v1.extractV1RfqText(request);
+    assert.equal(rows.length, 1, request);
+    assert.equal(rows[0].raw.outerDiameterMm, "323,9");
+    assert.equal(rows[0].raw.thicknessMm, "10");
+    assert.equal(rows[0].raw.grade, "S355");
+    assert.equal(rows[0].raw.quantity, amount);
+    assert.equal(rows[0].raw.quantityUnit, unit);
+    assert.equal(rows[0].raw.lengthMm, null);
+    assert.equal(rows[0].raw.standard, request.includes("EN 10219") ? "EN 10219" : "");
+    assert.equal(rows[0].raw.sourceText, request);
+    const batch = contract.makeRfqAiIntakeBatch(sourceRef, "buyer_request", rows);
+    assert.equal(batch.candidates[0].approvalState, "pending_human_review");
+  }
+  for (const request of [
+    "323,9x10 S355", "100x80x5 S355, 30 barre",
+    "323,9x10 S355, 500 m, 10 ton",
+    "323,9x10 S355, 500 m, invia RFQ",
+  ]) assert.throws(()=>v1.extractV1RfqText(request), undefined, request);
+});
+
+test("A.6.17.A.2 reads explicitly named OD and wall in a buyer's sentence", () => {
+  const request = "Mi servono 500 metri di tubo tondo di diametro esterno 323,9 mm e spessore 10 mm in S355";
+  const { rows } = v1.extractV1RfqText(request);
+  assert.equal(rows.length, 1);
+  const { raw } = rows[0];
+  assert.deepEqual([raw.quantity, raw.quantityUnit, raw.outerDiameterMm, raw.thicknessMm, raw.grade, raw.standard],
+    ["500", "M", "323,9", "10", "S355", ""]);
+  assert.equal(raw.sourceText, request);
+  for (const invalid of [
+    request.replace("tondo", "quadro"),
+    request.replace("323,9 mm", "323,9 cm"),
+    request.replace("10 mm", "10 cm"),
+    request.replace("10 mm", "200 mm"),
+  ]) assert.throws(() => v1.extractV1RfqText(invalid));
+});

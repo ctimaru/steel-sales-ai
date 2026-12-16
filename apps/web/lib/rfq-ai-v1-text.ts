@@ -17,8 +17,10 @@ const UNIT = /^(barre|barra|pezzi|pezzo|pz|tubi|tubo|bars?|pieces?|pcs|tubes?|me
 const LENGTH = /^(?:da|a|lunghezza(?:\s+di)?|length(?:\s+of)?|long|lungh[ieo]|di\s+lunghezza)\s*:?\s*(\d{1,5}(?:[.,]\d{1,2})?)\s*(mm|millimetri|millimetro|metri|metro|metres?|meters?|mt|m)\b(?:\s+(?:ciascun[oaie]|cadauno|each|l['’]una)\b)?\s*/i;
 const SHAPE = /^(?:(?:tub[oi]|profil[oi])\s+)?(quadr[oi]|quadrat[oi]|rettangolar[ei]|tond[oi]|circolar[ei]|square|rectangular|round|SHS|RHS|CHS)\b\s*(?:tubes?\b\s*)?/i;
 const DIMENSIONS = /^(?:[\u00f8\u00d8\u2300]\s*)?(\d{1,4}(?:[.,]\d{1,2})?)\s*[x\u00d7*]\s*(\d{1,4}(?:[.,]\d{1,2})?)(?:\s*[x\u00d7*]\s*(\d{1,4}(?:[.,]\d{1,2})?))?\s*(?:(?:mm|millimetri|millimetro)\b\s*)?/i;
+// Explicit shop-floor wording for OD and wall, both expressed in millimetres.
+const ROUND_DESCRIPTION = /^(?:di\s+)?diametro(?:\s+esterno)?\s+(\d{1,4}(?:[.,]\d{1,2})?)(?:\s*mm\b)?(?:\s*,\s*|\s+)(?:(?:e|con)\s+)?spessore\s+(\d{1,4}(?:[.,]\d{1,2})?)(?:\s*mm\b)?(?=\s|,|$)\s*/i;
 const STANDARD = /^(?:(?:norma|secondo|conforme\s+a|standard)\s*:?\s*)?EN\s*102(?:10|19)\b\s*/i;
-const GRADE = /^(?:(?:qualit[aà]|grado|in\s+acciaio|acciaio|grade|steel)\s*:?\s*)?S\s*(?:235|275|355|420|460)(?:\s*(?:JRH|J0H|J2H|K2H|NLH|MLH|NH|MH|JR|J0|J2|K2|H))?\b\s*/i;
+const GRADE = /^(?:(?:qualit[aà]|grado|in(?:\s+acciaio)?|acciaio|grade|steel)\s*:?\s*)?S\s*(?:235|275|355|420|460)(?:\s*(?:JRH|J0H|J2H|K2H|NLH|MLH|NH|MH|JR|J0|J2|K2|H))?\b\s*/i;
 const SEARCH = /^(?:cerca(?:mi)?|trova(?:mi)?|individua|find|search for)\s+(?:(?:i|gli|the)\s+)?(?:produttori|fornitori|producers|suppliers)(?:\s+(?:(?:italiani|italian)(?:\s+compatibili)?|compatibili\s+italiani|compatibili\s+in\s+(?:Italia|Italy|Europa|Europe)|in\s+(?:Italia|Italy|Europa|Europe)|compatibili))?$/i;
 const REQUEST_PREFIX = /^(?:(?:per favore|please)[,\s]+)?(?:(?:preparami|prepara|fammi|crea|componi|genera|predisponi|prepare|create|build)\s+(?:(?:una|la|un|il|a|the)\s+)?(?:distinta(?:\s+(?:base|materiali))?|bill(?:\s+of\s+materials)?|lista\s+materiali)\s*(?:per|con|di|for|with|:)\s*|(?:mi servono|mi serve|mi servirebbero|mi occorrono|mi occorre|avrei bisogno di|ho bisogno di|vorrei|vorremmo|richiedo|cerco|cerchiamo|i need|we need|please quote|aggiungi(?: anche)?|inserisci(?: anche)?)\s+)/i;
 const ITEM_SEPARATOR = /[;\r\n]+|\.(?=\s|$)|(?:,\s*|\s+)(?:e(?:\s+(?:poi|anche))?|and(?:\s+also)?|poi|anche|oltre a|inoltre|aggiungi(?: anche)?)\s+(?=\d|(?:tub[oi]|profil[oi]|quadr[oi]|quadrat[oi]|rettangolar[ei]|tond[oi]|circolar[ei]|square|rectangular|round|SHS|RHS|CHS)\b)|,\s*(?=\d{1,6}(?:[.,]\d{1,2})?\s+(?:(?:barre|barra|pezzi|pz|tubi|tubo|metri|tonnellate|bars|pieces|tubes|meters|metres|tonnes)\s+)?(?:di\s+)?(?:(?:tub[oi]|profil[oi])\s+)?(?:quadr[oi]|quadrat[oi]|rettangolar[ei]|tond[oi]|circolar[ei]|square|rectangular|round|SHS|RHS|CHS)\b)|(?:,\s*|\s+e\s+|\s+and\s+)(?=(?:cerca(?:mi)?|trova(?:mi)?|individua|find|search for)\s+(?:(?:i|gli|the)\s+)?(?:produttori|fornitori|producers|suppliers)\b)/gi;
@@ -89,7 +91,8 @@ export function extractV1RfqText(input: string): { rows: V1RfqTextRow[]; warning
       if (!Number.isFinite(n) || n <= 0) throw failure();
       lengthMm = n;
     };
-    const qty = NUMBER.exec(rest);
+    // Dimensions may precede the quantity: do not consume the OD as a count.
+    const qty = DIMENSIONS.test(rest) ? null : NUMBER.exec(rest);
     if (qty) {
       rest = rest.slice(qty[0].length);
       const unit = UNIT.exec(rest);
@@ -107,14 +110,14 @@ export function extractV1RfqText(input: string): { rows: V1RfqTextRow[]; warning
     const shape = SHAPE.exec(rest);
     const tubeNoun = !shape ? /^(?:tub[oi]|tubes?)\s+/i.exec(rest) : null;
     if (shape || tubeNoun) rest = rest.slice((shape ?? tubeNoun)![0].length).replace(/^(?:(?:di\s+)?(?:sezione|misura|dimensioni)|(?:of\s+)?size)\s*:?\s*/i, "");
-    const diameterMarker = /^[\u00f8\u00d8\u2300]/.test(rest);
-    const dims = DIMENSIONS.exec(rest);
+    const describedRound = ROUND_DESCRIPTION.exec(rest);
+    const diameterMarker = Boolean(describedRound) || /^[\u00f8\u00d8\u2300]/.test(rest);
+    const dims = describedRound ?? DIMENSIONS.exec(rest);
     if (!dims) throw failure();
     // In the tube-only workspace a quantity with explicit unit and a
     // two-number section denotes a provisional OD x wall interpretation.
     // Bare triples still need a named shape (or explicit tube noun).
-    if (!shape && (!quantityUnit && !diameterMarker && !tubeNoun ||
-        Boolean(dims[3]) && !tubeNoun)) throw failure();
+    if (!shape && Boolean(dims[3]) && !tubeNoun) throw failure();
     rest = clean(rest.slice(dims[0].length));
     const round = shape ? /^(?:tond|circolar|round|CHS)/i.test(shape[1]) : !dims[3];
     const square = shape ? /^(?:quadr|square|SHS)/i.test(shape[1]) : Boolean(dims[3]) && decimal(dims[1]) === decimal(dims[2]);
@@ -137,6 +140,9 @@ export function extractV1RfqText(input: string): { rows: V1RfqTextRow[]; warning
         rest = clean(rest.slice(suffixQty[0].length + suffixUnit[0].length));
       } else throw failure();
     }
+    // A bare two-number section needs an explicit quantity unit somewhere
+    // in the request, or an explicit tube/diameter marker.
+    if (!shape && !quantityUnit && !diameterMarker && !tubeNoun) throw failure();
     return {
       candidateId: "v1-" + (index + 1), locator: { kind: "text_line", line: text.slice(0, at).split(/\r\n|\r|\n/).length },
       raw: { sourceText: quote, itemRole: "requested", parserValidationStatus: "valid",
