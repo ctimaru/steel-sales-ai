@@ -452,3 +452,19 @@ test("A.6.17.A.1 free intake understands industrial shorthand in either field or
     "323,9x10 S355, 500 m, invia RFQ",
   ]) assert.throws(()=>v1.extractV1RfqText(request), undefined, request);
 });
+
+test("A.6.17.A.2 reads explicitly named OD and wall in a buyer's sentence", () => {
+  const request = "Mi servono 500 metri di tubo tondo di diametro esterno 323,9 mm e spessore 10 mm in S355";
+  const { rows } = v1.extractV1RfqText(request);
+  assert.equal(rows.length, 1);
+  const { raw } = rows[0];
+  assert.deepEqual([raw.quantity, raw.quantityUnit, raw.outerDiameterMm, raw.thicknessMm, raw.grade, raw.standard],
+    ["500", "M", "323,9", "10", "S355", ""]);
+  assert.equal(raw.sourceText, request);
+  for (const invalid of [
+    request.replace("tondo", "quadro"),
+    request.replace("323,9 mm", "323,9 cm"),
+    request.replace("10 mm", "10 cm"),
+    request.replace("10 mm", "200 mm"),
+  ]) assert.throws(() => v1.extractV1RfqText(invalid));
+});
