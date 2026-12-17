@@ -1,4 +1,5 @@
 import Link from "next/link";
+import actionStyles from "@/components/commercial-action.module.css";
 import { CALCULATOR_ROUTES, type CalculatorSiteLocale } from "@/lib/international-calculator-landing";
 import { MARKET_GUIDE_ROUTES } from "@/lib/calculator-market-editorial";
 import { MARKET_TOPIC_ROUTES } from "@/lib/calculator-topic-clusters";
@@ -99,19 +100,18 @@ export function SchoolUnifiedNavigation({locale,scope,compact=false,activeHref}:
   if (compact) return <nav aria-label={t.navigate} lang={locale}
     className="rounded-2xl border border-[#d6e2d9] bg-white px-2 py-2 shadow-[0_2px_12px_-10px_rgba(18,60,45,.4)] sm:px-3">
     <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {compactEntries.map((item,index)=><Link key={item.href} href={item.href}
           aria-current={(activeHref ? item.href === activeHref : index===0)?"page":undefined}
-          className={"inline-flex min-h-10 shrink-0 items-center rounded-xl px-3 text-[13px] font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b3c] "+
-          ((activeHref ? item.href === activeHref : index===0)?"bg-[#e6f1e9] text-[#164532]":"text-[#3e574b] hover:bg-[#f1f5f2] hover:text-[#123b2e]")}>
+          data-sss-action="filter" className={actionStyles.action + " shrink-0 whitespace-nowrap"}>
           {item.label}
         </Link>)}
       </div>
       {scope==="public" ? <Link href={schoolWorkspaceHref("/school",locale)}
-        className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[#c9ddd1] bg-[#f8faf8] px-3 text-xs font-semibold text-[#174b3c] transition hover:bg-[#edf5f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b3c]">
+        data-sss-action="secondary" className={actionStyles.action + " shrink-0 max-w-[52%] break-words"}>
         <span className="hidden sm:inline">{t.enter}</span><span className="sm:hidden">{t.documents}</span><span aria-hidden="true">↗</span>
       </Link> : <Link href={SCHOOL_HUB_ROUTES[locale]} hrefLang={locale}
-        className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[#c9ddd1] bg-[#f8faf8] px-3 text-xs font-semibold text-[#174b3c] transition hover:bg-[#edf5f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b3c]">
+        data-sss-action="secondary" className={actionStyles.action + " shrink-0 max-w-[52%] break-words"}>
         {t.publicLabel} <span aria-hidden="true">↗</span>
       </Link>}
     </div>
@@ -125,19 +125,18 @@ export function SchoolUnifiedNavigation({locale,scope,compact=false,activeHref}:
       </p>
       {scope==="public"
         ? <Link href={schoolWorkspaceHref("/school",locale)}
-            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[#bed5c7] bg-[#edf5f0] px-3 text-xs font-bold text-[#174b3c] transition hover:border-[#2f7e60] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b3c]">
+            data-sss-action="secondary" className={actionStyles.action}>
             <span aria-hidden="true">🔒</span>{t.enter}<span aria-hidden="true">↗</span>
           </Link>
         : <Link href={SCHOOL_HUB_ROUTES[locale]} hrefLang={locale}
-            className="inline-flex min-h-9 items-center gap-2 text-xs font-bold text-[#174b3c] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b3c]">
+            data-sss-action="ghost" className={actionStyles.action}>
             {t.publicLabel} ↗
           </Link>}
     </div>
     <div className="mt-2 flex flex-wrap gap-1.5">
       {entries.map((item,index)=><Link key={item.href} href={item.href}
-        aria-current={index===0?"page":undefined}
-        className={"inline-flex min-h-10 items-center rounded-xl border px-3 py-2 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b3c] "+
-        (index===0?"border-[#a9cfbc] bg-[#e8f4ec] text-[#174b3c]":"border-transparent bg-[#f4f7f5] text-[#355448] hover:border-[#b8d5c3] hover:bg-[#e8f4ec]")}>
+        aria-current={(activeHref ? item.href === activeHref : index===0)?"page":undefined}
+        data-sss-action="filter" className={actionStyles.action}>
         {item.label}
       </Link>)}
     </div>
@@ -154,7 +153,7 @@ export function SchoolConversionPath({locale}: {locale:CalculatorSiteLocale}){
         <p className="text-[11px] font-bold uppercase tracking-[.12em] text-[#1b6349]">Smart Steel Sales · RFQ</p>
         <h2 className="mt-1 text-lg font-semibold text-[#153d31]">{t.pathway}</h2>
       </div>
-      <Link href={billRoute[locale]} className="school-primary-action shrink-0">
+      <Link href={billRoute[locale]} data-sss-action="primary" className={actionStyles.action + " shrink-0"}>
         {t.next} <span aria-hidden="true">→</span>
       </Link>
     </div>

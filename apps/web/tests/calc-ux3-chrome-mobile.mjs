@@ -61,10 +61,10 @@ try {
         assert.equal(res?.status(), 200, tag + ": page must return HTTP 200");
         assert.equal(await page.locator("html").getAttribute("lang"), path.startsWith("/en/") ? "en" : "it",
           `I18N8: document html language must match ${path}`);
-        const calc = page.locator("#calcolatore-pesi");
+        const calc = page.locator('#calcolatore-pesi[data-calculator-ready="true"]');
         await calc.waitFor({ state: "visible", timeout: 30000 });
         await page.waitForFunction(() => {
-          const action = document.querySelector("#calcolatore-pesi .tube-calculator-rfq-link");
+          const action = document.querySelector("#calcolatore-pesi button[data-cockpit-add]");
           return action && !action.disabled;
         }, null, { timeout: 30000 });
         const geometry = await calc.evaluate((element) => {
@@ -87,8 +87,8 @@ try {
           ...await calc.locator("button.school-primary-action").all(),
           ...await calc.locator("button.school-secondary-action").all(),
           ...await calc.locator("header button, header summary").all(),
-          ...await calc.locator(".tube-calculator-result > div button").all(),
-          calc.locator(".tube-calculator-rfq-link"),
+          ...await calc.locator(".tube-calculator-result > div button, [data-cinematic-copy], [data-calc-copy-link]").all(),
+          calc.locator("button[data-cockpit-add]"),
         ];
         // Touch needs 44px at phone widths; the compact desktop rail has
         // explicit spacing and keeps 36px controls for mouse/keyboard use.
@@ -97,12 +97,13 @@ try {
           if (!(await item.isVisible())) continue;
           const r = await item.boundingBox();
           assert.ok(r && r.width >= minimumControlSize - 0.5 && r.height >= minimumControlSize - 0.5,
-            tag + ": action below " + minimumControlSize + "px " + JSON.stringify(r));
+            tag + ": action below " + minimumControlSize + "px " + JSON.stringify(r) +
+            " · " + (await item.getAttribute("aria-label") ?? (await item.innerText()).trim()));
         }
 
         for (const selector of [
           'select[aria-label]',
-          ".tube-calculator-rfq-link",
+          "button[data-cockpit-add]",
         ]) {
           const item = calc.locator(selector);
           await item.first().waitFor({ state: "visible" });
@@ -130,7 +131,7 @@ try {
         assert.equal(await shapes.nth(1).getAttribute('aria-pressed'), "true");
         await shapes.nth(0).click();
         assert.equal(await shapes.nth(0).getAttribute('aria-pressed'), "true");
-        assert.ok(await calc.locator(".tube-calculator-rfq-link").isEnabled(),
+        assert.ok(await calc.locator("button[data-cockpit-add]").isEnabled(),
           tag + ": theoretical RFQ handoff disappeared");
 
         if (width === 390 || width === 1440) {

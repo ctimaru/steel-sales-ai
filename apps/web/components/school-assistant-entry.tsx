@@ -1,4 +1,5 @@
 import Link from "next/link";
+import actionStyles from "@/components/commercial-action.module.css";
 import {SCHOOL_ASSISTANT_COPY} from "@/lib/school-assistant-i18n";
 import {schoolWorkspaceHref,type SchoolWorkspaceLocale} from "@/lib/school-workspace-i18n";
 
@@ -14,7 +15,7 @@ export function SchoolAssistantEntry({locale}:{locale:SchoolWorkspaceLocale}){
      <p className="mt-2 text-xs font-medium text-[#52615b]">{c.mode}</p>
    </div>
    <Link href={schoolWorkspaceHref("/school/assistant",locale)}
-     className="school-primary-action w-full shrink-0 justify-center sm:w-auto">
+     data-sss-action="primary" className={actionStyles.action + " w-full shrink-0 sm:w-auto"}>
      {c.title} <span aria-hidden="true">→</span>
    </Link>
  </section>;
