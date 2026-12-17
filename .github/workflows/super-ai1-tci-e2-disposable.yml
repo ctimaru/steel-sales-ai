@@ -7,7 +7,7 @@ on:
       - 'scripts/maintenance/test_super_ai1_tci_e2_scoped_review.py'
       - 'docs/operations/super-ai1-trusted-contact/existing-reviewed-contact-*.sql'
       - 'scripts/maintenance/test_super_ai1_tci_existing_reviewed_contact.py'
-      - 'apps/web/tests/super-ai1-tci-existing-contact-local.mjs'
+      - 'scripts/maintenance/fixtures/super-ai1-tci-existing-contact-local.mjs'
       - '.github/workflows/super-ai1-tci-e2-disposable.yml'
 permissions:
   contents: read
@@ -184,6 +184,9 @@ jobs:
           set -euo pipefail
           test "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:54321"
           test -z "$AI_GATEWAY_API_KEY$VERCEL_OIDC_TOKEN$OPENAI_API_KEY$ANTHROPIC_API_KEY$RESEND_API_KEY$SUPABASE_SERVICE_ROLE_KEY"
+          # Materialize the exact fixture only on the disposable runner so its imports stay unchanged.
+          test ! -e tests/super-ai1-tci-existing-contact-local.mjs
+          cp ../../scripts/maintenance/fixtures/super-ai1-tci-existing-contact-local.mjs tests/super-ai1-tci-existing-contact-local.mjs
           node --check tests/super-ai1-tci-existing-contact-local.mjs
           node tests/super-ai1-entitlement-evidence-local.mjs seed-and-rpc
           source "$RUNNER_TEMP/sss-entitlement-local.env"
