@@ -99,6 +99,30 @@ jobs:
           if test "$(psql -X -qAt -w -v ON_ERROR_STOP=1 -c "select to_regprocedure('private.netcontact1_revoke_company_mailbox(uuid,text,text)') is null")" = t; then
             PYTHONPATH=scripts/maintenance python3 -c 'import test_super_ai1_tci_rehearsal as t; print(t.revoke_source())' | psql -X -w -v ON_ERROR_STOP=1
           fi
+          # Check the disposable baseline against the observed production catalog, not staging TCI.
+          test "$(psql -X -qAt -w -v ON_ERROR_STOP=1 <<'SQL'
+          select to_regclass('private.netcontact1_verified_company_mailboxes') is not null
+            and to_regprocedure('private.super_ai1_tci_review_company_contacts(uuid[],boolean)') is null
+            and to_regprocedure('public.super_ai1_tci_commercial_preview(text,uuid,uuid[])') is null
+            and to_regprocedure('private.super_ai1_tci_existing_reviewed_company_contact(uuid,uuid,text)') is null
+            and exists(select from pg_attribute where attrelid='public.network_contacts'::regclass
+              and attname='privacy_review_actor_type' and not attisdropped)
+            and not exists(
+              select from (values
+                ('private.distinta2_supplier_picker_impl(uuid)', '8bac3047f2bede139e6dca2f8afee3b3'),
+                ('private.rfqh2_supplier_candidates_impl(uuid,text,integer)', '435a0782bc521f2eb6d034823d718c71'),
+                ('private.super_ai1_e1b2_producer_eligible_at(uuid,uuid,uuid,text,boolean)', 'bde8ea6266d03cd4dae86279924731a9'),
+                ('private.lr4_review_contact_privacy_impl(uuid,text,text,timestamptz,text,boolean)', '55eb55caba9dec4e1637b05ec0870075'),
+                ('private.netcontact1_verify_company_mailbox(uuid,text,text)', 'faf0bf19600bb7f1ce48406232cc98f4'),
+                ('private.netcontact1_domain_matches(text,text)', '9f604313b765eddafb754830d06d116a'),
+                ('private.netcontact1_stage_verified_company_mailbox(uuid,text)', 'b97482b11a15efe4cbcb8fbd040a6cb6'),
+                ('private.netcontact1_auto_review_verified_company_mailboxes(integer,text,boolean)', '08a2b43b31375178194afe3aeaf8eded')
+              ) expected(signature, hash)
+              left join pg_proc p on p.oid=to_regprocedure(expected.signature)
+              where md5(p.prosrc) is distinct from expected.hash
+            );
+          SQL
+          )" = t
           psql -X -w -v ON_ERROR_STOP=1 -1 \
             -f supabase/staging-only/migrations/20261213120804_super_ai1_tci_e1_trusted_contact.sql \
             -f supabase/staging-only/migrations/20261213135605_super_ai1_tci_e2_scoped_review.sql
@@ -164,48 +188,55 @@ jobs:
           node tests/super-ai1-entitlement-evidence-local.mjs seed-and-rpc
           source "$RUNNER_TEMP/sss-entitlement-local.env"
           DEMOTEST23_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/super-ai1-tci-existing-contact-local.mjs
-      - name: Freeze exact reviewed SQL and generate staging-only review package
+      - name: Freeze a production review package only after isolated acceptance
         if: github.head_ref == 'feat/super-ai1-ux2-a6-8b1-contact-qualification-plan' && github.event.repository.private == false && github.event.pull_request.number == 1830 && github.event.pull_request.draft == false
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
-          test "$(git hash-object docs/operations/super-ai1-trusted-contact/existing-reviewed-contact-candidate.sql)" = "b5cf04eef643ee135c2ea5c741330f773b017dd7"
-          test -z "$(find supabase/migrations supabase/staging-only/migrations -maxdepth 1 -name '*_super_ai1_tci_existing_reviewed_contact.sql' -print)"
-          supabase migration new super_ai1_tci_existing_reviewed_contact
-          python3 - <<'PY'
+          test "$BASE_SHA" = "22db00963c58629007a9bf3a99f86acfde1338e1"
+          test -z "$(find supabase/migrations -maxdepth 1 -name '*_super_ai1_tci_production_review.sql' -print)"
+          supabase migration new super_ai1_tci_production_review
+          python3 - <<'PYBLOCK'
           import hashlib, json, os, re
           from pathlib import Path
-          source=Path("docs/operations/super-ai1-trusted-contact/existing-reviewed-contact-candidate.sql")
-          data=source.read_bytes()
-          blob=hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
-          assert blob=="b5cf04eef643ee135c2ea5c741330f773b017dd7"
-          files=list(Path("supabase/migrations").glob("*_super_ai1_tci_existing_reviewed_contact.sql"))
-          assert len(files)==1
-          p=files[0]
-          assert re.fullmatch(r"[0-9]{14}_super_ai1_tci_existing_reviewed_contact\.sql",p.name)
-          out=Path(os.environ["RUNNER_TEMP"])/"tci-existing-contact-staging-review"
+          imports = (
+              ("supabase/staging-only/migrations/20261213120804_super_ai1_tci_e1_trusted_contact.sql", "0e3e89e11096a7f6107bdfc8370f04d05294a64da49eaf522480a60e53e2f154"),
+              ("supabase/staging-only/migrations/20261213135605_super_ai1_tci_e2_scoped_review.sql", "6634b18da98a37a5c7c20d0902ee214b57fa7ef5b2cacb7b4ee2bd0d54622809"),
+              ("docs/operations/super-ai1-trusted-contact/existing-reviewed-contact-candidate.sql", "4c79e9f02c1dd7ae99d8521e1c0be82087f71a050457805e21c0953596226d37"),
+              ("supabase/staging-only/migrations/20261213145946_super_ai1_tci_commercial_preview.sql", "70d259697f433829a242423a6b16065b53e8de21aea54fee9f4d6b15839fa849"),
+          )
+          parts = []
+          for name, digest in imports:
+              data = Path(name).read_bytes()
+              assert hashlib.sha256(data).hexdigest() == digest, name
+              assert not re.search(rb"(?im)^(?:begin|commit|rollback)\s*;", data), name
+              parts.append(data)
+          p, = Path("supabase/migrations").glob("*_super_ai1_tci_production_review.sql")
+          assert re.fullmatch(r"[0-9]{14}_super_ai1_tci_production_review\.sql", p.name)
+          data = b"-- REVIEW ONLY: not registered, no permit, no automatic delivery.\n" + b"\n".join(parts)
+          out = Path(os.environ["RUNNER_TEMP"]) / "tci-production-review"
           out.mkdir()
-          (out/p.name).write_bytes(data)
+          (out / p.name).write_bytes(data)
           p.unlink()
-          manifest=dict(contract="tci-existing-contact-staging-review-v1",
-              target="staging",status="review_only_not_registered_not_applied",
-              source_pr=1830,source_sha=os.environ["CANDIDATE_SHA"],
-              source_run=int(os.environ["GITHUB_RUN_ID"]),run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
-              version=p.name[:14],filename=p.name,bytes=len(data),
-              sha256=hashlib.sha256(data).hexdigest(),git_blob_sha=blob,
-              dependency_versions=["20261213120804","20261213135605"],
-              dependency_blobs=["2b58b14a4a6adbe00c45e803d06c0d4c8024494e","ef82a113fe9470db9fb0208357bd1e69b88f2ed2"],
-              source_path=str(source),local_auth_acceptance=True,hosted_acceptance=False,
-              ops1_registered=False,admission_authorized=False,automatic_delivery_authorized=False)
-          (out/"manifest.json").write_text(json.dumps(manifest,indent=2,sort_keys=True)+"\n")
-          print("TCI_EXISTING_STAGING_REVIEW "+json.dumps(manifest,sort_keys=True))
-          PY
-      - name: Retain immutable staging review SQL and manifest only
+          manifest = dict(contract="tci-production-review-v1", target="production",
+              status="review_only_not_registered_not_applied",
+              source_pr=1830, source_sha=os.environ["CANDIDATE_SHA"], base_sha=os.environ["BASE_SHA"],
+              source_run=int(os.environ["GITHUB_RUN_ID"]), run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
+              version=p.name[:14], filename=p.name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
+              ordered_inputs=[dict(path=name, sha256=digest) for name, digest in imports],
+              bootstrap_excluded=True, local_auth_acceptance=True, live_acceptance=False,
+              ops1_registered=False, admission_authorized=False, automatic_delivery_authorized=False)
+          (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+          print("TCI_PRODUCTION_REVIEW " + json.dumps(manifest, sort_keys=True))
+          PYBLOCK
+      - name: Retain immutable production review SQL and manifest only
         if: github.head_ref == 'feat/super-ai1-ux2-a6-8b1-contact-qualification-plan' && github.event.repository.private == false && github.event.pull_request.number == 1830 && github.event.pull_request.draft == false
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: tci-existing-contact-staging-review
-          path: ${{ runner.temp }}/tci-existing-contact-staging-review/
+          name: tci-production-review
+          path: ${{ runner.temp }}/tci-production-review/
           if-no-files-found: error
           retention-days: 7
       - name: Destroy disposable local database
