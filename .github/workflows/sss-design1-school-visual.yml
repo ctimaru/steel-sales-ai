@@ -1,0 +1,63 @@
+name: 3S-DESIGN1 School Premium Action Acceptance
+on:
+  pull_request:
+    paths:
+      - "apps/web/components/commercial-action.module.css"
+      - "apps/web/components/school-*.tsx"
+      - "apps/web/app/**/knowledge/page.tsx"
+      - "apps/web/tests/sss-design1-school-chrome.mjs"
+      - ".github/workflows/sss-design1-school-visual.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/web
+    env:
+      CI: "true"
+      NEXT_PUBLIC_SUPABASE_URL: ""
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install existing dependencies and pinned Chromium test driver
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Build exact candidate
+        run: npm run build
+      - name: Start isolated public and demo workspace
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/sss-design1-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/sss-design1-next.pid"
+          for i in $(seq 1 90); do
+            if curl -fsS -o /dev/null http://127.0.0.1:3000/knowledge; then exit 0; fi
+            sleep 2
+          done
+          tail -n 60 "$RUNNER_TEMP/sss-design1-next.log"
+          exit 1
+      - name: Check 40 real rendered School views with computed contrast
+        run: node tests/sss-design1-school-chrome.mjs
+      - name: Keep synthetic screenshots and measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sss-design1-school-visual
+          path: /tmp/sss-design1-school/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop local application
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/sss-design1-next.pid" ]; then kill "$(cat "$RUNNER_TEMP/sss-design1-next.pid")" || true; fi

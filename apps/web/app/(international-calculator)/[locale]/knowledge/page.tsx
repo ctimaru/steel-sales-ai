@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import actionStyles from "@/components/commercial-action.module.css";
 import { notFound } from "next/navigation";
 import { ProductBrand } from "@/components/product-brand";
 import { SchoolJourney, SchoolTechnicalSections } from "@/components/school-unified-experience";
@@ -101,7 +102,7 @@ export default async function LocalizedSchoolHome({params}:{params:Promise<{loca
             {[t.free,t.privacy].map(label=><span key={label}
               className="rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#e5f3e9]">{label}</span>)}
           </div>
-          <Link href={"/"+locale+"/knowledge/tubes"} className="school-primary-action mt-5">
+          <Link href={"/"+locale+"/knowledge/tubes"} data-sss-action="on-dark-primary" className={actionStyles.action + " mt-5"}>
             {t.calculator} <span aria-hidden="true">→</span>
           </Link>
         </div>
