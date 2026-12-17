@@ -475,7 +475,7 @@ export function BuyerDistintaBuilder({
     // The reviewed, immutable row snapshot is applied only to the same draft.
     // Invalidate stale catalogue/guided geometry and saved IDs, not other rows.
     const removed=new Set(review.changes.filter(x=>!x.after).map(x=>x.before.id));
-    const geometryChanged=new Set(review.changes.filter(x=>!x.after||x.after.description!==x.before.description).map(x=>x.before.id));
+    const geometryChanged=new Set(review.changes.filter(x=>!x.after||x.after.description!==x.before.description||x.after.grade!==x.before.grade).map(x=>x.before.id));
     setSelectedCatalog(old=>Object.fromEntries(Object.entries(old).filter(([id])=>!geometryChanged.has(id))));
     setGuidedSpecsByLine(old=>Object.fromEntries(Object.entries(old).filter(([id])=>!geometryChanged.has(id))));
     setExpandedRows(old=>Object.fromEntries(Object.entries(old).filter(([id])=>!removed.has(id))));
@@ -1236,6 +1236,8 @@ export function BuyerDistintaBuilder({
                     <p key={change.before.id}><strong>{change.index}. {change.before.description}</strong><br/>
                       {change.after ? change.after.description!==change.before.description ?
                         change.after.description+" · "+change.before.weightKgM+" → "+change.after.weightKgM+" kg/m" :
+                        change.after.grade!==change.before.grade ?
+                          change.before.grade+" → "+change.after.grade :
                         change.before.quantity+" → "+change.after.quantity+" "+(change.after.quantityMode==="bars"?(uiLocale==="en"?"bars":"barre"):change.after.quantityMode==="meters"?"m":"t")
                         : (uiLocale==="en"?"Remove item":"Rimuovi articolo")}</p>
                   ))}
