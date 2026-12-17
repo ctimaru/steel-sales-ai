@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {parseBillEditCommand,proposeBillEdit,billEditTotals,billEditRevision,type BillEditReview} from "@/lib/super-ai1-bill-edit";
+import {parseBillEditCommand,parseBillEditRowReply,proposeBillEdit,billEditTotals,billEditRevision,type BillEditReview,type BillEditCommand} from "@/lib/super-ai1-bill-edit";
 import type {BuyerDistintaDraftLine} from "@/lib/buyer-distinta";
 import {projectCoverageDraft,type CoverageLocale} from "@/lib/super-ai1-chat-coverage-input";
 import type {GenerativeChatActions,GenerativeReviewInput,ReviewedPlan} from "@/lib/super-ai1-generative-review-contract";
@@ -12,7 +12,7 @@ import type {ProducerDecisionList} from "@/lib/super-ai1-campaign-document";
 export type IndustrialDialogControls = {
   locale:CoverageLocale;
   matches:(message:string)=>boolean;
-  reset:()=>void;
+  reset:(keepDraftHistory?:boolean)=>void;
   hasBroaderOffer?:()=>boolean;
   billEditPending?:boolean;
   turn:(message:string,hasProposals:boolean)=>Promise<string>;
@@ -35,30 +35,42 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
   const generation=useRef(0);
   const [billReview,setBillReview]=useState<BillEditReview|null>(null);
   const billReviewRef=useRef<BillEditReview|null>(null);
+  const pendingBillRow=useRef<{command:Extract<BillEditCommand,{kind:"grade"}>;revision:string}|null>(null);
+  const billUndo=useRef<BillEditReview|null>(null);
   const publishBillReview=(review:BillEditReview|null)=>{
     billReviewRef.current=review;
     setBillReview(review);
   };
-  const clear=()=>{pendingRef.current=null;reviewRef.current=null;generation.current++;publishBillReview(null);};
+  const clear=()=>{pendingBillRow.current=null;pendingRef.current=null;reviewRef.current=null;generation.current++;publishBillReview(null);};
   const revision=industrialRevision(lines,locale);
   const currentRevision=useRef(revision);
   currentRevision.current=revision;
-  useEffect(()=>{if(!enabled){pendingRef.current=null;reviewRef.current=null;generation.current++;billReviewRef.current=null;setBillReview(null);}},[enabled]);
+  useEffect(()=>{if(!enabled){billUndo.current=null;pendingBillRow.current=null;pendingRef.current=null;reviewRef.current=null;generation.current++;billReviewRef.current=null;setBillReview(null);}},[enabled]);
   useEffect(()=>()=>{generation.current++;reviewRef.current=null;},[]);
   const it=locale==="it";
   const text=(a:string,b:string)=>it?a:b;
   const currentBillReview=enabled&&billReview?.revision===billEditRevision(lines,locale)?billReview:null;
+  const draftRevision=billEditRevision(lines,locale);
+  const editTurn=(message:string):BillEditCommand|null=>{
+    if(!applyBillEdit)return null;
+    const review=billReviewRef.current;
+    const direct=parseBillEditCommand(message,Boolean(review&&review.revision===draftRevision));
+    if(direct)return direct;
+    const pending=pendingBillRow.current;
+    const row=pending?parseBillEditRowReply(message):null;
+    return pending&&pending.revision===draftRevision&&row!==null?{...pending.command,row}:null;
+  };
   const industrialDialog:IndustrialDialogControls|undefined=enabled?{
     locale,
-    matches:message=>producerSearchOnly?isIndustrialProducerSearchTurn(message,pendingRef.current):Boolean(applyBillEdit&&parseBillEditCommand(message))||isIndustrialDialogTurn(message,pendingRef.current)||Boolean(generative&&(/^(?:pianifica|plan)\s*:/i.test(message.trim())||/^(?:conferma piano|annulla piano|confirm plan|cancel plan)$/i.test(message.trim()))),
-    reset:clear,
+    matches:message=>producerSearchOnly?isIndustrialProducerSearchTurn(message,pendingRef.current):Boolean(editTurn(message))||isIndustrialDialogTurn(message,pendingRef.current)||Boolean(generative&&(/^(?:pianifica|plan)\s*:/i.test(message.trim())||/^(?:conferma piano|annulla piano|confirm plan|cancel plan)$/i.test(message.trim()))),
+    reset:(keepDraftHistory=false)=>{if(!keepDraftHistory)billUndo.current=null;clear();},
     hasBroaderOffer:()=>producerSearchOnly&&pendingRef.current?.kind==="broader_offer"&&pendingRef.current.revision===revision&&coverageRef.current?.country()===pendingRef.current.country,
     billEditPending:Boolean(currentBillReview),
     turn:async(message,hasProposals)=>{
       if(producerSearchOnly&&!isIndustrialProducerSearchTurn(message,pendingRef.current))return text("Questa ricerca consulta solo evidenze tecniche dei produttori.","This search only consults technical producer evidence.");
       if(!ready){clear();return text("La Distinta non è pronta. Completa o ripristina la bozza prima di procedere.","The bill is not ready. Complete or restore your draft first.");}
       if(hasProposals){clear();return text("Prima verifica e aggiungi oppure scarta gli articoli proposti. Non eseguo analisi sulla Distinta in attesa di conferma.","Review and add or discard the proposed items first. I do not analyse an unconfirmed bill.");}
-      const edit=applyBillEdit?parseBillEditCommand(message):null;
+      const edit=editTurn(message);
       const fmtBill=(n:number)=>new Intl.NumberFormat(it?"it-IT":"en-GB",{maximumFractionDigits:3}).format(n);
       const totalText=(totals:ReturnType<typeof billEditTotals>)=>
         fmtBill(totals.totalMeters)+" m · "+fmtBill(totals.totalTonnes)+" t";
@@ -75,30 +87,51 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
           if(!review||review.revision!==billEditRevision(lines,locale))
             return text("La proposta non è più valida. Ripeti la modifica sulla Distinta attuale.","The proposal is no longer valid. Request the edit on the current bill.");
           if(!applyBillEdit?.(review))return text("Modifica non applicata: controlla lo stato della bozza e riprova.","Edit not applied. Review the draft and try again.");
-          return text("Distinta aggiornata. ","Bill updated. ")+(review.after.complete?"":text("Totali parziali: ","Partial totals: "))+totalText(review.after)+text(". Nessuna richiesta inviata.",". No request sent.");
+          billUndo.current={
+            revision:billEditRevision(review.rows,locale),
+            rows:lines.map(row=>({...row})),
+            changes:review.changes.map(change=>({...change,before:change.after??change.before,after:change.before})),
+            before:review.after,after:review.before,
+          };
+          return text("Distinta aggiornata.","Bill updated.");
+        }
+        if(edit.kind==="undo"){
+          const undo=billUndo.current;
+          if(billReviewRef.current?.revision===draftRevision)
+            return text("Prima applica o scarta la modifica in anteprima.","Apply or discard the proposed edit first.");
+          if(!undo||undo.revision!==draftRevision){
+            billUndo.current=null;
+            return text("Non trovo una modifica della chat da annullare sulla Distinta attuale.","There is no chat edit to undo on the current bill.");
+          }
+          if(!applyBillEdit?.(undo))return text("Non sono riuscita a ripristinare la bozza. La Distinta è invariata.","I could not restore the draft. The bill is unchanged.");
+          billUndo.current=null;
+          clear();
+          return text("Ultima modifica annullata.","Last edit undone.");
         }
         if(edit.kind==="cancel"){clear();return text("Modifica annullata. Distinta invariata.","Edit cancelled. Bill unchanged.");}
         clear();
         // Full-string local command; no model, persistence or network involved.
         const proposal=proposeBillEdit(edit,lines,locale);
         if(!proposal.ok){
+          if(edit.kind==="grade"&&proposal.reason==="ambiguousRow")
+            pendingBillRow.current={command:edit,revision:draftRevision};
           const reasons={
+            ambiguousRow:text("Su quale articolo vuoi impostare "+(edit.kind==="grade"?edit.grade:"questa qualità")+"?","Which item should I update?"),
             empty:text("Aggiungi almeno un articolo prima di modificare la Distinta.","Add at least one item before editing."),
             row:text("Indica il numero di un articolo presente nella Distinta.","Specify an existing item number."),
             amount:text("La quantità o lo spessore non è valido o è ambiguo. Controlla il valore.","The amount or thickness is invalid or ambiguous. Check the value."),
             unit:text("La riga usa un'altra unità. Modificala nell'editor per evitare conversioni implicite.","The item uses another unit. Change it in the editor to avoid implicit conversion."),
-            geometry:text("Non posso calcolare questo spessore con certezza. Controlla geometria, norma, qualità e dimensioni nell'editor.","I cannot calculate this thickness reliably. Check geometry, standard, grade and dimensions in the editor."),
+            geometry:text("Non posso verificare questa modifica tecnica con i dati della riga. Controlla geometria, norma, qualità e dimensioni nell'editor.","I cannot verify this technical edit with the current item data. Check geometry, standard, grade and dimensions in the editor."),
             incomplete:text("Completa i dati tecnici e commerciali della riga prima di modificare la quantità.","Complete the item data before changing its quantity."),
             unchanged:text("Il valore è già quello richiesto. Nessuna modifica necessaria.","The value is already as requested. No change needed.")
           };
           return reasons[proposal.reason];
         }
         publishBillReview(proposal.review);revealBill?.();
-        return text("Ho preparato la modifica nell'anteprima, senza applicarla. ","I prepared the edit in the preview without applying it. ")+
-          (proposal.review.after.complete?text("Nuovi totali: ","New totals: "):text("Nuovi totali parziali: ","New partial totals: "))+totalText(proposal.review.after)+
-          text(". Controlla e scegli Applica modifica oppure Annulla.",". Review and choose Apply edit or Cancel.");
+        return text("Ho preparato la modifica nell’anteprima. Vuoi applicarla?","The edit is ready in the preview. Apply it?");
       }
       // A different request abandons the unconfirmed local edit.
+      pendingBillRow.current=null;
       publishBillReview(null);
       const selectedCountry=coverageRef.current?.country()||null;
       const cleanMessage=message.trim();

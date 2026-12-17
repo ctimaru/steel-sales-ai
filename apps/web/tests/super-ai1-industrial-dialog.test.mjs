@@ -233,16 +233,20 @@ test("broader discovery is an explicit campaign intent, bound to the current cou
  assert.equal(JSON.stringify(c.lines),before);
 });
 
-test("a busy Italian search keeps only the current offer for a fresh explicit reply",async()=>{
+async function loadIndustrialHook(react){
  const hook=read("../components/use-super-ai1-industrial-conversation.ts");
  const js=ts.transpileModule(hook,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
  const modules={
-   react:url("export const useRef=current=>({current}),useState=v=>[v,()=>{}],useEffect=()=>{};"),
+   react,
    "@/lib/super-ai1-bill-edit":compile("super-ai1-bill-edit",{"./buyer-distinta":buyer,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1}),
    "@/lib/super-ai1-chat-coverage-input":input,
    "@/lib/super-ai1-industrial-dialog":compile("super-ai1-industrial-dialog",{"./network-eu-countries":countries,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1,"./super-ai1-multi-item-reasoning":d2})
  };
- const {useIndustrialConversation}=await import(url(Object.entries(modules).reduce((s,[key,value])=>s.replace(JSON.stringify(key),JSON.stringify(value)),js)));
+ return await import(url(Object.entries(modules).reduce((s,[key,value])=>s.replace(JSON.stringify(key),JSON.stringify(value)),js)));
+}
+
+test("a busy Italian search keeps only the current offer for a fresh explicit reply",async()=>{
+ const {useIndustrialConversation}=await loadIndustrialHook(url("export const useRef=current=>({current}),useState=v=>[v,()=>{}],useEffect=()=>{};"));
  for(const scenario of ["retry","reset","country","locked","stale"]){
    const {coverageRef,industrialDialog:chat}=useIndustrialConversation({...ctx(),enabled:true,ready:true,producerSearchOnly:true});
    const calls=[];
@@ -306,4 +310,83 @@ test("A.6.15.B.5.C live user wording recognises producer questions in both phase
    assert.equal(producerMatches(phrase,null),false,phrase);
    assert.equal(plan(phrase,campaign),null,phrase);
  }
+});
+
+test("A.6.17.B.1 consecutive edits use the same local bill, require scoped confirmation and never search or send",async()=>{
+ const react=url(`let cells=[],i=0;
+ export const begin=()=>{i=0};
+ export const useRef=v=>{const n=i++;return cells[n]??(cells[n]={current:v})};
+ export const useState=v=>{const n=i++; if(!(n in cells))cells[n]=v;return [cells[n],value=>{cells[n]=value}]};
+ export const useEffect=()=>{};`);
+ const {begin}=await import(react);
+ const {useIndustrialConversation}=await loadIndustrialHook(react);
+ const original=[
+   row("A",{description:"Tubo tondo Ø 323,9 × 10 mm",grade:"S235",quantityMode:"meters",quantity:"500",weightKgM:"77,412"}),
+   row("B",{description:"Tubo tondo Ø 219,1 × 8 mm",grade:"S355",quantityMode:"meters",quantity:"200",weightKgM:"41,648"}),
+ ];
+ let lines=original.map(x=>({...x})),applied=0,revealed=0;
+ const {billEditRevision}=await import(compile("super-ai1-bill-edit",{"./buyer-distinta":buyer,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1}));
+ const {calculateBuyerDistintaLine,calculateBuyerDistintaTotals}=await import(buyer);
+ const render=()=>{
+   begin();
+   const h=useIndustrialConversation({...ctx({lines}),ready:true,enabled:true,revealBill:()=>{revealed++},
+      applyBillEdit:r=>{
+        if(r.revision!==billEditRevision(lines,"it"))return false;
+        lines=r.rows;applied++;return true;
+      }});
+   h.coverageRef.current={search:()=>assert.fail("edit must not search")};
+   return h;
+ };
+ const say=async(message,match,proposals=false)=>{
+   const {industrialDialog:chat}=render();
+   assert.equal(chat.matches(message),true,message);
+   const answer=await chat.turn(message,proposals);
+   assert.match(answer,match,message);
+ };
+ const edit=async(phrase,confirm="Sì")=>{
+   const before=JSON.stringify(lines);
+   await say(phrase,/anteprima/);
+   assert.equal(JSON.stringify(lines),before,"preview must not mutate");
+   assert.equal(render().billEditReview?.revision,billEditRevision(lines,"it"));
+   await say(confirm,/Distinta aggiornata/);
+ };
+ await edit("Porta il primo articolo a 750 metri.");
+ assert.equal(lines[0].quantity,"750");assert.deepEqual(lines[1],original[1]);
+ await edit("Potresti cambiare lo spessore del secondo a 12 mm?");
+ assert.match(lines[1].description,/12 mm/);assert.equal(lines[1].grade,"S355");assert.equal(lines[0].quantity,"750");
+ const secondWeight=Number(lines[1].weightKgM);
+ assert.ok(secondWeight>41.648);
+ await edit("Raddoppia tutte le quantità.");
+ assert.deepEqual(lines.map(x=>x.quantity),["1500","400"]);
+ await edit("Dimezza il secondo articolo.");
+ assert.deepEqual(lines.map(x=>x.quantity),["1500","200"]);
+ await say("Cambia la qualità in S355.",/Su quale articolo/);
+ await say("Il primo.",/anteprima/);
+ await say("Va bene.",/Distinta aggiornata/);
+ assert.equal(lines[0].grade,"S355");
+ assert.equal(lines[0].weightKgM,"77,412");
+ await edit("Puoi aggiungere altri 200 metri al primo, per favore?");
+ assert.deepEqual(lines.map(x=>x.quantity),["1700","200"]);
+ const total=calculateBuyerDistintaTotals(lines.map(calculateBuyerDistintaLine));
+ assert.equal(total.totalMeters,1900);
+ assert.ok(Math.abs(total.totalTonnes-(1700*77.412+200*secondWeight)/1000)<1e-8);
+ await say("Calcolami il peso complessivo.",/1900|1[.\s]900/);
+ const restored=lines.map(x=>({...x}));
+ await edit("Elimina l’ultimo articolo.");
+ assert.equal(lines.length,1);
+ await say("Annulla l'ultima modifica.",/Ultima modifica annullata/);
+ assert.deepEqual(lines,restored);
+ await say("Annulla l’ultima modifica.",/Non trovo/);
+ await say("Cambia la qualità in S275.",/Su quale articolo/);
+ lines=[{...lines[0],quantity:"1800"},lines[1]];
+ assert.equal(render().industrialDialog.matches("Il primo"),false,"stale clarification must not select a different row");
+ await say("Cambia lo spessore del secondo a 14 mm.",/anteprima/);
+ lines=[{...lines[0],quantity:"1801"},lines[1]];
+ await say("Conferma modifica",/non è più valida/);
+ assert.match(lines[1].description,/12 mm/);
+ await say("Porta il primo a 500 metri.",/aggiungi oppure scarta/,true);
+ assert.equal(render().industrialDialog.matches("Porta il primo a 500 metri e invia RFQ"),false);
+ assert.equal(render().industrialDialog.matches("Annulla l'ultima modifica e manda l'offerta"),false);
+ assert.equal(applied,8);
+ assert.equal(revealed,8);
 });

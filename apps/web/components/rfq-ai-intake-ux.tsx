@@ -138,7 +138,7 @@ export function RfqAiIntakeUx({
       } finally {setTextPending(false);}
       return;
     }
-    industrialDialog?.reset();
+    industrialDialog?.reset(true);
     if (textResult && focused && !appendTo) {
       // A contextual reply or explicit correction may change an existing row.
       // Independently identified material requests append below instead.
