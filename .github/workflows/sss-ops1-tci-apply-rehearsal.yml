@@ -1,0 +1,64 @@
+name: SSS-OPS1 - TCI disposable selective apply and recovery
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/sss-ops1-tci-apply-rehearsal.yml'
+      - 'scripts/maintenance/rehearse_sss_ops1_tci_production_apply.py'
+      - 'scripts/maintenance/sss_ops1_tci_production_apply_review.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  disposable:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number == 1850
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          path: candidate
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Acquire the pinned review and PLAN archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api repos/ctimaru/steel-sales-ai/actions/artifacts/17130064529/zip > "$RUNNER_TEMP/tci-package.zip"
+          gh api repos/ctimaru/steel-sales-ai/actions/artifacts/17133957138/zip > "$RUNNER_TEMP/tci-plan.zip"
+      - name: Start fresh production-shaped disposable baseline
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+      - name: Reproduce baseline only if required by the exact TCI proof
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          pg=(psql -X -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 54322 -U postgres -d postgres)
+          if test "$("${pg[@]}" -qAt -c "select to_regprocedure('private.netcontact1_revoke_company_mailbox(uuid,text,text)') is null")" = t; then
+            PYTHONPATH=scripts/maintenance python3 -c 'import test_super_ai1_tci_rehearsal as t; print(t.revoke_source())' | "${pg[@]}"
+          fi
+      - name: Verify the exact archive with selective OPS1 CLI, forced abort and compensation
+        env:
+          TCI_DISPOSABLE_ONLY: "1"
+        run: python3 scripts/maintenance/rehearse_sss_ops1_tci_production_apply.py
+      - name: Destroy the local database and remove the temporary archives
+        if: always()
+        run: |
+          if test -d candidate && command -v supabase >/dev/null 2>&1; then
+            (cd candidate && supabase stop --no-backup)
+          fi
+          rm -f "$RUNNER_TEMP/tci-package.zip" "$RUNNER_TEMP/tci-plan.zip"
