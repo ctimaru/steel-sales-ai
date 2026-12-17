@@ -1,4 +1,4 @@
-name: SUPER-AI1 TCI.E.2.C.2 authenticated commercial preview acceptance
+name: SUPER-AI1 V1 dual purchasing authenticated commercial preview acceptance
 on:
   pull_request:
     branches: [release/super-ai1-v1-integrated]
@@ -35,7 +35,7 @@ env:
   SUPABASE_SERVICE_ROLE_KEY: ""
 jobs:
   acceptance:
-    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/tci-e2c-authenticated-preview'
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/v1-dual-purchasing-1776' && github.event.pull_request.base.sha == 'da908cb3ee9060ca410e96fc41b5b36fd5bdc067'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
