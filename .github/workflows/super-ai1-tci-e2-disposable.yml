@@ -191,11 +191,15 @@ jobs:
       - name: Freeze a production review package only after isolated acceptance
         if: github.head_ref == 'feat/super-ai1-ux2-a6-8b1-contact-qualification-plan' && github.event.repository.private == false && github.event.pull_request.number == 1830 && github.event.pull_request.draft == false
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PRODUCTION_BASE_SHA: "22db00963c58629007a9bf3a99f86acfde1338e1"
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
-          test "$BASE_SHA" = "22db00963c58629007a9bf3a99f86acfde1338e1"
+          # The event can report the last PR base snapshot, not the current main.
+          test "$PR_BASE_SHA" = "14d996b74fb0547240d9a47ac9b09362929ae189" || test "$PR_BASE_SHA" = "$PRODUCTION_BASE_SHA"
+          live_main="$(git ls-remote --exit-code origin refs/heads/main)"
+          test "$live_main" = "$(printf '%s\trefs/heads/main' "$PRODUCTION_BASE_SHA")"
           test -z "$(find supabase/migrations -maxdepth 1 -name '*_super_ai1_tci_production_review.sql' -print)"
           supabase migration new super_ai1_tci_production_review
           python3 - <<'PYBLOCK'
@@ -222,7 +226,8 @@ jobs:
           p.unlink()
           manifest = dict(contract="tci-production-review-v1", target="production",
               status="review_only_not_registered_not_applied",
-              source_pr=1830, source_sha=os.environ["CANDIDATE_SHA"], base_sha=os.environ["BASE_SHA"],
+              source_pr=1830, source_sha=os.environ["CANDIDATE_SHA"], base_sha=os.environ["PRODUCTION_BASE_SHA"],
+              pr_base_snapshot=os.environ["PR_BASE_SHA"],
               source_run=int(os.environ["GITHUB_RUN_ID"]), run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
               version=p.name[:14], filename=p.name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
               ordered_inputs=[dict(path=name, sha256=digest) for name, digest in imports],
