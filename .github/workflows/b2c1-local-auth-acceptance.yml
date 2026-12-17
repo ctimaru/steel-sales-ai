@@ -1,0 +1,66 @@
+name: B2C1 - Disposable authenticated browser acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/b2c1-local-auth-acceptance.yml'
+      - 'scripts/maintenance/b2c1_local_auth_acceptance.mjs'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 03db141a182778a7ae7f26a0fbc27e492cd7aebb
+          path: .b2c1-source
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: .b2c1-source/apps/web/package-lock.json
+      - name: Verify frozen source, migration bytes and local configuration
+        run: |
+          set -euo pipefail
+          test "$(git -C .b2c1-source rev-parse HEAD)" = "03db141a182778a7ae7f26a0fbc27e492cd7aebb"
+          echo "b22caf9d1c3c4b07de3741702d449cdbcb329027ef2539662b6274c1d26ab9d0  .b2c1-source/docs/architecture/b2c1-b1-preview-schema.sql" | sha256sum -c
+          grep -Fx 'project_id = "steel-sales-ai-p0-ci"' .b2c1-source/supabase/config.toml
+          cp scripts/maintenance/b2c1_local_auth_acceptance.mjs .b2c1-source/apps/web/tests/
+      - name: Rebuild ephemeral Supabase and install exact candidate locally
+        working-directory: .b2c1-source
+        run: |
+          set -euo pipefail
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+          PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f docs/architecture/b2c1-b1-preview-schema.sql
+          umask 077
+          supabase status -o json > "$RUNNER_TEMP/b2c1-local-status.json"
+      - name: Install existing frontend dependencies and pinned browser harness
+        working-directory: .b2c1-source/apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Real local Auth, personal projects, steel materials and multiuser acceptance
+        working-directory: .b2c1-source/apps/web
+        env:
+          B2C1_LOCAL_QA: "1"
+          CI: "true"
+        run: node tests/b2c1_local_auth_acceptance.mjs
+      - name: Destroy disposable local Auth and database
+        if: always()
+        working-directory: .b2c1-source
+        run: |
+          rm -f "$RUNNER_TEMP/b2c1-local-status.json"
+          supabase stop --no-backup
