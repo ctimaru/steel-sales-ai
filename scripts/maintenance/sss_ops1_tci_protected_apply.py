@@ -45,15 +45,39 @@ def canonical(d):
 
 def phase(d):
     mode = d.get("operation")
-    plan_id, approval = d.get("plan_run", ""), d.get("authorization", "")
+    plan_id, approval = d.get("plan_run") or "", d.get("authorization") or ""
     if mode == "plan":
         source.require(plan_id == approval == "", "PLAN does not accept an APPLY authorization")
     else:
-        source.require(mode == "apply" and re.fullmatch(r"[1-9][0-9]{0,15}", plan_id or "")
-                       and re.fullmatch(rf"{APPROVAL_PREFIX} {plan_id} [a-f0-9]{{64}}", approval or ""),
+        source.require(type(plan_id) is str and type(approval) is str,
+                       "Exact separate owner APPLY authorization required")
+        plan_id, approval = plan_id.strip(), approval.strip()
+        # The exact identifier and digest are still checked. Accept one pair of
+        # formatting marks if the operator copied the inline Markdown literal.
+        if approval.startswith("`") and approval.endswith("`"):
+            approval = approval[1:-1]
+        source.require(mode == "apply" and re.fullmatch(r"[1-9][0-9]{0,15}", plan_id)
+                       and re.fullmatch(rf"{APPROVAL_PREFIX} {plan_id} [a-f0-9]{{64}}", approval),
                        "Exact separate owner APPLY authorization required")
     return mode, plan_id, approval
 
+
+def verify_unused_plan(read_history, current_id, title, owner_id, pause):
+    # The current dispatch may not yet be indexed on the list endpoint.
+    # Bounded retries are only for that index; a seen prior use is final.
+    for attempt in range(4):
+        recent = read_history()
+        runs = recent.get("workflow_runs", [])
+        source.require(type(recent.get("total_count")) is int and recent["total_count"] == len(runs),
+                       "Incomplete authorization history")
+        source.require(not any(x.get("id") < current_id and x.get("display_title") == title
+                               and x.get("actor", {}).get("id") == owner_id for x in runs),
+                       "This guarded PLAN was already used; obtain a fresh PLAN")
+        if any(x.get("id") == current_id for x in runs):
+            return
+        if attempt < 3:
+            pause(2 ** attempt)
+    raise ValueError("Current APPLY dispatch not yet indexed")
 
 def preflight():
     e = os.environ
@@ -82,13 +106,9 @@ def preflight():
         source.require(current.get("display_title") == title, "Wrong APPLY run title")
         params = urlencode(dict(event="workflow_dispatch", branch="main",
                                 created=">=" + r["created_at"], per_page=100))
-        recent = ops.api(f"repos/{REPO}/actions/workflows/{Path(WORKFLOW).name}/runs?{params}")
-        runs = recent.get("workflow_runs", [])
-        source.require(type(recent.get("total_count")) is int and recent["total_count"] == len(runs)
-                       and any(x.get("id") == current["id"] for x in runs), "Incomplete authorization history")
-        source.require(not any(x.get("id") < current["id"] and x.get("display_title") == title
-                               and x.get("actor", {}).get("id") == ops.OWNER_ID for x in runs),
-                       "This guarded PLAN was already used; obtain a fresh PLAN")
+        from time import sleep
+        history_path = f"repos/{REPO}/actions/workflows/{Path(WORKFLOW).name}/runs?{params}"
+        verify_unused_plan(lambda: ops.api(history_path), current["id"], title, ops.OWNER_ID, sleep)
     return main, mode, pid, approval
 
 
@@ -245,4 +265,19 @@ if __name__ == "__main__":
         # Keep credentials/definitions out of the workflow log, including exception tracebacks.
         if isinstance(exc, RuntimeError) and str(exc).startswith("APPLY unverified after dispatch;"):
             sys.exit("APPLY unverified after dispatch: reconcile ledger and catalog; do not retry.")
-        sys.exit("Protected TCI stopped: verify owner, exact PLAN, public recovery source, environment and catalog.")
+        public_failures = {
+            "PLAN does not accept an APPLY authorization": "PLAN_INPUTS",
+            "Exact separate owner APPLY authorization required": "APPLY_INPUT_FORMAT",
+            "Wrong protected workflow execution": "WORKFLOW_IDENTITY",
+            "Untrusted guarded PLAN run": "PLAN_RUN_IDENTITY",
+            "Wrong APPLY run title": "DISPATCH_TITLE",
+            "Incomplete authorization history": "AUTH_HISTORY_INCOMPLETE",
+            "Current APPLY dispatch not yet indexed": "DISPATCH_NOT_INDEXED",
+            "This guarded PLAN was already used; obtain a fresh PLAN": "PLAN_ALREADY_USED",
+            "Protected owner dispatch required": "OWNER_DISPATCH_REQUIRED",
+            "Protected main drift": "MAIN_DRIFT",
+            "GitHub API read failed": "GITHUB_READ",
+            "Guarded PLAN expired": "PLAN_EXPIRED",
+        }
+        code = public_failures.get(str(exc), "GUARD_REJECTED")
+        sys.exit("Protected TCI stopped [" + code + "]; no automatic retry.")
