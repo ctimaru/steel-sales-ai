@@ -1,7 +1,9 @@
 import "server-only";
 
-import {getNetworkBrowsePage,getNetworkDiscoveredMarketPage,getNetworkSteelRelevancePage, type FreeCompany, type NetworkBrowsePage} from "@/lib/network-free";
+import {getNetworkCountryPage,getNetworkBrowsePage,getNetworkDiscoveredMarketPage,getNetworkSteelRelevancePage,getFreeNetworkViewerRole, type FreeCompany, type NetworkBrowsePage} from "@/lib/network-free";
 import {parseNetworkPage} from "@/components/network-pagination";
+import {activeNetworkPersona,validNetworkPersona} from "@/lib/network-role-discovery";
+import type {NetworkCompanyRole} from "@/lib/network-experience";
 import {searchNetwork} from "@/lib/network";
 import {withCompactGeoEvidence} from "@/lib/network-compact-geo";
 import {isSupportedNetworkCountry} from "@/lib/network-eu-countries";
@@ -45,6 +47,7 @@ export type CompactNetworkPage={
   rfqChannel?:Record<string,RfqChannel>;
   /** NET-UX LOT1B: companies on this page already in the user's private list. */
   savedIds?:string[];
+  viewerRole?:NetworkCompanyRole|null;
 };
 /** Normalize URL-originated geographic facets before any Free/Pro data query.
  * Region names here belong to Italy; never combine them with a foreign country.
@@ -57,7 +60,7 @@ export function normalizeCompactGeoFilters(filters:CompactNetworkFilters):Compac
   const rest:CompactNetworkFilters={...filters};
   for(const key of NETWORK_SPEC_PARAMS)delete rest[key];
   const spec=specFiltersToParams(normalizeSpecFilters(filters));
-  return {...rest,...spec,country,region:country&&country!=="IT"?filters.region?.trim().toUpperCase():filters.region};
+  return {...rest,...spec,country,persona:validNetworkPersona(filters.persona)??undefined,region:country&&country!=="IT"?filters.region?.trim().toUpperCase():filters.region};
 }
 
 export type SourceWindow={start:number;end:number};
@@ -97,7 +100,11 @@ async function sourceSlice(
 export async function getCompactNetworkPage(
   organizationId:string,access:"free"|"pro",filters:CompactNetworkFilters,
 ):Promise<CompactNetworkPage>{
-  const page=await buildCompactNetworkPage(organizationId,access,filters);
+  const viewerRole=await getFreeNetworkViewerRole(organizationId).catch(()=>null);
+  const persona=activeNetworkPersona(filters.persona,viewerRole);
+  // Only the existing server browse RPC receives the persona; explicit technical,
+  // steel and country ordering remain unchanged. Never re-sort a page locally.
+  const page=await buildCompactNetworkPage(organizationId,access,{...filters,persona:persona??undefined});
   const ids=page.items.map(company=>company.id);
   // NET-AUDIT1.3: same SQL-bound readiness used by connections; never optimistic.
   const readiness=getNetworkRecipientReadiness(organizationId,ids).catch(()=>undefined);
@@ -112,7 +119,7 @@ export async function getCompactNetworkPage(
     getSavedNetworkCompanyIds(organizationId,ids).catch(()=>[] as string[]),
   ]);
   const recipientStatus=readinessMap?Object.fromEntries(readinessMap) as Record<string,RecipientReadinessStatus>:undefined;
-  return {...page,capabilityLabels,recipientStatus,rfqChannel,savedIds};
+  return {...page,capabilityLabels,recipientStatus,rfqChannel,savedIds,viewerRole};
 }
 
 async function buildCompactNetworkPage(
@@ -223,6 +230,33 @@ async function buildCompactNetworkPage(
       capabilityLabels:Object.fromEntries(selected.map(company=>[
         company.id,company.capabilities.map(x=>x.name),
       ])),
+    };
+  }
+  // NET-UX-FILTERS3: foreign-country browsing must use the same authorized
+  // Free/Pro security boundary as the Network banner. The M6 SQL-invoker
+  // search sees restrictive Pro RLS and returns 0 to legitimate Free viewers.
+  // Country results are canonical published companies; do not invent rows from
+  // aggregated ticker totals.
+  if(filters.country && filters.country!=="IT"){
+    const requestedPage=parseNetworkPage(filters.np);
+    const first=await getNetworkCountryPage(organizationId,access,{
+      country:filters.country,q:filters.q,role:filters.role,
+      product:filters.product,capability:filters.capability,market:filters.market,
+      page:requestedPage,
+    });
+    const total=first.total;
+    const pages=Math.max(1,Math.ceil(total/COMPACT_NETWORK_PAGE_SIZE));
+    const page=Math.min(requestedPage,pages);
+    const selected=page===requestedPage?first:await getNetworkCountryPage(organizationId,access,{
+      country:filters.country!,q:filters.q,role:filters.role,
+      product:filters.product,capability:filters.capability,market:filters.market,page,
+    });
+    return {
+      items:selected.items,total,published:total,discovered:0,page,pages,
+      first:total?(page-1)*COMPACT_NETWORK_PAGE_SIZE+1:0,
+      last:Math.min(page*COMPACT_NETWORK_PAGE_SIZE,total),
+      discoveryUnavailable:false,
+      technicalOnly:Boolean(filters.product||filters.capability||filters.market),
     };
   }
   if(technicalOnly){

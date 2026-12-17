@@ -52,7 +52,6 @@ test("RFQ-IA1 canonical routes reuse the existing private engine and leave legac
   for (const entry of [
     ["../app/(workspace)/rfq-hub/page.tsx", "marketplace/rfq-hub/page"],
     ["../app/(workspace)/rfq-hub/[rfqId]/page.tsx", "marketplace/rfq-hub/[rfqId]/page"],
-    ["../app/(workspace)/rfq-hub/inbox/page.tsx", "marketplace/inbox/page"],
     ["../app/(workspace)/rfq-hub/suppliers/page.tsx", "marketplace/suppliers/page"],
     ["../app/(workspace)/rfq-hub/intelligence/page.tsx", "marketplace/intelligence/page"],
   ]) {
@@ -60,12 +59,14 @@ test("RFQ-IA1 canonical routes reuse the existing private engine and leave legac
     assert.match(source, /export const dynamic = "force-dynamic"/);
     assert.ok(source.includes(`export { default } from "@/app/(workspace)/${entry[1]}"`));
   }
+  // RFQHUB1: Inbox is the «Da gestire» filter of Centro RFQ.
+  assert.match(read("../app/(workspace)/rfq-hub/inbox/page.tsx"), /redirect\(rfqHubHref\("da-gestire"\)\)/);
   assert.match(routeSource, /rfqHub: \{/);
   assert.match(routeSource, /home: "\/rfq-hub"/);
   assert.match(routeSource, /rfqHub: "\/marketplace\/rfq-hub"/);
   assert.match(rfqHub, /appRoutes\.rfqHub\.campaign\(campaign\.id\)/);
   assert.match(rfqDetail, /href=\{appRoutes\.rfqHub\.home\}/);
-  assert.match(buyer, /router\.push\(appRoutes\.rfqHub\.campaign\(result\.rfqId\)\)/);
+  assert.match(buyer, /router\.push\(appRoutes\.rfqHub\.campaign\(result\.rfqId\)/);
 });
 
 test("COMMERCIAL-UNIFY1 exposes procurement under Commerciale independently of Network access", () => {
@@ -97,7 +98,8 @@ test("RFQ-IA1 keeps the public SEO tool separate and explicitly links authentica
   assert.match(publicDistinta, /\{authenticated \? \(/);
   assert.match(publicDistinta, /href=\{appRoutes\.rfqHub\.createDistinta\}/);
   assert.match(publicDistinta, /La bozza può essere ripresa nel Workspace/);
-  assert.match(market, /href=\{appRoutes\.rfqHub\.home\}/);
-  assert.match(market, /Le campagne RFQ riservate e i confronti tra fornitori/);
-  assert.match(rfqHub, /Marketplace resta un canale opzionale di pubblicazione/);
+  // MKT-VISION1 (24 Nov 2026): the Marketplace entry is a vision page that points buyers to the distinta.
+  assert.match(market, /href=\{appRoutes\.rfqHub\.createDistinta\}/);
+  // RFQHUB1/DISTINTA2D: Marketplace publishing is «Presto disponibile» at step 2, not promoted here.
+  assert.doesNotMatch(rfqHub, /appRoutes\.marketplace\./);
 });

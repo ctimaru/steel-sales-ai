@@ -39,7 +39,14 @@ async function noOverflow(page, label) {
     scroll: document.documentElement.scrollWidth,
     client: document.documentElement.clientWidth,
     body: document.body.innerText,
+    // Fixture-only layout diagnostic: the widest elements past the viewport.
+    wide: Array.from(document.querySelectorAll("body *"))
+      .map(el => ({ el, r: el.getBoundingClientRect() }))
+      .filter(({ r }) => r.right > document.documentElement.clientWidth + 1 && r.width > 0)
+      .sort((a, b) => b.r.right - a.r.right).slice(0, 6)
+      .map(({ el, r }) => el.tagName + "." + String(el.className || "").slice(0, 80) + "#" + (el.getAttribute("data-testid") || el.id || "") + " w" + Math.round(r.width) + " r" + Math.round(r.right)),
   }));
+  if (state.scroll > state.client + 12) console.error("BD15 overflow diagnostic " + label, JSON.stringify(state.wide));
   assert.ok(state.scroll <= state.client + 12, label + " horizontal overflow " + state.scroll + "/" + state.client);
   assert.ok(!state.body.includes("Application error: a server-side exception"), label + " server crash");
 }
@@ -52,7 +59,7 @@ async function fillTwoTubularLines(page) {
   if (await cookie.isVisible()) {
     await cookie.getByRole("button",{name:"Accetta necessari"}).click();
   }
-  const trigger=page.locator('[data-testid="private-cart-trigger"]');
+  const trigger=page.locator('[data-testid="private-cart-inline-open"]');
   assert.equal(await bill.count(),0,"Drawer starts intentionally closed");
   await calc.getByLabel("Numero barre").fill("3");
   const add = calc.getByRole("button", { name: /Aggiungi alla distinta/ });
@@ -75,6 +82,48 @@ async function fillTwoTubularLines(page) {
   assert.match(summary, /72(?:[,.]0+)? m/);
   return { calc, bill };
 }
+/** DISTINTA-QUICK1: /rfq-hub/distinta adds articles with the «Aggiungi articolo» bar. */
+async function fillTwoQuickLines(page, width) {
+  // No calculator on this screen: the draft-ready flag is the hydration gate.
+  await page.locator('[data-private-calculator-page][data-buyer-draft-ready="true"]')
+    .waitFor({ state: "visible", timeout: 60000 });
+  const cookie = page.locator('[data-testid="mobile-cookie-consent"]');
+  if (await cookie.isVisible()) {
+    await cookie.getByRole("button",{name:"Accetta necessari"}).click();
+  }
+  // DISTINTA-SMART1: the single box; norm and grade sit behind one toggle.
+  const quick = page.getByTestId("distinta-smart-box");
+  await quick.waitFor({ state: "visible", timeout: 60000 });
+  const search = page.locator("#distinta-smart-box");
+  for (const standard of ["EN 10219", "EN 10210"]) {
+    await search.fill("quadro 100x100x5");
+    await quick.getByRole("option").first().waitFor({ state: "visible", timeout: 30000 });
+    // The best suggestion must stay first and active even if the pointer rests on the list.
+    const results = quick.getByRole("listbox", { name: "Articoli trovati" });
+    assert.equal(await results.getByRole("option", { selected: true }).getAttribute("id"),
+      await results.getByRole("option").first().getAttribute("id"));
+    await search.press("Enter");
+    await page.waitForFunction(() => document.activeElement?.getAttribute("placeholder") === "Quantità");
+    const options = quick.getByTestId("distinta-smart-options-toggle");
+    if (await options.getAttribute("aria-expanded") !== "true") await options.click();
+    await quick.getByLabel("Norma", { exact: true }).selectOption(standard);
+    await quick.getByLabel("Grado", { exact: true }).fill("S355J2H");
+    const qty = quick.getByLabel("Quantità", { exact: true });
+    await qty.fill("3");
+    await qty.press("Enter");
+    await page.waitForFunction(() => document.activeElement?.id === "distinta-smart-box");
+  }
+  assert.equal(await page.locator("#buyer-live-preview").count(), 0, "No cart drawer on the single screen");
+  await page.waitForFunction(() =>
+    document.querySelectorAll('[data-testid="distinta-sheet-lines"] > li').length === 2);
+  await page.getByLabel("Nome della distinta", { exact: true }).fill("BD15 E2E LOCAL " + width);
+  const bill = page.getByTestId("distinta-sheet");
+  const summary = await bill.innerText();
+  assert.match(summary, /EN 10219/);
+  assert.match(summary, /EN 10210/);
+  assert.match(summary, /72(?:[,.]0+)? m/);
+  return { bill };
+}
 async function login(page) {
   await goto(page, "/login");
   await page.locator('input[name="email"]').fill(buyer.email);
@@ -94,7 +143,7 @@ try {
   await step("public anonymous two-line calculator and copy-only RFQ path", async () => {
     await goto(a, "/distinta");
     const { bill } = await fillTwoTubularLines(a);
-    assert.equal(await bill.getByRole("button", {name:/Crea RFQ privata/}).count(),0);
+    assert.equal(await bill.getByRole("button", {name:/Crea RFQ privata|Scegli i fornitori/}).count(),0);
     assert.ok(await a.getByRole("link", {name:/Accedi per creare una RFQ privata|Accedi e scegli i fornitori per una RFQ privata/}).isVisible());
     await noOverflow(a,"anonymous mobile bill");
   });
@@ -108,19 +157,25 @@ try {
     const page = await ctx.newPage();
     await step("buyer local GoTrue login " + width, () => login(page));
     await step("create mixed-EN 10210/10219 bill with one-click rows " + width, async () => {
-      await goto(page, "/rfq-hub/distinta");
-      await waitForBuilderReady(page);
-      await page.getByLabel("Titolo distinta").fill("BD15 E2E LOCAL " + width);
-      await page.locator("[data-private-calculator-grade] details > summary").click();
-      await page.getByLabel("Grado acciaio · facoltativo ora").fill("S355J2H");
-      const { bill } = await fillTwoTubularLines(page);
-      const btn = bill.getByRole("button", { name: /Crea RFQ privata/ });
+      await goto(page, "/rfq-hub/distinta?aggiungi=misura");
+      const { bill } = await fillTwoQuickLines(page, width);
+      const btn = bill.getByRole("button", { name: /Crea RFQ privata|Scegli i fornitori/ });
       await btn.waitFor({state:"visible"});
+      if (!(await btn.isEnabled())) {
+        // Fixture-only diagnostic (synthetic lines, no credentials or storage).
+        const diagnostic = await page.evaluate(() => ({
+          ready: document.querySelector("[data-private-calculator-page]")?.getAttribute("data-buyer-draft-ready"),
+          quickStatus: document.querySelector('[data-testid="distinta-smart-box"] [role="status"]')?.textContent,
+          approved: Array.from(document.querySelectorAll('[data-testid="distinta-sheet-lines"] > li')).map(li => (li.textContent || "").slice(0, 160)),
+          bill: (document.querySelector('[data-testid="distinta-sheet"]')?.textContent || "").replace(/\s+/g, " ").slice(0, 1200),
+        }));
+        console.error("BD15 DISTINTA2 disabled RFQ button diagnostic " + width, JSON.stringify(diagnostic));
+      }
       assert.equal(await btn.isEnabled(),true,"Mixed EN bill must be valid and immediately RFQ-ready");
       await noOverflow(page,"private bill "+width);
     });
     await step("one action persists bill and opens private draft RFQ " + width, async () => {
-      await page.locator("#buyer-live-preview").getByRole("button",{name:/Crea RFQ privata/}).click();
+      await page.getByTestId("distinta-sheet").getByRole("button",{name:/Crea RFQ privata|Scegli i fornitori/}).click();
       await page.waitForURL(url => /^\/rfq-hub\/[0-9a-f-]{36}$/.test(url.pathname),{timeout:60000});
       try {
         await page.getByRole("heading",{name:"BD15 E2E LOCAL "+width,exact:true})
@@ -141,10 +196,12 @@ try {
         throw error;
       }
       const body = await page.locator("body").innerText();
-      assert.match(body,/RFQ privata · preparazione/i);
-      assert.match(body,/La RFQ è ancora privata/);
-      assert.match(body,/1 · Scegli i fornitori/);
-      assert.match(body,/2 · Verifica e invia/);
+      // DISTINTA2: one focused step-2 screen while the RFQ is a draft.
+      assert.equal(await page.getByTestId("rfq-step2").count(),1);
+      assert.match(body,/A chi chiedi l'offerta\?/);
+      assert.match(body,/La tua distinta/);
+      assert.match(body,/Presto disponibile/);
+      assert.equal(await page.getByTestId("rfq-step2-marketplace-locked").count(),1);
       assert.ok(!body.includes("Pubblicato nel Marketplace"),"Accidental Marketplace publication");
       await noOverflow(page,"new RFQ draft "+width);
     });
@@ -159,6 +216,10 @@ try {
       assert.equal(await bulk.isEnabled(),true);
       await bulk.click();
       await page.getByText(/2 fornitori aggiunti alla RFQ/).waitFor({state:"visible",timeout:60000});
+      // DISTINTA3: step 2 closes; message and send are on their own screen.
+      await page.getByTestId("rfq-step2-continue").click();
+      await page.getByTestId("rfq-step3").waitFor({state:"visible",timeout:60000});
+      assert.match(await page.getByRole("region",{name:"Fornitori scelti"}).innerText(),/2 destinatari/);
       await page.getByRole("button",{name:/Controlla 2 destinatari/})
         .waitFor({state:"visible",timeout:60000});
       await noOverflow(page,"selected suppliers "+width);
@@ -188,7 +249,7 @@ try {
       await page.getByText(/canale email RFQ non è ancora configurato/).waitFor({state:"visible",timeout:45000});
       assert.equal(await review.count(),0);
       const body=await page.locator("body").innerText();
-      assert.match(body,/RFQ privata · preparazione/i);
+      assert.equal(await page.getByTestId("rfq-step3").count(),1,"Still the private draft send step");
       await noOverflow(page,"disabled dispatch "+width);
     });
     await ctx.close();

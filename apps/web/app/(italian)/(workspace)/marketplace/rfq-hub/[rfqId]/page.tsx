@@ -1,4 +1,10 @@
 import Link from "next/link";
+import type {ReactNode} from "react";
+import {SuperAi1CampaignWorkspace} from "@/components/super-ai1-campaign-workspace";
+import {projectSavedCampaignCoverage} from "@/lib/super-ai1-campaign-producer-search";
+import {industrialChatAccessAllowed} from "@/lib/super-ai1-industrial-chat-pilot";
+import { CommercialDealCycleActions } from "@/components/commercial-deal-cycle-actions";
+import { outcomesFromEvents } from "@/lib/commercial-cycle";
 import { Rfqc1ChatWorkspace } from "@/components/rfqc1-chat-workspace";
 import { buildRfqc1SupplierTimeline } from "@/lib/rfqc1-timeline";
 import { rfqc1RecipientState, rfqc1ResponseSummary } from "@/lib/rfqc1-recipient-status";
@@ -13,6 +19,7 @@ import {
   type BuyerNegotiationThread,
 } from "@/components/rfq-buyer-negotiation-panel";
 import { RfqDispatchPanel } from "@/components/rfq-dispatch-panel";
+import { isProtectedReviewMode, commercialPreviewMode } from "@/lib/super-ai1-e1b2-staging-mode";
 import {
   RfqMarketplaceBridgePanel,
   type Rfqh8BridgeState,
@@ -27,6 +34,12 @@ import {
 } from "@/components/rfqh9-purchase-order-panel";
 import { Rfqh13GovernancePanel } from "@/components/rfqh13-governance-panel";
 import { RfqSupplierAddForm } from "@/components/rfq-supplier-add-form";
+import { RfqSupplierPicker } from "@/components/rfq-supplier-picker";
+import { RequestSteps } from "@/components/request-steps";
+import { defaultSupplierMessage } from "@/lib/distinta-defaults";
+import { normalizeBuyerDocumentRequirements } from "@/lib/buyer-distinta-documents";
+import { getCommercialNetworkContext } from "@/lib/commercial-network-context";
+import { networkNameIt } from "@/lib/network-taxonomy-it";
 import {
   buildRfqh9SupplierUrl,
   createRfqh9PoSecurity,
@@ -36,6 +49,9 @@ import { appRoutes } from "@/lib/routes";
 import { canWriteOffice } from "@/lib/office-profiles";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace-context";
+import { assistedDeliveryAvailable } from "@/lib/commercial-negotiation-delivery-server";
+import { loadCommercialOfferView } from "@/lib/commercial-offer-view-loader";
+import { industrialServicePreviewEnabled, readBuyerServiceWorkspace } from "@/lib/industrial-service-server";
 
 export const dynamic = "force-dynamic";
 
@@ -61,8 +77,16 @@ function formatDate(value: string | null) {
   }).format(date);
 }
 
-export default async function BuyerRfqCampaignPage({ params }: { params: Params }) {
+export default async function BuyerRfqCampaignPage({ params, searchParams }: {
+  params: Params;
+  searchParams?: Promise<{ dal?: string | string[]; passo?: string | string[]; lavorazioni?: string | string[] }>;
+}) {
   const { rfqId } = await params;
+  const query = await searchParams;
+  // DISTINTA2B: «?dal=<id>» = the Network company the request started from.
+  const fromNetwork = query?.dal;
+  // DISTINTA3: «?passo=invia» = step 3 (message and send), its own screen.
+  const sendStep = query?.passo === "invia";
   const supabase = await createClient();
   const { data: authData } = await supabase.auth.getUser();
 
@@ -75,12 +99,12 @@ export default async function BuyerRfqCampaignPage({ params }: { params: Params 
   if (!campaign) notFound();
 
   const [
-    { data: distinta },
-    { data: lines },
-    { data: suppliers },
+    { data: distinta, error: distintaError },
+    { data: lines, error: linesError },
+    { data: suppliers, error: suppliersError },
     { data: dispatches },
     { data: quotes },
-    { data: comparison },
+    { data: comparison, error: comparisonError },
     { data: negotiationThreads },
     { data: awardRow },
     { data: marketplaceBridgeState },
@@ -91,17 +115,17 @@ export default async function BuyerRfqCampaignPage({ params }: { params: Params 
   ] = await Promise.all([
     supabase
       .from("buyer_distintas")
-      .select("id,line_count,total_meters,total_tonnes,target_total_eur")
+      .select("id,line_count,total_meters,total_tonnes,target_total_eur,document_requirements")
       .eq("id", campaign.source_distinta_id)
       .maybeSingle(),
     supabase
       .from("buyer_distinta_lines")
-      .select("id,line_position,description,standard_code,grade_code,finish_code,quantity_mode,quantity,weight_kg_m,line_meters,line_tonnes,target_eur_t,target_eur_m,note")
+      .select("id,line_position,description,standard_code,grade_code,finish_code,quantity_mode,quantity,bar_length_m,weight_kg_m,line_meters,line_tonnes,target_eur_t,target_eur_m,note")
       .eq("distinta_id", campaign.source_distinta_id)
       .order("line_position", { ascending: true }),
     supabase
       .from("buyer_rfq_suppliers")
-      .select("id,identity_key,supplier_name,supplier_email_normalized,status,delivery_channel,identity_source,resolution_status,created_at")
+      .select("id,identity_key,supplier_name,supplier_email_normalized,status,delivery_channel,identity_source,resolution_status,created_at,supplier_network_company_id")
       .eq("rfq_id", campaign.id)
       .order("created_at", { ascending: true }),
     supabase
@@ -165,12 +189,26 @@ export default async function BuyerRfqCampaignPage({ params }: { params: Params 
     (governance?.current_user?.role === "owner" ||
       campaign.owner_user_id === authData.user?.id);
 
+  const assistedDeliveryEnabled=canExecuteCritical&&["launched","collecting"].includes(campaign.status)
+    && await assistedDeliveryAvailable(supabase,campaign.id);
+
+  // COMM-CYCLE1: «Chiudi senza aggiudicare» con motivo, e «Riapri» (Ufficio acquisti o Direzione).
+  const { data: cycleEvents } = await supabase.from("comm_deal_events")
+    .select("deal_kind,deal_id,action,reason,note,created_at")
+    .eq("organization_id", campaign.organization_id).eq("deal_kind", "campaign").eq("deal_id", campaign.id)
+    .in("action", ["close_lost", "reopen"]).order("created_at", { ascending: false }).limit(5);
+  const campaignOutcome = outcomesFromEvents(cycleEvents).get("campaign:" + campaign.id) ?? null;
+  const campaignClose = purchasingWrite && (campaign.status === "launched" || campaign.status === "collecting")
+    ? { action: "close_lost" as const, recordKind: "campaign" as const, recordId: campaign.id, label: "Chiudi senza aggiudicare" } : null;
+  const campaignReopen = purchasingWrite && campaign.status === "closed" && campaignOutcome
+    ? { action: "reopen" as const, recordKind: "campaign" as const, recordId: campaign.id, label: "Riapri la RFQ" } : null;
+
   const supplierRows = suppliers ?? [];
   const isPreparation = campaign.status === "draft" || campaign.status === "ready";
   const lineRows = lines ?? [];
   const quoteRows = quotes ?? [];
   const comparisonData =
-    comparison && typeof comparison === "object" && !Array.isArray(comparison)
+    !comparisonError && comparison && typeof comparison === "object" && !Array.isArray(comparison)
       ? (comparison as RfqComparisonData)
       : null;
   const latestQuoteBySupplier = new Map<
@@ -358,6 +396,193 @@ export default async function BuyerRfqCampaignPage({ params }: { params: Params 
   }));
   if (!chatCampaigns.some(row => row.id === campaign.id))
     chatCampaigns.unshift({ id: campaign.id, title: campaign.title, status: campaign.status, responseLabel: currentResponses.label });
+  // DISTINTA2 (founder decision, 18 Nov 2026): while the RFQ is a draft, the
+  // owner sees ONE focused screen for step 2 «A chi lo chiedi»: recipients
+  // picker, then the explicit send confirmation. The chat, the RFQ list and the
+  // later phases appear once the request has been sent.
+  if (isPreparation && canExecuteCritical) {
+    // The UUID in the link is untrusted: re-check Network access and publication.
+    const pinnedNetwork = typeof fromNetwork === "string"
+      ? await getCommercialNetworkContext(campaign.organization_id, fromNetwork).catch(() => null)
+      : null;
+    const pickerSelected = supplierRows.map((supplier, index) => ({
+      id: supplier.id,
+      name: supplier.supplier_name || supplier.supplier_email_normalized || "Fornitore " + String(index + 1),
+      email: supplier.supplier_email_normalized,
+      channel: (supplier.delivery_channel === "platform" || supplier.delivery_channel === "both"
+        ? supplier.delivery_channel : "email") as "email" | "platform" | "both",
+      removable: supplier.status === "draft" && !(dispatches ?? []).some((dispatch) => dispatch.supplier_id === supplier.id),
+      networkCompanyId: supplier.supplier_network_company_id ?? null,
+    }));
+    const step2Href = appRoutes.rfqHub.campaign(campaign.id);
+    const step3Href = step2Href + "?passo=invia";
+    const currentStep = sendStep && supplierRows.length > 0 ? 2 : 1;
+    // The local handoff is never authority: only the same authenticated
+    // campaign owner with current purchasing and pilot access gets the chat.
+    const continuityBinding=industrialChatAccessAllowed(workspace)&&
+      authData.user?.id===workspace.userId&&campaign.owner_user_id===workspace.userId&&
+      campaign.organization_id===workspace.organizationId&&typeof campaign.source_distinta_id==="string"
+      ? {organizationId:workspace.organizationId,userId:workspace.userId,rfqId:campaign.id,distintaId:campaign.source_distinta_id}:null;
+    const sourceAvailable=!distintaError&&!linesError&&distinta?.id===campaign.source_distinta_id&&Number(distinta?.line_count)===lineRows.length;
+    const finite=(value:number|string|null|undefined)=>value===null||value===undefined||value===""||!Number.isFinite(Number(value))?null:Number(value);
+    const preparationTitle=campaign.title;
+    const preparationMessage=defaultSupplierMessage({
+      title:campaign.title,
+      lineCount:lineRows.length,
+      totalTonnes:distinta?.total_tonnes==null?null:Number(distinta.total_tonnes),
+      documents:normalizeBuyerDocumentRequirements(distinta?.document_requirements),
+    });
+    const preparationDraftMessage=sourceAvailable&&lineRows.length>0?(campaign.buyer_message?.trim()?campaign.buyer_message:preparationMessage):null;
+    function wrapPreparation(content:ReactNode){
+      if(!continuityBinding)return content;
+      return <SuperAi1CampaignWorkspace key={continuityBinding.rfqId} binding={continuityBinding}
+        producerLines={currentStep===1&&sourceAvailable?projectSavedCampaignCoverage(lineRows):null}
+        step2Href={step2Href} step3Href={step3Href} document={{
+          title:preparationTitle,
+          draftMessage:preparationDraftMessage,
+          materials:sourceAvailable?lineRows.map(line=>({id:line.id,description:line.line_position+". "+line.description,
+            detail:[line.standard_code,line.grade_code,line.finish_code,formatNumber(line.quantity,line.quantity_mode==="bars"?0:3)+" "+(line.quantity_mode==="bars"?"barre":line.quantity_mode==="tonnes"?"t":"m"),line.quantity_mode==="bars"&&line.bar_length_m!=null?formatNumber(line.bar_length_m,3)+" m/barra":null].filter(Boolean).join(" · ")})):null,
+          recipients:suppliersError?null:pickerSelected.map(supplier=>({id:supplier.id,name:supplier.name,email:supplier.email}))
+        }} summary={{
+          phase:currentStep===2?"review":"suppliers",
+          lineCount:sourceAvailable?lineRows.length:null,
+          totalMeters:sourceAvailable?finite(distinta?.total_meters):null,
+          totalTonnes:sourceAvailable?finite(distinta?.total_tonnes):null,
+          selectedNames:suppliersError?null:supplierRows.map((supplier,index)=>supplier.supplier_name||"Fornitore "+(index+1))
+        }}>{content}</SuperAi1CampaignWorkspace>;
+    }
+    const stepsHeader = (
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="truncate text-xl font-bold tracking-[-0.02em] text-[#0f2e23]">{campaign.title}</h1>
+          <div data-testid="super-ai1-legacy-request-steps"><RequestSteps current={currentStep} /></div>
+        </div>
+        <Link href={appRoutes.rfqHub.home}
+          className="inline-flex min-h-9 items-center rounded-full border border-[#7a9585] bg-white px-3 text-sm font-semibold !text-[#175640] hover:border-[#175640] hover:bg-[#f2f8f4]">
+          Le tue richieste
+        </Link>
+      </header>
+    );
+    const distintaLine = (
+      <details className="group rounded-xl border border-[#bfd0c5] bg-white shadow-[0_1px_3px_rgba(15,46,35,0.08)]">
+        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-3 py-2 text-[13px]">
+          <span><span className="font-bold text-[#143f30]">La tua distinta</span>
+            <span className="text-[#3f564a]"> · {lineRows.length} {lineRows.length === 1 ? "articolo" : "articoli"} · {formatNumber(distinta?.total_tonnes ?? null, 3)} t · privata</span></span>
+          <span className="font-semibold text-[#175640] group-open:hidden">Vedi articoli</span>
+          <span className="hidden font-semibold text-[#175640] group-open:inline">Chiudi</span>
+        </summary>
+        <ul className="divide-y divide-[#d3e0d7] border-t border-[#d3e0d7]">
+          {lineRows.map((line) => (
+            <li key={line.id} className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2 text-xs">
+              <span className="min-w-0 font-semibold text-[#173f35]">{line.line_position}. {line.description}</span>
+              <span className="text-[#3f564a]">
+                {[line.standard_code, line.grade_code, formatNumber(line.quantity, line.quantity_mode === "tonnes" ? 3 : line.quantity_mode === "bars" ? 0 : 2) + " " +
+                  (line.quantity_mode === "bars" ? "barre" : line.quantity_mode === "tonnes" ? "t" : "m")].filter(Boolean).join(" · ")}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
+    );
+    const approvals = (
+      <details className="min-w-0 rounded-xl border border-[#bfd0c5] bg-white">
+        <summary className="min-h-10 cursor-pointer px-3 py-2.5 text-xs font-semibold text-[#173f35]">
+          Autorizzazioni e approvazioni aziendali
+        </summary>
+        <div className="border-t border-[#d3e0d7] p-3">
+          <Rfqh13GovernancePanel rfqId={campaign.id} currentUserId={authData.user?.id ?? null} state={governance} />
+        </div>
+      </details>
+    );
+
+    // Step 3: same layout as step 2 (DISTINTA3B) — message and deadline on the left,
+    // «Fornitori scelti» (with «Modifica» back to step 2) and the send action on the right.
+    if (currentStep === 2) {
+      return wrapPreparation(
+        <div data-testid="rfq-step3" data-distinta-steps className="min-w-0 space-y-4 pb-8">
+          {stepsHeader}
+          {distintaLine}
+          <div id="rfq-review-send" className="scroll-mt-24">
+            <RfqDispatchPanel protectedTrustedReview={isProtectedReviewMode()} commercialPreviewOnly={commercialPreviewMode()}
+              layout="side"
+              editRecipientsHref={step2Href}
+              defaultMessage={preparationMessage}
+              rfqId={campaign.id}
+              campaignStatus={campaign.status}
+              dueAt={campaign.due_at}
+              buyerMessage={campaign.buyer_message}
+              canExecute={canExecuteCritical}
+              suppliers={supplierRows.map((supplier) => ({
+                id: supplier.id,
+                status: supplier.status,
+                hasEmail: Boolean(supplier.supplier_email_normalized),
+                name: supplier.supplier_name,
+                email: supplier.supplier_email_normalized,
+                deliveryChannel: supplier.delivery_channel,
+              }))}
+            />
+          </div>
+          <div className="border-t border-[#d3e0d7] pt-3">{approvals}</div>
+        </div>
+      );
+    }
+
+    return wrapPreparation(
+      <div data-testid="rfq-step2" data-distinta-steps className="min-w-0 space-y-4 pb-8">
+        {stepsHeader}
+        {distintaLine}
+
+        <RfqSupplierPicker rfqId={campaign.id} selected={pickerSelected} canEdit={canExecuteCritical}
+          pinned={pinnedNetwork ? { id: pinnedNetwork.id, name: pinnedNetwork.name, country: pinnedNetwork.country,
+            // Network profile names are stored in English: show the Italian taxonomy labels.
+            role: pinnedNetwork.role ? networkNameIt(pinnedNetwork.role) : null,
+            products: pinnedNetwork.products.map((product) => networkNameIt(product)) } : null}
+          continueHref={step3Href} />
+
+        {/* Stacked, full width: a closed <details> beside a chip overflowed small screens. */}
+        <div className="space-y-2 border-t border-[#d3e0d7] pt-3">
+          {/* DISTINTA2D (founder decision, 18 Nov 2026): Marketplace publishing is shown, locked. */}
+          <div data-testid="rfq-step2-marketplace-locked" aria-disabled="true"
+            className="inline-flex min-h-10 max-w-full items-center gap-2 rounded-xl border border-dashed border-[#cfd8d3] bg-[#f7f9f8] px-3 py-2 text-xs text-[#3f564a]">
+            <span aria-hidden="true">🔒</span>
+            <span><span className="font-semibold">Pubblica nel Marketplace</span> · Presto disponibile</span>
+          </div>
+          {approvals}
+        </div>
+      </div>
+    );
+  }
+
+  // C.4.C: one authorized decision view, shared by chat summary and full comparison.
+  // Never query service RPCs outside the existing preview guard or select an implicit request.
+  const offerDecisionView = await loadCommercialOfferView({
+    scope: {
+      rfqId: campaign.id,
+      snapshotId: campaign.source_distinta_id ?? "",
+      campaignStatus: campaign.status,
+      sourceLineIds: lineRows.map(line => line.id),
+      suppliers: supplierRows.map(supplier => ({ id: supplier.id, status: supplier.status })),
+    },
+    authUserId: authData.user?.id ?? null,
+    viewerUserId: workspace.userId,
+    viewerOrganizationId: workspace.organizationId,
+    campaignOwnerUserId: campaign.owner_user_id ?? "",
+    campaignOrganizationId: campaign.organization_id ?? "",
+    sourceAvailable: !distintaError && !linesError && !suppliersError &&
+      distinta?.id === campaign.source_distinta_id && Number(distinta?.line_count) === lineRows.length,
+    comparison: comparisonData,
+    materialLines: lineRows.map(line => ({
+      id: line.id,
+      title: line.line_position + ". " + line.description,
+      detail: [line.standard_code, line.grade_code, line.finish_code,
+        formatNumber(line.quantity, 2) + " " + (line.quantity_mode === "bars" ? "barre" : line.quantity_mode === "meters" ? "m" : "t")].filter(Boolean).join(" · "),
+    })),
+    materialBasisLines: lineRows.map(line=>({id:line.id,lineTonnes:line.line_tonnes,weightKgM:line.weight_kg_m})),
+    requestedService: query?.lavorazioni,
+    servicePreview: industrialServicePreviewEnabled(),
+    now: new Date(),
+  }, (snapshotId, requestId) => readBuyerServiceWorkspace(workspace, snapshotId, requestId));
+
   return (
     <div className="min-w-0 space-y-4 pb-8">
       <Rfqc1ChatWorkspace
@@ -370,11 +595,13 @@ export default async function BuyerRfqCampaignPage({ params }: { params: Params 
           quantity: line.quantity, quantityMode: line.quantity_mode,
           weightKgM: line.weight_kg_m,
         }))}
-        responseLabel={currentResponses.label} comparison={comparisonData}
+        responseLabel={currentResponses.label} offerDecisionView={offerDecisionView}
         canExecute={canExecuteCritical}
         canStartRequest={purchasingWrite}
         readOnlyByProfile={!purchasingWrite}
+        assistedDeliveryEnabled={assistedDeliveryEnabled}
       />
+      <RfqQuoteComparison decisionView={offerDecisionView} />
       <details id="rfqc1-advanced" open={isPreparation || Boolean(awardSnapshot) || Boolean(poState?.purchase_orders?.length)} className="rounded-2xl border border-[#cddbd6] bg-white">
         <summary className="cursor-pointer px-4 py-4 text-sm font-bold text-[#214f3d]">
           Gestione RFQ · Invio, governance, offerte complete, aggiudicazione e ordini
@@ -391,6 +618,13 @@ export default async function BuyerRfqCampaignPage({ params }: { params: Params 
           {campaign.status}
         </span>
       </div>
+
+      {campaignClose || campaignReopen || (campaign.status === "closed" && campaignOutcome) ? (
+        <section aria-label="Esito della RFQ" data-testid="campaign-cycle" className="rounded-2xl border border-[#e7d9c7] bg-white p-3 sm:p-4">
+          <CommercialDealCycleActions primary={null} secondary={[]} canClose={campaignClose} reopen={campaignReopen}
+            outcome={campaign.status === "closed" ? campaignOutcome : null} subject="La RFQ" />
+        </section>
+      ) : null}
 
       <header className="rounded-3xl border border-[#dce2df] bg-white p-6 sm:p-7">
         <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#1a5144]">
@@ -500,7 +734,7 @@ export default async function BuyerRfqCampaignPage({ params }: { params: Params 
       ) : null}
 
       <div id="rfq-review-send" className="scroll-mt-24">
-      <RfqDispatchPanel
+      <RfqDispatchPanel protectedTrustedReview={isProtectedReviewMode()} commercialPreviewOnly={commercialPreviewMode()}
         rfqId={campaign.id}
         campaignStatus={campaign.status}
         dueAt={campaign.due_at}
@@ -600,8 +834,6 @@ export default async function BuyerRfqCampaignPage({ params }: { params: Params 
           {isPreparation ? "Fasi successive · offerte, negoziazione e ordini" : "Offerte, negoziazione e ordini"}
         </summary>
         <div className="space-y-5 border-t border-[#e1eae5] p-3 sm:p-4">
-      <RfqQuoteComparison comparison={comparisonData} />
-
       <RfqBuyerNegotiationPanel
         rfqId={campaign.id}
         suppliers={supplierRows.map((supplier) => ({

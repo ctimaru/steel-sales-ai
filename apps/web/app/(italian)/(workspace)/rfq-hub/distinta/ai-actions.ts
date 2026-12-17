@@ -2,6 +2,9 @@
 
 import { randomUUID } from "node:crypto";
 import { requireWorkspaceWriteRole } from "@/lib/workspace-context";
+import { industrialChatV1Allowed } from "@/lib/super-ai1-industrial-chat-pilot";
+import { extractV1RfqText } from "@/lib/rfq-ai-v1-text";
+import { makeRfqAiIntakeBatch } from "@/lib/rfq-ai-intake-contract";
 import { buildRfqAiPrompt, parseRfqAiModelResponse, validateRfqAiText, type RfqAiTextDraftResult } from "@/lib/rfq-ai-free-text";
 import {
   RFQAI3_RESPONSE_FORMAT,
@@ -34,7 +37,7 @@ function acquireBurstSlot(key: string): boolean {
   return true;
 }
 
-/** Call AI Gateway (not a browser-callable endpoint). No model output persists. */
+/** Deterministic V1 or legacy Gateway intake. No output persists. */
 export async function analyzeRfqAiFreeText(input: string): Promise<RfqAiTextActionResult> {
   // The existing requireWorkspaceWriteRole performs real Supabase user, active
   // membership, legal acceptance and organization role checks on every call.
@@ -44,6 +47,21 @@ export async function analyzeRfqAiFreeText(input: string): Promise<RfqAiTextActi
     text = validateRfqAiText(input);
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Richiesta non valida." };
+  }
+  // V1 admission comes from the authenticated workspace, never from browser data.
+  // Admitted V1 actors use deterministic intake only, including failure paths.
+  // Do not fall through to the paid Gateway if the grammar cannot parse a request.
+  if (industrialChatV1Allowed(context)) {
+    try {
+      const extracted = extractV1RfqText(text);
+      const batch = makeRfqAiIntakeBatch({sourceId: "text:" + randomUUID(), channel: "free_text"},
+        "buyer_request", extracted.rows);
+      return {ok: true, result: {candidates: batch.candidates,
+        rawById: Object.fromEntries(extracted.rows.map(row => [row.candidateId, row.raw])),
+        warnings: extracted.warnings}};
+    } catch {
+      return {ok: false, error: "Non riesco ancora a distinguere tutti gli articoli con certezza. Indica forma e misure di ciascun tubo; se mancano quantità, norma, qualità o lunghezza posso chiederti di completarle. Nessun dato importato: il testo resta modificabile."};
+    }
   }
   const token = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN;
   if (!token || process.env.RFQAI3_ENABLED === "false") {

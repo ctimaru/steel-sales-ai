@@ -12,14 +12,11 @@ language plpgsql volatile security invoker set search_path=''
 as $$
 declare
  v public.network_pro_checkout_intents%rowtype;
- v_module text;
- v_event_key text;
- v_total integer:=0;
 begin
  if coalesce((select auth.role()),'')<>'service_role' then
    raise exception 'Billing service authority required' using errcode='42501';
  end if;
- if p_session_id !~ '^cs_[A-Za-z0-9_]+$'
+ if p_paid_until is null or p_session_id !~ '^cs_[A-Za-z0-9_]+$'
     or p_subscription_id !~ '^sub_[A-Za-z0-9_]+$'
     or p_customer_id !~ '^cus_[A-Za-z0-9_]+$'
     or p_invoice_id !~ '^in_[A-Za-z0-9_]+$'
@@ -41,29 +38,15 @@ begin
    return jsonb_build_object('status','already_recorded','contract','netpro-f2-v1');
  end if;
 
- -- Updating the row and all module entitlements happens in one transaction.
+ -- This paid row is the subscription-scoped entitlement; the manual ledger is untouched.
  update public.network_pro_checkout_intents set
    stripe_subscription_id=p_subscription_id,stripe_customer_id=p_customer_id,
    paid_until=p_paid_until,last_paid_invoice_id=p_invoice_id,
    status='paid',updated_at=now()
  where id=v.id;
 
- foreach v_module in array v.module_keys loop
-   v_event_key:='netpro-f2:'||p_invoice_id||':'||v_module;
-   insert into public.organization_product_entitlement_events(
-      organization_id,product_key,event_type,source_kind,source_reference,
-      idempotency_key,effective_at,expires_at,actor_user_id,actor_authority_type,metadata
-   ) values (
-      v.organization_id,'network_pro_'||v_module||'_'||lower(v.territory),
-      'granted','subscription',p_invoice_id,v_event_key,
-      now(),p_paid_until,null,'service',
-      jsonb_build_object('contract','netpro-f2-v1','intent_id',v.id,
-        'subscription_id',p_subscription_id,'territory',v.territory,'module',v_module)
-   ) on conflict (idempotency_key) do nothing;
-   v_total:=v_total+1;
- end loop;
  return jsonb_build_object('status','active','contract','netpro-f2-v1',
-   'modules',v_total,'paid_until',p_paid_until);
+   'modules',cardinality(v.module_keys),'paid_until',p_paid_until);
 end;
 $$;
 revoke all on function public.netpro_f2_apply_paid_period(uuid,text,text,text,text,text,timestamptz)
@@ -71,7 +54,7 @@ revoke all on function public.netpro_f2_apply_paid_period(uuid,text,text,text,te
 grant execute on function public.netpro_f2_apply_paid_period(uuid,text,text,text,text,text,timestamptz)
  to service_role;
 
--- On a verified end-of-service event, revoke only this subscription's modules.
+-- End this subscription only. Never append a module-wide revocation to the shared ledger.
 -- A delayed or duplicated invoice.paid cannot re-grant after status is canceled.
 create or replace function public.netpro_f2_end_subscription(
  p_subscription_id text,p_customer_id text,p_event_id text
@@ -81,7 +64,6 @@ language plpgsql volatile security invoker set search_path=''
 as $$
 declare
  v public.network_pro_checkout_intents%rowtype;
- v_module text;
 begin
  if coalesce((select auth.role()),'')<>'service_role' then
    raise exception 'Billing service authority required' using errcode='42501';
@@ -107,17 +89,6 @@ begin
  end if;
  update public.network_pro_checkout_intents
     set status='canceled',updated_at=now() where id=v.id;
- foreach v_module in array v.module_keys loop
-   insert into public.organization_product_entitlement_events(
-     organization_id,product_key,event_type,source_kind,source_reference,
-     idempotency_key,effective_at,expires_at,actor_user_id,actor_authority_type,metadata
-   ) values (
-     v.organization_id,'network_pro_'||v_module||'_'||lower(v.territory),
-     'revoked','subscription',p_subscription_id,
-     'netpro-f2-revoke:'||p_event_id||':'||v_module,now(),null,null,'service',
-     jsonb_build_object('contract','netpro-f2-v1','reason','subscription_ended','intent_id',v.id)
-   ) on conflict(idempotency_key) do nothing;
- end loop;
  return jsonb_build_object('status','revoked');
 end;
 $$;
@@ -146,3 +117,66 @@ end;
 $$;
 revoke all on function public.netpro_f2_expire_checkout(text) from public,anon,authenticated;
 grant execute on function public.netpro_f2_expire_checkout(text) to service_role;
+
+create or replace function private.netpro1b_allowed_for(
+  p_organization_id uuid,p_module text,p_country text
+)
+returns boolean language plpgsql stable security definer set search_path=''
+as $$
+declare
+  v_user uuid := (select auth.uid());
+  v_country text := upper(coalesce(p_country,''));
+  v_event public.organization_product_entitlement_events%rowtype;
+  v_territory text;
+begin
+  if v_user is null or private.netpro1b_module_role(p_module) is null
+     or not private.netpro1b_europe_country(v_country) then
+    return false;
+  end if;
+
+  if private.is_platform_superadmin() then
+    return true;
+  end if;
+
+  if not exists(
+    select 1 from public.organization_memberships m
+    join public.organizations o on o.id=m.organization_id
+    where m.user_id=v_user and m.organization_id=p_organization_id
+      and m.status='active' and o.onboarding_status is distinct from 'suspended'
+  ) then
+    return false;
+  end if;
+
+  -- Existing full-network PRO users continue with their already-governed access.
+  if private.pa1_3_network_access_allowed_for(p_organization_id) then
+    return true;
+  end if;
+
+  -- Territory EU includes Italy. IT never unlocks RO or any other country.
+  for v_territory in
+    select unnest(case when v_country='IT'
+      then array['eu','it']::text[] else array['eu']::text[] end)
+  loop
+    select * into v_event
+    from public.organization_product_entitlement_events e
+    where e.organization_id=p_organization_id
+      and e.product_key='network_pro_'||p_module||'_'||v_territory
+      and e.effective_at<=now()
+    order by e.effective_at desc,e.event_order desc
+    limit 1;
+
+    if found and v_event.event_type='granted'
+       and (v_event.expires_at is null or v_event.expires_at>now()) then
+      return true;
+    end if;
+  end loop;
+  -- Billing is additive; cancellation/expiry cannot shadow a manual or pilot grant.
+  return exists(
+    select 1 from public.network_pro_checkout_intents i
+    where i.organization_id=p_organization_id and i.status='paid'
+      and i.stripe_subscription_id is not null and i.paid_until>now()
+      and p_module=any(i.module_keys)
+      and (i.territory='EU' or (i.territory='IT' and v_country='IT'))
+  );
+end;
+$$;

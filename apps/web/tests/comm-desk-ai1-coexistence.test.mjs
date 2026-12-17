@@ -10,8 +10,11 @@ const css = read("../app/globals.css");
 test("COMM-DESK-AI1 renders the AI chat together with the desk, never instead of it", () => {
   // No early return: the default landing reaches counters and the deals table.
   assert.doesNotMatch(page, /if \(aiNativeEnabled && !legacyRouteRequested\) \{\s*return/);
-  const chat = page.indexOf("<CommercialAiNativeShell canWrite={canWrite} compact />");
+  const chat = page.indexOf("<CommercialAiNativeShell canWrite={canWrite} compact privatePdfPilot={privatePdfPilot} />");
   assert.ok(chat > 0);
+  assert.match(page, /const privatePdfPilot = canWrite && privatePdfPilotAllowed\(context\);/);
+  const desk = read("../components/commercial-deals-desk.tsx");
+  assert.match(desk, /<CommercialAiNativeShell canWrite=\{canWrite\} compact privatePdfPilot=\{privatePdfPilot\} \/>/);
   assert.ok(page.indexOf("<CommercialDirectorPriorityDesk") < chat);
   assert.ok(chat < page.indexOf("<CommercialRequestSummary"));
   assert.ok(chat < page.indexOf("<CommercialUnifiedWorklist"));
@@ -25,7 +28,7 @@ test("COMM-DESK-AI1 compact chat has no fixed viewport height and keeps the manu
   assert.match(shell, /max-h-\[min\(46dvh,440px\)\]/);
   assert.match(shell, /data-testid="commercial-ai-native-collapse"/);
   assert.match(shell, /data-testid="commercial-ai-native-manual-entry"/);
-  assert.match(shell, /\?compose=1#commercial-compose/);
+  assert.match(shell, /newRequestHref\(\{ measure: true \}\)/);
 });
 
 test("COMM-DESK-AI1 keeps the Commerciale sidebar visible next to the compact chat", () => {

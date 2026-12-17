@@ -1,0 +1,732 @@
+{
+  "schema": 1,
+  "scope": "staging-only",
+  "qualification": {
+    "run": 48753043982,
+    "head": "6d0a62058252867b2b5f5db0f5dcaa0a439a9b65",
+    "artifact": 16503248826,
+    "application": "d658834270c188b59e0df1f44254c5098cc53b0d"
+  },
+  "file": "20261211092222_super_ai1_e1b2c2_protected_boundary.sql",
+  "sha256": "1ec761030f7167e7b949feaf123dd8e8e6b95e1fad5c9c7dc6299b18da64a4df",
+  "git_blob": "9c29bc4f9526009791d0f5f664fd2d294a01d672",
+  "before": {
+    "private.super_ai1_c2_pin_guard()": null,
+    "rfqh_assisted_private.reconcile(uuid)": {
+      "acl": [
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "e565061e1e7c19947d4358a04c752c91",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\"",
+        "lock_timeout=1500ms"
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": false
+    },
+    "private.super_ai1_c2_order_row_guard()": null,
+    "public.super_ai1_c1_project(text,uuid)": null,
+    "private.rfqh6_prepare_reminder_impl(uuid)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "8379e3362dc32d3dbed7654373a219d1",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.super_ai1_c2_require_legacy(uuid)": null,
+    "public.super_ai1_c1_confirm(text,uuid,text)": null,
+    "private.distinta2_supplier_picker_impl(uuid)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "73f696892854e7c27ef5ddd24f3ba4b3",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "s",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.super_ai1_c1_project_impl(text,uuid)": null,
+    "rfqh_assisted_private.require_rfq(text,uuid)": {
+      "acl": [
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "440acbcf940aa308e85faa56973a9b1e",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\"",
+        "lock_timeout=1500ms"
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": false
+    },
+    "private.rfqh3_prepare_reminder_impl(uuid,text)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "fa3fa2ba47a4175eb19ecc2ceb04fac1",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "rfqh_secure.rfqh6_supplier_post_impl(text,text)": {
+      "acl": [
+        [
+          "anon",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": true,
+      "body": "0f3cfea054016f8d86175975d2a9857d",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.rfqh3_prepare_retry_impl(uuid,text,text)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "f571801c2bd5884d0480b543fce12421",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.rfqh7_confirm_award_impl(uuid,text,jsonb)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "c9dc4ea1cd8fa8eac43bcfb1d862fd94",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.super_ai1_c1_confirm_impl(text,uuid,text)": null,
+    "private.rfqh13_decide_approval_impl(uuid,text,text)": {
+      "acl": [
+        [
+          "PUBLIC",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": true,
+      "body": "9bbc11aa38ebf4b8128a7b82029edd6e",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": true,
+      "authenticated": true
+    },
+    "private.rfqh7_link_commercial_order_impl(uuid,uuid)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "2f730fcefa9144a8c5efe80577db1d17",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.super_ai1_c2_scoped_supplier_insert_guard()": null,
+    "public.rfqh3_delivery_preflight(uuid,text,text,text)": null,
+    "public.rfqh6_delivery_preflight(uuid,uuid,text,text)": null,
+    "public.rfqh9_delivery_preflight(uuid,text,text,text)": null,
+    "rfqh_assisted_private.record_ack(uuid,uuid,text,uuid)": {
+      "acl": [
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "676aa9f0623bd7f744039f2df842e83f",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\"",
+        "lock_timeout=1500ms"
+      ],
+      "definer": false,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": false
+    },
+    "private.super_ai1_c2_po_preflight(uuid,text,text,text)": null,
+    "private.rfqh2_supplier_candidates_impl(uuid,text,integer)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "fe645f627065b4d3acef12a0f3ee76e5",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "s",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.rfqh6_mark_notification_impl(uuid,text,text,text)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "2c927ef155c2deb5224311a1c07eb5b0",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.super_ai1_c1_require_admission(uuid,text,boolean)": null,
+    "private.super_ai1_c2_rfqh3_preflight(uuid,text,text,text)": null,
+    "private.super_ai1_c2_rfqh6_preflight(uuid,uuid,text,text)": null,
+    "rfqh_assisted_private.record_observation(uuid,text,jsonb)": {
+      "acl": [
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "f2c1a794b48877d174fd5905c9e2f4b7",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\"",
+        "TimeZone=UTC",
+        "lock_timeout=1500ms"
+      ],
+      "definer": false,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": false
+    },
+    "rfqh_secure.rfqh6_supplier_notification_context_impl(text)": {
+      "acl": [
+        [
+          "anon",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": true,
+      "body": "da6b19794b532185ca9d070263fc44b6",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.super_ai1_c2_scoped_candidates_core(uuid,text,integer)": null,
+    "private.rfqh13_request_approval_impl(uuid,text,uuid,text,jsonb)": {
+      "acl": [
+        [
+          "PUBLIC",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": true,
+      "body": "eab357552c73d9347eacb9b20fc89406",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": true,
+      "authenticated": true
+    },
+    "private.rfqh3_launch_campaign_impl(uuid,timestamptz,text,jsonb)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "3319a96ccd636d3e0000eee3e1096bf8",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.rfqh3_mark_dispatch_result_impl(uuid,boolean,text,text)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "cfd0bfb98e5b4a29434aed279d57873e",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.rfqh9_mark_issue_delivery_impl(uuid,text,text,text,text)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "ad3d72004c239950b5c5764c3d010e33",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "rfqh_secure.rfqh9_supplier_decide_impl(text,text,text,date,text)": {
+      "acl": [
+        [
+          "anon",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": true,
+      "body": "97dbe545ca9f38cec37d6d0cf4bf4a64",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.rfqh3_ingest_resend_event_impl(text,text,text,text,jsonb)": {
+      "acl": [
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "5e00aa82f6b42ee7c553ce83e7d52fae",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": false
+    },
+    "private.rfqh9_prepare_issue_impl(uuid,text,text,text,timestamptz)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "015cdf650f0188fe686d79554553c106",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "public.rfqh6_supplier_delivery_preflight(text,uuid,text,text,text)": null,
+    "private.rfqh3_mark_reminder_result_impl(uuid,text,boolean,text,text)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "2de7321f556c23c16faf71f9375fda04",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.rfqh6_buyer_post_impl(uuid,uuid,text,text,timestamptz,jsonb)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "a30f4ecd531a77bbf3aa57dbbe14fc23",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.rfqh9_update_po_terms_impl(uuid,text,text,date,integer,text)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "6cb56e00316ff350cc26d292fb2d1a5e",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "rfqh_secure.rfqh3_ingest_resend_event_impl(text,text,text,text,jsonb)": {
+      "acl": [
+        [
+          "anon",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": true,
+      "body": "1ee10f32bfd38ce4d17298821f3f2db5",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": false
+    },
+    "rfqh_secure.super_ai1_c2_supplier_preflight(text,uuid,text,text,text)": null,
+    "public.super_ai1_c1_prepare(text,uuid,text,timestamptz,text,jsonb,jsonb)": null,
+    "private.rfqh2_add_supplier_impl(uuid,text,text,text,uuid,uuid,uuid,uuid,uuid)": {
+      "acl": [
+        [
+          "authenticated",
+          "postgres",
+          "EXECUTE",
+          false
+        ],
+        [
+          "postgres",
+          "postgres",
+          "EXECUTE",
+          false
+        ]
+      ],
+      "anon": false,
+      "body": "168493878d6b9b160980c814b675dfe6",
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "definer": true,
+      "volatility": "v",
+      "service_role": false,
+      "authenticated": true
+    },
+    "private.super_ai1_c1_prepare_impl(text,uuid,text,timestamptz,text,jsonb,jsonb)": null,
+    "public.super_ai1_e1b2_ingest_verified_receipt(text,text,text,uuid,text,text,text,text,timestamptz,text,text)": null,
+    "rfqh_secure.super_ai1_e1b2_ingest_verified_receipt_impl(text,text,text,uuid,text,text,text,text,timestamptz,text,text)": null
+  }
+}

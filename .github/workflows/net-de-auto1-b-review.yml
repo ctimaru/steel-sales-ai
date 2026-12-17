@@ -1,0 +1,70 @@
+name: NET-DE-AUTO1.B database acceptance
+on:
+  pull_request:
+    paths:
+      - 'docs/net-de-auto1-b-private-intake-review.sql'
+      - 'services/worker/tests/sql/net_de_auto1_b_*.sql'
+      - 'supabase/migrations/*_net_de_auto1_private_intake.sql'
+      - '.github/workflows/net-de-auto1-b-review.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: de_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply exact SQL in disposable PostgreSQL and test
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: local_test_only
+          PGDATABASE: de_test
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_de_auto1_b_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/net-de-auto1-b-private-intake-review.sql
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_de_auto1_b_acceptance.sql
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.84.2
+      - name: Generate or verify migration, never apply hosted
+        run: |
+          set -euo pipefail
+          supabase --version
+          supabase migration new --help
+          shopt -s nullglob
+          files=(supabase/migrations/*_net_de_auto1_private_intake.sql)
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            supabase migration new net_de_auto1_private_intake
+            files=(supabase/migrations/*_net_de_auto1_private_intake.sql)
+            test "${#files[@]}" -eq 1
+            cp docs/net-de-auto1-b-private-intake-review.sql "${files[0]}"
+          fi
+          cmp docs/net-de-auto1-b-private-intake-review.sql "${files[0]}"
+          printf 'DE_B_MIGRATION_PATH=%s\n' "${files[0]}"
+          sha256sum "${files[0]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: net-de-auto1-b-release-candidate
+          path: supabase/migrations/*_net_de_auto1_private_intake.sql
+          if-no-files-found: error
+          retention-days: 7

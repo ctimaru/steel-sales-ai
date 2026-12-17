@@ -24,7 +24,8 @@ const adminClient = createClient(dbUrl, serviceKey, {
 const people = JSON.parse(readFileSync(path.join(process.env.RUNNER_TEMP, "demotest23-personas.json"), "utf8"));
 const admin = people.find(x => x.id === "buyer");
 const viewer = people.find(x => x.id === "buyerViewer");
-assert.ok(admin && viewer, "Isolated admin and viewer personas required");
+const countryViewer = people.find(x => x.id === "processor");
+assert.ok(admin && viewer && countryViewer, "Isolated admin, viewer and country-browse personas required");
 const out = path.join(process.env.RUNNER_TEMP, "netro14d-synthetic-visual");
 mkdirSync(out, { recursive: true });
 
@@ -48,6 +49,63 @@ const companies = domains.map(({domain,role}) => {
   assert.equal(record.verification_status, "unverified");
   return { ...record, role };
 });
+
+// Create a synthetic active company link for the disposable buyer organization.
+// This exercises NETUX11's real Free membership guard; the existing Pro pilot
+// entitlement alone is intentionally insufficient. Never runs on hosted DB.
+const {data:activeLinks,error:activeLinkError}=await adminClient
+  .from("organization_network_company_links")
+  .select("id").eq("organization_id",countryViewer.org).eq("link_status","active").limit(1);
+assert.ifError(activeLinkError);
+if(!activeLinks?.length){
+  const {data:itCompany,error:itCompanyError}=await adminClient
+    .from("network_companies").select("id")
+    .eq("country_code","IT").eq("publication_status","published").limit(1).single();
+  assert.ifError(itCompanyError);
+  const now=new Date().toISOString();
+  const {data:claim,error:claimError}=await adminClient
+    .from("network_company_claims")
+    .insert({network_company_id:itCompany.id,organization_id:countryViewer.org,
+      requested_by:countryViewer.userId,status:"approved",reviewed_by:countryViewer.userId,
+      reviewed_at:now,proof_method:"manual_review",proof_status:"verified",
+      proof_verified_by:countryViewer.userId,proof_verified_at:now})
+    .select("id").single();
+  assert.ifError(claimError);
+  const {error:linkError}=await adminClient
+    .from("organization_network_company_links")
+    .insert({organization_id:countryViewer.org,network_company_id:itCompany.id,
+      claim_id:claim.id,linked_by:countryViewer.userId,link_status:"active"});
+  assert.ifError(linkError);
+}
+
+// NET-UX-FILTERS3: actual authenticated Free RPC against the disposable SQL
+// fixture. The old Pro-only M6 reader returned zero although RO rows existed.
+const anonKey=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+assert.ok(anonKey && anonKey.length>20,"Local anon key required");
+const freeClient=createClient(dbUrl,anonKey,{
+  auth:{persistSession:false,autoRefreshToken:false},
+});
+const {error:freeSignInError}=await freeClient.auth.signInWithPassword({
+  email:countryViewer.email,password:countryViewer.password,
+});
+assert.ifError(freeSignInError);
+const {data:countryPage,error:countryError}=await freeClient.rpc("netux_filters3_country_page",{
+  p_organization_id:countryViewer.org,p_access:"free",p_country:"RO",
+  p_page:1,p_limit:18,
+});
+assert.ifError(countryError);
+assert.equal(countryPage?.contract,"netux-filters3-country-v1");
+assert.equal(countryPage?.country,"RO");
+assert.ok(countryPage?.total>=3,"Free Romania must include three seeded published companies");
+assert.ok(countryPage?.items?.some(x=>companies.some(c=>c.id===x.id)),
+  "Country lookup must return actual canonical company rows");
+const {data:unauthorizedPage,error:unauthorizedError}=await freeClient.rpc("netux_filters3_country_page",{
+  p_organization_id:"00000000-0000-4000-8000-000000000000",
+  p_access:"free",p_country:"RO",p_page:1,p_limit:18,
+});
+assert.ok(unauthorizedError,"Unowned company must be rejected");
+assert.equal(unauthorizedPage,null);
+await freeClient.auth.signOut();
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 let assertions = 0;
@@ -125,6 +183,127 @@ async function screenshot(page,slug,width) {
 }
 
 try {
+  // NET-UX-FILTERS3: test the real interactive Network component in the
+  // localhost-only visual fixture. Synthetic login may render the legacy
+  // fallback on /network; the guarded Free RPC was already tested above.
+  // Window identity survives client-side router.replace and Next <Link>, but
+  // would be lost on a full document reload.
+  const geoSession=await session(admin,1440);
+  try {
+    const geoPage=geoSession.page;
+    const fixture=async()=>{
+      await navigate(geoPage,"/network-visual-qa");
+      await geoPage.getByTestId("network-compact-experience")
+        .waitFor({state:"visible",timeout:90000});
+      // The wrapper is already present in SSR. Regional polygons only appear
+      // after the map's client effect, so its controls are ready for real clicks.
+      await geoPage.getByTestId("network-eu-map-mini-svg")
+        .locator('a[data-nuts-region="Piemonte"]')
+        .waitFor({state:"attached",timeout:45000});
+      await geoPage.evaluate(()=>{window.__networkGeoSpaProbe="intact";});
+    };
+    await fixture();
+    await geoPage.getByTestId("network-country-ticker")
+      .getByRole("link",{name:/Romania/}).first().click();
+    await geoPage.waitForURL(url=>url.pathname==="/network"&&url.searchParams.get("country")==="RO",
+      {timeout:60000});
+    assert.equal(await geoPage.evaluate(()=>window.__networkGeoSpaProbe),"intact",
+      "Country ticker navigated by reloading the document");
+    // Country drilldown: first confirm React has hydrated by actually opening
+    // and closing the client-only dialog; an unhydrated SSR anchor would cause
+    // a false document-reload failure in this disposable Chrome fixture.
+    await fixture();
+    await geoPage.getByRole("button",{name:"Espandi mappa europea"}).click();
+    const readyDialog=geoPage.getByRole("dialog",{name:"Mappa interattiva dell'Europa estesa"});
+    await readyDialog.waitFor({state:"visible",timeout:30000});
+    await readyDialog.getByRole("button",{name:"Chiudi mappa europea"}).click();
+    await readyDialog.waitFor({state:"hidden"});
+    await geoPage.evaluate(()=>{window.__networkGeoSpaProbe="intact";});
+    await geoPage.getByTestId("network-map-compact-regions")
+      .getByRole("link",{name:"Piemonte"}).click();
+    await geoPage.waitForURL(url=>url.pathname==="/network"&&
+      url.searchParams.get("country")==="IT"&&
+      url.searchParams.get("region")==="Piemonte",{timeout:60000});
+    assert.equal(await geoPage.evaluate(()=>window.__networkGeoSpaProbe),"intact",
+      "Italian region click reloaded the document");
+
+    // The map can return from Italy zoom to overview without touching URL,
+    // then select a different country without a full document reload.
+    await fixture();
+    const europeBack=geoPage.getByTestId("network-map-back-europe");
+    await europeBack.click();
+    assert.equal(await geoPage.getByTestId("network-eu-map-mini-svg").getAttribute("viewBox"),
+      "-240 0 1330 710");
+    await geoPage.locator('[data-testid="network-eu-map-mini-svg"] a[data-country="RO"]').click();
+    await geoPage.waitForURL(url=>url.pathname==="/network"&&url.searchParams.get("country")==="RO",
+      {timeout:60000});
+    assert.equal(await geoPage.evaluate(()=>window.__networkGeoSpaProbe),"intact",
+      "SVG map navigated by reloading the document");
+    // NET-FILTERBAR1.P0 — real React+Chrome acceptance for select and spec
+    // submissions. Neither must navigate the whole document (as the old
+    // GET-form requestSubmit did before this change).
+    const hydratedFacetFixture=async()=>{
+      await fixture();
+      const modal=geoPage.getByRole("dialog",{name:"Mappa interattiva dell'Europa estesa"});
+      const expand=geoPage.getByRole("button",{name:"Espandi mappa europea"});
+      // An SSR button can receive its first click before the map's client
+      // handlers are hydrated after repeated SPA test fixture navigations.
+      // Retry only the hydration probe, not the actual facet assertions.
+      let hydrated=false;
+      for(let attempt=0;attempt<3&&!hydrated;attempt++){
+        await expand.click();
+        try{
+          await modal.waitFor({state:"visible",timeout:8000});
+          hydrated=true;
+        } catch(error){
+          if(attempt===2)throw error;
+        }
+      }
+      await modal.getByRole("button",{name:"Chiudi mappa europea"}).click();
+      await modal.waitFor({state:"hidden"});
+      await geoPage.evaluate(()=>{window.__networkGeoSpaProbe="intact";});
+    };
+    await hydratedFacetFixture();
+    await geoPage.getByTestId("network-filter-toolbar").locator('select[name="product"]')
+      .selectOption("tubes_pipes");
+    await geoPage.waitForURL(url=>url.pathname==="/network"&&
+      url.searchParams.get("country")==="IT"&&
+      url.searchParams.get("product")==="tubes_pipes",{timeout:60000});
+    assert.equal(await geoPage.evaluate(()=>window.__networkGeoSpaProbe),"intact",
+      "Products facet caused a full document reload");
+
+    await hydratedFacetFixture();
+    await geoPage.getByTestId("network-filter-toolbar").locator('select[name="capability"]')
+      .selectOption("welding_fabrication");
+    await geoPage.waitForURL(url=>url.pathname==="/network"&&
+      url.searchParams.get("country")==="IT"&&
+      url.searchParams.get("capability")==="welding_fabrication",{timeout:60000});
+    assert.equal(await geoPage.evaluate(()=>window.__networkGeoSpaProbe),"intact",
+      "Capabilities facet caused a full document reload");
+
+    await hydratedFacetFixture();
+    await geoPage.getByTestId("network-filter-toolbar").locator('select[name="market"]')
+      .selectOption("construction_infrastructure");
+    await geoPage.waitForURL(url=>url.pathname==="/network"&&
+      url.searchParams.get("country")==="IT"&&
+      url.searchParams.get("market")==="construction_infrastructure",{timeout:60000});
+    assert.equal(await geoPage.evaluate(()=>window.__networkGeoSpaProbe),"intact",
+      "Market facet caused a full document reload");
+
+    await hydratedFacetFixture();
+    await geoPage.getByTestId("network-spec-panel").getByTestId("network-spec-summary").click();
+    // Input with a datalist has the implicit combobox role, not textbox.
+    await geoPage.locator('input[name="std"]').fill("EN 10219");
+    await geoPage.getByRole("textbox",{name:"Grado o materiale"}).fill("S355");
+    await geoPage.getByRole("button",{name:"Cerca fornitori compatibili"}).click();
+    await geoPage.waitForURL(url=>url.pathname==="/network"&&
+      url.searchParams.get("std")==="EN 10219"&&
+      url.searchParams.get("grade")==="S355",{timeout:60000});
+    assert.equal(await geoPage.evaluate(()=>window.__networkGeoSpaProbe),"intact",
+      "Technical specification search caused a full document reload");
+    assert.deepEqual(geoSession.errors,[],"SPA geography caused a browser runtime error");
+    assertions+=5;
+  } finally { await geoSession.context.close(); }
   for (const width of [1440,390,320]) {
     const {context,page,height,errors}=await session(admin,width);
     try {
@@ -144,6 +323,8 @@ try {
       // at 1440 / 390 / 320, with the map still visible outside the mobile drawer.
       const europeMap = page.getByTestId("network-europe-persistent-map");
       const filtersCard = page.getByTestId("network-refined-filters");
+      const toolbar = page.getByTestId("network-filter-toolbar");
+      const mapRail = page.getByTestId("network-side-column");
       const drawer = page.getByTestId("network-filter-drawer");
       const toggle = drawer.getByRole("button", {name:/Affina i filtri/i});
       // An App Router SSR shell can be attached before its visibility transition
@@ -195,7 +376,76 @@ try {
         console.log("NET-UX-FILTERS1 SYNTHETIC DIAGNOSTIC",JSON.stringify({width,pageState,rpcDiagnostics}));
       }
       assert.equal(await europeMap.isVisible(), true, "Country map disappeared at "+width);
+      // NET-EUROPE-EXT1: real Chrome verifies geographically extended map and
+      // keyboard-accessible extra-EU choices at desktop and narrow mobile.
+      const miniSvg=europeMap.getByTestId("network-eu-map-mini-svg");
+      assert.notEqual(await miniSvg.getAttribute("viewBox"),"-240 0 1330 710",
+        "The country must be the initial compact view when URL selects Italy");
+      await miniSvg.locator('a[data-nuts-region="Piemonte"]')
+        .waitFor({state:"attached",timeout:45000});
+      assert.equal(await europeMap.getByTestId("network-map-compact-regions").getByRole("link").count(),20);
+      // The overview button only changes map zoom; the Italy filter persists.
+      await europeMap.getByTestId("network-map-back-europe").click();
+      assert.equal(await miniSvg.getAttribute("viewBox"),"-240 0 1330 710");
+      for(const countryCode of ["GB","CH","RS","UA","TR"]){
+        assert.equal(await miniSvg.locator('a[data-country="'+countryCode+'"]').count(),1,
+          "Missing clickable European country "+countryCode+" at "+width);
+      }
+      assert.equal(await miniSvg.locator('a[data-country="US"]').count(),0,
+        "US is outside the European map");
+      await europeMap.getByRole("button",{name:"Espandi mappa europea"}).click();
+      const expandedMap=page.getByRole("dialog",{name:"Mappa interattiva dell'Europa estesa"});
+      await expandedMap.waitFor({state:"visible"});
+      assert.equal(await expandedMap.getByRole("navigation",{name:"Paesi europei extra UE"}).getByRole("link").count(),5);
+      await screenshot(page,"network-europe-extended-dialog",width);
+      await expandedMap.getByRole("button",{name:"Chiudi mappa europea"}).click();
+      await expandedMap.waitFor({state:"hidden"});
+      await screenshot(page,"network-europe-extended-overview",width);
+      // NET-AI-TOOLBAR1: map-only rail; one-click AI beside company search.
+      const aiToggle=page.getByTestId("network-ai-launcher");
+      const aiPanel=page.getByTestId("network-ai-assistant-panel");
+      const aiInput=aiPanel.locator("#network-chat-input");
+      assert.equal(await mapRail.getByTestId("network-conversational-discovery").count(),0,
+        "AI chat still occupies the map sidebar at "+width);
+      assert.equal(await aiToggle.isVisible(),true,"Search AI launcher missing at "+width);
+      assert.equal(await aiToggle.getAttribute("aria-expanded"),"false");
+      assert.equal(await aiPanel.isVisible(),false,"AI must start collapsed");
+      await aiToggle.click();
+      await aiPanel.waitFor({state:"visible",timeout:15000});
+      assert.equal(await aiToggle.getAttribute("aria-expanded"),"true");
+      assert.equal(await aiPanel.getByTestId("network-conversational-discovery").count(),1,
+        "AI conversation should open directly without a second disclosure");
+      await aiInput.fill("Cerco produttori di tubi in Italia");
+      await screenshot(page,"network-ai-search-open",width);
+      await aiInput.press("Escape");
+      await aiPanel.waitFor({state:"hidden",timeout:15000});
+      assert.equal(await aiToggle.getAttribute("aria-expanded"),"false");
+      assert.equal(await aiToggle.evaluate(el=>document.activeElement===el),true,
+        "Escape should return keyboard focus to the AI launcher");
+      await aiToggle.click();
+      await aiPanel.waitFor({state:"visible",timeout:15000});
+      assert.equal(await aiInput.inputValue(),"Cerco produttori di tubi in Italia",
+        "Closing the AI assistant erased the local draft");
+      await aiPanel.getByRole("button",{name:"Chiudi assistente AI"}).click();
+      await aiPanel.waitFor({state:"hidden",timeout:15000});
+      assert.equal(await europeMap.isVisible(),true,"Map disappeared after AI toggle");
+      await noOverflow(page,"AI-search-closed/"+width);
+      assertions+=11;
+
       if (width === 1440) {
+        const geometry=await page.evaluate(()=>{
+          const coords=selector=>{
+            const r=document.querySelector(selector)?.getBoundingClientRect();
+            return r?{left:r.left,right:r.right,top:r.top,bottom:r.bottom}:null;
+          };
+          return {map:coords('[data-testid="network-side-column"]'),
+            bar:coords('[data-testid="network-filter-toolbar"]'),
+            list:coords('#network-results')};
+        });
+        assert.ok(geometry.map&&geometry.bar&&geometry.list&&
+          geometry.map.right<=geometry.bar.left+2&&
+          geometry.bar.bottom<=geometry.list.top,
+          "Desktop facet toolbar must be to the right of the map and above the list: "+JSON.stringify(geometry));
         assert.equal(await filtersCard.isVisible(), true, "Desktop filter card must remain open");
         assert.equal(await toggle.isVisible(), false, "Desktop drawer toggle must stay hidden");
       } else {
@@ -203,6 +453,8 @@ try {
         assert.equal(await toggle.getAttribute("aria-expanded"), "false");
         assert.equal(await filtersCard.isVisible(), false, "Mobile filters must start collapsed");
         await toggle.click();
+        await page.locator('[data-testid="network-filter-drawer"] button[aria-expanded="true"]')
+          .waitFor({state:"visible",timeout:15000});
         assert.equal(await toggle.getAttribute("aria-expanded"), "true");
         await filtersCard.waitFor({state:"visible"});
       }
@@ -255,7 +507,17 @@ try {
       assertions += 13;
       // NET-UX-TECH1: open the real technical accordion at 1440/390/320 and
       // verify each measurement field remains aligned and at least 44px high.
+      // NET-FILTERBAR2: no technical controls dominate the first viewport
+      // until the user opens them, but the 44px summary remains accessible.
       const specPanel=page.getByTestId("network-spec-panel");
+      assert.equal(await specPanel.getAttribute("open"),null,
+        "Technical specification must start collapsed with no active spec");
+      const compactSummaryHeight=await specPanel.getByTestId("network-spec-summary")
+        .evaluate(element=>element.getBoundingClientRect().height);
+      assert.ok(compactSummaryHeight>=44&&compactSummaryHeight<=56,
+        "Collapsed technical control is not compact and accessible at "+width+": "+compactSummaryHeight);
+      const roleBar=page.getByTestId("network-compact-role-bar");
+      assert.equal(await roleBar.count(),1,"Missing compact role bar at "+width);
       await specPanel.getByTestId("network-spec-summary").click();
       assert.equal(await specPanel.getAttribute("open"),"","Technical panel failed to open at "+width);
       const specLayout=await specPanel.evaluate(panel=>{
@@ -286,54 +548,110 @@ try {
       assertions += 20;
       if (width !== 1440) {
         await toggle.click();
+        await page.locator('[data-testid="network-filter-drawer"] button[aria-expanded="false"]')
+          .waitFor({state:"visible",timeout:15000});
         assert.equal(await toggle.getAttribute("aria-expanded"), "false");
         assert.equal(await filtersCard.isVisible(), false, "Mobile drawer failed to collapse");
         await screenshot(page,"network-filters-closed-admin",width);
         assertions += 2;
       }
-      // NET-PROFILE-UX5.A/B: commercial hero first, then only real information cards.
+      // NET-PROFILE-UX7: the founder's compact tabbed company page,
+      // with one selected panel, honest empty states and clear navigation.
       const companyHero=page.getByTestId("network-profile-ux1a").first();
       await companyHero.waitFor({state:"visible",timeout:45000});
+      assert.equal(await companyHero.getAttribute("data-profile-layout"),"compact-tabs");
       assert.equal(await companyHero.getByRole("heading",{name:"DEMO Tubi Strutturali"}).count(),1);
       const companyHub=companyHero.getByTestId("network-company-card-hub");
       await companyHub.waitFor({state:"visible"});
       await companyHub.locator("button:not([disabled])").first().waitFor({state:"visible",timeout:45000});
+      const cards=["attivita","stock","contatti","approfondimenti"];
+      const labels=["Attività e prodotti","Stock e produzioni","Contatti e sedi","Documenti e fonti"];
+      assert.equal(await companyHub.getByTestId("network-company-section-nav").locator("button").count(),4);
+      assert.equal(await companyHero.getByTestId("network-profile-request-rdo").count(),1);
+      // NET-RDO-INLINE2: a high-contrast button opens an accessible modal without
+      // replacing or reloading the current company page (320/390/1440).
+      const rdoLauncher=companyHero.getByTestId("network-profile-request-rdo");
+      assert.equal(await rdoLauncher.getAttribute("aria-haspopup"),"dialog");
+      const buttonContrast=await rdoLauncher.evaluate((el)=>{
+        const style=getComputedStyle(el);
+        const parse=(value)=>{const m=value.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);return m?[Number(m[1]),Number(m[2]),Number(m[3])]:null;};
+        const fg=parse(style.color),bg=parse(style.backgroundColor);
+        const luminance=(parts)=>parts.map(v=>{const n=v/255;return n<=0.04045?n/12.92:Math.pow((n+0.055)/1.055,2.4);})
+          .reduce((sum,v,i)=>sum+v*[0.2126,0.7152,0.0722][i],0);
+        if(!fg||!bg)return 0;
+        const a=luminance(fg),b=luminance(bg);
+        return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+      });
+      assert.ok(buttonContrast>=4.5,"RDO button must meet WCAG AA text contrast, got "+buttonContrast.toFixed(2));
+      const previousCompanyUrl=page.url();
+      await rdoLauncher.click();
+      const inlineRdo=page.getByTestId("network-rdo-modal");
+      await inlineRdo.waitFor({state:"visible",timeout:15000});
+      assert.equal(page.url(),previousCompanyUrl,"Opening RDO must not navigate or reload the company profile");
+      assert.equal(await inlineRdo.getAttribute("open"),"");
+      await inlineRdo.getByRole("button",{name:"Chiudi la Distinta"}).click();
+      await inlineRdo.waitFor({state:"hidden",timeout:15000});
+      assert.equal(page.url(),previousCompanyUrl);
+      for(let i=0;i<cards.length;i++){
+        assert.equal(await companyHub.getByTestId("network-company-card-"+cards[i]).count(),1);
+        assert.match(await companyHub.getByTestId("network-company-card-"+cards[i]).innerText(),
+          new RegExp(labels[i]));
+      }
       await companyHub.getByTestId("network-company-card-attivita").click();
-      await companyHub.getByRole("heading",{name:"Cosa fa e cosa offre"}).waitFor({state:"visible",timeout:15000});
+      await companyHub.getByRole("heading",{name:"Attività e prodotti"}).last().waitFor({state:"visible",timeout:15000});
       const sourceEvidence=companyHub.getByTestId("network-company-source-attribution");
       assert.match(await sourceEvidence.innerText(),/fonte pubblica/);
       assert.equal(await sourceEvidence.getByRole("link",{name:/Consulta la fonte/}).count(),1);
       await companyHub.getByTestId("network-company-card-contatti").click();
-      await companyHub.getByRole("heading",{name:"Contatti"}).waitFor({state:"visible",timeout:15000});
-      // UX5.C: sources behave like every other card. Only the explicit
-      // drill-down opens the separate detailed technical disclosure.
-      const technicalDisclosure=page.getByTestId("fixture-rich-technical-details");
-      assert.equal(await technicalDisclosure.getAttribute("open"),null);
+      await companyHub.getByTestId("network-company-panel-contatti").getByRole("heading",{name:"Contatti e sedi"}).waitFor({state:"visible"});
+      assert.equal(await companyHub.getByTestId("network-company-panel-attivita").isVisible(),false,
+        "Only one company area should be visible");
+      assert.equal(await companyHub.getByTestId("network-company-card-connessioni").count(),0);
+      const commercialHeaderActions=companyHero.getByTestId("network-profile-quick-actions");
+      assert.equal(await commercialHeaderActions.count(),1);
+      assert.equal(await commercialHeaderActions.getByRole("link",{name:/Esplora attività/}).count(),1);
       await companyHub.getByTestId("network-company-card-approfondimenti").click();
       const trustPanel=companyHub.getByTestId("network-profile-trust-panel");
       await trustPanel.waitFor({state:"visible",timeout:15000});
       assert.match(await trustPanel.innerText(),/Fonte web disponibile/);
       assert.match(await trustPanel.innerText(),/Profilo rivendicato/);
       assert.match(await trustPanel.innerText(),/Dati dichiarati dall’azienda/);
-      assert.equal(await technicalDisclosure.getAttribute("open"),null,
-        "Clicking a Company Hub card must not silently jump into technical details");
+      const technicalDisclosure=page.getByTestId("fixture-rich-technical-details");
+      assert.equal(await technicalDisclosure.getAttribute("open"),null);
+      assert.equal(await technicalDisclosure.isVisible(),false,
+        "Old technical dossier must stay out of the initial concept page");
       const drillDown=companyHub.getByTestId("network-profile-open-details");
-      assert.equal(await drillDown.count(),1);
-      await trustPanel.scrollIntoViewIfNeeded();
-      await screenshot(page,"network-profile-ux5c-trust-panel",width);
       await drillDown.click();
-      assert.equal(await technicalDisclosure.getAttribute("open"),"",
-        "Technical disclosure must open from the explicit action");
-      const commercialHeaderActions=companyHero.getByTestId("network-profile-quick-actions");
-      assert.equal(await commercialHeaderActions.count(),1,"Commercial actions must be in the hero");
-      assert.equal(await commercialHeaderActions.getByRole("link",{name:/Esplora attività/}).count(),1);
-      assert.equal(await companyHub.getByTestId("network-company-card-connessioni").count(),0,
-        "Commercial actions must not be duplicated as a navigation card");
-      await companyHub.getByTestId("network-company-card-attivita").click();
-      await companyHero.evaluate((node)=>window.scrollTo({top:Math.max(0,node.getBoundingClientRect().top+window.scrollY-148),behavior:"auto"}));
-      await noOverflow(page,"Company-commercial-hero/"+width);
-      await screenshot(page,"network-company-profile-ux2-full-admin",width);
-      await companyHub.getByTestId("network-company-card-stock").click();
+      assert.equal(await technicalDisclosure.getAttribute("open"),"");
+      assert.equal(await technicalDisclosure.isVisible(),true,
+        "Explicit Documenti e fonti action must reveal the real dossier");
+      await companyHero.scrollIntoViewIfNeeded();
+      await noOverflow(page,"Company-four-tabs-hero/"+width);
+      await screenshot(page,"network-company-profile-ux6-five-cards",width);
+
+      // Exact founder concept example is isolated under localhost-only QA.
+      const asg=page.getByTestId("network-profile-asg-concept-fixture");
+      const asgHub=asg.getByTestId("network-company-card-hub");
+      assert.equal(await asg.getByRole("heading",{name:"ASG S.p.A."}).count(),1);
+      assert.match(await asg.innerText(),/Commerciante di prodotti siderurgici/);
+      assert.equal(await asgHub.getByTestId("network-company-section-nav").locator("button").count(),4);
+      await asgHub.getByTestId("network-company-card-attivita").click();
+      assert.match(await asgHub.getByTestId("network-company-panel-attivita").innerText(),/Tubi senza saldatura/);
+      assert.match(await asgHub.getByTestId("network-company-panel-attivita").innerText(),/Tubi saldati longitudinali/);
+      await asg.scrollIntoViewIfNeeded();
+      await screenshot(page,"network-company-profile-ux6-asg-concept",width);
+      await asg.getByTestId("network-profile-ux1a").screenshot({
+        path:path.join(out,"network-company-profile-ux6-asg-full-card-"+width+".png"),
+        animations:"disabled",
+      });
+      await asgHub.getByTestId("network-company-card-stock").click();
+      assert.match(await asgHub.getByTestId("network-company-panel-stock").innerText(),/Nessuna disponibilità o produzione pubblicata/);
+      assert.equal(await asgHub.getByTestId("network-company-card-connessioni").count(),0);
+      assert.equal(await asg.getByTestId("network-profile-request-rdo").count(),0);
+      await asgHub.getByTestId("network-company-card-approfondimenti").click();
+      assert.match(await asgHub.getByTestId("network-company-panel-approfondimenti").innerText(),/Identità non verificata/);
+      await noOverflow(page,"ASG-founder-concept/"+width);
+
       const publicSourceFixture=page.getByTestId("network-profile-public-source-fixture");
       const publicSourceHub=publicSourceFixture.getByTestId("network-company-card-hub");
       await publicSourceHub.getByTestId("network-company-card-approfondimenti").click();
@@ -341,60 +659,50 @@ try {
       await publicTrustPanel.waitFor({state:"visible",timeout:15000});
       assert.match(await publicTrustPanel.innerText(),/Identità non verificata/);
       assert.match(await publicTrustPanel.innerText(),/Fonte web disponibile/);
-      assert.equal(await publicSourceHub.getByTestId("network-profile-open-details").count(),0,
-        "A web source is not a technical dossier");
-      assert.equal(await publicSourceHub.getByText("Dati e documenti").count(),0);
+      assert.equal(await publicSourceHub.getByTestId("network-profile-open-details").count(),0);
       await publicTrustPanel.scrollIntoViewIfNeeded();
-      await screenshot(page,"network-profile-ux5c-public-source",width);
+      await screenshot(page,"network-profile-ux6-public-source",width);
+
       const sparseHero=page.getByTestId("network-profile-sparse-fixture");
       assert.equal(await sparseHero.getByRole("heading",{name:"DEMO Acciai S.p.A."}).count(),1);
       const compactCard=sparseHero.getByTestId("network-profile-ux1a");
       assert.equal(await compactCard.getAttribute("data-profile-density"),"compact");
-      assert.equal(await sparseHero.getByRole("heading",{name:"Cosa fa e cosa offre"}).count(),0,
-        "Sparse company must not show an empty product section");
-      const websiteCta=sparseHero.getByRole("link",{name:/Visita il sito aziendale/});
+      const sparseHub=sparseHero.getByTestId("network-company-card-hub");
+      assert.equal(await sparseHub.getByTestId("network-company-section-nav").locator("button").count(),4,
+        "Sparse entries must still show all five compact tabs");
+      await sparseHub.getByTestId("network-company-card-attivita").click();
+      assert.match(await sparseHub.getByTestId("network-company-panel-attivita").innerText(),
+        /Prodotti e specializzazioni non ancora pubblicati/);
+      const websiteCta=sparseHero.getByRole("link",{name:/Sito aziendale/});
       assert.equal(await websiteCta.count(),1);
       const websiteColor=await websiteCta.evaluate(node=>({
         color:getComputedStyle(node).color,
         textFill:getComputedStyle(node).webkitTextFillColor,
       }));
-      assert.equal(websiteColor.color,"rgb(255, 255, 255)",
-        "Primary website CTA must have white text over green at "+width);
-      assert.equal(websiteColor.textFill,"rgb(255, 255, 255)",
-        "Primary website CTA must not inherit dark WebKit text fill at "+width);
-      assert.match(await sparseHero.innerText(),/Prodotti e specializzazioni non ancora pubblicati/);
-      assert.doesNotMatch(await sparseHero.innerText(),/Connessione nella piattaforma non disponibile/);
-      const compactRect=await compactCard.boundingBox();
-      assert.ok(compactRect && compactRect.height<(width===1440?340:500),
-        "Sparse profile is still oversized at "+width+": "+JSON.stringify(compactRect));
-      await sparseHero.evaluate((node)=>window.scrollTo({top:Math.max(0,node.getBoundingClientRect().top+window.scrollY-148),behavior:"auto"}));
+      assert.notEqual(websiteColor.color,"rgb(255, 255, 255)", "Secondary website action needs readable dark text");
+      assert.notEqual(websiteColor.textFill,"rgb(255, 255, 255)", "WebKit website action must not be white on white");
+      await compactCard.scrollIntoViewIfNeeded();
       await noOverflow(page,"Company-sparse-hero/"+width);
-      await screenshot(page,"network-company-profile-ux2-sparse-admin",width);
-      await compactCard.screenshot({path:path.join(out,"network-company-profile-ux3-compact-card-"+width+".png"),animations:"disabled"});
+      await screenshot(page,"network-company-profile-ux6-sparse",width);
       const sparseAction=page.getByTestId("network-profile-sparse-action-fixture");
       const sparseActionHero=sparseAction.getByTestId("network-profile-ux1a");
-      assert.equal(await sparseActionHero.getAttribute("data-profile-density"),"compact");
-      assert.equal(await sparseAction.getByTestId("network-company-card-hub").count(),0);
-      const actionHeader=sparseActionHero.getByTestId("network-profile-quick-actions");
-      assert.equal(await actionHeader.getByRole("link",{name:"Connetti"}).count(),1);
-      assert.equal(await sparseActionHero.getByRole("link",{name:/Visita il sito aziendale/}).count(),1,
-        "Website must appear exactly once in the company header");
+      const sparseActionHub=sparseActionHero.getByTestId("network-company-card-hub");
+      assert.equal(await sparseActionHub.getByTestId("network-company-card-connessioni").count(),0);
+      assert.equal(await sparseActionHero.getByRole("link",{name:"Connetti"}).count(),1);
+      assert.equal(await sparseActionHero.getByRole("link",{name:/Sito aziendale/}).count(),1);
       const provisionalHero=page.getByTestId("network-profile-provisional-fixture").getByTestId("network-profile-ux1a");
-      assert.equal(await provisionalHero.getAttribute("data-profile-density"),"compact",
-        "Provenance alone must not force a full Company Hub");
-      assert.equal(await provisionalHero.getByTestId("network-company-card-hub").count(),0);
-      assert.match(await provisionalHero.getByTestId("network-profile-trust-signals").innerText(),
-        /Identità da confermare/);
-      assert.match(await provisionalHero.getByTestId("network-profile-trust-signals").innerText(),
-        /Fonte web disponibile/);
+      const provisionalHub=provisionalHero.getByTestId("network-company-card-hub");
+      await provisionalHub.getByTestId("network-company-card-approfondimenti").click();
+      assert.match(await provisionalHub.getByTestId("network-profile-trust-panel").innerText(),/Identità da confermare/);
+      assert.match(await provisionalHub.getByTestId("network-profile-trust-panel").innerText(),/Fonte web disponibile/);
       await noOverflow(page,"Sparse-action-and-provisional/"+width);
       await sparseAction.scrollIntoViewIfNeeded();
-      await screenshot(page,"network-company-profile-ux5-sparse-actions",width);
-      await sparseActionHero.screenshot({path:path.join(out,"network-company-profile-ux5-sparse-action-card-"+width+".png"),animations:"disabled"});
+      await screenshot(page,"network-company-profile-ux6-sparse-actions",width);
       await provisionalHero.scrollIntoViewIfNeeded();
-      await screenshot(page,"network-company-profile-ux5-provisional",width);
-      await provisionalHero.screenshot({path:path.join(out,"network-company-profile-ux5-provisional-card-"+width+".png"),animations:"disabled"});
-      assertions+=16;
+      await screenshot(page,"network-company-profile-ux6-provisional",width);
+      assertions+=45;
+      // Restore selected stock panel for the existing inventory QA below.
+      await companyHub.getByTestId("network-company-card-stock").click();
       // NET-PROFILE-UX1.B: inspect the *real* production components with
       // synthetic stock. /network-visual-qa is hard-gated to localhost development.
       const stockCard=page.getByTestId("network-profile-stock");
@@ -408,9 +716,10 @@ try {
       const stockManager=page.getByTestId("network-stock-manager");
       await stockManager.waitFor({state:"visible"});
       assert.match(await stockManager.innerText(),/3 pubblicate/);
-      assert.match(await stockManager.innerText(),/1 bozze/);
-      const newStock=stockManager.locator("details").first();
-      await newStock.locator("summary").click();
+      assert.match(await stockManager.innerText(),/1 bozza privata/);
+      await stockManager.getByRole("button",{name:"Aggiungi disponibilità",exact:true}).click();
+      const newStock=stockManager.getByTestId("network-stock-form");
+      await newStock.waitFor({state:"visible"});
       assert.equal(await newStock.getByRole("button",{name:"Pubblica nel Network"}).count(),1);
       assert.equal(await newStock.getByRole("button",{name:"Salva bozza privata"}).count(),1);
       await stockManager.scrollIntoViewIfNeeded();
@@ -432,27 +741,18 @@ try {
         if(await cardHub.count()){
           await cardHub.locator("button:not([disabled])").first().waitFor({state:"visible",timeout:45000});
           assert.equal(await cardHub.getByTestId("network-company-card-connessioni").count(),0,
-            "Connections must be available in the header, not duplicated in the Hub");
-          if(await overview.getByTestId("network-profile-quick-actions").count()){
-            const actionsBox=await overview.getByTestId("network-profile-quick-actions").boundingBox();
-            assert.ok(actionsBox&&actionsBox.width>100,"Commercial actions not visible "+width+"/"+co.role);
-          }
+            "Connections must be actions in the company header, not a fifth tab");
+          assert.equal(await cardHub.getByTestId("network-company-section-nav").locator("button").count(),4);
+          assert.equal(await overview.getByTestId("network-profile-hero-actions").count(),1);
           const activityCard=cardHub.getByTestId("network-company-card-attivita");
           if(await activityCard.count()){
             await activityCard.click();
-            await cardHub.getByRole("heading",{name:"Cosa fa e cosa offre"}).waitFor({state:"visible",timeout:15000});
+            await cardHub.getByTestId("network-company-panel-attivita").getByRole("heading",{name:"Attività e prodotti"}).waitFor({state:"visible",timeout:15000});
           }
           const contactCard=cardHub.getByTestId("network-company-card-contatti");
           if(await contactCard.count()){
             await contactCard.click();
-            await cardHub.getByRole("heading",{name:"Contatti"}).waitFor({state:"visible",timeout:15000});
-          }
-        } else {
-          const density=await overview.getAttribute("data-profile-density");
-          assert.ok(density==="compact"||density==="rich");
-          if(density==="rich"){
-            assert.equal(await overview.getByTestId("network-company-single-panel").count(),1,
-              "A single published information section should render without a card");
+            await cardHub.getByTestId("network-company-panel-contatti").getByRole("heading",{name:"Contatti e sedi"}).waitFor({state:"visible",timeout:15000});
           }
         }
         const claim=page.getByTestId("network-unclaimed-company-claim");
@@ -471,7 +771,7 @@ try {
 
         if(co.role==="producer") {
           await navigate(page,profilePath+"/claim");
-          await page.getByRole("heading",{name:/^Rivendica /}).waitFor({state:"visible"});
+          await page.getByRole("heading",{level:1,name:/^Richiedi la gestione di /}).waitFor({state:"visible"});
           assert.match(await page.locator("body").innerText(), /Non verificata/);
           assert.equal(await page.locator('input[name="network_company_id"]').inputValue(),co.id);
           await noOverflow(page,"claim/admin/"+width);

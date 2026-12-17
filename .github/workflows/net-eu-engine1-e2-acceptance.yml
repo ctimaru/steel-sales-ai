@@ -1,0 +1,94 @@
+name: "NET-EU-ENGINE1.E2 — Ledger and transactional coordinator"
+on:
+  pull_request:
+    paths:
+      - 'docs/net-eu-engine1-e2-ledger-coordinator-review.sql'
+      - 'services/worker/tests/sql/net_eu_engine1_e2_acceptance.sql'
+      - 'services/worker/app/net_eu_engine1_dispatch_ledger.py'
+      - 'services/worker/tests/test_net_eu_engine1_dispatch_ledger.py'
+      - 'supabase/migrations/*_net_eu_engine1_e2_ledger_coordinator.sql'
+      - '.github/workflows/net-eu-engine1-e2-acceptance.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: eu_e2_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Real isolated native RO and EU migrations
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: local_test_only
+          PGDATABASE: eu_e2_test
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_ro_auto1_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_eu_engine1_d2b_ro_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119010500_net_ro1_auto2_private_evidence_register.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119011000_net_ro1_auto2_guarded_publisher.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119095500_net_ro_overture1_private_discovery.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261119172000_net_ro_overture4_precision_industrial_only.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261202131304_net_ro_auto1_cycle.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261202140313_net_de_auto1_private_intake.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261202142311_net_de_auto1_cycle.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204091029_net_eu_engine1_c1_private_queue.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204093939_net_eu_engine1_c2_routing.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204100203_net_eu_engine1_d2a_adapter_evidence.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204121059_net_eu_engine1_d2b_de_handoff.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204124709_net_eu_engine1_d2b_ro_handoff.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/net-eu-engine1-e2-ledger-coordinator-review.sql
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_eu_engine1_d2b_ro_helpers.sql -f services/worker/tests/sql/net_eu_engine1_e2_acceptance.sql
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: E1 actual database bridge and concurrent cycle acceptance
+        working-directory: services/worker
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: local_test_only
+          PGDATABASE: eu_e2_test
+          EU_E2_DISPOSABLE_BRIDGE: "1"
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check -e ".[test]"
+          python -m pytest -q tests/test_net_eu_engine1_dispatch_plan.py tests/test_net_eu_engine1_dispatch_ledger.py
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Generate or verify exact migration locally (no hosted access)
+        run: |
+          set -euo pipefail
+          supabase --version
+          shopt -s nullglob
+          files=(supabase/migrations/*_net_eu_engine1_e2_ledger_coordinator.sql)
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            supabase migration new net_eu_engine1_e2_ledger_coordinator
+            files=(supabase/migrations/*_net_eu_engine1_e2_ledger_coordinator.sql)
+            test "${#files[@]}" -eq 1
+            cp docs/net-eu-engine1-e2-ledger-coordinator-review.sql "${files[0]}"
+          fi
+          cmp docs/net-eu-engine1-e2-ledger-coordinator-review.sql "${files[0]}"
+          printf 'EU_E2_MIGRATION_PATH=%s\n' "${files[0]}"
+          sha256sum "${files[0]}"

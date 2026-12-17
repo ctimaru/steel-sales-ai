@@ -1,5 +1,5 @@
 import {NextRequest,NextResponse} from "next/server";
-import {verifyStripeSignature,stripeId} from "@/lib/netpro-billing-stripe.server";
+import {netProBillingEnabled,verifyStripeSignature,stripeId} from "@/lib/netpro-billing-stripe.server";
 import {
   reconcilePaidCheckout,reconcileStripeSubscription,expireStripeSession,endStripeSubscription,
 } from "@/lib/netpro-billing-reconcile.server";
@@ -21,6 +21,7 @@ function invoiceSubscription(object:Record<string,unknown>):string|null{
 
 /** Stripe retries non-200 results. Never accept client-created payment claims. */
 export async function POST(request:NextRequest){
+  if(!netProBillingEnabled())return response(503);
   const secret=process.env.STRIPE_WEBHOOK_SECRET;
   if(!secret||!process.env.STRIPE_SECRET_KEY)return response(503);
   const raw=await request.text();
@@ -30,7 +31,7 @@ export async function POST(request:NextRequest){
   try{event=JSON.parse(raw) as Event;}catch{return response(400);}
   if(!stripeId(event.id,"evt")||typeof event.type!=="string")return response(400);
   const live=process.env.STRIPE_SECRET_KEY.startsWith("sk_live_");
-  if(event.livemode!==live)return response(400);
+  if(event.livemode!==false||live)return response(400);
   const data=event.data?.object||{};
   try{
     switch(event.type){

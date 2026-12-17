@@ -103,17 +103,30 @@ try {
     } else if (p.id === personas[0].id) {
       await step("owner private bill locale switch keeps unsaved commercial draft in one tenant", async () => {
         await navigate(page, "/rfq-hub/distinta?lang=de");
-        const picker = page.locator('[data-testid="buyer-private-language-switch"] select');
+        // DISTINTA-SMART1: the language is a small control in the single box; the
+        // full-width bar is public only. Non-Italian bills search sizes (no AI).
+        const picker = page.getByTestId("distinta-language");
         await picker.waitFor({state:"visible",timeout:30000});
         assert.equal(await picker.inputValue(),"de");
-        await page.getByRole("heading",{name:"Stücklistenpositionen"}).waitFor({state:"visible"});
-        const name = page.getByLabel("Titel der Stückliste");
+        assert.equal(await page.locator('[data-testid="buyer-private-language-switch"]').count(),0);
+        const box = page.getByTestId("distinta-smart-box");
+        await box.waitFor({state:"visible"});
+        await page.locator('[data-private-calculator-page][data-buyer-draft-ready="true"]').waitFor({timeout:30000});
+        // The bill title lives in the Distinta, which appears with the first article.
+        await page.locator("#distinta-smart-box").fill("quadro 100x100x5");
+        await box.getByRole("option").first().waitFor({state:"visible",timeout:30000});
+        await page.locator("#distinta-smart-box").press("Enter");
+        const qty = box.getByLabel("Quantità",{exact:true});
+        await qty.fill("2");
+        await qty.press("Enter");
+        await page.getByTestId("distinta-sheet").waitFor({state:"visible",timeout:30000});
+        const name = page.getByLabel("Nome della distinta");
         await name.fill("DEMO-NEXT1F-local-tab");
         await picker.selectOption("fr");
-        await page.getByRole("heading",{name:"Articles de la liste"}).waitFor({state:"visible"});
+        assert.equal(await picker.inputValue(),"fr");
         await picker.selectOption("en");
-        await page.getByRole("heading",{name:"Bill items"}).waitFor({state:"visible"});
-        assert.equal(await page.getByLabel("Bill title").inputValue(),"DEMO-NEXT1F-local-tab");
+        assert.equal(await picker.inputValue(),"en");
+        assert.equal(await page.getByLabel("Nome della distinta").inputValue(),"DEMO-NEXT1F-local-tab");
         assert.equal(await page.locator('[data-testid="private-cart-trigger"]').count(),0);
         assert.equal(new URL(page.url()).searchParams.get("lang"),"de",
           "Client-side locale switches must not pass commercial data through URLs");
@@ -205,105 +218,48 @@ try {
     });
 
     if (p.id === "buyerViewer" || p.id === personas[0].id) {
-      await step(p.id + " COMMERCIAL-UNIFY2 one-page cockpit", async () => {
+      // COMM-DEALS1/2: Commerciale is one deal list (filters, one row per deal).
+      // COMM-CLIENTS1: it is «Richieste d'offerta», sales only; purchase deals live in Centro RFQ.
+      await step(p.id + " COMM-DEALS deal list", async () => {
         await navigate(page, "/commercial");
-        await page.getByRole("heading", { name: "Le mie trattative", exact: true })
+        await page.getByRole("heading", { name: "Richieste d'offerta", exact: true, level: 1 })
           .waitFor({ state: "visible", timeout: 60000 });
         assert.equal(
           await page.getByRole("navigation", { name: "Navigazione principale" })
-            .getByRole("link", { name: "Commerciale", exact: true }).getAttribute("aria-current"),
+            .getByRole("link", { name: /^Commerciale\b/ }).getAttribute("aria-current"),
           "page",
         );
         const worklist = page.locator("#commercial-worklist");
         assert.equal(await worklist.count(), 1);
-        await worklist.getByRole("link", { name: "Inviate", exact: true }).click();
-        await page.waitForURL((url) => url.pathname === "/commercial" && url.searchParams.get("view") === "sent");
-        assert.equal(await page.locator("#commercial-worklist").count(), 1);
+        assert.equal(await page.getByTestId("commercial-deal-segments").count(), 0, "No Vendite/Acquisti segments");
+        assert.ok(!(await worklist.innerText()).includes(p.rfqTitle), "Purchase RFQs are not listed in Richieste d'offerta");
         if (p.id === "buyerViewer") {
-          assert.equal(await page.getByTestId("comm-cine11-prompt").count(), 0,
+          assert.equal(await page.getByTestId("commercial-new-request").count(), 0,
             "Viewer has no RFQ composition privileges");
         } else {
-          assert.equal(await page.getByTestId("comm-cine11-prompt").count(), 1,
-            "Writer has exactly one governed RFQ intake");
-          // COMM-SIMPLE2: the visible quick filters are now Tutte/Ricevute/
-          // Inviate/Bozze; historic Offerte/Ordini are canonical deep links,
-          // not ghost tabs. Exercise both UI and source-backed route.
-          for (const [tabLabel, expected] of [
-            ["Tutte", null],
-            ["Ricevute", "received"],
-            ["Inviate", "sent"],
-            ["Bozze", "drafts"],
-            ["Offerte (storico)", "offers"],
-            ["Ordini (storico)", "orders"],
+          assert.equal(await page.getByTestId("commercial-new-request").count(), 1,
+            "Writer has exactly one governed entry to a new request");
+          for (const [label, expected] of [
+            ["Da fare", "todo"], ["In attesa", "waiting"], ["In scadenza", "due"], ["Archiviate", "closed"],
           ]) {
-            if (expected === "offers" || expected === "orders") {
-              await navigate(page, "/commercial?view=" + expected + "#commercial-worklist");
-            } else {
-              await worklist.getByRole("navigation", { name: "Filtra attività commerciali" })
-                .getByRole("link", { name: tabLabel, exact: true }).click();
-            }
-            await page.waitForURL((url) => url.pathname === "/commercial" &&
-              url.searchParams.get("view") === expected, { timeout: 60000 });
-            // COMM-TRUST1.C: the truthful loading state replaces the list during
-            // navigation, and a single first page no longer renders a useless pager.
-            await page.locator("[data-commercial-loading]").waitFor({ state: "detached", timeout: 60000 });
-            await worklist.waitFor({ state: "visible", timeout: 60000 });
-            const tabPager = worklist.getByRole("navigation", { name: "Pagine attività commerciali" });
-            if (await tabPager.count()) {
-              assert.ok((await tabPager.innerText()).includes("Pagina 1"), tabLabel + " pager must start at page 1");
-            }
-            assert.ok(!(await worklist.innerText()).includes("Alcuni dati commerciali e di acquisto non sono disponibili."),
-              tabLabel + " must not show an incomplete multi-source list");
-            assert.ok(!(await worklist.innerText()).includes("Il caricamento di alcune attività acquisti non è riuscito."),
-              tabLabel + " must not hide an error as an empty result");
-          }
-          // Stream views paginate by a verified cursor, not by arbitrary
-          // ?page=2. Only follow the next link when synthetic data has a
-          // genuine next page; never invent a pager or a zero result.
-          await navigate(page, "/commercial?view=sent#commercial-worklist");
-          const pager = page.getByRole("navigation", { name: "Pagine attività commerciali" });
-          const next = pager.getByRole("link", { name: /Successive/ });
-          if (await next.count()) {
-            await next.click();
-            await page.locator("#commercial-worklist").waitFor({ state: "visible", timeout: 60000 });
-            const prev = page.getByRole("navigation", { name: "Pagine attività commerciali" })
-              .getByRole("link", { name: /Precedenti/ });
-            await prev.waitFor({ state: "visible", timeout: 60000 });
-            await prev.click();
-            await page.waitForURL(url => url.pathname === "/commercial" && url.searchParams.get("view") === "sent",
+            await page.getByTestId("commercial-deal-filters").getByRole("link", { name: new RegExp("^" + label) }).click();
+            await page.waitForURL((url) => url.pathname === "/commercial" && url.searchParams.get("f") === expected,
               { timeout: 60000 });
+            await worklist.waitFor({ state: "visible", timeout: 60000 });
+            assert.ok(!(await page.locator("body").innerText()).includes("non sono verificabili"),
+              label + " must not hide a load error as an empty result");
+            // Toggle the filter off again so the next one starts from the full list.
+            await page.getByTestId("commercial-deal-filters").getByRole("link", { name: new RegExp("^" + label) }).click();
+            await page.waitForURL((url) => url.pathname === "/commercial" && !url.searchParams.has("f"), { timeout: 60000 });
           }
-          const originalViewport = page.viewportSize();
-          try {
-            await page.setViewportSize({ width: 390, height: 844 });
-            await navigate(page, "/commercial?item=campaign:" + p.rfq);
-            await page.locator("#commercial-detail").waitFor({ state: "visible", timeout: 60000 });
-            assert.equal(await page.locator('[data-testid="commercial-list-pane"]').isVisible(), false,
-              "On mobile the detail should take priority over the list");
-            assert.equal(await page.locator("#commercial-detail").isVisible(), true);
-          } finally {
-            if (originalViewport) await page.setViewportSize(originalViewport);
-          }
-          await navigate(page, "/commercial?item=campaign:" + p.rfq);
-          await page.locator("#commercial-detail").waitFor({ state: "visible", timeout: 60000 });
-          const operations = page.locator("#commercial-operations");
-          await operations.waitFor({ state: "visible", timeout: 60000 });
-          for (const [tab, name] of [
-            ["negotiate", "Negozia"],
-            ["award", "Aggiudica"],
-            ["po", "Ordini PO"],
-            ["compare", "Confronta offerte"],
-          ]) {
-            await operations.getByRole("link", { name, exact: true }).click();
-            await page.waitForURL((url) =>
-              url.pathname === "/commercial" && url.searchParams.get("tab") === tab &&
-              url.searchParams.get("item") === "campaign:" + p.rfq, { timeout: 60000 });
-            await page.locator("#commercial-operations").waitFor({ state: "visible", timeout: 60000 });
-            assert.equal(await page.locator("#commercial-worklist").count(), 1);
-          }
-          await page.getByRole("link", { name: /^Chiudi/ }).click();
-          await navigate(page, "/commercial?compose=1");
-          await page.getByRole("heading", { name: "Crea distinta e RFQ senza lasciare Commerciale" })
+          // Old purchase deep links open the campaign in Centro RFQ, where compare,
+          // negotiation, award and PO live.
+          await navigate(page, "/commercial?item=campaign:" + p.rfq + "&tab=compare#commercial-operations");
+          await page.waitForURL((url) => url.pathname === "/rfq-hub/" + p.rfq, { timeout: 60000 });
+          await navigate(page, "/commercial?seg=purchase");
+          await page.waitForURL((url) => url.pathname === "/rfq-hub", { timeout: 60000 });
+          await navigate(page, "/commercial?compose=1"); // DISTINTA-ONE1: redirects to the single screen
+          await page.getByRole("heading", { name: "Nuova richiesta", exact: true })
             .waitFor({ state: "visible", timeout: 60000 });
         }
       });
@@ -311,10 +267,10 @@ try {
 
     await step(p.id + " RFQ Hub visibility", async () => {
       await navigate(page, "/rfq-hub");
-      await page.getByRole("heading", { name: "RFQ Hub", exact: true })
+      await page.getByRole("heading", { name: "Approvvigionamento", exact: true })
         .waitFor({ state: "visible", timeout: 60000 });
       const primaryNav = page.getByRole("navigation", { name: "Navigazione principale" });
-      assert.equal(await primaryNav.getByRole("link", { name: "Commerciale", exact: true }).getAttribute("aria-current"), "page",
+      assert.equal(await primaryNav.getByRole("link", { name: /^Commerciale\b/ }).getAttribute("aria-current"), "page",
         "Procurement must belong to the single Commerciale primary destination");
       assert.equal(await primaryNav.getByRole("link", { name: "RFQ Hub", exact: true }).count(), 0,
         "RFQ Hub must no longer be a second primary destination");
@@ -392,7 +348,8 @@ try {
 
     await step(p.id + " Marketplace access in own session", async () => {
       await navigate(page, "/marketplace");
-      await page.getByRole("heading", { name: "Compra o vendi, in un unico spazio" })
+      // MKT-VISION1 (24 Nov 2026): the Marketplace entry page now illustrates the vision.
+      await page.getByRole("heading", { level: 1, name: /Il mercato dell.acciaio e del tubo, dalla richiesta all.ordine/ })
         .waitFor({ state: "visible", timeout: 60000 });
       const body = await page.locator("body").innerText();
       assert.ok(body.includes("Marketplace"));
@@ -460,7 +417,7 @@ try {
       await navigate(mobilePage, route);
       const heading = route === "/dashboard"
         ? homeHeading(personas[0].name)
-        : route === "/rfq-hub" ? "RFQ Hub" : "Compra o vendi, in un unico spazio";
+        : route === "/rfq-hub" ? "Approvvigionamento" : "Il mercato dell'acciaio e del tubo, dalla richiesta all'ordine.";
       await mobilePage.getByRole("heading", { name: heading, exact: true })
         .waitFor({ state: "visible", timeout: 60000 });
       const body = await mobilePage.locator("body").innerText();

@@ -1,0 +1,57 @@
+name: AUTOFEED5.C3 - Exact OPS1 adapter acceptance
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/net-it-autofeed5-ops1-adapter.yml'
+      - '.github/workflows/sss-ops1-maintenance.yml'
+      - 'scripts/maintenance/sss_ops1_runner.py'
+      - 'scripts/maintenance/sss_ops1_autofeed5_adapter.py'
+      - 'scripts/maintenance/test_sss_ops1_autofeed5_adapter.py'
+      - 'supabase/staging-only/*autofeed5*'
+      - 'supabase/staging-only/migrations/*autofeed5*'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 71605b7b9bb1022820fbc28745a269fda33405a1
+          path: phase1
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Verify the exact recovery and feed bytes
+        run: |
+          set -euo pipefail
+          test "$(git -C phase1 rev-parse HEAD)" = 71605b7b9bb1022820fbc28745a269fda33405a1
+          test "$(git hash-object supabase/staging-only/migrations/20261205160618_net_it_autofeed5_staging_baseline.sql)" = 833ca44be9766d31520e6250e726858364b90d17
+          printf '%s  %s\n' 9ea57de62af2c96f358dda812b91e3302774c971c0741643d4875dabaa66ac93 phase1/supabase/migrations/20261205114850_net_it_autofeed5_phase1.sql | sha256sum -c -
+          cmp scripts/maintenance/net_it_autofeed5_staging_baseline.sql supabase/staging-only/migrations/20261205160618_net_it_autofeed5_staging_baseline.sql
+      - name: Exact guards and actual isolated CLI PLAN APPLY and rollback
+        env:
+          OPS1_AUTOFEED5_LOCAL_TEST: "1"
+          AUTOFEED5_PHASE1_FILE: ${{ github.workspace }}/phase1/supabase/migrations/20261205114850_net_it_autofeed5_phase1.sql
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_autofeed5_adapter.py -v
+      - name: Preserve existing Identity governance
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_identity_adapter.py -v

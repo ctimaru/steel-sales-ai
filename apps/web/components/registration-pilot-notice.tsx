@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { PILOT_CONTACT_EMAIL } from "@/lib/registration-access";
+import { PilotInviteLink } from "@/components/pilot-invite-link";
 
 /**
  * ONBOARDING-AUDIT2 · F1 — shown on /register and /en/register while the
@@ -15,10 +16,6 @@ export function RegistrationPilotNotice({
   blocking?: boolean;
 }) {
   const en = locale === "en";
-  const mailto = `mailto:${PILOT_CONTACT_EMAIL}?subject=${encodeURIComponent(
-    en ? "Pilot access request" : "Richiesta di accesso al pilota",
-  )}`;
-
   return (
     <div
       role={blocking ? "alert" : "note"}
@@ -39,9 +36,12 @@ export function RegistrationPilotNotice({
       </p>
       <p className="mt-1">
         {en ? "To request access, write to " : "Per richiedere l’accesso scrivi a "}
-        <a href={mailto} className="font-semibold underline underline-offset-4">
-          {PILOT_CONTACT_EMAIL}
-        </a>
+        <PilotInviteLink
+          locale={locale}
+          placement={blocking ? "registration_blocked" : "registration_notice"}
+          label={PILOT_CONTACT_EMAIL}
+          className="font-semibold underline underline-offset-4"
+        />
         .
       </p>
       {blocking ? (

@@ -27,6 +27,23 @@ export type AnalyticsFunnelStep = {
   conversionFromPrevious: number | null;
 };
 
+export type ProfilePlanRoleAnalytics = {
+  key: "end_user" | "processor_service_provider" | "trader_distributor" | "producer";
+  label: string;
+  selections: number | null;
+  planInterest: number | null;
+  freeClaimCtas: number | null;
+  searches: number | null;
+  claimStarts: number | null;
+};
+
+export type ProfilePlanAnalyticsSummary = {
+  state: "unavailable" | "awaiting_events" | "observed";
+  sectionViews: number | null;
+  roles: ProfilePlanRoleAnalytics[];
+  note: string;
+};
+
 export type Bd17CtaArmSnapshot = {
   label: string;
   views: number;
@@ -126,6 +143,7 @@ export type PlatformAnalyticsSnapshot = {
   calculatorFunnelQuality: CalculatorFunnelQuality;
   rfqBillCopies: number;
   internationalRfqFunnel: InternationalRfqLocaleCounts[];
+  profilePlanAnalytics: ProfilePlanAnalyticsSummary;
   bd17CtaExperiment: Bd17ExperimentSnapshot;
   bd18Readiness: Bd18Readiness;
 };
@@ -199,6 +217,48 @@ const ACTIVATION_FUNNEL = [
   ["rfq_start", "RFQ avviata"],
   ["rfq_dispatch_launch", "RFQ inviata"],
 ] as const;
+
+/**
+ * SSP1.C — eventName-only aggregation, matching the existing Vercel collector.
+ * Independent actions, NOT unique visitors or a joined company conversion.
+ * Incomplete/unavailable ingestion is shown as null, never fabricated zero.
+ */
+export function profilePlanAnalyticsSummary(
+  eventMap: ReadonlyMap<string, number>,
+  ingestion: PlatformAnalyticsSnapshot["ingestion"]["state"],
+): ProfilePlanAnalyticsSummary {
+  const readable = ingestion === "receiving";
+  const roles: ProfilePlanRoleAnalytics[] = ([
+    ["end_user", "Utilizzatore"],
+    ["processor_service_provider", "Terzista"],
+    ["trader_distributor", "Commerciante"],
+    ["producer", "Produttore"],
+  ] as const).map(([key, label]) => {
+    const count = (stage: string) => readable ? (eventMap.get("ssp1c_" + stage + "_" + key) ?? 0) : null;
+    return {
+      key,
+      label,
+      selections: count("role_select"),
+      planInterest: count("interest"),
+      freeClaimCtas: count("free_claim_cta"),
+      searches: count("search"),
+      claimStarts: count("claim_start"),
+    };
+  });
+  const sectionViews = readable ? (eventMap.get("ssp1c_plan_view") ?? 0) : null;
+  const observed = readable && (sectionViews! > 0 || roles.some(row =>
+    [row.selections, row.planInterest, row.freeClaimCtas, row.searches, row.claimStarts]
+      .some(value => value !== null && value > 0)));
+  const state: ProfilePlanAnalyticsSummary["state"] = !readable ? "unavailable" : observed ? "observed" : "awaiting_events";
+  return {
+    state, sectionViews, roles,
+    note: !readable
+      ? "Raccolta Analytics indisponibile o parziale: non interpretare i dati mancanti come zero."
+      : !observed
+        ? "Nessun evento SSP1.C osservato: il prototipo potrebbe non essere rilasciato o il consenso analytics non essere stato accordato."
+        : "Azioni aggregate per ruolo esplorato. Il ruolo non è verificato e le tappe non appartengono necessariamente alla stessa azienda o visita.",
+  };
+}
 
 function safeRange(value: string | undefined): AnalyticsRangeKey {
   return value === "1d" || value === "30d" ? value : "7d";
@@ -436,6 +496,7 @@ function emptySnapshot(
     calculatorFunnelQuality: calculatorFunnelQuality(new Map(), error === "VERCEL_ANALYTICS_TOKEN_MISSING" ? "token_missing" : "api_error"),
     rfqBillCopies: 0,
     internationalRfqFunnel: internationalRfqFunnel(new Map()),
+    profilePlanAnalytics: profilePlanAnalyticsSummary(new Map(), error === "VERCEL_ANALYTICS_TOKEN_MISSING" ? "token_missing" : "api_error"),
     bd17CtaExperiment: bd17Experiment(new Map()),
     bd18Readiness: assessBd18Readiness({
       state: error === "VERCEL_ANALYTICS_TOKEN_MISSING" ? "token_missing" : "api_error",
@@ -636,6 +697,7 @@ export async function getPlatformAnalyticsSnapshot(
       calculatorFunnelQuality: calculatorFunnelQuality(eventMap, ingestionState),
       rfqBillCopies: eventMap.get("rfq_bill_copied") ?? 0,
       internationalRfqFunnel: internationalRfqFunnel(eventMap),
+      profilePlanAnalytics: profilePlanAnalyticsSummary(eventMap, ingestionState),
       bd17CtaExperiment: bd17,
       bd18Readiness: bd18,
     };

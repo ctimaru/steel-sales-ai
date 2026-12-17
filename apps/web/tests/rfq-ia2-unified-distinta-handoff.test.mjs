@@ -49,7 +49,7 @@ test("RFQ-IA2 uses one engine for public SEO and private Workspace with role enf
   assert.match(login, /safeInternalNext/);
   assert.match(authActions, /nextPath && !isRegistrationNext\(nextPath\)/);
   assert.match(builder, /createBuyerRfqCampaign\(savedId\)/);
-  assert.match(builder, /router\.push\(appRoutes\.rfqHub\.campaign\(result\.rfqId\)\)/);
+  assert.match(builder, /router\.push\(appRoutes\.rfqHub\.campaign\(result\.rfqId\)/);
 });
 
 test("RFQ-IA2 same-tab draft preserves mixed EN norms, global documents, wizard and 12m bars", () => {
@@ -93,7 +93,8 @@ test("RFQ-IA2 expired/corrupt/malicious drafts fail closed without creating a se
 
 test("RFQ-IA2 only preserves a tab's temporary draft, never supplier emails and never auto-sends", () => {
   assert.match(builder,/serializeBuyerSessionDraft\(\{/);
-  assert.match(builder,/title, lines, documents, guidedSpecsByLine, selectedCatalog, wizardDraft: previewDraft/);
+  // DISTINTA-DEFAULTS1: an untouched automatic RDO name is stored as «no name chosen».
+  assert.match(builder,/title: isAutomaticDistintaTitle\(title, defaultTitle\) \? LEGACY_DEFAULT_TITLE : title,\n\s*lines, documents, guidedSpecsByLine, selectedCatalog, wizardDraft: previewDraft/);
   assert.match(builder,/if \(!draftReady\) return;/);
   assert.match(builder,/onClick=\{persistBrowserDraft\}/);
   assert.match(builder,/encodeURIComponent\(appRoutes\.rfqHub\.createDistinta\)/);

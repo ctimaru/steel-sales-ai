@@ -8,11 +8,22 @@ export type NetProPriceSelection={
 };
 export type StripeObject=Record<string,unknown>;
 
+function sandboxOnly():boolean{
+  // Launch 2027 reconciliation is local-only. A flag or live credentials must
+  // never turn this release into a production payment or entitlement path.
+  if(process.env.NODE_ENV==="production"||process.env.VERCEL_ENV==="production"||
+     !/^([sr]k)_test_/.test(process.env.STRIPE_SECRET_KEY||""))return false;
+  try{
+    const db=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL||"");
+    return db.protocol==="http:"&&["localhost","127.0.0.1"].includes(db.hostname);
+  }catch{return false;}
+}
+
 export function netProBillingEnabled():boolean{
   // Checkout must not start unless the customer can also manage and cancel
   // their subscription. A complete 16-price catalog avoids partial offerings.
   if(process.env.NETPRO_BILLING_ENABLED!=="true"||
-     !/^sk_(test|live)_/.test(process.env.STRIPE_SECRET_KEY||"")||
+     !sandboxOnly()||
      !(process.env.STRIPE_WEBHOOK_SECRET||"").startsWith("whsec_")||
      !process.env.SUPABASE_SERVICE_ROLE_KEY||
      !/^bpc_[A-Za-z0-9]{10,}$/.test(process.env.STRIPE_NETPRO_PORTAL_CONFIGURATION_ID||"")||
@@ -54,7 +65,7 @@ export async function stripeCall<T=StripeObject>(
   path:string,options?:{method?:"GET"|"POST";params?:URLSearchParams;idempotencyKey?:string},
 ):Promise<T>{
   const key=process.env.STRIPE_SECRET_KEY;
-  if(!key||!/^sk_(test|live)_/.test(key)||!path.startsWith("/")||path.startsWith("//"))
+  if(!key||!netProBillingEnabled()||!path.startsWith("/")||path.startsWith("//"))
     throw new Error("stripe_unconfigured");
   const response=await fetch("https://api.stripe.com/v1"+path,{
     method:options?.method||"GET",

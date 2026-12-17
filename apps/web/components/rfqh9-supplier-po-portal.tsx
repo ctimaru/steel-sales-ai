@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 
 import { submitPurchaseOrderDecision } from "@/app/(public)/po/respond/[token]/actions";
 import type { Rfqh9SupplierPortal } from "@/lib/rfqh9-po";
@@ -38,6 +38,9 @@ function dateTimeLabel(value: string | null | undefined) {
 }
 
 function decisionLabel(value: string | undefined) {
+  if (value === "issued") return "Emesso";
+  if (value === "supplier_confirmed") return "Confermato";
+  if (value === "supplier_rejected") return "Rifiutato";
   if (value === "confirmed") return "Confermato";
   if (value === "rejected") return "Rifiutato";
   if (value === "change_requested") return "Modifica richiesta";
@@ -51,6 +54,11 @@ export function Rfqh9SupplierPoPortal({
   token: string;
   portal: Rfqh9SupplierPortal;
 }) {
+  // Hide only the system-generated draft note, preserving custom terms.
+  const supplierNotes = portal.notes?.replace(
+    /^Generato da RFQ award [0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\. Bozza: nessun ordine è stato inviato automaticamente\.$/i,
+    "",
+  );
   const router = useRouter();
   const [decision, setDecision] =
     useState<"confirmed" | "rejected" | "change_requested">("confirmed");
@@ -59,8 +67,13 @@ export function Rfqh9SupplierPoPortal({
   const [supplierReference, setSupplierReference] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [responseReady, setResponseReady] = useState(false);
+
+  // SSR inputs must not accept edits before React attaches the controlled state.
+  useEffect(() => { setResponseReady(true); }, []);
 
   function submit() {
+    if (!responseReady || pending) return;
     setFeedback(null);
     if (
       (decision === "rejected" || decision === "change_requested") &&
@@ -88,9 +101,9 @@ export function Rfqh9SupplierPoPortal({
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
-      <section className="overflow-hidden rounded-3xl border border-[#cddbd6] bg-white print:border-0">
-        <div className="bg-[#123d34] px-6 py-6 text-white sm:px-8">
+    <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6 sm:py-8 print:!p-0">
+      <section className="overflow-hidden rounded-3xl border border-[#cddbd6] bg-white print:border-0 print:overflow-visible">
+        <div className="bg-[#123d34] px-6 py-6 text-white sm:px-8 print:[print-color-adjust:exact]">
           <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#a8cfc1]">
             Smart Steel Sales · Purchase Order
           </p>
@@ -109,16 +122,16 @@ export function Rfqh9SupplierPoPortal({
           </div>
         </div>
 
-        <div className="space-y-6 px-6 py-6 sm:px-8">
+        <div className="space-y-6 px-6 py-6 sm:px-8 print:!px-3 print:space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-2xl bg-[#f7f9f8] p-4">
-              <p className="text-[10px] font-bold uppercase text-[#718078]">Buyer</p>
+              <p className="text-[10px] font-bold uppercase text-[#718078]">Acquirente</p>
               <p className="mt-1 text-base font-semibold text-[#1d2824]">
                 {portal.buyer_organization_name || "Buyer"}
               </p>
             </div>
             <div className="rounded-2xl bg-[#f7f9f8] p-4">
-              <p className="text-[10px] font-bold uppercase text-[#718078]">Supplier</p>
+              <p className="text-[10px] font-bold uppercase text-[#718078]">Fornitore</p>
               <p className="mt-1 text-base font-semibold text-[#1d2824]">
                 {portal.supplier_name || "Fornitore"}
               </p>
@@ -128,7 +141,7 @@ export function Rfqh9SupplierPoPortal({
           {portal.buyer_message ? (
             <div className="rounded-2xl border border-[#dce2df] bg-[#fbfcfb] p-4">
               <p className="text-[10px] font-bold uppercase text-[#718078]">
-                Messaggio buyer
+                Messaggio acquirente
               </p>
               <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#45534e]">
                 {portal.buyer_message}
@@ -162,13 +175,13 @@ export function Rfqh9SupplierPoPortal({
             <div className="rounded-xl bg-[#f7f9f8] p-3">
               <p className="text-[10px] uppercase text-[#718078]">Consegna</p>
               <p className="mt-1 text-sm font-semibold">
-                {dateLabel(portal.delivery_date)}
+                {portal.delivery_date ? dateLabel(portal.delivery_date) : portal.lead_time_days != null ? `${portal.lead_time_days} gg` : "—"}
               </p>
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="min-w-[900px] w-full border-collapse text-left text-xs">
+          <div className="overflow-x-auto print:overflow-visible">
+            <table className="min-w-[900px] print:min-w-0 print:text-[10px] print:[overflow-wrap:anywhere] print:[&_tr]:break-inside-avoid print:[&_td]:px-1 print:[&_th]:px-1 w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-[#cfd8d4] text-[#66736e]">
                   <th className="px-2 py-2">Riga</th>
@@ -205,15 +218,15 @@ export function Rfqh9SupplierPoPortal({
             </table>
           </div>
 
-          {portal.notes ? (
+          {supplierNotes ? (
             <div className="rounded-2xl bg-[#f7f9f8] p-4">
               <p className="text-[10px] font-bold uppercase text-[#718078]">Note PO</p>
-              <p className="mt-2 whitespace-pre-wrap text-sm text-[#45534e]">{portal.notes}</p>
+              <p className="mt-2 whitespace-pre-wrap text-sm text-[#45534e]">{supplierNotes}</p>
             </div>
           ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e7ece9] pt-4 text-[10px] text-[#718078]">
-            <span>Snapshot SHA-256: {portal.snapshot_sha256}</span>
+            <span className="min-w-0 break-all">Snapshot SHA-256: {portal.snapshot_sha256}</span>
             <button
               type="button"
               onClick={() => window.print()}
@@ -256,6 +269,11 @@ export function Rfqh9SupplierPoPortal({
             </p>
           ) : null}
 
+          <fieldset
+            disabled={!responseReady || pending}
+            data-po-response-ready={responseReady ? "true" : "false"}
+            className="min-w-0 border-0 p-0"
+          >
           <div className="mt-4 grid gap-3 lg:grid-cols-[220px_1fr]">
             <label className="text-xs font-semibold text-[#52615b]">
               Decisione
@@ -317,7 +335,7 @@ export function Rfqh9SupplierPoPortal({
             <button
               type="button"
               onClick={submit}
-              disabled={pending}
+              disabled={!responseReady || pending}
               className="inline-flex min-h-11 items-center rounded-xl bg-[#173f35] px-5 text-sm font-bold text-white disabled:opacity-50"
             >
               {pending ? "Registro…" : "Registra risposta"}
@@ -326,6 +344,7 @@ export function Rfqh9SupplierPoPortal({
               <span className="text-xs font-semibold text-[#66736e]">{feedback}</span>
             ) : null}
           </div>
+          </fieldset>
         </section>
       ) : (
         <section className="rounded-2xl border border-[#eadfbe] bg-[#fffaf1] p-5 text-sm text-[#6d5d2f] print:hidden">

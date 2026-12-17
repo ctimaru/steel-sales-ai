@@ -159,6 +159,8 @@ export function companyPostDetailRows(item: Pick<CompanyPostItem, "postType" | "
     const process = CAPACITY_PROCESSES.find((p) => p.value === str("process"))?.label ?? null;
     rows.push(
       { label: "Lavorazione", value: str("process") === "altro" ? str("process_detail") ?? process : process },
+      // HOME-REVIEW1: what can be worked (diameters, thicknesses, lengths).
+      { label: "Gamma", value: str("range") },
       { label: "Periodo", value: period(d.available_from, d.available_to, "fino al ") },
       { label: "Quantità", value: str("quantity") },
       { label: "Luogo", value: str("location") },
@@ -195,7 +197,8 @@ export function companyPostIsOffer(type: CompanyPostType): boolean {
  */
 export function companyPostOfferHref(item: Pick<CompanyPostItem, "postType" | "companyId" | "isOwnCompany">): string | null {
   if (!companyPostIsOffer(item.postType) || item.isOwnCompany || !UUID.test(item.companyId)) return null;
-  return "/commercial?network=" + encodeURIComponent(item.companyId) + "&compose=1#commercial-compose";
+  // DISTINTA-ONE1: same address as newRequestHref({ network, measure: true }), kept import-free.
+  return "/rfq-hub/distinta?aggiungi=misura&network=" + encodeURIComponent(item.companyId);
 }
 
 export function parseCompanyPostsFeed(value: unknown): { items: CompanyPostItem[]; next: CompanyPostsCursor | null } | null {

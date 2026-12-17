@@ -1,9 +1,11 @@
+import { RestoreNetworkDirectoryScroll } from "@/components/network-directory-return";
 import {NetworkCompactExperience} from "@/components/network-compact-experience";
 import {getCompactNetworkPage,normalizeCompactGeoFilters} from "@/lib/network-compact-directory";
 import {getEuropeRegionCoverage} from "@/lib/network-europe-regional";
 import {hasSpecCriteria,normalizeSpecFilters} from "@/lib/network-spec-filters";
 import Link from "next/link";
 import {NetworkCompanyGrowthEntry} from "@/components/network-company-growth-entry";
+import {NetworkProducersEntry} from "@/components/network-producers-entry";
 import {NetworkReadyConnections} from "@/components/network-ready-connections";
 import {getNetworkRecipientReadiness} from "@/lib/network-recipient-readiness";
 import {getNetworkReplyIntelligence,sharedPublicProducts} from "@/lib/network-reply-intelligence";
@@ -83,9 +85,7 @@ function compactList(items: { name: string }[], limit = 2) {
   return items.slice(0, limit);
 }
 
-export default async function NetworkDirectoryPage({
-  searchParams,
-}: {
+type NetworkDirectoryProps = {
   searchParams: Promise<{
     q?: string;
     role?: string;
@@ -109,7 +109,18 @@ export default async function NetworkDirectoryPage({
     std?: string; grade?: string; shape?: string; od?: string; wt?: string; side?: string;
     side2?: string; stock?: string;
   }>;
-}) {
+};
+
+export default function NetworkDirectoryPage(props: NetworkDirectoryProps) {
+  return (
+    <>
+      <DirectoryResults {...props} />
+      <RestoreNetworkDirectoryScroll />
+    </>
+  );
+}
+
+async function DirectoryResults({ searchParams }: NetworkDirectoryProps) {
   if (!isNetworkFrontendEnabled()) redirect("/dashboard");
 
   const context = await getWorkspaceContext();
@@ -265,6 +276,7 @@ export default async function NetworkDirectoryPage({
   return (
     <FocusPage className="max-w-[1180px]">
       <NetworkCompanyGrowthEntry />
+      <NetworkProducersEntry />
       <NetworkInventoryBar accessMode="pro" published={results.total}
         unconfirmed={previewDirectory?.discovered_total??0}
         publishedUnavailable={canonicalUnavailable} discoveryUnavailable={!previewDirectory}
@@ -538,6 +550,7 @@ export default async function NetworkDirectoryPage({
               return (
                 <article
                   key={company.id}
+                  id={"directory-company-" + company.id}
                   className={[
                     "grid gap-4 p-4 transition hover:bg-[#f8faf9] lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center",
                     index > 0 ? "border-t border-[#edf1ef]" : "",

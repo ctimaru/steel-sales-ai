@@ -1,0 +1,60 @@
+name: "NET-EU-ENGINE1.G2B2 — Protected one-shot pilot"
+on:
+  pull_request:
+    paths:
+      - 'apps/web/lib/net-eu-engine1-reasoning*.ts'
+      - 'apps/web/scripts/net-eu-engine1-g2b2-pilot.mjs'
+      - 'apps/web/tests/net-eu-engine1-g2b2-*'
+      - 'scripts/maintenance/net_eu_engine1_g2b2_pilot.py'
+      - 'scripts/maintenance/test_net_eu_engine1_g2b2_pilot.py'
+      - '.github/workflows/net-eu-engine1-g2b2-acceptance.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: eu_g2b2_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: local_test_only
+      PGDATABASE: eu_g2b2_test
+      EU_G2B2_LOCAL_SQL: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Real isolated ledger and owner foundation
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f services/worker/tests/sql/net_eu_engine1_g2b_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20260925143133_p0a_1_platform_superadmin_foundation.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261204152647_net_eu_engine1_g2b_ai_budget.sql
+          psql -X -v ON_ERROR_STOP=1 -c "INSERT INTO public.platform_user_roles(user_id,role,status) VALUES('00000000-0000-4000-8000-000000000101','platform_superadmin','active')"
+          python3 -m unittest discover -s scripts/maintenance -p test_net_eu_engine1_g2b2_pilot.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Exact one-shot path with mock HTTP only
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          node --test tests/net-eu-engine1-g2b2-pilot.acceptance.mjs
+          npm run typecheck

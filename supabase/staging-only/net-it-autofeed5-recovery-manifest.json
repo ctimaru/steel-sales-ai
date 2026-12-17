@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "staging",
+  "source_sha": "84cfbaa40bf59cc5a6888494ccbbd5477846c584",
+  "blob": "833ca44be9766d31520e6250e726858364b90d17",
+  "sha256": "927ab2b375a185051631157d7061145a4a0f1fb75714bb9dc23bf5242a1442ac",
+  "name": "20261205160618_net_it_autofeed5_staging_baseline.sql",
+  "cli": "2.118.0",
+  "run_id": 47540012058
+}

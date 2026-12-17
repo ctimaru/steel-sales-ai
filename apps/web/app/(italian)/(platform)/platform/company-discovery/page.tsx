@@ -131,6 +131,12 @@ export default async function CompanyDiscoveryPage({
               Governance PA1.5
             </Link>
             {access?.is_platform_owner ? (
+              <Link href="/platform/company-discovery/europe"
+                className="platform-secondary inline-flex h-10 items-center rounded-xl border border-[#b7d8c5] bg-[#edf7ef] px-4 text-sm font-bold text-[#15583e]">
+                Control Center europeo
+              </Link>
+            ) : null}
+            {access?.is_platform_owner ? (
               <Link
                 href="/platform/company-discovery/contacts"
                 className="platform-secondary inline-flex h-10 items-center rounded-xl px-4 text-sm font-semibold"

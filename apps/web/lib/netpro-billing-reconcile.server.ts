@@ -35,7 +35,8 @@ export async function reconcilePaidCheckout(intentId:string):Promise<ReconcileRe
   const {data,error}=await db.from("network_pro_checkout_intents")
     .select("id,organization_id,stripe_price_id,stripe_checkout_session_id,stripe_subscription_id,stripe_customer_id,status")
     .eq("id",intentId).maybeSingle();
-  if(error||!data)return {status:"not_found"};
+  if(error)throw new Error("billing_intent_lookup_failed");
+  if(!data)return {status:"not_found"};
   const intent=data as Intent;
   // A late duplicate invoice after verified termination is not retryable
   // and must NEVER reactivate a canceled/expired company subscription.
@@ -99,13 +100,25 @@ export async function reconcilePaidCheckout(intentId:string):Promise<ReconcileRe
           Number(asObject(line.period)?.end)>=Number(periodEnd);
       }):null;
   if(!stripeModeMatches([session,subscription,invoice])||
-     invoice.id!==invoiceId||invoice.status!=="paid"||invoice.paid!==true||
-     invoice.paid_out_of_band===true||invoice.collection_method!=="charge_automatically"||
+     invoice.id!==invoiceId||invoice.status!=="paid"||
+     invoice.collection_method!=="charge_automatically"||
      invoice.currency!=="eur"||linkedSubscription!==subscriptionId||!matchingLine||
-     typeof invoice.amount_paid!=="number"||invoice.amount_paid<=0||
+     typeof invoice.amount_paid!=="number"||!Number.isSafeInteger(invoice.amount_paid)||invoice.amount_paid<=0||
      getId(invoice.customer,"cus")!==customerId){
     return {status:"pending"};
   }
+  // Basil represents processor payments on InvoicePayment. A manually marked
+  // paid invoice is not enough: require the full amount via one paid intent.
+  const payments=await stripeCall<StripeRecord>("/invoice_payments?invoice="+encodeURIComponent(invoiceId)+"&limit=10");
+  const allocations=Array.isArray(payments.data)?payments.data.map(asObject):[];
+  if(payments.has_more!==false||!allocations.some(allocation=>{
+    if(!allocation||!stripeModeMatches([allocation]))return false;
+    const payment=asObject(allocation.payment);
+    return allocation.object==="invoice_payment"&&allocation.status==="paid"&&
+      allocation.currency==="eur"&&getId(allocation.invoice,"in")===invoiceId&&
+      allocation.amount_paid===invoice.amount_paid&&payment?.type==="payment_intent"&&
+      Boolean(getId(payment.payment_intent,"pi"));
+  }))return {status:"pending"};
   const {data:applied,error:applyError}=await db.rpc("netpro_f2_apply_paid_period",{
     p_intent_id:intent.id,
     p_session_id:intent.stripe_checkout_session_id,
@@ -132,13 +145,17 @@ export async function reconcileStripeSubscription(subscriptionId:string):Promise
 export async function expireStripeSession(sessionId:string){
   if(!stripeId(sessionId,"cs"))return;
   const session=await stripeCall<StripeRecord>("/checkout/sessions/"+sessionId);
-  if(session.status!=="expired")return;
+  if(!stripeModeMatches([session])||session.id!==sessionId||session.status!=="expired")return;
   const {error}=await billingDb().rpc("netpro_f2_expire_checkout",{p_session_id:sessionId});
   if(error)throw new Error("billing_session_expire_failed");
 }
 
 export async function endStripeSubscription(subscriptionId:string,customerId:string,eventId:string){
   if(!stripeId(subscriptionId,"sub")||!stripeId(customerId,"cus")||!stripeId(eventId,"evt"))return;
+  const subscription=await stripeCall<StripeRecord>("/subscriptions/"+subscriptionId);
+  if(!stripeModeMatches([subscription])||subscription.id!==subscriptionId||
+     getId(subscription.customer,"cus")!==customerId||subscription.status!=="canceled")
+    throw new Error("billing_cancellation_unconfirmed");
   const db=billingDb();
   const {error}=await db.rpc("netpro_f2_end_subscription",{
     p_subscription_id:subscriptionId,p_customer_id:customerId,p_event_id:eventId,

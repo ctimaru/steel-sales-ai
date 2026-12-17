@@ -31,7 +31,7 @@ test("COMM-NAV7 uses grouped director navigation instead of duplicated Commercia
   assert.match(directorShell, /xl:grid-cols-\[214px_minmax\(0,1fr\)\]/);
   // OFFICE-PROFILES1: Direzione aziendale contains the two offices; the other areas keep their labels.
   for (const title of [
-    'label: "Scrivania"', 'label: "Direzione aziendale"', 'label: "Ufficio commerciale"',
+    'label: "Direzione aziendale"', 'label: "Ufficio commerciale"',
     'label: "Ufficio acquisti"', 'label: "Analisi"', 'label: "Strumenti"',
   ]) assert.ok(directorGroups.includes(title), title);
   assert.match(directorShell, /aria-current=\{current \? "page" : undefined\}/);
@@ -71,7 +71,9 @@ test("COMM-UX1A retains specialist engines without creating a second RFQ impleme
   assert.match(routes, /home: "\/rfq-hub"/);
   assert.match(routes, /savedDistinte: "\/rfq-hub\/distinte"/);
   assert.match(commercial, /CommercialUnifiedWorklist/);
-  assert.match(commercial, /BuyerDistintaBuilder/);
+  // DISTINTA-ONE1: one Distinta builder, on /rfq-hub/distinta; Commerciale only redirects there.
+  assert.doesNotMatch(commercial, /BuyerDistintaBuilder/);
+  assert.match(commercial, /legacyComposeRedirect/);
   // COMM-DECLUTTER2: i blocchi in fondo alla pagina sono stati tolti; i motori restano nel menu Analisi/Strumenti.
   assert.doesNotMatch(commercial, /Storico e memoria privata|Strumenti e intelligence avanzata/);
   for (const name of [

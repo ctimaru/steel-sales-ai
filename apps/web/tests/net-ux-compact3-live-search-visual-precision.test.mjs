@@ -48,7 +48,8 @@ test("COMPACT3.3 uses built-in vector flags rather than OS emoji rendering",()=>
     "country icon must appear in both desktop and compact/mobile layouts");
   assert.match(page,/countryLabel/);
   assert.match(page,/company.location\?\.city/);
-  assert.match(page,/Località da integrare/);
+  assert.match(page,/Località disponibili: \{listedLocationCount\}\/\{directory.items.length\}/);
+  assert.doesNotMatch(page,/Località da integrare/);
   assert.doesNotMatch(page,/nation.flag/);
 });
 
@@ -61,5 +62,5 @@ test("COMPACT3.4 desktop header and rows use one column contract; mobile remains
   assert.match(page,/lg:grid-cols-\[280px_minmax\(0,1fr\)\]/); // NET-UX LOT1: filters in a left column
   assert.match(page,/h-11 w-full min-w-0 rounded-xl border/); // NET-UX-FILTERS1: 44px selects with rounded focus
   assert.match(page,/aria-label="Pagina successiva"/);
-  assert.match(page,/min-h-10 w-full/);
+  assert.match(page,/min-h-10 items-center justify-center/);
 });

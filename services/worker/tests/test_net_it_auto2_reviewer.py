@@ -91,6 +91,28 @@ class SourceReviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(outcome["p_verdict"],"needs_human")
         self.assertIn("corporate_name_not_evidenced",outcome["p_reasons"])
 
+    async def test_nigrelli_address_cannot_be_supported_as_company(self):
+        body = ("C.da Piana snc Caronia ME. "
+                "COSTRUZIONI MECCANICHE NIGRELLI SRL P.IVA 03359330838")
+        with patch("app.net_it_auto2_reviewer._fetch_page",
+                   new=AsyncMock(return_value=page(body, url="https://grupponigrelli.it/"))):
+            outcome = await inspect_candidate(None,row(
+                name="C.da Piana S.n.c.",domain="grupponigrelli.it"))
+        self.assertEqual(outcome["p_verdict"],"identity_supported")
+        self.assertEqual(outcome["p_observed_name"],"COSTRUZIONI MECCANICHE NIGRELLI SRL")
+        self.assertEqual(outcome["_identity_correction"]["p_legal_name"],
+                         "COSTRUZIONI MECCANICHE NIGRELLI SRL")
+
+    async def test_vital_contact_button_not_company_name(self):
+        with patch("app.net_it_auto2_reviewer._fetch_page",
+                   new=AsyncMock(return_value=page(
+                       "CONTATTACI ORA VITAL SRL P.IVA 01291660288",
+                       url="https://vitalsrl.com/"))):
+            outcome = await inspect_candidate(None,row(name="ORA VITAL SRL",
+                                                        domain="vitalsrl.com"))
+        self.assertEqual(outcome["p_verdict"],"identity_supported")
+        self.assertEqual(outcome["_identity_correction"]["p_legal_name"],"VITAL SRL")
+
     async def test_sole_trader_context_still_human_exception(self):
         with patch("app.net_it_auto2_reviewer._fetch_page",
                   new=AsyncMock(return_value=page("Carpenteria Test S.r.l."))):
@@ -164,6 +186,111 @@ class SourceReviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(outcome["_identity_correction"]["p_reviewer_version"],
                          "net-it-auto2-firstparty-v4")
 
+    async def test_overture_ui_prefix_is_corrected_before_identity_support(self):
+        cases = (
+            ("coltro-carpenteriaverona.it", "Immagini Coltro Srl",
+             "Coltro srl carpenteria. Immagini Coltro Srl | P.IVA: 02194750234",
+             "Coltro srl"),
+            ("inbrofer.com", "Dom Chiuso IN.BRO.FER S.R.L.",
+             "Dom Chiuso IN.BRO.FER S.R.L. carpenteria in acciaio inox",
+             "IN.BRO.FER S.R.L."),
+        )
+        for domain, bad_name, first_party_text, good_name in cases:
+            with self.subTest(domain=domain):
+                with patch("app.net_it_auto2_reviewer._fetch_page",
+                           new=AsyncMock(return_value=page(
+                               first_party_text, url=f"https://{domain}/"))):
+                    result = await inspect_candidate(
+                        None, row(name=bad_name, domain=domain))
+                self.assertEqual(result["p_verdict"], "identity_supported")
+                self.assertEqual(result["p_observed_name"], good_name)
+                self.assertEqual(result["_identity_correction"]["p_legal_name"], good_name)
+                self.assertEqual(result["p_rights_state"], "unknown")
+                self.assertNotIn("p_approved", result)
+
+    async def test_piemonte_v4_recovers_legal_name_even_if_bad_guess_matches(self):
+        # Real pending Piemonte patterns, 17 Nov: an old first-party crawler
+        # guess includes a year, copyright, privacy or marketing sentence.
+        # Even though that *whole* string is present on the official site,
+        # v4 must use the independently evidenced, domain-related legal name.
+        cases = (
+            ("mcmonarbario.com", "2020 MC MONARBARIO S.r.l.",
+             "© 2020 MC MONARBARIO S.r.l. P.IVA 00463280016", "MC MONARBARIO S.r.l."),
+            ("metald.it", "2023 Tutti i diritti riservati a Metal D S.r.l.",
+             "© 2023 Tutti i diritti riservati a Metal D S.r.l. - P.IVA 00195980065",
+             "Metal D S.r.l."),
+            ("prlamiera.com", "suggerendo metodologie produttive più appropriate. PR LAMIERA S.r.l.",
+             "suggerendo metodologie produttive più appropriate. PR LAMIERA S.r.l. P.IVA 02451810069",
+             "PR LAMIERA S.r.l."),
+            ("tbsrl.it", "branded social media profiles. Informativa privacy e cookie Tecnomeccanica Biellese S.r.l.",
+             "branded social media profiles. Informativa privacy e cookie Tecnomeccanica Biellese S.r.l.",
+             "Tecnomeccanica Biellese S.r.l."),
+            ("trafileriemonferrato.com", "siamo sicuri che non rimarrete delusi. Trafilerie del Monferrato S.r.l.",
+             "siamo sicuri che non rimarrete delusi. Trafilerie del Monferrato S.r.l. P.IVA 02493570069",
+             "Trafilerie del Monferrato S.r.l."),
+        )
+        for domain, contaminated, first_party, expected in cases:
+            with self.subTest(domain=domain):
+                with patch("app.net_it_auto2_reviewer._fetch_page",
+                           new=AsyncMock(return_value=page(
+                               first_party, url=f"https://{domain}/"))):
+                    outcome = await inspect_candidate(
+                        None, row(name=contaminated, domain=domain))
+                self.assertEqual(outcome["p_verdict"], "identity_supported")
+                self.assertEqual(outcome["p_observed_name"], expected)
+                self.assertEqual(outcome["_identity_correction"]["p_legal_name"], expected)
+                self.assertEqual(outcome["p_rights_state"], "unknown")
+                self.assertNotIn("p_approved", outcome)
+
+    async def test_national_backlog_name_recovery_without_forged_approval(self):
+        # The first-party company name is observed in the actual body.
+        # We only trim a year, navigation heading or content AFTER a legal form.
+        cases = (
+            ("arper.com", "2011-2026 Arper SPA",
+             "© 2011-2026 Arper SPA - P.IVA 01234567890", "Arper SPA"),
+            ("carpenteriagrisenti.it", "grisenti.S.n.c.",
+             "© grisenti.S.n.c. P.IVA 01234567890", "Grisenti S.n.c."),
+            ("cdm2022srl.com",
+             "E SERRAMENTI IN ALLUMINIO Approfondisci ZANZARIERE Approfondisci PORTE BLINDATE Approfondisci CDM S.r.l.",
+             "E SERRAMENTI IN ALLUMINIO Approfondisci ZANZARIERE Approfondisci PORTE BLINDATE Approfondisci CDM S.r.l.",
+             "CDM S.r.l."),
+            ("waldem.it", "Waldem Container Shelter Srl Monoblocchi Box dal 1981",
+             "© 2026 Waldem Container Shelter Srl Monoblocchi Box dal 1981",
+             "Waldem Container Shelter Srl"),
+        )
+        for domain, old, body, expected in cases:
+            with self.subTest(domain=domain):
+                with patch("app.net_it_auto2_reviewer._fetch_page",
+                           new=AsyncMock(return_value=page(
+                               body, url=f"https://{domain}/"))):
+                    result = await inspect_candidate(
+                        None, row(name=old, domain=domain))
+                self.assertEqual(result["p_verdict"], "identity_supported")
+                self.assertEqual(result["p_observed_name"], expected)
+                self.assertEqual(result["_identity_correction"]["p_legal_name"], expected)
+                self.assertEqual(result["p_rights_state"], "unknown")
+                self.assertNotIn("p_approved", result)
+
+    async def test_no_correction_for_unrelated_legal_entity_in_website_credit(self):
+        with patch("app.net_it_auto2_reviewer._fetch_page",
+                   new=AsyncMock(return_value=page(
+                       "© 2026 Mario Servizi. Powered by Agency Website S.r.l.",
+                       url="https://marioservizi.it/"))):
+            result=await inspect_candidate(
+                None,row(name="Mario Servizi",domain="marioservizi.it"))
+        self.assertNotEqual(result["p_verdict"],"identity_supported")
+        self.assertNotIn("_identity_correction",result)
+
+    async def test_clean_first_party_name_does_not_trigger_identity_write(self):
+        with patch("app.net_it_auto2_reviewer._fetch_page",
+                   new=AsyncMock(return_value=page(
+                       "© 2023 Metal D S.r.l. - P.IVA 00195980065",
+                       url="https://metald.it/"))):
+            outcome = await inspect_candidate(None, row(
+                name="Metal D S.r.l.", domain="metald.it"))
+        self.assertEqual(outcome["p_verdict"], "identity_supported")
+        self.assertNotIn("_identity_correction", outcome)
+
     async def test_v4_no_company_name_on_site_is_explicit(self):
         with patch("app.net_it_auto2_reviewer._fetch_page",
                   new=AsyncMock(return_value=page("Officina Emme lavori in ferro",
@@ -180,6 +307,153 @@ class SourceReviewTest(unittest.IsolatedAsyncioTestCase):
             outcome=await inspect_candidate(None,row(name=name))
         self.assertEqual(outcome["p_verdict"],"needs_human")
         self.assertIn("legal_form_requires_human_review",outcome["p_reasons"])
+
+    async def test_second_level_legal_page_recovers_only_official_name(self):
+        home = page("Carpenteria Test - lavorazioni metalliche",
+                    url="https://carpenteriatest.it/")
+        home.links = ("/azienda", "/servizi",
+                      "https://unrelated.com/privacy")
+        about = page("La nostra azienda: fabbricazioni su misura",
+                     url="https://carpenteriatest.it/azienda")
+        about.links = ("/dati-societari",)
+        services = page("Taglio e saldatura",
+                        url="https://carpenteriatest.it/servizi")
+        services.links = ()
+        legal = page("Carpenteria Test S.r.l. P.IVA 01234567890",
+                     url="https://carpenteriatest.it/dati-societari")
+        legal.links = ()
+        pages = {p.url: p for p in (home, about, services, legal)}
+        seen = []
+
+        async def fetch(client, url, source):
+            seen.append(url)
+            return pages.get(url)
+
+        with patch("app.net_it_auto2_reviewer._fetch_page", new=fetch):
+            regular = await inspect_candidate(
+                None,row(url="https://carpenteriatest.it/"))
+            recovered = await inspect_candidate(
+                None,row(url="https://carpenteriatest.it/"),
+                deep_recovery=True)
+        self.assertEqual(regular["p_verdict"], "needs_human")
+        self.assertEqual(recovered["p_verdict"], "identity_supported")
+        self.assertEqual(recovered["p_page_url"],
+                         "https://carpenteriatest.it/dati-societari")
+        self.assertNotIn("https://unrelated.com/privacy", seen)
+        self.assertEqual(recovered["p_rights_state"], "unknown")
+        self.assertNotIn("p_approved", recovered)
+        self.assertNotIn("p_commit", recovered)
+
+    async def test_second_level_legal_restriction_remains_blocked(self):
+        home = page("Carpenteria Test S.r.l.",
+                    url="https://carpenteriatest.it/")
+        home.links = ("/azienda",)
+        about = page("Carpenteria Test S.r.l.", url="https://carpenteriatest.it/azienda")
+        about.links = ("/privacy-policy",)
+        policy = page("È vietato il riutilizzo dei dati.",
+                      url="https://carpenteriatest.it/privacy-policy")
+        policy.links = ()
+        pages = {p.url:p for p in (home,about,policy)}
+        with patch("app.net_it_auto2_reviewer._fetch_page",
+                   new=AsyncMock(side_effect=lambda client,url,ref: pages.get(url))):
+            recovered = await inspect_candidate(
+                None,row(url="https://carpenteriatest.it/"),deep_recovery=True)
+        self.assertEqual(recovered["p_verdict"], "blocked")
+        self.assertEqual(recovered["p_rights_state"], "restricts_reuse")
+
+    async def test_deep_recovery_pages_capped_at_ten(self):
+        home = page("Officina Test",url="https://carpenteriatest.it/")
+        home.links = tuple(f"/contatti-{i}" for i in range(35))
+        seen = []
+        async def fetch(client,url,source):
+            seen.append(url)
+            if url == home.url:
+                return home
+            child = page("solo marchio senza ragione sociale",url=url)
+            child.links = tuple(f"/azienda-detail-{i}" for i in range(25))
+            return child
+        with patch("app.net_it_auto2_reviewer._fetch_page",new=fetch):
+            recovered = await inspect_candidate(
+                None,row(name="Officina Test",url="https://carpenteriatest.it/"),
+                deep_recovery=True)
+        self.assertLessEqual(len(seen),10)
+        self.assertEqual(recovered["p_verdict"],"needs_human")
+        self.assertIn("legal_form_requires_human_review",recovered["p_reasons"])
+
+    async def test_fallback_to_stored_official_home_when_subpath_denied(self):
+        fetched = []
+        async def first_party_fetch(client, url, base):
+            fetched.append(url)
+            if url == "https://carpenteriatest.it/chi-siamo":
+                return None
+            if url == "https://carpenteriatest.it/":
+                return page("Carpenteria Test S.r.l. - P.IVA 01234567890",
+                            url="https://carpenteriatest.it/")
+            raise AssertionError("Unapproved URL fetched")
+        with patch("app.net_it_auto2_reviewer._fetch_page",
+                   new=first_party_fetch):
+            result = await inspect_candidate(None, row())
+        self.assertEqual(fetched, [
+            "https://carpenteriatest.it/chi-siamo",
+            "https://carpenteriatest.it/"])
+        self.assertEqual(result["p_verdict"], "identity_supported")
+        self.assertEqual(result["p_rights_state"], "unknown")
+        self.assertNotIn("p_approved", result)
+
+    async def test_both_robots_denied_never_create_identity(self):
+        seen = []
+        async def robots_denied(client, url, base):
+            seen.append(url)
+            return None
+        with patch("app.net_it_auto2_reviewer._fetch_page",
+                   new=robots_denied):
+            result = await inspect_candidate(None, row())
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(result["p_verdict"], "needs_human")
+        self.assertIn("robots_blocked_or_unavailable", result["p_reasons"])
+        self.assertNotIn("_identity_correction", result)
+
+    async def test_fallback_same_canonical_domain_but_other_host_disallowed(self):
+        # www and bare hosts have the same canonical domain but different
+        # origins. A subpath denial must not trigger a host switch.
+        seen = []
+        async def denied(client, url, base):
+            seen.append(url)
+            return None
+        with patch("app.net_it_auto2_reviewer._fetch_page", new=denied):
+            result = await inspect_candidate(None, row(
+                url="https://www.carpenteriatest.it/chi-siamo",
+                website_url="https://carpenteriatest.it/"))
+        self.assertEqual(seen, ["https://www.carpenteriatest.it/chi-siamo"])
+        self.assertEqual(result["p_verdict"], "needs_human")
+
+    async def test_primary_fetch_error_fallback_denied_remains_exception(self):
+        import httpx
+        seen = []
+        async def failed(client, url, base):
+            seen.append(url)
+            if url.endswith("/chi-siamo"):
+                raise httpx.ConnectError("source unavailable")
+            return None
+        with patch("app.net_it_auto2_reviewer._fetch_page", new=failed):
+            result = await inspect_candidate(None, row())
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(result["p_verdict"], "needs_human")
+        self.assertIn("fetch_rejected_or_unavailable", result["p_reasons"])
+
+    async def test_untrusted_redirect_after_fallback_never_supports_identity(self):
+        seen = []
+        async def redirects(client, url, base):
+            seen.append(url)
+            if url.endswith("/chi-siamo"):
+                return None
+            return page("Carpenteria Test S.r.l.",
+                        url="https://unrelated-external-site.com/")
+        with patch("app.net_it_auto2_reviewer._fetch_page", new=redirects):
+            result = await inspect_candidate(None, row())
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(result["p_verdict"], "needs_human")
+        self.assertNotIn("_identity_correction", result)
 
     async def test_robot_denial_fails_closed(self):
         with patch("app.net_it_auto2_reviewer._fetch_page",new=AsyncMock(return_value=None)):
@@ -216,6 +490,16 @@ class ExecuteRejectedFindingTest(unittest.IsolatedAsyncioTestCase):
             name = request.url.path.rsplit("/", 1)[-1]
             body = request.content.decode()
             calls.append((name, body))
+            if name == "net_it_auto2_recovery_queue":
+                return httpx.Response(200, json={
+                    "contract":"net-it-auto2-recovery-queue-v1","items":[]})
+            if name == "net_it_mass11c_recovery_queue":
+                # Older deployment / migration not installed: stay on the
+                # previously tested standard queue, do not fake a contract.
+                return httpx.Response(404)
+            if name == "net_it_mass11g_recovery_queue":
+                # New bounded recovery is likewise optional until deployed.
+                return httpx.Response(404)
             if name == "net_it_auto2_queue":
                 return httpx.Response(200, json={"contract": "net-it-auto2-queue-v1",
                                                  "items": [{"id": "a"}, {"id": "b"}, {"id": "c"}]})

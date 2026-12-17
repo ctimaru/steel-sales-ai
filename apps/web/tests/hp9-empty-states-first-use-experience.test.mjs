@@ -56,8 +56,9 @@ test("HP9 separates first-use zero data from filtered zero results in Commercial
 test("HP9 removes first-use dead ends from workspace home and search", () => {
   assert.match(dashboard, /recent\.length === 0/);
   assert.match(dashboard, /Importa i primi documenti/);
-  assert.match(dashboard, /canWrite && firstRun\.active \? appRoutes\.operations\.uploads : appRoutes\.commercial\.home \+ "#commercial-worklist"/);
-  assert.match(dashboard, /Lo storico contiene dati commerciali, ma non ci sono movimenti recenti in questa vista/);
+  // HOME-REVIEW1: first access of a writer with an empty history → import; otherwise no dead box.
+  assert.match(dashboard, /const showFirstImport = canWrite && firstRun\.active && mode === "live" && recent\.length === 0/);
+  assert.match(dashboard, /href=\{appRoutes\.operations\.uploads\}/);
   assert.match(dashboard, /Nessun movimento recente nello storico commerciale/);
   assert.match(globalSearch, /Ricerca senza risultati/);
   assert.match(globalSearch, /Cerca in tutto lo storico/);
@@ -89,10 +90,8 @@ test("HP9 gives every main Network zero state a concrete continuation", () => {
 });
 
 test("HP9 makes Marketplace first use role-aware and filter-aware", () => {
-  assert.match(marketplace, /const hasFilters = Boolean/);
-  assert.match(marketplace, /Azzera filtri/);
-  assert.match(marketplace, /Apri RFQ Hub/);
-  assert.match(marketplace, /Completa Company Profile/);
+  // MKT-VISION1 (24 Nov 2026): the Marketplace entry page is now a vision page without feed or CTAs to sub-routes.
+  assert.match(marketplace, /Crea una distinta/);
   assert.match(marketplaceRequests, /Scegli come iniziare/);
   assert.match(marketplaceRequests, /Apri le opportunità/);
   assert.match(marketplaceResponses, /Controlla le mie ricerche/);
@@ -114,7 +113,6 @@ test("HP9 keeps first-use actions role-aware where write access matters", () => 
   assert.match(products, /canWriteWorkspace/);
   assert.match(customers, /canWriteWorkspace/);
   assert.match(explorerPage, /canWriteWorkspace/);
-  assert.match(marketplace, /canWriteWorkspace/);
   assert.match(marketplaceRequests, /canWriteWorkspace/);
   assert.match(marketplaceResponses, /canWriteWorkspace/);
 });

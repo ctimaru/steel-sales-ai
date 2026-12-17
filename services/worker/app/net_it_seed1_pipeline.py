@@ -26,13 +26,18 @@ import asyncio
 import json
 import os
 import re
-from urllib.parse import urljoin, urlsplit
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
+from .net_it_autofeed import SOURCE_URL as AUTOFEED_SOURCE_URL
+from .net_it_autofeed_worker import refill_from_configured_audit
+
 from .company_discovery import (
-    MAX_PAGES_PER_DOMAIN, CompanyDiscoveryError, _fetch_page, _priority_links,
-    canonical_domain, canonicalize_seed_url, extract_candidate, robots_crawl_delay,
+    ITALIAN_REGIONS, MAX_PAGES_PER_DOMAIN, CompanyDiscoveryError,
+    _fetch_page, _priority_links, _it_priority_links, canonical_domain, canonicalize_seed_url,
+    extract_candidate, robots_crawl_delay,
 )
 
 MAX_SOURCES_PER_RUN = 20
@@ -87,10 +92,12 @@ def _blocked(domain: str) -> bool:
 def outbound_company_domains(
     source_url: str, links: tuple[str, ...] | list[str], limit: int,
 ) -> list[dict[str, str]]:
-    """Unique outbound https domains seen on an index page, in page order.
+    """Unique outbound company domains seen on an index page, in page order.
 
-    The index page's own domain, social/platform/directory hosts and anything
-    that is not a plain public https website are dropped.
+    Directories and fair catalogues often still link company sites as http://;
+    those are accepted and always proposed as https:// (the crawler and the
+    database only ever visit https). The index page's own domain,
+    social/platform/directory hosts, credentials and custom ports are dropped.
     """
     limit = min(max(1, int(limit)), MAX_LINKS_PER_SOURCE)
     source_domain = canonical_domain(source_url)
@@ -101,7 +108,8 @@ def outbound_company_domains(
         except (CompanyDiscoveryError, ValueError, TypeError):
             continue
         parts = urlsplit(url)
-        if parts.scheme != "https" or parts.username or parts.password or parts.port:
+        if (parts.scheme not in ("http", "https") or parts.username
+                or parts.password or parts.port):
             continue
         try:
             domain = canonical_domain(url)
@@ -117,15 +125,28 @@ def outbound_company_domains(
     return [{"domain": d, "url": u, "evidence": source_url} for d, u in found.items()]
 
 
+def _profile_regex(pattern: object) -> re.Pattern[str] | None:
+    """Per-source profile pattern from the database; invalid ones are ignored."""
+    if not isinstance(pattern, str) or not 3 <= len(pattern) <= 200:
+        return None
+    try:
+        return re.compile(pattern)
+    except re.error:
+        return None
+
+
 def profile_links(index_url: str, links: tuple[str, ...] | list[str],
-                  limit: int) -> list[str]:
+                  limit: int, pattern: object = None) -> list[str]:
     """Same-site links that look like one company's profile on the index site.
 
-    A profile is either below the index path (/soci -> /soci/acme) or carries a
-    directory hint (espositori, members, scheda, ...). Pagination, search,
-    login and the index page itself are skipped.
+    With a per-source pattern, a profile is a same-site https link whose
+    path (plus ?query, if any) matches it. Without one, a profile is either
+    below the index path (/soci -> /soci/acme) or carries a directory hint
+    (espositori, members, scheda, ...), and links with a query are skipped.
+    Pagination, search, login and the index page itself are always skipped.
     """
     limit = min(max(0, int(limit)), MAX_PROFILE_PAGES_PER_SOURCE)
+    regex = _profile_regex(pattern)
     try:
         base = canonicalize_seed_url(index_url)
         site = canonical_domain(base)
@@ -140,8 +161,18 @@ def profile_links(index_url: str, links: tuple[str, ...] | list[str],
         except (CompanyDiscoveryError, ValueError, TypeError):
             continue
         parts = urlsplit(url)
-        if (parts.scheme != "https" or url in seen or parts.query
+        if (parts.scheme != "https" or url in seen
                 or canonical_domain(url) != site):
+            continue
+        if regex is not None:
+            target = parts.path + (f"?{parts.query}" if parts.query else "")
+            if regex.search(target):
+                seen.add(url)
+                found.append(url)
+                if len(found) >= limit:
+                    break
+            continue
+        if parts.query:
             continue
         path = parts.path.rstrip("/").lower()
         if not path or re.search(r"/(?:page|pagina|p)/?\d+$|/(?:login|cerca|search|cart|carrello)(?:/|$)", path):
@@ -160,6 +191,7 @@ def profile_links(index_url: str, links: tuple[str, ...] | list[str],
 async def two_level_items(web: httpx.AsyncClient, index_url: str,
                           links: tuple[str, ...] | list[str], limit: int,
                           *, pause_seconds: float | None = None,
+                          pattern: object = None,
                           ) -> tuple[list[dict[str, str]], int]:
     """(items, profiles_read): one company website per profile page.
 
@@ -171,7 +203,7 @@ async def two_level_items(web: httpx.AsyncClient, index_url: str,
         asked = await robots_crawl_delay(web, index_url) if web is not None else 0.0
         pause_seconds = max(PROFILE_PAUSE_SECONDS, min(asked, MAX_PROFILE_PAUSE_SECONDS))
     per_profile: list[tuple[str, list[dict[str, str]]]] = []
-    for i, url in enumerate(profile_links(index_url, links, limit)):
+    for i, url in enumerate(profile_links(index_url, links, limit, pattern)):
         if i:
             await asyncio.sleep(pause_seconds)
         try:
@@ -198,19 +230,66 @@ async def two_level_items(web: httpx.AsyncClient, index_url: str,
     return list(items.values()), len(per_profile)
 
 
-def looks_italian(domain: str, candidate: dict[str, object]) -> bool:
-    """Exhibitor and member lists include foreign firms: keep a site only when
-    it is on .it or shows an Italian VAT number (11 digits, optional IT)."""
+# Only a *first-party* civic address can support a non-.it / no-VAT
+# provisional candidate. Geographic signals are NOT legal-identity approval.
+ITALIAN_POSTAL_TEXT = re.compile(
+    r"\b\d{5}\s+[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’.\s-]{1,70}"
+    r"\s*\([A-Z]{2}\)\s*(?:[-–—,]\s*)?Italia\b", re.I
+)
+
+
+def looks_italian(
+    domain: str,
+    candidate: dict[str, object],
+    pages: list[object] | None = None,
+) -> bool:
+    """Provisional Italy scope: .it, first-party VAT or sourced IT locality.
+
+    Foreign exhibitors remain excluded: a foreign domain cannot qualify based
+    on the caller-supplied country_code alone. For non-.it domains, require
+    first-party published postal evidence. AUTO2 and AUTO3 retain the separate
+    legal-identity, anti-duplicate and rights checks before public release.
+    """
     if domain.endswith(".it"):
         return True
     vat = re.sub(r"[\s.]", "", str(candidate.get("vat_id") or ""))
-    return bool(ITALIAN_VAT.match(vat))
+    if ITALIAN_VAT.fullmatch(vat):
+        return True
+
+    facilities = candidate.get("facility_candidates") or []
+    if isinstance(facilities, list):
+        for item in facilities[:12]:
+            if not isinstance(item, dict):
+                continue
+            source = str(item.get("source_url") or "")
+            try:
+                same_domain = canonical_domain(source) == domain
+            except (CompanyDiscoveryError, ValueError, TypeError):
+                same_domain = False
+            if (same_domain and item.get("source_kind") == "json_ld_postal_address"
+                    and item.get("country_code") == "IT"
+                    and str(item.get("region") or "").casefold() in ITALIAN_REGIONS
+                    and re.fullmatch(r"\d{5}", str(item.get("postal_code") or ""))
+                    and len(str(item.get("city") or "").strip()) >= 2):
+                return True
+
+    for page in (pages or [])[:MAX_PAGES_PER_DOMAIN]:
+        source = str(getattr(page, "url", ""))
+        try:
+            if canonical_domain(source) != domain:
+                continue
+        except (CompanyDiscoveryError, ValueError, TypeError):
+            continue
+        if ITALIAN_POSTAL_TEXT.search(str(getattr(page, "text", ""))):
+            return True
+    return False
 
 
 class SeedApi:
     """The five NET-IT-SEED1 worker RPCs and nothing else."""
     ALLOWED = frozenset({
         "net_it_seed1_claim_sources", "net_it_seed1_stage",
+        "net_it_autofeed_stage",
         "net_it_seed1_claim_batch", "net_it_seed1_record",
         "net_it_seed1_finish_batch",
     })
@@ -268,6 +347,13 @@ async def harvest(api: SeedApi, web: httpx.AsyncClient, *, max_sources: int,
               "unreadable": 0, "published": 0}
     for source in claimed.get("items") or []:
         report["sources"] += 1
+        if source.get("url") == AUTOFEED_SOURCE_URL:
+            result = await refill_from_configured_audit(api, source)
+            report["staged"] += result["staged"]
+            report["already_known"] += result["already_known"]
+            report["links_found"] += result["received"]
+            report["autofeed_status"] = result["status"]
+            continue
         try:
             source_url = canonicalize_seed_url(str(source["url"]))
             page = await _fetch_page(web, source_url, source_url)
@@ -277,8 +363,15 @@ async def harvest(api: SeedApi, web: httpx.AsyncClient, *, max_sources: int,
             report["unreadable"] += 1
             continue
         max_links = int(source["max_links"])
+        pattern = source.get("profile_pattern")
         items = outbound_company_domains(page.url, page.links, max_links)
-        if len(items) < TWO_LEVEL_THRESHOLD:
+        if pattern:
+            # A declared profile pattern means the catalogue lists companies only
+            # through its profiles; direct links on the index are banners/partners.
+            items, profiles = await two_level_items(
+                web, page.url, page.links, max_links, pattern=pattern)
+            report["profiles_read"] += profiles
+        elif len(items) < TWO_LEVEL_THRESHOLD:
             deeper, profiles = await two_level_items(web, page.url, page.links, max_links)
             report["profiles_read"] += profiles
             known = {i["domain"] for i in items}
@@ -295,6 +388,35 @@ async def harvest(api: SeedApi, web: httpx.AsyncClient, *, max_sources: int,
     return report
 
 
+def _official_home_variants(seed: str, domain: str) -> tuple[str, ...]:
+    """Two original-host variants at most; no new scheme, port or domain.
+
+    Each candidate is still passed through the full robots, SSRF, DNS and
+    redirect-protected _fetch_page. This is not a robots/rights bypass.
+    """
+    parsed = urlsplit(seed)
+    host = parsed.hostname or ""
+    if parsed.scheme != "https" or canonical_domain(seed) != domain or (
+            host not in (domain, "www." + domain) or parsed.port not in (None, 443)):
+        return (seed,)
+    alternate = domain if host.startswith("www.") else "www." + domain
+    fallback = urlunsplit(parsed._replace(netloc=alternate))
+    return (seed, fallback) if fallback != seed else (seed,)
+
+
+def _transient_site_failure(errors: list[str], attempts: int) -> str | None:
+    """Return a retryable transport class only if every host attempt failed.
+
+    A robots refusal, HTTP error, or non-HTML page must not be reclassified
+    as a transient outage just because the other host timed out.
+    """
+    retryable = {"ReadTimeout", "ConnectTimeout", "PoolTimeout", "WriteTimeout",
+                 "ReadError", "RemoteProtocolError"}
+    if attempts and len(errors) == attempts and all(e in retryable for e in errors):
+        return errors[-1]
+    return None
+
+
 async def inspect_site(web: httpx.AsyncClient, item: dict[str, object]) -> tuple[str, dict | None, str | None]:
     """(outcome, candidate, detail) for one company website."""
     domain = str(item["domain"])
@@ -302,13 +424,27 @@ async def inspect_site(web: httpx.AsyncClient, item: dict[str, object]) -> tuple
         seed = canonicalize_seed_url(str(item["url"]))
         if canonical_domain(seed) != domain:
             return "error", None, "claimed url is not on the claimed domain"
-        home = await _fetch_page(web, seed, seed)
+        home = None
+        failed_transport: list[str] = []
+        variants = _official_home_variants(seed, domain)
+        for url in variants:
+            try:
+                home = await _fetch_page(web, url, url)
+            except httpx.TransportError as exc:
+                failed_transport.append(type(exc).__name__)
+            except (CompanyDiscoveryError, ValueError):
+                # Respect DNS, SSRF, redirect and other access denials;
+                # a separate official hostname is independently checked.
+                pass
+            if home is not None:
+                break
         if home is None:
-            return "unreachable", None, "robots refusal or no readable page"
+            detail = _transient_site_failure(failed_transport, len(variants))
+            return "unreachable", None, detail or "robots refusal or no readable page"
         if canonical_domain(home.url) != domain:
             return "no_candidate", None, "site redirects to another domain"
         pages = [home]
-        for link in _priority_links(home)[: MAX_PAGES_PER_DOMAIN - 1]:
+        for link in _it_priority_links(home)[: MAX_PAGES_PER_DOMAIN - 1]:
             try:
                 page = await _fetch_page(web, link, home.url)
             except (CompanyDiscoveryError, httpx.HTTPError, ValueError):
@@ -320,9 +456,48 @@ async def inspect_site(web: httpx.AsyncClient, item: dict[str, object]) -> tuple
         return "unreachable", None, type(exc).__name__
     if candidate is None:
         return "no_candidate", None, "no steel role evidence on the site"
-    if not looks_italian(domain, candidate):
-        return "not_italian", None, "no .it domain and no Italian VAT on the site"
+    if not looks_italian(domain, candidate, pages):
+        return "not_italian", None, "no first-party Italian VAT or postal locality on the site"
     return "candidate", candidate, None
+
+async def recover_stale_batches(api: SeedApi, *, older_than_hours: int = 6,
+                                max_runs: int = 5) -> dict[str, int]:
+    """Close abandoned SEED1 runs using the existing audited finish RPC.
+
+    This is service-role-only, bounded and intentionally separate from AUTO2
+    evidence and AUTO3 publication. Any unreported claimed domains are
+    requeued by the database's existing 3-attempt policy.
+    """
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=older_than_hours)).isoformat()
+    response = await api._client.get(
+        f"{api._url}/rest/v1/network_company_discovery_runs",
+        headers=api._headers,
+        params={
+            "select": "id",
+            "status": "eq.running",
+            "label": "eq.NET-IT-SEED1 first-party auto",
+            "started_at": f"lt.{cutoff}",
+            "order": "started_at.asc",
+            "limit": str(max_runs),
+        },
+    )
+    if response.status_code != 200:
+        raise RuntimeError(f"Stale SEED1 lookup returned HTTP {response.status_code}")
+    rows = response.json()
+    if not isinstance(rows, list) or len(rows) > max_runs:
+        raise RuntimeError("Unexpected stale SEED1 lookup result")
+    recovered = requeued = 0
+    for row in rows:
+        run_id = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(run_id, str) or not re.fullmatch(
+                r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", run_id, re.I):
+            raise RuntimeError("Unexpected stale SEED1 run id")
+        result = await api.call("net_it_seed1_finish_batch", {"p_run_id": run_id})
+        if result.get("contract") != "net-it-seed1-finish-v1" or result.get("published") != 0:
+            raise RuntimeError("Unexpected stale SEED1 finish contract")
+        recovered += 1
+        requeued += int(result.get("requeued", 0))
+    return {"runs_closed": recovered, "domains_requeued": requeued}
 
 
 async def crawl(api: SeedApi, web: httpx.AsyncClient, *, limit: int,
@@ -335,6 +510,12 @@ async def crawl(api: SeedApi, web: httpx.AsyncClient, *, limit: int,
     report = {"mode": "crawl", "status": "ok", "batches": 0, "visited": 0,
               "candidates": 0, "no_candidate": 0, "not_italian": 0,
               "unreachable": 0, "error": 0, "published": 0}
+    # One bounded recovery pass before claiming new work. Failure is reported
+    # but must not stop new site acquisition or trigger a tight retry loop.
+    try:
+        report["stale_recovery"] = await recover_stale_batches(api)
+    except (RuntimeError, ValueError, httpx.HTTPError):
+        report["stale_recovery"] = {"status": "unavailable"}
     gate = asyncio.Semaphore(CRAWL_CONCURRENCY)
 
     async def one(run_id: str, item: dict[str, object]) -> None:

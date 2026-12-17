@@ -1,0 +1,44 @@
+name: AUTOFEED5.C3 - Verify staging-only recovery registration
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/net-it-autofeed5-recovery-generate.yml'
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the registered CLI-generated recovery version
+        run: |
+          set -euo pipefail
+          source=scripts/maintenance/net_it_autofeed5_staging_baseline.sql
+          official=supabase/staging-only/migrations/20261205160618_net_it_autofeed5_staging_baseline.sql
+          test "$(git hash-object "$source")" = 833ca44be9766d31520e6250e726858364b90d17
+          cmp "$source" "$official"
+          printf '%s  %s\n' 927ab2b375a185051631157d7061145a4a0f1fb75714bb9dc23bf5242a1442ac "$official" | sha256sum -c -
+          echo "AUTOFEED5_RECOVERY_REGISTRATION_VERIFIED generation_run=47540012058"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 43858b12afc681cffc4005357d989b633ec74015
+          path: mass12
+          persist-credentials: false
+      - name: Verify immutable exhausted MASS12 audit for future rotation
+        run: |
+          set -euo pipefail
+          test "$(git -C mass12 rev-parse HEAD)" = 43858b12afc681cffc4005357d989b633ec74015
+          path=mass12/services/worker/audits/net_it_mass12_national_20261130_gers.csv
+          test "$(git hash-object "$path")" = 5358562206454be68cd3e64b3175134dbdfa51f7
+          python3 - "$path" <<'PY'
+          import csv, hashlib, json, sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          with p.open(newline="") as f: rows=list(csv.DictReader(f))
+          assert len(rows)==18896 and rows[-1]["domain"]=="zvmeccanica.com"
+          assert all(r["release"]=="2026-11-18.0" for r in rows)
+          print("AUTOFEED5_MASS12_VERIFIED "+json.dumps({"rows":len(rows),"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"last_domain":rows[-1]["domain"],"release":"2026-11-18.0"}))
+          PY

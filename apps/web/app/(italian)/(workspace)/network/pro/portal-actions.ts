@@ -11,7 +11,7 @@ export async function openNetworkProCustomerPortal():Promise<PortalResult>{
     status:"unavailable",message:"Il portale abbonamenti non è ancora disponibile.",
   };
   const context=await getWorkspaceContext();
-  if(context.role!=="admin")return {
+  if(context.role!=="admin"||context.onboardingStatus==="suspended")return {
     status:"forbidden",message:"Solo l’amministratore aziendale può gestire l'abbonamento.",
   };
   try{

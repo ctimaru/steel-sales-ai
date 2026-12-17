@@ -1,5 +1,6 @@
 "use client";
 
+import { newRequestHref } from "@/lib/new-request-href";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
@@ -37,7 +38,7 @@ const contextCopy: Record<CommercialAiNativeTopic, { heading: string; descriptio
   general: {
     heading: "Il tuo spazio di lavoro",
     description: "Fai una domanda liberamente. Le risposte AI sono orientative: nessuna scrittura o invio viene eseguito automaticamente.",
-    link: appRoutes.rfqHub.savedDistinte, label: "Apri le Distinte",
+    link: appRoutes.rfqHub.home, label: "Apri le Distinte",
   },
   network: {
     heading: "Ricerca produttori",
@@ -47,7 +48,7 @@ const contextCopy: Record<CommercialAiNativeTopic, { heading: string; descriptio
   distinta: {
     heading: "Distinta in preparazione",
     description: "Le richieste vengono riconosciute e trasferite solo su tua conferma alla Distinta canonica. Le proposte non vengono approvate automaticamente.",
-    link: appRoutes.rfqHub.savedDistinte, label: "Le tue Distinte",
+    link: appRoutes.rfqHub.home, label: "Le tue Distinte",
   },
   knowledge: {
     heading: "Conoscenza tecnica",
@@ -90,7 +91,7 @@ function ContextContent({ topic }: { topic: CommercialAiNativeTopic }) {
  * already has one) and grows only when a conversation exists, so counters and
  * the deals table stay in the first viewport.
  */
-export function CommercialAiNativeShell({ canWrite, compact = false }: { canWrite: boolean; compact?: boolean }) {
+export function CommercialAiNativeShell({ canWrite, compact = false, privatePdfPilot = false }: { canWrite: boolean; compact?: boolean; privatePdfPilot?: boolean }) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [draft, setDraft] = useState("");
@@ -191,7 +192,7 @@ export function CommercialAiNativeShell({ canWrite, compact = false }: { canWrit
     try {
       window.sessionStorage.setItem("sss:commercial-ai-intake-handoff", text.slice(0, MAX_CHARS));
       setHandoffError("");
-      router.push(appRoutes.commercial.home + "?compose=1&method=ai#commercial-ai-intake");
+      router.push(newRequestHref());
     } catch {
       setHandoffError("Il trasferimento non è riuscito. Apri la chat Distinta e incolla il testo manualmente.");
     }
@@ -389,6 +390,9 @@ export function CommercialAiNativeShell({ canWrite, compact = false }: { canWrit
                 </button>
               </div>
             </form>
+            {canWrite && privatePdfPilot && process.env.NEXT_PUBLIC_SUPER_AI1_PRIVATE_PDF_ENABLED === "1" ? (
+              <Link href={newRequestHref() + "#commercial-ai-intake"} className="mx-auto mt-1 inline-flex min-h-9 items-center rounded-lg px-2 text-xs font-semibold text-[#175640] hover:bg-[#eff7f1]" data-testid="commercial-ai-native-private-pdf">＋ Allega PDF nella chat Distinta</Link>
+            ) : null}
             {compact ? (
               <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="commercial-ai-native-desk-shortcuts">
                 {shortcuts.map((shortcut, index) => (
@@ -407,7 +411,7 @@ export function CommercialAiNativeShell({ canWrite, compact = false }: { canWrit
                   Cosa scade
                 </button>
                 {canWrite ? (
-                  <Link href={appRoutes.commercial.home + "?compose=1#commercial-compose"}
+                  <Link href={newRequestHref({ measure: true })}
                     data-testid="commercial-ai-native-manual-entry"
                     className="inline-flex min-h-9 items-center rounded-full px-3 text-xs font-semibold text-[#175640] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] sm:ml-auto">
                     Crea dalla distinta →
@@ -415,7 +419,7 @@ export function CommercialAiNativeShell({ canWrite, compact = false }: { canWrit
                 ) : null}
               </div>
             ) : null}
-            {handoffError ? <p role="alert" className="mx-auto mt-2 max-w-[740px] text-xs text-[#974621]">{handoffError} <Link className="underline" href={appRoutes.commercial.home + "?compose=1&method=ai#commercial-ai-intake"}>Apri Distinta</Link></p> : null}
+            {handoffError ? <p role="alert" className="mx-auto mt-2 max-w-[740px] text-xs text-[#974621]">{handoffError} <Link className="underline" href={newRequestHref()}>Apri la nuova richiesta</Link></p> : null}
             <p className={(compact ? "mt-1.5 " : "mx-auto mt-1 max-w-[800px] text-center ") + "text-[10px] leading-4 text-[#829187]"}>
               <span className="sm:hidden">Risposte da verificare · Nessun invio automatico.</span>
               <span className="hidden sm:inline">Le risposte possono richiedere verifica; cronologia solo in questa scheda, nessuna memoria persistente o invio automatico.</span>

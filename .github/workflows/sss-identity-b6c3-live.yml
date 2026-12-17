@@ -1,0 +1,218 @@
+name: IDENTITY B6.C3 - Protected hosted application acceptance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/sss-identity-b6c3-live.yml'
+      - 'scripts/maintenance/sss_ops1_identity_live.py'
+      - 'scripts/maintenance/test_sss_ops1_identity_live.py'
+      - 'scripts/maintenance/identity_b6c3_app.sh'
+      - 'scripts/maintenance/identity_b6c3_browser.mjs'
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_identity_live.py -v
+      - run: bash -n scripts/maintenance/identity_b6c3_app.sh && node --check scripts/maintenance/identity_b6c3_browser.mjs
+      - name: Verify the original installation archive before registering durable evidence
+        if: github.event.pull_request.head.repo.full_name == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.ref == 'fix/identity-b6c3-durable-installation-evidence'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/maintenance/sss_ops1_identity_live.py attest-installation-record
+
+  local-fixture:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ec7c6a4123c4bb43d217748a565fba50a9c84d58
+          path: identity-source
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Replay accepted Identity SQL in disposable local stack only
+        run: |
+          set -euo pipefail
+          test "$(git -C identity-source rev-parse HEAD)" = ec7c6a4123c4bb43d217748a565fba50a9c84d58
+          PYTHONPATH=scripts/maintenance python3 - <<'PY'
+          from pathlib import Path
+          import sss_ops1_identity_adapter as i
+          files={name:(Path("identity-source/supabase/migrations")/name).read_bytes() for name,_ in i.MIGRATIONS}
+          i.verify_files(i.ENGINE,files)
+          for name,data in files.items():
+              with (Path("supabase/migrations")/name).open("xb") as f: f.write(data)
+          PY
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start > "$RUNNER_TEMP/identity-b6c3-local.log" 2>&1 || { grep -Ei 'error|failed|timeout|migration' "$RUNNER_TEMP/identity-b6c3-local.log" | tail -n 25; exit 1; }
+      - name: Exercise draft fixture and retirement on actual local schema
+        env:
+          IDENTITY_B6C3_DISPOSABLE_LOCAL: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_identity_live.py -v
+      - name: Destroy only disposable local stack
+        if: always()
+        run: |
+          supabase stop --no-backup >/dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/identity-b6c3-local.log"
+
+  gate:
+    if: >-
+      github.event_name == 'issue_comment' && github.repository == 'ctimaru/steel-sales-ai' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event.action == 'created' && github.event.issue.number == 1717 &&
+      github.event.issue.pull_request && github.event.comment.user.id == 22219219 &&
+      github.event.comment.author_association == 'OWNER' && github.actor == 'ctimaru' &&
+      github.triggering_actor == 'ctimaru' && github.run_attempt == '1' &&
+      (startsWith(github.event.comment.body, 'SSS_IDENTITY_LIVE staging ') ||
+       startsWith(github.event.comment.body, 'SSS_IDENTITY_PREFLIGHT staging ') ||
+       startsWith(github.event.comment.body, 'SSS_IDENTITY_RETIRE staging '))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    outputs:
+      mode: ${{ steps.validate.outputs.mode }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_identity_live.py -v
+      - id: validate
+        name: Authenticate exact owner event and actual installed receipt (no DB secrets)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/maintenance/sss_ops1_identity_live.py gate
+
+  hosted:
+    needs: gate
+    if: needs.gate.result == 'success' && (needs.gate.outputs.mode == 'accept' || needs.gate.outputs.mode == 'preflight' || needs.gate.outputs.mode == 'retire')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    environment: staging
+    concurrency:
+      group: sss-maintenance-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    env:
+      IDENTITY_LIVE_TARGET: staging
+      # Public by design; exact staging project only. Variable supports rotation.
+      STAGING_IDENTITY_PUBLISHABLE_KEY: ${{ vars.STAGING_IDENTITY_PUBLISHABLE_KEY || 'sb_publishable_R6HFoSUEMHoehA0Ka1x7UA_P61nYCQT' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: dbpreflight
+        name: Staging-only read-only database and Auth preflight
+        if: needs.gate.outputs.mode == 'accept' || needs.gate.outputs.mode == 'preflight'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          STAGING_READY1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
+          STAGING_READY2B_AUTH_SECRET_KEY: ${{ secrets.STAGING_READY2B_AUTH_SECRET_KEY }}
+        run: python3 scripts/maintenance/sss_ops1_identity_live.py preflight
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: needs.gate.outputs.mode == 'accept'
+        with:
+          ref: ec7c6a4123c4bb43d217748a565fba50a9c84d58
+          path: identity-source
+          persist-credentials: false
+      - name: Build exact candidate in credential-free container
+        if: needs.gate.outputs.mode == 'accept'
+        run: bash scripts/maintenance/identity_b6c3_app.sh build
+      - name: Prove isolated application and staging TLS
+        if: needs.gate.outputs.mode == 'accept'
+        run: bash scripts/maintenance/identity_b6c3_app.sh start
+      - name: Install trusted Chrome driver before creating any fixture
+        if: needs.gate.outputs.mode == 'accept'
+        run: |
+          set -euo pipefail
+          test -x /usr/bin/google-chrome
+          mkdir -m 700 "$RUNNER_TEMP/identity-browser"
+          npm install --prefix "$RUNNER_TEMP/identity-browser" --no-save --no-package-lock --ignore-scripts playwright@1.56.1
+          cp scripts/maintenance/identity_b6c3_browser.mjs "$RUNNER_TEMP/identity-browser/run.mjs"
+      - id: seed
+        name: Create only run-bound synthetic GoTrue users, tenants and draft claim
+        if: needs.gate.outputs.mode == 'accept'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          STAGING_READY1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
+          STAGING_READY2B_AUTH_SECRET_KEY: ${{ secrets.STAGING_READY2B_AUTH_SECRET_KEY }}
+        run: python3 scripts/maintenance/sss_ops1_identity_live.py seed
+      - id: browser
+        name: Real signed access, cross-tenant denial and Chrome owner journey
+        if: needs.gate.outputs.mode == 'accept'
+        timeout-minutes: 15
+        run: node "$RUNNER_TEMP/identity-browser/run.mjs"
+      - id: verify
+        name: Hosted immutable history and unchanged canonical/AI state
+        if: needs.gate.outputs.mode == 'accept'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          STAGING_READY1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
+        run: python3 scripts/maintenance/sss_ops1_identity_live.py verify
+      - name: Stop isolated application before retirement
+        if: always() && needs.gate.outputs.mode == 'accept'
+        run: bash scripts/maintenance/identity_b6c3_app.sh stop
+      - id: retire
+        name: Ban and revoke only the marked fixture; retain immutable events
+        if: always() && (needs.gate.outputs.mode == 'retire' || (needs.gate.outputs.mode == 'accept' && (steps.seed.outcome == 'success' || steps.seed.outcome == 'failure' || steps.seed.outcome == 'cancelled')))
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          STAGING_READY1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
+          STAGING_READY2B_AUTH_SECRET_KEY: ${{ secrets.STAGING_READY2B_AUTH_SECRET_KEY }}
+        run: python3 scripts/maintenance/sss_ops1_identity_live.py retire
+      - name: Remove all temporary credentials and browser state
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/identity-b6c3-private" "$RUNNER_TEMP/identity-browser"
+      - name: Write redacted acceptance receipt only after verified retirement
+        if: success() && steps.browser.outcome == 'success' && steps.verify.outcome == 'success' && steps.retire.outcome == 'success'
+        run: |
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path(os.environ["RUNNER_TEMP"])/"identity-b6c3-synthetic-screens"/"receipt.json"
+          p.write_text(json.dumps(dict(schema=1,result="accepted",target="staging",source="ec7c6a4123c4bb43d217748a565fba50a9c84d58",apply_run=47538458668,run_id=int(os.environ["GITHUB_RUN_ID"]),tooling=os.environ["GITHUB_SHA"],viewports=[1440,390,320],synthetic_users=3,corrections=3,decisions=6,refresh_requests=3,dispatches=0,ai_calls=0,canonical_writes_during_journey=0,active_fixture_access=0),sort_keys=True)+"\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success() && steps.browser.outcome == 'success' && steps.verify.outcome == 'success' && steps.retire.outcome == 'success'
+        with:
+          name: identity-b6c3-synthetic-acceptance
+          path: |
+            ${{ runner.temp }}/identity-b6c3-synthetic-screens/identity-*.png
+            ${{ runner.temp }}/identity-b6c3-synthetic-screens/receipt.json
+          if-no-files-found: error
+          retention-days: 7

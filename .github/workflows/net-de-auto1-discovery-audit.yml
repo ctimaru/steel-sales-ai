@@ -1,0 +1,51 @@
+name: "NET-DE-AUTO1 - Germany discovery audit"
+on:
+  pull_request:
+    paths:
+      - "services/worker/app/net_de_auto1_discovery.py"
+      - "services/worker/tests/test_net_de_auto1_discovery.py"
+      - ".github/workflows/net-de-auto1-discovery-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: net-de-audit-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - working-directory: services/worker
+        run: python -m unittest discover -s tests -p test_net_de_auto1_discovery.py
+  audit:
+    # Run only once on opening this exact first-party PR, or explicit dispatch.
+    if: github.event_name == 'workflow_dispatch' || (github.event.action == 'opened' && github.head_ref == 'feat/net-de-auto1-discovery' && github.event.pull_request.head.repo.full_name == github.repository)
+    needs: offline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check duckdb==1.4.4 httpx==0.28.1
+      - working-directory: services/worker
+        run: python -m app.net_de_auto1_discovery --page 0 --limit 250 --output germany-audit.json
+      - name: Domain-only readback for catalog reconciliation
+        working-directory: services/worker
+        run: python -c 'import json; r=json.load(open("germany-audit.json")); print("DE_AUDIT_DOMAINS="+json.dumps([x["domain"] for x in r["candidates"]],separators=(",",":")))'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: germany-discovery-audit
+          path: services/worker/germany-audit.json
+          retention-days: 7
+          if-no-files-found: error

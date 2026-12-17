@@ -1,12 +1,19 @@
 "use server";
 
-import { safeErrorMessage } from "@/lib/user-facing-error";
+import { safeErrorMessage, toUserFacingIssue } from "@/lib/user-facing-error";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { appRoutes } from "@/lib/routes";
 
 import { recordPilotUsageEvent } from "@/app/(workspace)/telemetry/actions";
 import { requireNetworkAccess } from "@/lib/network-access";
+import { descriptionDecisionInput, isDescriptionFingerprint, parseDescriptionAssistantDecision, type DescriptionAssistantActionState } from "@/lib/company-description-assistant";
+import { industrialDecisionInput, parseIndustrialDecision, type IndustrialActionState } from "@/lib/company-industrial-assistant";
+import { companyInventoryInput, type CompanyInventorySaveResult } from "@/lib/company-inventory-workspace";
+import { STOCK_IMPORT_BATCH_ROWS, validStockImportDraft, type StockImportDraft } from "@/lib/company-stock-import";
+import { companyContactSaveMessage } from "@/lib/company-contact-publication";
 import { createClient } from "@/lib/supabase/server";
 import { requireWorkspaceAdmin, requireWorkspaceWriteRole } from "@/lib/workspace-context";
 
@@ -62,10 +69,10 @@ export async function requestNetworkClaim(formData: FormData) {
 
   const message =
     result.proof_status === "verified"
-      ? "Richiesta inviata. Ownership confermata tramite email aziendale; resta l'approvazione della piattaforma."
+      ? "Richiesta inviata. Appartenenza all’azienda confermata tramite email aziendale; resta l’approvazione della piattaforma."
       : result.shared_company_domain
-        ? "Richiesta inviata. Il dominio è condiviso da più entità legali: ownership in revisione manuale."
-        : "Richiesta inviata. Ownership in revisione manuale.";
+        ? "Richiesta inviata. Il dominio è condiviso da più società: la relazione con l’azienda sarà verificata."
+        : "Richiesta inviata. La relazione con l’azienda sarà verificata prima di abilitare la gestione.";
 
   revalidatePath("/network/" + companyId);
   revalidatePath("/network/" + companyId + "/claim");
@@ -80,33 +87,148 @@ export async function requestNetworkClaim(formData: FormData) {
 }
 
 export async function updateManagedNetworkProfile(formData: FormData) {
-  await requireWorkspaceAdmin();
+  const context = await requireWorkspaceAdmin();
   const companyId = textValue(formData, "network_company_id");
-  if (!companyId) redirect("/network/manage?error=Profilo%20non%20valido");
+  const expectedDescriptionHash = textValue(formData, "expected_description_hash");
+  if (!companyId) redirect(await managedProfilePath("overview", "error", "Profilo non valido"));
+  if (!isDescriptionFingerprint(expectedDescriptionHash)) {
+    redirect(await managedProfilePath("overview", "error", "Aggiorna la pagina prima di salvare la descrizione."));
+  }
 
   const supabase = await createClient();
-  const { error } = await supabase.rpc("m8_update_managed_network_company", {
+  const { error } = await supabase.rpc("company_ux2c1_update_overview", {
+    p_organization_id: context.organizationId,
     p_network_company_id: companyId,
+    p_expected_description_hash: expectedDescriptionHash,
     p_trading_name: textValue(formData, "trading_name") || null,
     p_website_url: textValue(formData, "website_url") || null,
     p_description: textValue(formData, "description") || null,
   });
 
   if (error) {
-    redirect("/network/manage?error=" + encodeURIComponent(safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+    if (error.code === "40001") {
+      redirect(await managedProfilePath("overview", "error", "La descrizione è stata aggiornata da un’altra sessione. Rileggi il testo attuale prima di salvare."));
+    }
+    redirect(await managedProfilePath("overview", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   }
 
-  revalidatePath("/network/manage");
-  revalidatePath("/network/" + companyId);
-  redirect("/network/manage?message=Profilo%20Network%20aggiornato");
+  revalidateManagedProfile(companyId);
+  redirect(await managedProfilePath("overview", "message", "Profilo Network aggiornato"));
 }
 
+export async function decideManagedCompanyDescription(
+  _previous: DescriptionAssistantActionState,
+  formData: FormData,
+): Promise<DescriptionAssistantActionState> {
+  const context = await requireWorkspaceAdmin();
+  const input = descriptionDecisionInput(formData);
+  if (!input) return { status: "error", message: "Controlla la descrizione: inserisci da 1 a 4.000 caratteri e riprova con un confronto aggiornato." };
 
-function managedProfilePath(key: "message" | "error", value: string) {
-  return "/network/manage?" + key + "=" + encodeURIComponent(value);
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("company_ux2c1_decide_description", {
+      p_organization_id: context.organizationId,
+      p_network_company_id: input.companyId,
+      p_expected_proposal_hash: input.proposalHash,
+      p_expected_description_hash: input.descriptionHash,
+      p_action: input.decision,
+      // Acceptance always takes the authoritative proposal from the database.
+      p_description: input.description,
+    });
+    if (error?.message?.includes("company_ux2c1_overview_requires_review")) return {
+      status: "error",
+      message: "Prima di usare la proposta, rileggi e salva i dati dell’overview per allineare il profilo. Poi aggiorna il confronto; la bozza resta disponibile.",
+    };
+    if (error?.code === "40001") return {
+      status: "stale",
+      message: "La descrizione o la proposta è cambiata. Aggiorna il confronto prima di confermare; il testo in modifica rimane disponibile qui.",
+    };
+    if (error?.code === "42501") return {
+      status: "error",
+      message: "Non hai più l’autorizzazione per aggiornare questo profilo. Verifica l’accesso alla tua azienda.",
+    };
+    if (error) return { status: "error", message: "La decisione non è stata salvata. Riprova dopo aver aggiornato il confronto." };
+    const result = parseDescriptionAssistantDecision(data);
+    if (!result) return { status: "error", message: "Non è stato possibile confermare l’esito. Aggiorna il confronto per verificare la decisione registrata." };
+    revalidateManagedProfile(input.companyId);
+    return {
+      status: result.decision,
+      message: result.decision === "ignored"
+        ? "Proposta ignorata. La descrizione aziendale rimane invariata."
+        : result.decision === "edited"
+          ? "Descrizione modificata e salvata come dichiarazione dell’azienda."
+          : "Proposta salvata come descrizione dichiarata dall’azienda.",
+      description: result.description,
+      descriptionHash: result.descriptionHash,
+      changed: result.changed,
+    };
+  } catch {
+    return { status: "error", message: "Non è stato possibile confermare il salvataggio. La bozza è ancora disponibile: aggiorna il confronto prima di riprovare." };
+  }
+}
+
+export async function decideManagedCompanyIndustrialData(
+  _previous: IndustrialActionState,
+  formData: FormData,
+): Promise<IndustrialActionState> {
+  const context = await requireWorkspaceAdmin();
+  const input = industrialDecisionInput(formData);
+  if (!input) return { status: "error", message: "Scegli la categoria e completa i campi richiesti prima di confermare. Puoi ignorare la proposta anche senza completarli." };
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("company_ux2c2_decide_industrial", {
+      p_organization_id: context.organizationId,
+      p_network_company_id: input.companyId,
+      p_expected_proposal_hash: input.proposalHash,
+      p_expected_state_hash: input.stateHash,
+      p_action: input.action,
+      p_selection: input.selection,
+    });
+    if (error?.code === "40001" || error?.code === "40P01") return {
+      status: "stale", contentKey: input.contentKey,
+      message: "La ricerca o i dati del profilo sono cambiati. Aggiorna il confronto e rileggi la selezione prima di confermare; le tue scelte restano disponibili.",
+    };
+    if (error?.code === "42501") return {
+      status: "error", contentKey: input.contentKey,
+      message: "Non hai più l’autorizzazione per aggiornare questo profilo. Verifica l’accesso alla tua azienda.",
+    };
+    if (error) return {
+      status: "error", contentKey: input.contentKey,
+      message: "Il dato non è stato registrato. Aggiorna il confronto e verifica categoria, relazione e sede selezionate prima di riprovare.",
+    };
+    const result = parseIndustrialDecision(data);
+    if (!result) return {
+      status: "error", contentKey: input.contentKey,
+      message: "Non è stato possibile confermare l’esito. Aggiorna il confronto per verificare la decisione registrata.",
+    };
+    revalidateManagedProfile(input.companyId);
+    return {
+      status: result.effect === "already_present" ? "already_present" : result.decision,
+      contentKey: input.contentKey,
+      message: result.decision === "ignored"
+        ? "Proposta ignorata. I dati industriali del profilo rimangono invariati."
+        : result.effect === "already_present"
+          ? "Il dato è già presente nel profilo. È stata registrata la scelta senza modificare il dato esistente."
+          : "Dato aggiunto al profilo come dichiarazione dell’azienda.",
+      targetId: result.targetId, selection: input.selection, changed: result.changed, stateHash: result.stateHash,
+    };
+  } catch {
+    return {
+      status: "error", contentKey: input.contentKey,
+      message: "Non è stato possibile confermare il salvataggio. Le tue scelte sono ancora disponibili: aggiorna il confronto prima di riprovare.",
+    };
+  }
+}
+
+async function managedProfilePath(section: string, key: "message" | "error", value: string) {
+  const page = URL.parse((await headers()).get("referer") ?? "")?.pathname;
+  const path = page === appRoutes.company.profile ? appRoutes.company.profile : appRoutes.network.manage;
+  return path + "?" + key + "=" + encodeURIComponent(value) + "#" + section;
 }
 
 function revalidateManagedProfile(companyId: string) {
+  revalidatePath("/company/profile");
   revalidatePath("/network/manage");
   revalidatePath("/network/" + companyId);
   revalidatePath("/network");
@@ -119,7 +241,7 @@ export async function setManagedCompanyRole(formData: FormData) {
   const enabled = textValue(formData, "enabled") !== "false";
   const isPrimary = textValue(formData, "is_primary") === "true";
 
-  if (!companyId || !roleKey) redirect(managedProfilePath("error", "Ruolo non valido."));
+  if (!companyId || !roleKey) redirect(await managedProfilePath("positioning", "error", "Ruolo non valido."));
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("p3_7b_set_role", {
@@ -129,9 +251,9 @@ export async function setManagedCompanyRole(formData: FormData) {
     p_is_primary: isPrimary,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("positioning", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", enabled ? "Ruolo aziendale aggiornato." : "Ruolo rimosso."));
+  redirect(await managedProfilePath("positioning", "message", enabled ? "Ruolo aziendale aggiornato." : "Ruolo rimosso."));
 }
 
 export async function setManagedCompanySubtype(formData: FormData) {
@@ -140,7 +262,7 @@ export async function setManagedCompanySubtype(formData: FormData) {
   const subtypeKey = textValue(formData, "subtype_key");
   const enabled = textValue(formData, "enabled") !== "false";
 
-  if (!companyId || !subtypeKey) redirect(managedProfilePath("error", "Sottotipo non valido."));
+  if (!companyId || !subtypeKey) redirect(await managedProfilePath("positioning", "error", "Sottotipo non valido."));
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("p3_7b_set_subtype", {
@@ -149,9 +271,9 @@ export async function setManagedCompanySubtype(formData: FormData) {
     p_enabled: enabled,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("positioning", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", enabled ? "Sottotipo aggiunto." : "Sottotipo rimosso."));
+  redirect(await managedProfilePath("positioning", "message", enabled ? "Sottotipo aggiunto." : "Sottotipo rimosso."));
 }
 
 export async function setManagedCompanyProduct(formData: FormData) {
@@ -163,7 +285,7 @@ export async function setManagedCompanyProduct(formData: FormData) {
   const enabled = textValue(formData, "enabled") !== "false";
 
   if (!companyId || !productKey || !relationshipType) {
-    redirect(managedProfilePath("error", "Relazione prodotto non valida."));
+    redirect(await managedProfilePath("products", "error", "Relazione prodotto non valida."));
   }
 
   const supabase = await createClient();
@@ -175,9 +297,9 @@ export async function setManagedCompanyProduct(formData: FormData) {
     p_enabled: enabled,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("products", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", enabled ? "Prodotto aggiunto al profilo." : "Relazione prodotto rimossa."));
+  redirect(await managedProfilePath("products", "message", enabled ? "Prodotto aggiunto al profilo." : "Relazione prodotto rimossa."));
 }
 
 export async function setManagedProductStandardScope(formData: FormData) {
@@ -188,7 +310,7 @@ export async function setManagedProductStandardScope(formData: FormData) {
   const enabled = textValue(formData, "enabled") !== "false";
 
   if (!companyId || !companyProductId || !standardId) {
-    redirect(managedProfilePath("error", "Norma tecnica non valida."));
+    redirect(await managedProfilePath("products", "error", "Norma tecnica non valida."));
   }
 
   const supabase = await createClient();
@@ -198,11 +320,10 @@ export async function setManagedProductStandardScope(formData: FormData) {
     p_enabled: enabled,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("products", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   revalidateManagedProfile(companyId);
   redirect(
-    managedProfilePath(
-      "message",
+    await managedProfilePath("products", "message",
       enabled ? "Norma aggiunta allo scope tecnico." : "Norma rimossa dallo scope tecnico.",
     ),
   );
@@ -222,7 +343,7 @@ export async function setManagedProductGradeScope(formData: FormData) {
   }
 
   if (!companyId || !companyProductId || !standardId || !materialGradeId) {
-    redirect(managedProfilePath("error", "Grado materiale non valido."));
+    redirect(await managedProfilePath("products", "error", "Grado materiale non valido."));
   }
 
   const supabase = await createClient();
@@ -233,11 +354,10 @@ export async function setManagedProductGradeScope(formData: FormData) {
     p_enabled: enabled,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("products", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   revalidateManagedProfile(companyId);
   redirect(
-    managedProfilePath(
-      "message",
+    await managedProfilePath("products", "message",
       enabled ? "Grado aggiunto allo scope tecnico." : "Grado rimosso dallo scope tecnico.",
     ),
   );
@@ -260,7 +380,7 @@ export async function upsertManagedProductDimensionScope(formData: FormData) {
     minMm <= 0 ||
     maxMm < minMm
   ) {
-    redirect(managedProfilePath("error", "Range dimensionale non valido."));
+    redirect(await managedProfilePath("products", "error", "Range dimensionale non valido."));
   }
 
   const supabase = await createClient();
@@ -271,9 +391,9 @@ export async function upsertManagedProductDimensionScope(formData: FormData) {
     p_max_mm: maxMm,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("products", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", "Range dimensionale aggiornato."));
+  redirect(await managedProfilePath("products", "message", "Range dimensionale aggiornato."));
 }
 
 export async function removeManagedProductDimensionScope(formData: FormData) {
@@ -283,7 +403,7 @@ export async function removeManagedProductDimensionScope(formData: FormData) {
   const dimensionType = textValue(formData, "dimension_type");
 
   if (!companyId || !companyProductId || !dimensionType) {
-    redirect(managedProfilePath("error", "Range dimensionale non valido."));
+    redirect(await managedProfilePath("products", "error", "Range dimensionale non valido."));
   }
 
   const supabase = await createClient();
@@ -292,9 +412,9 @@ export async function removeManagedProductDimensionScope(formData: FormData) {
     p_dimension_type: dimensionType,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("products", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", "Range dimensionale rimosso."));
+  redirect(await managedProfilePath("products", "message", "Range dimensionale rimosso."));
 }
 
 export async function upsertManagedFacility(formData: FormData) {
@@ -302,7 +422,7 @@ export async function upsertManagedFacility(formData: FormData) {
   const companyId = textValue(formData, "network_company_id");
   const facilityId = textValue(formData, "facility_id") || null;
 
-  if (!companyId) redirect(managedProfilePath("error", "Profilo non valido."));
+  if (!companyId) redirect(await managedProfilePath("facilities", "error", "Profilo non valido."));
 
   const payload = {
     name: textValue(formData, "name"),
@@ -324,16 +444,16 @@ export async function upsertManagedFacility(formData: FormData) {
     p_payload: payload,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("facilities", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", facilityId ? "Sede aggiornata." : "Sede aggiunta al profilo."));
+  redirect(await managedProfilePath("facilities", "message", facilityId ? "Sede aggiornata." : "Sede aggiunta al profilo."));
 }
 
 export async function archiveManagedFacility(formData: FormData) {
   await requireWorkspaceAdmin();
   const companyId = textValue(formData, "network_company_id");
   const facilityId = textValue(formData, "facility_id");
-  if (!companyId || !facilityId) redirect(managedProfilePath("error", "Sede non valida."));
+  if (!companyId || !facilityId) redirect(await managedProfilePath("facilities", "error", "Sede non valida."));
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("p3_7b_archive_facility", {
@@ -341,9 +461,9 @@ export async function archiveManagedFacility(formData: FormData) {
     p_facility_id: facilityId,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("facilities", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", "Sede archiviata."));
+  redirect(await managedProfilePath("facilities", "message", "Sede archiviata."));
 }
 
 export async function setManagedFacilityCapability(formData: FormData) {
@@ -354,7 +474,7 @@ export async function setManagedFacilityCapability(formData: FormData) {
   const enabled = textValue(formData, "enabled") !== "false";
 
   if (!companyId || !facilityId || !capabilityKey) {
-    redirect(managedProfilePath("error", "Capability non valida."));
+    redirect(await managedProfilePath("facilities", "error", "Capability non valida."));
   }
 
   const supabase = await createClient();
@@ -365,9 +485,9 @@ export async function setManagedFacilityCapability(formData: FormData) {
     p_enabled: enabled,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("facilities", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", enabled ? "Capability aggiunta." : "Capability rimossa."));
+  redirect(await managedProfilePath("facilities", "message", enabled ? "Capability aggiunta." : "Capability rimossa."));
 }
 
 export async function setManagedCompanyMarket(formData: FormData) {
@@ -376,7 +496,7 @@ export async function setManagedCompanyMarket(formData: FormData) {
   const marketKey = textValue(formData, "market_key");
   const enabled = textValue(formData, "enabled") !== "false";
 
-  if (!companyId || !marketKey) redirect(managedProfilePath("error", "Mercato non valido."));
+  if (!companyId || !marketKey) redirect(await managedProfilePath("markets", "error", "Mercato non valido."));
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("p3_7b_set_market", {
@@ -385,16 +505,16 @@ export async function setManagedCompanyMarket(formData: FormData) {
     p_enabled: enabled,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("markets", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", enabled ? "Mercato aggiunto." : "Mercato rimosso."));
+  redirect(await managedProfilePath("markets", "message", enabled ? "Mercato aggiunto." : "Mercato rimosso."));
 }
 
 export async function upsertManagedCertification(formData: FormData) {
   await requireWorkspaceAdmin();
   const companyId = textValue(formData, "network_company_id");
   const certificationId = textValue(formData, "certification_id") || null;
-  if (!companyId) redirect(managedProfilePath("error", "Profilo non valido."));
+  if (!companyId) redirect(await managedProfilePath("certifications", "error", "Profilo non valido."));
 
   const payload = {
     certification_type_key: textValue(formData, "certification_type_key"),
@@ -414,9 +534,9 @@ export async function upsertManagedCertification(formData: FormData) {
     p_payload: payload,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("certifications", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", certificationId ? "Certificazione aggiornata." : "Certificazione aggiunta."));
+  redirect(await managedProfilePath("certifications", "message", certificationId ? "Certificazione aggiornata." : "Certificazione aggiunta."));
 }
 
 export async function removeManagedCertification(formData: FormData) {
@@ -424,7 +544,7 @@ export async function removeManagedCertification(formData: FormData) {
   const companyId = textValue(formData, "network_company_id");
   const certificationId = textValue(formData, "certification_id");
   if (!companyId || !certificationId) {
-    redirect(managedProfilePath("error", "Certificazione non valida."));
+    redirect(await managedProfilePath("certifications", "error", "Certificazione non valida."));
   }
 
   const supabase = await createClient();
@@ -433,9 +553,9 @@ export async function removeManagedCertification(formData: FormData) {
     p_certification_id: certificationId,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("certifications", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", "Certificazione rimossa."));
+  redirect(await managedProfilePath("certifications", "message", "Certificazione rimossa."));
 }
 
 
@@ -448,15 +568,15 @@ export async function uploadManagedCompanyLogo(formData: FormData) {
   const companyId = textValue(formData, "network_company_id");
   const file = formData.get("logo");
 
-  if (!companyId) redirect(managedProfilePath("error", "Profilo non valido."));
+  if (!companyId) redirect(await managedProfilePath("overview", "error", "Profilo non valido."));
   if (!file || typeof file === "string" || file.size === 0) {
-    redirect(managedProfilePath("error", "Seleziona un file immagine."));
+    redirect(await managedProfilePath("overview", "error", "Seleziona un file immagine."));
   }
   if (!COMPANY_LOGO_MIME_TYPES.has(file.type)) {
-    redirect(managedProfilePath("error", "Formato logo non supportato. Usa PNG, JPEG o WebP."));
+    redirect(await managedProfilePath("overview", "error", "Formato logo non supportato. Usa PNG, JPEG o WebP."));
   }
   if (file.size > COMPANY_LOGO_MAX_BYTES) {
-    redirect(managedProfilePath("error", "Il logo non può superare 2 MB."));
+    redirect(await managedProfilePath("overview", "error", "Il logo non può superare 2 MB."));
   }
 
   const supabase = await createClient();
@@ -472,7 +592,7 @@ export async function uploadManagedCompanyLogo(formData: FormData) {
     });
 
   if (uploadError) {
-    redirect(managedProfilePath("error", safeErrorMessage(uploadError, "Caricamento logo non completato. Riprova.")));
+    redirect(await managedProfilePath("overview", "error", safeErrorMessage(uploadError, "Caricamento logo non completato. Riprova.")));
   }
 
   const { error: profileError } = await supabase.rpc("p3_7d_set_logo_path", {
@@ -482,11 +602,11 @@ export async function uploadManagedCompanyLogo(formData: FormData) {
 
   if (profileError) {
     await supabase.storage.from(COMPANY_LOGO_BUCKET).remove([logoPath]);
-    redirect(managedProfilePath("error", safeErrorMessage(profileError, "Aggiornamento profilo non completato. Aggiorna la pagina e riprova.")));
+    redirect(await managedProfilePath("overview", "error", safeErrorMessage(profileError, "Aggiornamento profilo non completato. Aggiorna la pagina e riprova.")));
   }
 
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", "Logo aziendale aggiornato."));
+  redirect(await managedProfilePath("overview", "message", "Logo aziendale aggiornato."));
 }
 
 export async function removeManagedCompanyLogo(formData: FormData) {
@@ -494,7 +614,7 @@ export async function removeManagedCompanyLogo(formData: FormData) {
   const companyId = textValue(formData, "network_company_id");
   const logoPath = textValue(formData, "logo_path");
 
-  if (!companyId) redirect(managedProfilePath("error", "Profilo non valido."));
+  if (!companyId) redirect(await managedProfilePath("overview", "error", "Profilo non valido."));
 
   const supabase = await createClient();
   const { error: profileError } = await supabase.rpc("p3_7d_set_logo_path", {
@@ -502,7 +622,7 @@ export async function removeManagedCompanyLogo(formData: FormData) {
     p_logo_path: null,
   });
 
-  if (profileError) redirect(managedProfilePath("error", safeErrorMessage(profileError, "Aggiornamento profilo non completato. Aggiorna la pagina e riprova.")));
+  if (profileError) redirect(await managedProfilePath("overview", "error", safeErrorMessage(profileError, "Aggiornamento profilo non completato. Aggiorna la pagina e riprova.")));
 
   if (logoPath) {
     const { error: removeError } = await supabase.storage
@@ -512,8 +632,7 @@ export async function removeManagedCompanyLogo(formData: FormData) {
     if (removeError) {
       revalidateManagedProfile(companyId);
       redirect(
-        managedProfilePath(
-          "message",
+        await managedProfilePath("overview", "message",
           "Logo rimosso dal profilo. La pulizia del file storage richiede una verifica tecnica.",
         ),
       );
@@ -521,7 +640,7 @@ export async function removeManagedCompanyLogo(formData: FormData) {
   }
 
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", "Logo aziendale rimosso."));
+  redirect(await managedProfilePath("overview", "message", "Logo aziendale rimosso."));
 }
 
 export async function upsertManagedPublicContact(formData: FormData) {
@@ -529,7 +648,7 @@ export async function upsertManagedPublicContact(formData: FormData) {
   const companyId = textValue(formData, "network_company_id");
   const contactId = textValue(formData, "contact_id") || null;
 
-  if (!companyId) redirect(managedProfilePath("error", "Profilo non valido."));
+  if (!companyId) redirect(await managedProfilePath("contacts", "error", "Profilo non valido."));
 
   const payload = {
     contact_type: textValue(formData, "contact_type"),
@@ -542,19 +661,20 @@ export async function upsertManagedPublicContact(formData: FormData) {
   };
 
   const supabase = await createClient();
-  const { error } = await supabase.rpc("p3_7d_upsert_contact", {
+  const { data, error } = await supabase.rpc("p3_7d_upsert_contact", {
     p_network_company_id: companyId,
     p_contact_id: contactId,
     p_payload: payload,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("contacts", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
 
   revalidateManagedProfile(companyId);
+  const message = companyContactSaveMessage(data, contactId);
+  if (!message) redirect(await managedProfilePath("contacts", "error", "Esito del salvataggio da verificare. Controlla i contatti aggiornati prima di riprovare."));
   redirect(
-    managedProfilePath(
-      "message",
-      contactId ? "Contatto pubblico aggiornato." : "Contatto pubblico aggiunto.",
+    await managedProfilePath("contacts", "message",
+      message,
     ),
   );
 }
@@ -565,7 +685,7 @@ export async function archiveManagedPublicContact(formData: FormData) {
   const contactId = textValue(formData, "contact_id");
 
   if (!companyId || !contactId) {
-    redirect(managedProfilePath("error", "Contatto pubblico non valido."));
+    redirect(await managedProfilePath("contacts", "error", "Contatto pubblico non valido."));
   }
 
   const supabase = await createClient();
@@ -574,60 +694,131 @@ export async function archiveManagedPublicContact(formData: FormData) {
     p_contact_id: contactId,
   });
 
-  if (error) redirect(managedProfilePath("error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+  if (error) redirect(await managedProfilePath("contacts", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
 
   revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", "Contatto pubblico archiviato."));
+  redirect(await managedProfilePath("contacts", "message", "Contatto pubblico archiviato."));
 }
 
-/** UX1.B: strictly company-managed declarations; approval checked again in SQL. */
-export async function saveManagedNetworkInventory(formData: FormData) {
+/** UX2.D.1: keep the editor open on validation or writer errors. Ownership is checked again in SQL. */
+export async function saveCompanyInventory(formData: FormData): Promise<CompanyInventorySaveResult> {
   const context = await requireWorkspaceAdmin();
-  const companyId = textValue(formData, "network_company_id");
-  const itemId = textValue(formData, "item_id");
-  const kind = textValue(formData, "kind");
-  const product = textValue(formData, "product_name");
-  const unit = textValue(formData, "unit");
-  const quantityText = textValue(formData, "quantity").replace(",", ".");
-  const quantity = Number(quantityText);
-  const publicationStatus = textValue(formData, "intent") || "draft";
-  const date = textValue(formData, "available_on");
-  const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-  if (!uuid.test(companyId) || (itemId && !uuid.test(itemId)) ||
-      !["stock", "incoming", "production"].includes(kind) ||
-      !["draft", "published", "archived"].includes(publicationStatus) ||
-      !["t", "kg", "m", "bars", "pcs"].includes(unit) ||
-      product.length < 2 || product.length > 180 ||
-      !Number.isFinite(quantity) || quantity <= 0 || quantity > 1000000000 ||
-      (publicationStatus === "published" && kind !== "stock" && !/^\d{4}-\d{2}-\d{2}$/.test(date))) {
-    redirect(managedProfilePath("error", "Controlla prodotto, quantità e data prevista prima di salvare."));
+  const parsed = companyInventoryInput(formData);
+  if (!parsed.ok) return { status: "error", message: parsed.message };
+  const input = parsed.input;
+  const unconfirmedMessage = "Non è stato possibile confermare il salvataggio. I dati restano nel modulo: verifica la lista aggiornata prima di riprovare.";
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase.rpc("netprofile_ux1b_upsert", {
+      p_organization_id: context.organizationId,
+      p_company_id: input.companyId,
+      p_item_id: input.itemId,
+      p_kind: input.kind,
+      p_product_name: input.productName,
+      p_standard: input.standard,
+      p_grade: input.grade,
+      p_dimensions: input.dimensions,
+      p_quantity: input.quantity,
+      p_unit: input.unit,
+      p_location: input.location,
+      p_available_on: input.availableOn,
+      p_publication_status: input.publicationStatus,
+    });
+    if (error) {
+      const issue = toUserFacingIssue(error, "Impossibile aggiornare la disponibilità. Verifica autorizzazioni e dati.");
+      return { status: "error", message: issue.code === "temporary_unavailable" ? unconfirmedMessage : issue.message };
+    }
+    revalidateManagedProfile(input.companyId);
+    return { status: "saved", message: input.publicationStatus === "published"
+      ? "Disponibilità pubblicata nel Network."
+      : input.publicationStatus === "archived" ? "Disponibilità archiviata." : "Bozza privata salvata." };
+  } catch {
+    return {
+      status: "error",
+      message: unconfirmedMessage,
+    };
   }
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("netprofile_ux1b_upsert", {
-    p_organization_id: context.organizationId,
-    p_company_id: companyId,
-    p_item_id: itemId || null,
-    p_kind: kind,
-    p_product_name: product,
-    p_standard: textValue(formData, "standard") || null,
-    p_grade: textValue(formData, "grade") || null,
-    p_dimensions: textValue(formData, "dimensions") || null,
-    p_quantity: quantity,
-    p_unit: unit,
-    p_location: textValue(formData, "location") || null,
-    p_available_on: kind === "stock" || !date ? null : date,
-    p_publication_status: publicationStatus,
-  });
-  if (error) {
-    redirect(managedProfilePath("error",
-      safeErrorMessage(error, "Impossibile aggiornare la disponibilità. Verifica autorizzazioni e dati.")));
-  }
-  revalidateManagedProfile(companyId);
-  redirect(managedProfilePath("message", publicationStatus === "published"
-    ? "Disponibilità pubblicata nel Network."
-    : publicationStatus === "archived" ? "Disponibilità archiviata." : "Bozza privata salvata."));
 }
 
+export type CompanyStockImportSaveResult = {
+  status: "saved" | "error";
+  created: number;
+  skipped: number;
+  message: string;
+};
+
+/** D.3: import only private drafts using the same membership and SQL guards as Stock.
+ * The file itself never reaches Supabase. Each batch is atomic and repeat-safe.
+ */
+export async function saveCompanyStockImport(
+  companyId: string,
+  rows: unknown,
+): Promise<CompanyStockImportSaveResult> {
+  const fail = (message: string): CompanyStockImportSaveResult =>
+    ({ status: "error", created: 0, skipped: 0, message });
+  const uncertain = "L’esito dell’importazione non è confermato. Controlla l’elenco aggiornato prima di riprovare: il database salta i duplicati.";
+
+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > STOCK_IMPORT_BATCH_ROWS) {
+    return fail("Invia un lotto valido di massimo 50 righe.");
+  }
+  // Authentication is checked before invoking the writer; SQL also verifies
+  // the approved company claim and tenant on every batch.
+  const context = await requireWorkspaceAdmin();
+  const validated: StockImportDraft[] = [];
+  for (const raw of rows) {
+    if (!validStockImportDraft(raw)) return fail("Il file contiene dati non validi: correggi l'anteprima.");
+    const formData = new FormData();
+    for (const [key, value] of Object.entries(raw)) {
+      formData.set(key, value === null ? "" : String(value));
+    }
+    formData.set("network_company_id", companyId);
+    formData.set("item_id", "");
+    formData.set("intent", "draft");
+    const result = companyInventoryInput(formData);
+    if (!result.ok || result.input.publicationStatus !== "draft" || result.input.itemId !== null) {
+      return fail(result.ok ? "Importazione privata non valida." : result.message);
+    }
+    validated.push(raw);
+  }
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("company_ux2d3_import_drafts", {
+      p_organization_id: context.organizationId,
+      p_company_id: companyId,
+      p_rows: validated,
+    });
+    if (error) {
+      const issue = toUserFacingIssue(error, "Non è stato possibile importare il lotto. Verifica autorizzazioni e dati.");
+      return fail(issue.code === "temporary_unavailable" ? uncertain : issue.message);
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data)) return fail(uncertain);
+    const response = data as Record<string, unknown>;
+    const created = response.created;
+    const skipped = response.skipped_existing;
+    if (response.status !== "saved" || response.publication_status !== "draft" ||
+        response.requested !== validated.length ||
+        typeof created !== "number" || typeof skipped !== "number" ||
+        !Number.isInteger(created) || !Number.isInteger(skipped) ||
+        created < 0 || skipped < 0 || created + skipped !== validated.length) {
+      return fail(uncertain);
+    }
+    if (created > 0) revalidateManagedProfile(companyId);
+    return {
+      status: "saved", created, skipped,
+      message: created + " " + (created === 1 ? "bozza privata importata" : "bozze private importate") + "; " +
+        skipped + " " + (skipped === 1 ? "duplicato già presente ignorato" : "duplicati già presenti ignorati") + ".",
+    };
+  } catch {
+    return fail(uncertain);
+  }
+}
+
+/** Legacy redirect entry point shares the same validation, context and SQL writer. */
+export async function saveManagedNetworkInventory(formData: FormData) {
+  const result = await saveCompanyInventory(formData);
+  redirect(await managedProfilePath("stock", result.status === "saved" ? "message" : "error", result.message));
+}
 
 async function activeOrganizationId() {
   await requireWorkspaceWriteRole();
@@ -828,11 +1019,12 @@ export async function setInquiryPreferences(formData: FormData) {
   });
 
   if (error) {
-    redirect("/network/manage?error=" + encodeURIComponent(safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
+    redirect(await managedProfilePath("inquiries", "error", safeErrorMessage(error, "Operazione Network non completata. Aggiorna la pagina e riprova.")));
   }
 
   revalidatePath("/network/manage");
-  redirect("/network/manage?message=Preferenze%20inquiry%20aggiornate");
+  revalidatePath("/company/profile");
+  redirect(await managedProfilePath("inquiries", "message", "Preferenze inquiry aggiornate"));
 }
 
 export async function blockInquirySenderOrganization(formData: FormData) {

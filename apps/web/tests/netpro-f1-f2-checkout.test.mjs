@@ -45,10 +45,12 @@ test("NETPRO F1 browser has no direct checkout-intent storage or rights",()=>{
   assert.match(migration,/revoke all on public\.network_pro_checkout_intents from public,anon,authenticated/);
   assert.match(migration,/where status in \('pending','paid'\)/);
   assert.match(migration,/stripe_checkout_session_id text unique/);
-  assert.match(view,/data-testid="netpro-f1-checkout"/);
+  assert.match(view,/data-testid="netpro-design1-desktop-checkout"/);
+  assert.match(view,/data-testid="netpro-design1-mobile-pay"/);
+  assert.equal((view.match(/disabled=\{billingDisabled\}/g)||[]).length,4);
   assert.match(view,/!billingReady\|\|!canCheckout\|\|!coverage\|\|hasPaidSubscription\|\|selected\.length===0\|\|isStarting/);
   assert.match(view,/Abbonati e sblocca/);
-  assert.match(view,/Nessuna richiesta o approvazione manuale/);
+  assert.match(view,/Checkout non ancora disponibile · nessun addebito/);
 });
 
 test("NETPRO F2 signed payment event is independently read back from Stripe before grants",()=>{
@@ -63,7 +65,9 @@ test("NETPRO F2 signed payment event is independently read back from Stripe befo
   assert.match(reconcile,/stripeCall<StripeRecord>\("\/subscriptions\/"/);
   assert.match(reconcile,/stripeCall<StripeRecord>\("\/invoices\/"/);
   assert.match(reconcile,/invoice\.status!=="paid"/);
-  assert.match(reconcile,/invoice\.paid!==true/);
+  assert.match(reconcile,/\/invoice_payments\?invoice=/);
+  assert.match(reconcile,/allocation\.amount_paid===invoice\.amount_paid/);
+  assert.match(reconcile,/payment\?\.type==="payment_intent"/);
   assert.match(reconcile,/invoice\.amount_paid<=0/);
   assert.match(reconcile,/metadata\.netpro_intent_id!==intent\.id/);
   assert.match(reconcile,/priceId!==intent\.stripe_price_id/);
@@ -75,8 +79,10 @@ test("NETPRO F2 atomic, idempotent, service-only entitlement lifecycle",()=>{
   assert.match(paid,/service_role/);
   assert.match(paid,/for update/);
   assert.match(paid,/p_paid_until<=v\.paid_until/);
-  assert.match(paid,/insert into public\.organization_product_entitlement_events/);
-  assert.match(paid,/on conflict \(idempotency_key\) do nothing/);
+  assert.doesNotMatch(paid,/(insert into|update|delete from) public\.organization_product_entitlement_events/i);
+  assert.match(paid,/i\.status='paid'[\s\S]*i\.paid_until>now\(\)/);
+  assert.match(paid,/set status='canceled'/);
+  assert.doesNotMatch(confirm,/reconcilePaidCheckout|\.rpc\(/);
   assert.match(paid,/p_paid_until/);
   assert.match(paid,/grant execute on function public\.netpro_f2_apply_paid_period[^;]+to service_role/s);
   assert.match(paid,/grant execute on function public\.netpro_f2_end_subscription[^;]+to service_role/s);
@@ -126,7 +132,7 @@ test("NETPRO F1 requires complete 16-price Stripe checkout setup and cancel port
   const billing=await import("data:text/javascript;base64,"+Buffer.from(compiled).toString("base64"));
   const keys=["NETPRO_BILLING_ENABLED","STRIPE_SECRET_KEY","STRIPE_WEBHOOK_SECRET",
     "SUPABASE_SERVICE_ROLE_KEY","STRIPE_NETPRO_PORTAL_CONFIGURATION_ID",
-    "NEXT_PUBLIC_SITE_URL","STRIPE_NETPRO_PRICE_IDS_JSON"];
+    "NEXT_PUBLIC_SITE_URL","STRIPE_NETPRO_PRICE_IDS_JSON","NODE_ENV","VERCEL_ENV","NEXT_PUBLIC_SUPABASE_URL"];
   const before=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
   try{
     const prices={};
@@ -137,6 +143,9 @@ test("NETPRO F1 requires complete 16-price Stripe checkout setup and cancel port
       }
     }
     Object.assign(process.env,{
+      NODE_ENV:"test",
+      VERCEL_ENV:"preview",
+      NEXT_PUBLIC_SUPABASE_URL:"http://127.0.0.1:54321",
       NETPRO_BILLING_ENABLED:"true",
       STRIPE_SECRET_KEY:"sk_test_dummy_not_real",
       STRIPE_WEBHOOK_SECRET:"whsec_testing_only",
@@ -148,6 +157,18 @@ test("NETPRO F1 requires complete 16-price Stripe checkout setup and cancel port
     assert.equal(billing.netProBillingEnabled(),true);
     assert.equal(billing.stripePriceId({territory:"IT",interval:"monthly",moduleCount:1}),
       prices["IT:monthly:1"]);
+    process.env.NODE_ENV="production";
+    assert.equal(billing.netProBillingEnabled(),false);
+    process.env.NODE_ENV="test";
+    process.env.VERCEL_ENV="production";
+    assert.equal(billing.netProBillingEnabled(),false);
+    process.env.VERCEL_ENV="preview";
+    process.env.STRIPE_SECRET_KEY="sk_live_dummy_not_real";
+    assert.equal(billing.netProBillingEnabled(),false);
+    process.env.STRIPE_SECRET_KEY="sk_test_dummy_not_real";
+    process.env.NEXT_PUBLIC_SUPABASE_URL="https://sandbox.example.test";
+    assert.equal(billing.netProBillingEnabled(),false);
+    process.env.NEXT_PUBLIC_SUPABASE_URL="http://127.0.0.1:54321";
     delete prices["EU:annual:4"];
     process.env.STRIPE_NETPRO_PRICE_IDS_JSON=JSON.stringify(prices);
     assert.equal(billing.netProBillingEnabled(),false);

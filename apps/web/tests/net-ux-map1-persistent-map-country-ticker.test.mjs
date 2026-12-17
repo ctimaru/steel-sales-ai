@@ -34,12 +34,16 @@ test("MAP1: European map is first in the sidebar, outside the mobile filter draw
   assert.doesNotMatch(ui,/<details className="rounded-xl border[^\n]*network-compact-mobile-map/);
 });
 
-test("MAP1: banner precedes the two-column layout and retains safe motion",()=>{
-  assert.ok(ui.indexOf("<NetworkCountryTicker ")<ui.indexOf('data-testid="network-europe1d-one-screen-shell"'));
+test("NET-UX3.A country banner follows discovery and retains safe motion",()=>{
+  assert.ok(ui.indexOf("<NetworkCountryTicker ")>ui.indexOf('id="network-results"'),"ticker follows results");
   assert.match(ticker,/getNetworkCountryStats\(organizationId,accessMode\)/);
   assert.match(ticker,/encodeURIComponent\(item.countryCode\)/);
-  for(const label of ["produttori","commercianti","terzisti","utilizzatori","profili pubblicati","da confermare"])
-    assert.ok(ticker.includes(label),label);
+  assert.match(ticker,/<strong className="text-\[#173f35\]">\{name\}<\/strong>/);
+  assert.match(ticker,/item\.published\.toLocaleString\("it-IT"\)/);
+  assert.match(ticker,/<span>aziende<\/span>/);
+  for(const label of ["produttori","commercianti","terzisti","utilizzatori","Espansione in corso"])
+    assert.ok(!ticker.includes(label),label);
+  assert.match(css,/90s linear infinite/);
   assert.match(css,/prefers-reduced-motion:reduce/);
   assert.match(css,/focus-within/);
   assert.match(ticker,/aria-hidden="true"/);
@@ -66,4 +70,42 @@ test("MAP1: production ACL repair and reviewed HP13 guard are versioned",()=>{
  assert.ok(acl.includes("grant execute on function public.netux_map1_country_stats(uuid,text)"));
  assert.ok(hp13.includes("'netux_map1_country_stats'"));
  assert.ok(hp13.includes("NET-UX-MAP1 country statistics facade must be pinned"));
+});
+
+test("MAP1: every supported Network country has a local or inline flag on Windows",()=>{
+  const countries=read("../lib/network-eu-countries.ts");
+  const codes=[...countries.matchAll(/\{code:"([A-Z]{2})",name:/g)].map(match=>match[1]);
+  assert.equal(codes.length,33);
+  for(const code of codes){
+    const inline=["IT","RO","DE","FR","ES","US","GB","CH","RS","TR","UA"].includes(code);
+    if(inline)assert.match(flags,new RegExp('case "'+code+'":return'));
+    else{
+      assert.ok(flags.includes('"'+code+'"'),code);
+      const svg=read("../public/network-flags/"+code.toLowerCase()+".svg");
+      assert.match(svg,/<svg[^>]+viewBox=/);
+    }
+  }
+  assert.match(flags,/localSvgFlags\.has\(country\)/);
+  assert.match(flags,/aria-hidden="true"/);
+});
+
+test("MAP1 repair: global Network total is distinct from filtered and currently visible counts",()=>{
+  assert.match(ui,/export async function NetworkCompactExperience/);
+  assert.match(ui,/getNetworkCountryStats\(organizationId,accessMode\)/);
+  assert.match(ui,/getPublicNetworkCounts\(\)/);
+  assert.match(ui,/const globalCount=publishedCounts\?\.total\?\?null/);
+  assert.match(ui,/sum\+item\.sourced,0/);
+  assert.match(ui,/item\.countryCode,item\.published/);
+  assert.match(ui,/data-testid="network-count-summary"/);
+  assert.match(ui,/globalCount\.toLocaleString\("it-IT"\)/);
+  assert.match(ui,/directory\.total\.toLocaleString\("it-IT"\)/);
+  assert.match(ui,/data-testid="network-count-visible"/);
+  assert.match(ui,/directory\.items\.length\.toLocaleString\("it-IT"\)/);
+  assert.match(ui,/items=\{networkCountries\}/);
+});
+test("MAP1 repair: ticker country selections use client-side Next navigation",()=>{
+  assert.match(ticker,/return <Link scroll=\{false\}/);
+  assert.match(ticker,/href=\{"\/network\?country="\+encodeURIComponent\(item.countryCode\)\+"#network-results"\}/);
+  assert.match(ticker,/import Link from "next\/link"/);
+  assert.match(ticker,/tabIndex=\{duplicate\?-1:undefined\}/);
 });

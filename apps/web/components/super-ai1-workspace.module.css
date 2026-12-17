@@ -1,0 +1,151 @@
+/* SUPER-AI1.UX2.A.1: only the authorized industrial workspace uses this shell. */
+.workspace {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  max-width: 80rem;
+  margin-inline: auto;
+  gap: 0.75rem;
+  grid-template-areas: "toolbar" "chat";
+  grid-template-rows: auto minmax(0, 1fr);
+  height: max(360px, calc(100dvh - 17.5rem - env(safe-area-inset-bottom, 0px)));
+}
+.toolbar {
+  grid-area: toolbar;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.chat { grid-area: chat; min-height: 0; min-width: 0; }
+.chat > :global(#commercial-ai-intake) { height: 100%; min-height: 0; min-width: 0; }
+.preview {
+  grid-area: preview;
+  display: none;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #d5e1d9;
+  border-radius: 1rem;
+  padding: 0.625rem;
+  background: #f5f8f6;
+}
+.previewBody { min-width: 0; overflow-wrap: anywhere; }
+.previewBody[hidden] { display: none; }
+.previewNav {
+  position: sticky;
+  top: -0.625rem;
+  z-index: 5;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.25rem 0.625rem;
+  background: #f5f8f6;
+  border-bottom: 1px solid #d5e1d9;
+}
+.previewTabs { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.5rem; }
+.previewTabs button {
+  min-height: 44px;
+  min-width: 0;
+  border: 1px solid #8ca598;
+  border-radius: 0.625rem;
+  background: white;
+  padding: 0.4rem 0.7rem;
+  color: #173f35;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.previewTabs button[aria-pressed="true"] { background: #175640; color: white; border-color: #175640; }
+.previewTabs button:focus-visible { outline: 2px solid #175640; outline-offset: 2px; }
+.previewBody :global(.rfqai3-candidate-grid) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
+.previewBody :global(.rfqai3-candidate-grid) > * { min-width: 0; }
+.previewBody :global(.rfqai3-candidate) { min-width: 0; }
+.previewBody :global(.rfqai3-review-heading) { flex-wrap: wrap; }
+.workspace[data-preview-state="open"] {
+  grid-template-areas: "toolbar" "preview" "chat";
+  grid-template-rows: auto minmax(0, 0.85fr) minmax(12rem, 1.15fr);
+  height: max(420px, calc(100dvh - 17.5rem - env(safe-area-inset-bottom, 0px)));
+}
+.workspace[data-preview-state="open"] .preview { display: block; }
+.desktopToggle { display: none !important; }
+.conversation {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  border: 1px solid #bfd0c5;
+  border-radius: 1rem;
+  background: white;
+}
+.thread {
+  min-height: 0;
+  min-width: 0;
+  flex: 1 1 0%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(0.75rem, 2vw, 1.5rem);
+  scrollbar-gutter: stable;
+  overflow-wrap: anywhere;
+}
+.welcome {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  text-align: center;
+}
+.composer {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  min-width: 0;
+  border-top: 1px solid #dce5df;
+  border-radius: 0 0 1rem 1rem;
+  background: white;
+  padding: clamp(0.625rem, 1.5vw, 1rem);
+}
+@media (min-width: 1280px) {
+  .workspace, .workspace[data-preview-state="open"] {
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+    grid-template-areas: "toolbar toolbar" "chat preview";
+    grid-template-rows: auto minmax(0, 1fr);
+    height: max(420px, calc(100dvh - 14rem));
+  }
+  .workspace .preview { display: block; }
+  .workspace[data-preview-width="wide"] { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.35fr); }
+  .workspace[data-preview-state="closed"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "toolbar" "chat";
+  }
+  .workspace[data-preview-state="closed"] .preview { display: none; }
+  .desktopToggle { display: inline-flex !important; }
+  .mobileToggle { display: none !important; }
+}
+@media (max-height: 600px) {
+  /* Do not trap input or article fields in a tiny viewport (keyboard/zoom). */
+  .workspace, .workspace[data-preview-state="open"] { height: auto; }
+  .conversation { height: auto; min-height: 340px; }
+  .thread { flex: 1 1 auto; max-height: 48dvh; }
+  .preview { max-height: 48dvh; }
+}
+
+/* The existing picker/review already has an internal desktop split. In the
+   narrower contextual panel keep its canonical controls in a single column. */
+.campaignPreview :global([data-testid="rfq-supplier-picker"]),
+.campaignPreview :global([data-testid="rfq-step3-layout"]) {
+  grid-template-columns: minmax(0,1fr);
+}
+.campaignPreview :global([data-testid="rfq-supplier-picker"] > aside),
+.campaignPreview :global([data-testid="rfq-step3-layout"] > aside) {
+  position: static;
+}
+.campaignPreview { overflow-wrap: anywhere; }
+
+/* The campaign workspace already has a compact progress indicator. */
+.campaignPreview :global([data-testid="super-ai1-legacy-request-steps"]) { display: none; }

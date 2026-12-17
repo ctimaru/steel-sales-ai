@@ -154,43 +154,48 @@ try {
       await complete.click();
       await page.waitForURL(url => url.pathname === "/rfq-hub/distinta", { timeout: 60000 });
       await page.locator('[data-private-calculator-page][data-buyer-draft-ready="true"]').waitFor({ timeout: 60000 });
-      await page.locator('#calcolatore-pesi[data-calculator-ready="true"]').waitFor({ timeout: 60000 });
-      const calc = page.locator("#calcolatore-pesi");
-      assert.equal(await calc.getByRole("combobox", { name: "Norma", exact: true }).inputValue(), "en10219");
-      assert.equal(await calc.locator('[data-calc-shape-buttons] button').first().getAttribute('aria-pressed'), "true");
-      assert.equal(Number(await calc.getByLabel("Diametro D", { exact: true }).inputValue()), 60.3);
-      assert.equal(Number(await calc.getByLabel("Spessore t", { exact: true }).inputValue()), 3.2);
+      // DISTINTA-SMART1: the verified geometry pre-fills the single box (search, not AI).
+      const quick = page.getByTestId("distinta-smart-box");
+      await quick.waitFor({ state: "visible", timeout: 60000 });
+      assert.equal(await page.locator("#distinta-smart-box").inputValue(), "tondo 60,3x3,2");
     });
     await step("complete and persist mixed two-line private RFQ " + width, async () => {
-      await page.getByLabel("Titolo distinta", { exact: true }).fill(title);
-      await page.locator("[data-private-calculator-grade] details > summary").click();
-      await page.getByLabel("Grado acciaio · facoltativo ora", { exact: true }).fill("S355J2H");
-      const calc = page.locator("#calcolatore-pesi");
-      await calc.getByLabel("Lunghezza barra personalizzata", { exact: true }).fill("6");
-      await calc.getByLabel("Numero barre", { exact: true }).fill("3");
-      await calc.getByRole("button", { name: /Aggiungi alla distinta/ }).click();
-      await page.getByTestId("private-cart-trigger").click();
-      let bill = page.locator("#buyer-live-preview");
-      await bill.locator(".bd10-preview-row:not([hidden])").waitFor({ state: "visible" });
-      assert.equal(await bill.locator(".bd10-preview-row:not([hidden])").count(), 1, "First add creates one row");
-      await page.getByRole("dialog", { name: "Carrello della distinta privata" }).getByRole("button", { name: /^Chiudi/ }).click();
-      await calc.getByRole("combobox", { name: "Norma", exact: true }).selectOption("en10210");
-      await calc.getByLabel("Lunghezza barra personalizzata", { exact: true }).fill("12");
-      await calc.getByLabel("Numero barre", { exact: true }).fill("2");
-      await calc.getByRole("button", { name: /Aggiungi alla distinta/ }).click();
-      await page.getByTestId("private-cart-trigger").click();
-      bill = page.locator("#buyer-live-preview");
-      const lineRows = bill.locator(".bd10-preview-row:not([hidden])");
-      await page.waitForFunction(() => document.querySelectorAll("#buyer-live-preview .bd10-preview-row:not([hidden])").length === 2);
+      // DISTINTA-SMART1: pick the size in the single box, then only the quantity;
+      // length, norm and grade sit behind one toggle and stay for the next article.
+      const quick = page.getByTestId("distinta-smart-box");
+      const search = page.locator("#distinta-smart-box");
+      const addQuick = async (query, standard, length, bars) => {
+        await search.fill("");
+        await search.fill(query);
+        await quick.getByRole("option").first().waitFor({ state: "visible", timeout: 30000 });
+        await search.press("Enter");
+        const qty = quick.getByLabel("Quantità", { exact: true });
+        await qty.waitFor({ state: "visible", timeout: 30000 });
+        const options = quick.getByTestId("distinta-smart-options-toggle");
+        if (await options.getAttribute("aria-expanded") !== "true") await options.click();
+        await quick.getByLabel("Norma", { exact: true }).selectOption(standard);
+        await quick.getByLabel("Lunghezza barra in metri", { exact: true }).fill(length);
+        await quick.getByLabel("Grado", { exact: true }).fill("S355J2H");
+        await qty.fill(bars);
+        await qty.press("Enter");
+        await quick.getByRole("status").filter({ hasText: /Aggiunto:/ }).waitFor({ timeout: 30000 });
+      };
+      await addQuick("tondo 60,3x3,2", "EN 10219", "6", "3");
+      await addQuick("tondo 60,3x3,2", "EN 10210", "12", "2");
+      const bill = page.getByTestId("distinta-sheet");
+      await bill.waitFor({ state: "visible", timeout: 30000 });
+      await page.getByLabel("Nome della distinta", { exact: true }).fill(title);
+      const lineRows = page.getByTestId("distinta-sheet-lines").locator(":scope > li");
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid="distinta-sheet-lines"] > li').length === 2);
+      assert.equal(await lineRows.count(), 2, "Two quick adds create two rows");
       for (let index = 0; index < 2; index += 1) {
         const row = lineRows.nth(index);
-        await row.getByRole("button", { name: "Modifica", exact: true }).click();
-        const details = row.getByRole("button", { name: "Apri dettagli riga " + (index + 1), exact: true });
-        if (await details.count()) await details.click();
+        const toggle = row.locator("button[aria-expanded]").first();
+        if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
         await row.getByLabel("Target €/t (facoltativo)", { exact: true }).fill("900");
       }
       await usable(page);
-      const create = bill.getByRole("button", { name: /Crea RFQ privata/ });
+      const create = bill.getByRole("button", { name: /Scegli i fornitori/ }); // DISTINTA-ONE1: step 2 is the suppliers
       assert.equal(await create.isEnabled(), true, "Both completed lines must be RFQ-ready");
       await create.click();
       await page.waitForURL(url => /^\/rfq-hub\/[0-9a-f-]{36}$/.test(url.pathname), { timeout: 60000 });
@@ -217,6 +222,9 @@ try {
       await page.getByRole("button", { name: "Aggiungi 2 alla RFQ", exact: true }).click();
       recipientCheckpoint = "wait added";
       await page.getByText(/2 fornitori aggiunti alla RFQ/).waitFor({ timeout: 60000 });
+      recipientCheckpoint = "continue to step 3";
+      await page.getByTestId("rfq-step2-continue").click();
+      await page.getByTestId("rfq-step3").waitFor({ timeout: 60000 });
       recipientCheckpoint = "fill buyer message";
       await page.getByLabel("Messaggio ai fornitori", { exact: true }).fill(message);
       recipientCheckpoint = "locate review CTA";
@@ -301,7 +309,9 @@ try {
           ledgerStatuses:ledger.map(row=>row.status).sort(),
           failureClasses:ledger.map(row => {
             const cause = row.last_error ?? "";
-            if (cause.includes("FLOW1 local provider refused unsafe configuration")) return "local-provider-guard";
+            if (cause.includes("COMMERCIAL_EGRESS_BLOCKED")) return "commercial-egress-guard";
+            if (cause.includes("Destinatario non più idoneo all'invio RFQ")) return "commercial-db-preflight";
+            if (cause.includes("FLOW1 local provider refused unsafe configuration") || cause.includes("FLOW1 local email transport refused unsafe configuration")) return "local-provider-guard";
             if (/fetch failed|ECONNREFUSED|ETIMEDOUT|CONNECT_TIMEOUT/i.test(cause)) return "network-transport";
             if (/Provider email error|Resend provider error/i.test(cause)) return "provider-response";
             if (/invalid|unauthorized|forbidden/i.test(cause)) return "authorization";
@@ -391,6 +401,14 @@ try {
           await prices.nth(0).fill(index === 0 ? "735" : "760");
           await prices.nth(1).fill(index === 0 ? "755" : "780");
           assert.equal(await prices.nth(0).inputValue(), index === 0 ? "735" : "760", "First supplier price survives editing the second row");
+          // Positive C.5 fixture: enter actual supplier-declared commercial terms
+          // through the normal capability portal, not by patching a submitted quote.
+          const validity=new Date(Date.now()+30*86400000).toISOString().slice(0,10);
+          await portal.getByLabel("Validità offerta",{exact:true}).fill(validity);
+          await portal.getByLabel("Incoterm",{exact:true}).fill("EXW");
+          await portal.getByLabel("Pagamento",{exact:true}).fill("30 gg");
+          await portal.getByLabel("Lead time generale",{exact:true}).fill(index===0?"8":"3");
+          assert.equal(await portal.getByLabel("Validità offerta",{exact:true}).inputValue(),validity);
           portalStage = "save-draft";
           await portal.getByRole("button", { name: "Salva bozza", exact: true }).click();
           await portal.getByText("Bozza salvata.", { exact: true }).waitFor({ timeout: 45000 });
@@ -411,8 +429,18 @@ try {
       const body = await page.locator("body").innerText();
       assert.ok(body.includes(producer.name) && body.includes(trader.name), "Both suppliers must appear in comparison");
       assert.ok(body.includes("735") && body.includes("780"), "Both submitted supplier prices must appear");
+      // C.4.D regression: values must be visible in the Buyer comparison itself,
+      // not merely present in a supplier thread or hidden in a closed details element.
+      const pricePreview = page.getByTestId("commercial-offer-line-prices");
+      await pricePreview.waitFor({ state: "visible", timeout: 60000 });
+      assert.equal(await pricePreview.evaluate(el => el.open), true, "Article price preview must be open by default");
+      for (const price of ["735", "755", "760", "780"]) {
+        assert.ok(await pricePreview.getByText(price + " EUR/t", { exact: true }).isVisible(),
+          "All four submitted unit prices must remain visible in the shared comparison");
+      }
       const comparison = await rows(buyerApi.rpc("rfqh5_quote_comparison", { p_rfq_id: campaign.id }));
       assert.equal(comparison.summary.complete_offer_count, 2, "Both quotes must cover the full bill");
+      assert.ok(comparison.suppliers.every(s=>typeof s.validity_until==="string"&&s.validity_until>=new Date().toISOString().slice(0,10)), "Submitted fixture validity must be documented and current");
       assert.equal(comparison.summary.comparable_supplier_count, 2, "Both quotes must be comparable");
       assert.equal(comparison.lines.length, 2, "Comparison must retain both source lines");
       for (const [index, line] of comparison.lines.entries()) {

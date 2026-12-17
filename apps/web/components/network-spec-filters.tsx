@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {NetworkFilterRouteForm} from "@/components/network-filter-route-form";
 import type {CompactNetworkFilters} from "@/lib/network-compact-directory";
 import type {SpecMatch} from "@/lib/network-spec-search";
 import {
@@ -28,9 +29,9 @@ export function NetworkSpecPanel({filters,accessMode}:{filters:CompactNetworkFil
       <input name={name} inputMode="decimal" defaultValue={filters[name]||""} placeholder={hint}
         disabled={locked} aria-label={label} className={inputStyle}/>
     </label>;
-  return <details open={active} className="group min-w-0 overflow-hidden rounded-2xl border border-[#cbded2] bg-[#f8fbf9]" data-testid="network-spec-panel">
-    <summary data-testid="network-spec-summary" className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-2 px-3 py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] [&::-webkit-details-marker]:hidden">
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+  return <details open={active} className="group min-w-0 overflow-hidden rounded-xl border border-[#dce7df] bg-[#f8fbf9]" data-testid="network-spec-panel">
+    <summary data-testid="network-spec-summary" className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] [&::-webkit-details-marker]:hidden">
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
         <span className="text-[13px] font-bold leading-4 text-[#173f35]">Specifica tecnica</span>
         <span className="text-[11px] leading-4 text-[#587163]">Norma · grado · misure</span>
       </span>
@@ -42,7 +43,7 @@ export function NetworkSpecPanel({filters,accessMode}:{filters:CompactNetworkFil
         </svg>
       </span>
     </summary>
-    <form method="get" action="/network" aria-label="Ricerca per specifica tecnica" className="min-w-0 space-y-3 border-t border-[#d9e8e2] bg-white px-3 py-3">
+    <NetworkFilterRouteForm ariaLabel="Ricerca per specifica tecnica" className="min-w-0 space-y-3 border-t border-[#d9e8e2] bg-white px-3 py-3">
       {PRESERVED.map(key=>filters[key]?<input key={key} type="hidden" name={key} value={filters[key]}/>:null)}
       <fieldset className="min-w-0" data-testid="network-spec-material">
         <legend className="mb-2 text-[10px] font-bold uppercase tracking-[0.1em] text-[#47705a]">Norma e materiale</legend>
@@ -93,7 +94,7 @@ export function NetworkSpecPanel({filters,accessMode}:{filters:CompactNetworkFil
         {locked?"Ricerca per norma, grado e misure disponibile nel Network Pro.":
           "Confronto con lo scope tecnico pubblicato nei profili. Quantità e lunghezze di taglio si indicano nella richiesta d'offerta."}
       </p>
-    </form>
+    </NetworkFilterRouteForm>
   </details>;
 }
 

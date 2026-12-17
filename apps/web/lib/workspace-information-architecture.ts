@@ -138,6 +138,7 @@ function marketplaceContext(pathname: string): WorkspaceContextKey {
 }
 
 function networkContext(pathname: string): WorkspaceContextKey {
+  if (isPath(pathname, appRoutes.network.manage)) return "network:profile";
   if (isPath(pathname, appRoutes.network.connections)) return "network:connections";
   if (isPath(pathname, appRoutes.network.saved)) return "network:saved";
   if (isPath(pathname, appRoutes.network.following)) return "network:following";
@@ -255,6 +256,9 @@ export function getWorkspaceNavigationContext(
   if (
     isAnyPath(pathname, [
       appRoutes.commercial.home,
+      // TEAM-PROFILES2 (26 Nov 2026): «Team e profili» is a voice of Direzione
+      // aziendale, so the Commerciale sidebar stays visible there.
+      appRoutes.company.team,
       legacyRoutes.search,
       legacyRoutes.products,
       legacyRoutes.customers,

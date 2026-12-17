@@ -1,0 +1,162 @@
+name: SUPER-AI1 TCI.E.2.C.3 immutable staging preview package
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - '.github/workflows/super-ai1-tci-e2c-staging-package.yml'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: tci-e2c-staging-package-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  package:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/tci-e2c-staging-package' && github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+      QUALIFIED_V1_SHA: a7706a524fae254df48c5c7870912dfed51028a6
+      SOURCE_PR: "1810"
+      SOURCE_RUN: "49123676732"
+      SOURCE_JOB: "151110476516"
+      C1_MERGE: 39d111861a947b5f7b72805f656b0aa64b262285
+      C1_BLOB: dd0ae4f5b3717da9b0917d73bfe80aea05204bee
+      C2_BLOB: c8965a463d98366ce4c9f2304f73c40a557870ca
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Require exact merged source and completed authenticated gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          repo="ctimaru/steel-sales-ai"
+          sha=os.environ["QUALIFIED_V1_SHA"]
+          def api(path):
+              req=urllib.request.Request("https://api.github.com/repos/"+repo+"/"+path,
+                 headers={"Authorization":"Bearer "+os.environ["GH_TOKEN"],
+                          "Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28",
+                          "User-Agent":"sss-tci-preview-package"})
+              with urllib.request.urlopen(req,timeout=20) as res:
+                  return json.load(res)
+          def owner(v):
+              return v.get("login")=="ctimaru" and v.get("id")==22219219
+          p=api("pulls/1810")
+          assert p["state"]=="closed" and p["merged"] is True and p["draft"] is False
+          assert p["head"]["sha"]==sha and p["head"]["ref"]=="review/tci-e2c-authenticated-preview"
+          assert p["base"]["ref"]=="release/super-ai1-v1-integrated"
+          assert p["head"]["repo"]["full_name"]==repo and p["base"]["repo"]["full_name"]==repo
+          assert owner(p["merged_by"])
+          merged=p["merge_commit_sha"]
+          assert re.fullmatch(r"[a-f0-9]{40}",merged)
+          mc=api("git/commits/"+merged)
+          assert len(mc["parents"])==2 and mc["parents"][1]["sha"]==sha
+          v1=api("branches/release%2Fsuper-ai1-v1-integrated")["commit"]["sha"]
+          cmp=api("compare/"+merged+"..."+v1)
+          assert cmp["status"] in ("identical","ahead") and cmp["behind_by"]==0
+          c1=api("pulls/1809")
+          assert c1["merged"] is True and c1["merge_commit_sha"]==os.environ["C1_MERGE"]
+          assert c1["base"]["ref"]=="main" and owner(c1["merged_by"])
+          current=api("branches/main")["commit"]["sha"]
+          c=api("compare/"+os.environ["C1_MERGE"]+"..."+current)
+          assert c["status"] in ("identical","ahead") and c["behind_by"]==0
+          gates={
+              49123676732:"SUPER-AI1 TCI.E.2.C.2 authenticated commercial preview acceptance",
+              49123676740:"UI-SYSTEM2 Action Contrast Guard",
+              49123676731:"DEMOTEST2.3 Chrome Real Multi-Account Acceptance",
+              49123676733:"FLOW1 Search to Supplier Response Acceptance",
+          }
+          for rid,name in gates.items():
+              r=api("actions/runs/"+str(rid))
+              assert r["id"]==rid and r["name"]==name and r["event"]=="pull_request"
+              assert r["head_sha"]==sha and r["head_branch"]==p["head"]["ref"]
+              assert r["repository"]["full_name"]==repo and r["head_repository"]["full_name"]==repo
+              assert r["run_attempt"]==1 and r["status"]=="completed" and r["conclusion"]=="success"
+              if rid==49123676732:
+                  assert r["workflow_id"]==452374004 and r["path"].split("@")[0]==".github/workflows/super-ai1-tci-e2c-authenticated-preview.yml"
+          j=api("actions/jobs/"+os.environ["SOURCE_JOB"])
+          assert j["id"]==int(os.environ["SOURCE_JOB"]) and j["run_id"]==49123676732
+          assert j["name"]=="acceptance" and j["status"]=="completed" and j["conclusion"]=="success"
+          checks={s["name"]:s["conclusion"] for s in j["steps"]}
+          for step in ("Verify actual application checkout",
+                       "Install exact local TCI dependencies and new preview candidates",
+                       "Five genuine disposable GoTrue identities, no hosted Auth access",
+                       "Synthetic first-party contact, genuine Auth and typed preview denial checks",
+                       "Compile exact integrated app with no provider credentials",
+                       "Actual display-only browser acceptance, invalidation and revocation",
+                       "Destroy disposable DB and remove temporary credentials"):
+              assert checks.get(step)=="success",step
+          receipt={"source_pr":1810,"source_sha":sha,"source_merge_sha":merged,
+                   "source_run":49123676732,"source_job":151110476516,
+                   "gate_runs":sorted(gates),"c1_merge":os.environ["C1_MERGE"]}
+          with open(os.path.join(os.environ["RUNNER_TEMP"],"tci-e2c-source-proof.json"),"x") as f:
+              json.dump(receipt,f,sort_keys=True)
+          print("TCI_E2C_SOURCE_PROOF "+json.dumps(receipt,sort_keys=True))
+          PY
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.QUALIFIED_V1_SHA }}
+          path: qualified-v1
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Freeze only the four qualified staging routines
+        run: |
+          set -euo pipefail
+          test "$(git -C qualified-v1 rev-parse HEAD)" = "$QUALIFIED_V1_SHA"
+          test "$(git hash-object docs/operations/super-ai1-trusted-contact/commercial-preview-candidate.sql)" = "$C1_BLOB"
+          test "$(git -C qualified-v1 hash-object docs/operations/super-ai1-trusted-contact/commercial-preview-candidate.sql)" = "$C1_BLOB"
+          test "$(git -C qualified-v1 hash-object docs/operations/super-ai1-trusted-contact/authenticated-preview-candidate.sql)" = "$C2_BLOB"
+          test -z "$(find supabase/migrations supabase/staging-only/migrations -maxdepth 1 -name '*_super_ai1_tci_commercial_preview.sql' -print)"
+          supabase migration new super_ai1_tci_commercial_preview
+          python3 - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          root=Path("docs/operations/super-ai1-trusted-contact")
+          c1=(root/"commercial-preview-candidate.sql").read_bytes()
+          c2=(Path("qualified-v1")/root/"authenticated-preview-candidate.sql").read_bytes()
+          def blob(data):
+              return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
+          assert blob(c1)==os.environ["C1_BLOB"] and blob(c2)==os.environ["C2_BLOB"]
+          data=c1+b"\n"+c2
+          sql=data.decode("utf8")
+          names=re.findall(r"^create function ([a-z0-9_.]+)\s*\(",sql,re.M)
+          assert names==["private.super_ai1_tci_preview_payload",
+                         "private.super_ai1_tci_commercial_preview",
+                         "private.super_ai1_tci_commercial_preview_impl",
+                         "public.super_ai1_tci_commercial_preview"]
+          assert not re.search(r"^\s*(create or replace|alter|drop|truncate|insert into|update|delete from|create table|create trigger)\b",sql,re.M|re.I)
+          files=list(Path("supabase/migrations").glob("*_super_ai1_tci_commercial_preview.sql"))
+          assert len(files)==1
+          p=files[0]
+          assert re.fullmatch(r"[0-9]{14}_super_ai1_tci_commercial_preview\.sql",p.name)
+          out=Path(os.environ["RUNNER_TEMP"])/"tci-e2c-staging-preview"
+          out.mkdir()
+          (out/p.name).write_bytes(data)
+          p.unlink()
+          manifest=json.loads((Path(os.environ["RUNNER_TEMP"])/"tci-e2c-source-proof.json").read_text())
+          manifest.update(target="staging",status="review_only_not_registered_not_applied",
+              package_sha=os.environ["CANDIDATE_SHA"],filename=p.name,version=p.name[:14],
+              bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),git_blob_sha=blob(data),
+              source_blobs=[blob(c1),blob(c2)],routine_names=names,
+              admission_authorized=False,automatic_delivery_authorized=False,hosted_customer_acceptance=False)
+          (out/"manifest.json").write_text(json.dumps(manifest,indent=2,sort_keys=True)+"\n")
+          print("TCI_E2C_FROZEN_PACKAGE "+json.dumps(manifest,sort_keys=True))
+          PY
+      - name: Retain immutable staging-only SQL and manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tci-e2c-staging-preview
+          path: ${{ runner.temp }}/tci-e2c-staging-preview/
+          if-no-files-found: error
+          retention-days: 7

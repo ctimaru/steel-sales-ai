@@ -3,7 +3,7 @@ name: PERF2.1 Mobile UX & Payload Acceptance
 on:
   pull_request:
     paths:
-      - "apps/web/app/page.tsx"
+      - "apps/web/app/(italian)/page.tsx"
       - "apps/web/app/site-document.tsx"
       # Public, School and calculator pages; Commerciale has RFQ/visual tests in FLOW1.
       - "apps/web/app/(italian)/(public)/**"
@@ -18,8 +18,6 @@ on:
       - "apps/web/components/public-registration-trust.tsx"
       - "apps/web/components/google-analytics-consent.tsx"
       - "apps/web/tests/home-si5-*"
-      - "apps/web/components/home-floating-tools*"
-      - "apps/web/tests/home-calc-float*"
       - "apps/web/components/calculator-cinematic.module.css"
       - "apps/web/lib/calculator-cinematic-copy.ts"
       - "apps/web/public/calculator/tube-*.webp"
@@ -285,17 +283,6 @@ jobs:
         with:
           name: calc-cine1a-five-language-cockpit
           path: /tmp/calc-cine1a
-          if-no-files-found: error
-          retention-days: 7
-      - name: HOME-CALC-FLOAT1B bilingual floating tools functional acceptance
-        if: steps.impact.outputs.calculator == 'true' || steps.impact.outputs.full == 'true'
-        run: node tests/home-calc-float1b-chrome-acceptance.mjs
-      - name: Upload HOME-CALC-FLOAT1B real tool screenshots
-        if: ${{ always() && (steps.impact.outputs.home == 'true' || steps.impact.outputs.full == 'true') }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: home-calc-float1b-acceptance
-          path: /tmp/home-calc-float1b
           if-no-files-found: error
           retention-days: 7
       - name: Chrome keyboard / no-JS / lazy lookup / consent acceptance

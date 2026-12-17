@@ -6,6 +6,8 @@ export const appRoutes = {
 
   commercial: {
     home: "/commercial",
+    /** DIR-DESK1 (25 nov 2026): Scrivania della Direzione, solo amministratori. */
+    direction: "/commercial/direzione",
     analysis: "/commercial/analysis",
     search: "/commercial/search",
     products: "/commercial/products",
@@ -33,7 +35,9 @@ export const appRoutes = {
   rfqHub: {
     home: "/rfq-hub",
     campaign: (id: string) => `/rfq-hub/${id}`,
+    // RFQHUB1: «Inbox e risposte» = Centro RFQ filtered on «Da gestire».
     inbox: "/rfq-hub/inbox",
+    attention: "/rfq-hub?vista=da-gestire",
     suppliers: "/rfq-hub/suppliers",
     supplier: (id: string) => `/rfq-hub/suppliers/${id}`,
     intelligence: "/rfq-hub/intelligence",
@@ -53,7 +57,7 @@ export const appRoutes = {
     following: "/network/following",
     activity: "/network/activity",
     inquiries: "/network/inquiries",
-    manage: "/company/profile",
+    manage: "/network/manage",
   },
 
   marketplace: {

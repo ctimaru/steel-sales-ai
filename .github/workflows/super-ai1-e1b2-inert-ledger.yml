@@ -1,0 +1,73 @@
+name: SUPER-AI1.E.1.B.2.C.5.2 - inert private commercial ledger
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/review/super_ai1_e1b2c52_inert_ledger.sql'
+      - 'supabase/staging-only/migrations/*_super_ai1_e1b2c52_inert_ledger.sql'
+      - 'scripts/maintenance/super_ai1_e1b2_ledger_contract.py'
+      - 'scripts/maintenance/test_super_ai1_e1b2_inert_ledger.py'
+      - '.github/workflows/super-ai1-e1b2-inert-ledger.yml'
+permissions:
+  contents: read
+concurrency:
+  group: super-ai1-e1b2-inert-ledger-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  inert-ledger:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/super-ai1-e1b2-inert-ledger'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Fetch exact accepted source without running it
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fetch --no-tags --depth=1 origin d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_e1b2_inert_ledger.py -v
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Generate or verify exact staging-only migration filename
+        run: |
+          set -euo pipefail
+          supabase migration new --help >/dev/null
+          source_file="$GITHUB_WORKSPACE/supabase/review/super_ai1_e1b2c52_inert_ledger.sql"
+          shopt -s nullglob
+          candidates=(supabase/staging-only/migrations/*_super_ai1_e1b2c52_inert_ledger.sql)
+          test "${#candidates[@]}" -le 1
+          if [ "${#candidates[@]}" -eq 1 ]; then
+            cmp "$source_file" "${candidates[0]}"
+            file="$(basename "${candidates[0]}")"
+          else
+            tmp="$(mktemp -d)"
+            (cd "$tmp" && supabase migration new super_ai1_e1b2c52_inert_ledger </dev/null)
+            generated=("$tmp"/supabase/migrations/*_super_ai1_e1b2c52_inert_ledger.sql)
+            test "${#generated[@]}" -eq 1
+            cp "$source_file" "${generated[0]}"
+            file="$(basename "${generated[0]}")"
+          fi
+          [[ "$file" =~ ^[0-9]{14}_super_ai1_e1b2c52_inert_ledger\.sql$ ]]
+          echo "SUPER_AI1_E1B2_LEDGER_FILENAME=$file"
+          echo "SUPER_AI1_E1B2_LEDGER_BLOB=$(git hash-object "$source_file")"
+          echo "SUPER_AI1_E1B2_LEDGER_SHA256=$(sha256sum "$source_file" | cut -d' ' -f1)"
+      - name: Start disposable database with canonical history
+        run: |
+          set -euo pipefail
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+      - name: Exact storage, access denial, replay constraints and rollback
+        env:
+          SUPER_AI1_E1B2_LEDGER_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_e1b2_inert_ledger.py -v
+      - name: Destroy disposable database
+        if: always()
+        run: supabase stop --no-backup

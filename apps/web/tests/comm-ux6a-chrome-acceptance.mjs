@@ -74,7 +74,7 @@ async function viewportCheck(page, { width, height, role }) {
     const alertBox = await alerts.boundingBox();
     assert.ok(alertBox && alertBox.y < creationBox.y,
       "Confirmed actionable work precedes the creation workspace");
-    assert.equal(await alerts.getByRole("link", { name: "Apri inbox →" }).count(), 1);
+    assert.equal(await alerts.getByRole("link", { name: "Da gestire →" }).count(), 1);
     assert.equal(await alerts.getByTestId("commercial-director-attention-summary").count(), 1);
   }
   if (role === "buyerViewer") assert.equal(await alerts.count(), 0);
@@ -99,7 +99,7 @@ async function viewportCheck(page, { width, height, role }) {
   assert.equal(await companion.getByTestId("comm-cine11-prompt").count(), canWrite ? 1 : 0);
   assert.equal(await page.getByRole("link", { name: "+ Nuova richiesta" }).count(), 0);
   if (canWrite) {
-    assert.equal(await manual.getAttribute("href"), "/commercial?compose=1#commercial-compose");
+    assert.equal(await manual.getAttribute("href"), "/rfq-hub/distinta?aggiungi=misura");
     const cta = companion.getByTestId("commercial-ai-first-cta");
     assert.equal(await cta.count(), 1);
     assert.equal(await cta.isDisabled(), true);
@@ -130,7 +130,11 @@ async function calculatorTrustCheck(page, width) {
   const length = panel.locator('[aria-label="Lunghezza barra personalizzata"]');
   const price = panel.locator('[aria-label="Prezzo €/t"]');
   await bars.fill("4");
+  // HOME-CALC1: free bar length behind «Altro», prices behind their disclosure.
+  await panel.locator("[data-calc-length-other]").click();
   await length.fill("8");
+  const commercialDisclosure=panel.locator('[data-commercial-disclosure]');
+  if(await commercialDisclosure.count() && !(await commercialDisclosure.evaluate(d=>d.open))) await commercialDisclosure.locator(':scope > summary').click();
   await price.fill("1115");
   await panel.getByRole("button", { name: /Aggiungi alla distinta/ }).click();
 
@@ -211,21 +215,21 @@ try {
           await input.fill(sample);
           if (width === 390) await page.getByTestId("commercial-ai-first-cta").click();
           else await input.press("Enter");
-          await page.waitForURL(u => u.pathname === "/commercial" && u.searchParams.get("compose") === "1", { timeout: 90000 });
-          const draft = page.locator("#rfqai2-text-input");
+          await page.waitForURL(u => u.pathname === "/rfq-hub/distinta", { timeout: 90000 }); // DISTINTA-ONE1
+          // DISTINTA-SMART1: the handoff lands in the single box.
+          const draft = page.locator("#distinta-smart-box");
           await draft.waitFor({ state: "visible", timeout: 60000 });
-          await page.waitForFunction(expected => document.querySelector("#rfqai2-text-input")?.value === expected, sample);
+          await page.waitForFunction(expected => document.querySelector("#distinta-smart-box")?.value === expected, sample);
           assert.equal(await draft.inputValue(), sample);
           assert.equal(await page.evaluate(() => sessionStorage.getItem("sss:commercial-ai-intake-handoff")), null);
           // COMM-RFQ-CREATE1: the home CTA explicitly starts the analysis,
           // so the focused GPT-like conversation may already show proposals
           // and change the submit button from Analizza to Correggi.
-          const conversation = page.getByTestId("commercial-rfq-gpt-conversation");
+          const conversation = page.getByTestId("distinta-smart-box");
           await conversation.waitFor({ state: "visible" });
-          await conversation.getByTestId("commercial-rfq-sticky-composer").waitFor({ state: "visible" });
           await conversation.getByTestId("commercial-rfq-user-message").first().waitFor({ state: "visible" });
-          assert.equal(await conversation.getByTestId("commercial-rfq-sticky-composer").count(), 1,
-            "One canonical chat composer, not a duplicate AI analyzer");
+          assert.equal(await page.getByTestId("distinta-smart-box").count(), 1,
+            "One canonical box, not a duplicate AI analyzer");
           await page.screenshot({ path: path.join(screenshotsDir, `commercial-ai-to-private-distinta-${width}px.png`), fullPage: false, animations: "disabled" });
           console.log("COMM-TRUST1.D CHAT → PRIVATE DISTINTA PASS", width, "one-shot text, preview, no automatic analysis or dispatch");
 
@@ -233,20 +237,22 @@ try {
             // Explicitly exercise the manual alternative, not merely its href.
             await page.goto(base + "/commercial?experience=classic", { waitUntil: "domcontentloaded", timeout: 90000 });
             await page.getByTestId("commercial-manual-entry").click();
-            await page.waitForURL(u => u.pathname === "/commercial" &&
-              u.searchParams.get("compose") === "1" && u.searchParams.get("method") !== "ai", { timeout: 90000 });
-            await page.locator("#commercial-compose").waitFor({ state: "visible", timeout: 60000 });
-            assert.equal(await page.getByTestId("commercial-rfq-chat-workspace").count(), 0,
-              "Manual entry must not silently start the AI conversation");
+            // DISTINTA-SMART1: manual entry = the single screen with the box focused.
+            await page.waitForURL(u => u.pathname === "/rfq-hub/distinta" && u.searchParams.get("aggiungi") === "misura", { timeout: 90000 });
+            await page.getByTestId("distinta-smart-box").waitFor({ state: "visible", timeout: 60000 });
+            assert.equal(await page.getByTestId("commercial-rfq-user-message").count(), 0,
+              "Manual entry must not silently start an AI analysis");
             console.log("COMM-TRUST1.D MANUAL ENTRY PASS");
           }
 
           // COMM-TRUST1.C: a no-match filter is not an empty archive or failed RPC.
-          await page.goto(base + "/commercial?view=drafts&q=commtrust1cnomatch", { waitUntil: "domcontentloaded", timeout: 90000 });
-          const empty = page.locator('[data-commercial-empty-state="filtered"]');
+          // COMM-CLIENTS1: Richieste d'offerta (solo vendite) — le bozze di distinta
+          // sono nel Centro RFQ, quindi il filtro vuoto si prova su «Da fare».
+          await page.goto(base + "/commercial?f=todo&q=commtrust1cnomatch", { waitUntil: "domcontentloaded", timeout: 90000 });
+          const empty = page.getByTestId("commercial-deals-empty");
           await empty.waitFor({ state: "visible", timeout: 60000 });
-          assert.match(await empty.innerText(), /Nessun risultato per questo filtro/);
-          assert.equal(await empty.getByRole("link", { name: "Rimuovi filtro →" }).count(), 1);
+          assert.match(await empty.innerText(), /Nessuna richiesta per «commtrust1cnomatch»/);
+          assert.equal(await empty.getByRole("link", { name: "Rimuovi filtro" }).count(), 1);
           assert.equal(await page.locator('[aria-label="Pagine attività commerciali"]').count(), 0,
             "Do not show Page 1 when a filter has no results and no navigation");
           await page.screenshot({ path: path.join(screenshotsDir, `commercial-filtered-empty-${width}px.png`), fullPage: false, animations: "disabled" });
@@ -257,11 +263,13 @@ try {
         // Retrieval must never silently start an RFQ or the AI composer.
         // A navigation to a filtered view resets the disclosure; reopen the
         // real "Strumenti" menu before following the history link.
-        const historyMenu = page.getByTestId("commercial-primary-quick-actions");
+        // COMM-DEALS1: sulla lista trattative lo storico è nel menu ⋯ della testata.
+        const deskTools = page.getByTestId("commercial-desk-tools");
+        const historyMenu = (await deskTools.count()) ? deskTools : page.getByTestId("commercial-primary-quick-actions");
         if (!(await historyMenu.evaluate(element => element.hasAttribute("open")))) {
           await historyMenu.locator("summary").click();
         }
-        await page.getByTestId("commercial-history-entry").click();
+        await historyMenu.getByTestId("commercial-history-entry").click();
         await page.waitForURL(u => u.pathname === "/commercial/search", { timeout: 90000 });
         assert.equal(new URL(page.url()).searchParams.get("compose"), null);
         console.log("COMM-TRUST1.D HISTORY RETRIEVAL PASS", p.id, width);

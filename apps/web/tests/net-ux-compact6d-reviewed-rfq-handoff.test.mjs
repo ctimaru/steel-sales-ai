@@ -71,12 +71,13 @@ test("COMPACT6D reuses existing verified RFQAI3 parser and human approval UI",()
  assert.match(bridge,/<RfqAiTextReview/);
  assert.match(bridge,/serializeNetworkReviewedHandoff\(lines\)/);
  assert.match(bridge,/parseNetworkReviewedHandoff\(window.sessionStorage.getItem\(key\)\)/);
- assert.match(bridge,/router.push\("\/commercial\?compose=1&source=network#commercial-compose"\)/);
+ assert.match(bridge,/router.push\(newRequestHref\(\{fromNetwork:true\}\)\)/);
  assert.match(chat,/sourceText:query/);
  assert.match(chat,/<NetworkRfqBridge key=\{latestAssistant\?\.id\} sourceText=\{rfqSource\}/);
  assert.match(chat,/const rfqSource=latestAssistant\?\.result\?\.status==="rfq"/);
  assert.match(review,/confirmed\[candidate.candidateId\] && canConfirm\(candidate\)/);
- assert.match(review,/calculateBuyerDistintaLine\(row.proposedLine\).complete/);
+ assert.match(review,/return canConfirmRfqAiCandidate\(row\)/);
+ assert.match(read("../lib/rfq-ai-conversational-review.ts"),/calculateBuyerDistintaLine\(row\.proposedLine\)\.complete/);
  assert.match(aiAction,/requireWorkspaceWriteRole/);
  assert.doesNotMatch(bridge,/createBuyerRfqCampaign|sendBuyerDistinta|createPrivateRfqOneStep/);
 });
@@ -92,10 +93,12 @@ test("COMPACT6D Commerciale shows a separate import decision and only appends to
  assert.match(builder,/data-testid="network-reviewed-rfq-import"/);
  assert.match(builder,/Scarta passaggio/);
  assert.match(builder,/const base = recyclable \? \[\] : current/);
- assert.match(commercial,/organizationId=\{context.organizationId\}/);
+ // DISTINTA-ONE1: the builder with the user's scope lives on the single /rfq-hub/distinta screen.
+ assert.match(read("../app/(italian)/(workspace)/rfq-hub/distinta/page.tsx"),/organizationId=\{context.organizationId\}/);
  assert.match(pro,/canCompose=\{canWriteWorkspace\(context.role\)\}/);
  assert.match(free,/userId=\{userId\} organizationId=\{organizationId\} canCompose=\{canCompose\}/);
- assert.match(network,/<NetworkConversation userId=\{userId\} organizationId=\{organizationId\} canCompose=\{canCompose\}\/>/);
+  assert.match(network,/<NetworkAiSearchDock search=\{<NetworkLiveSearch filters=\{filters\}\/>\}/);
+  assert.match(network,/assistant=\{<NetworkConversation userId=\{userId\} organizationId=\{organizationId\}\s+canCompose=\{canCompose\} embedded\/>\}/);
 });
 test("COMPACT6D text is not exposed in the URL and no RFQ is sent autonomously",()=>{
  const bridge=read("../components/network-rfq-bridge.tsx");

@@ -120,26 +120,66 @@ try{
       await visit(page,"/network/pro");
       await page.getByTestId("netpro1b-coverage").waitFor({state:"visible",timeout:90000});
       await page.getByTestId("netpro1b-license-producers").getByText("Accesso PRO attivo").waitFor({state:"visible",timeout:90000});
-      await page.getByTestId("netpro1b-country-IT").waitFor({state:"visible",timeout:90000});
-      const checkoutButton=page.getByTestId("netpro-f1-checkout");
-      assert.equal(await checkoutButton.isEnabled(),false,
-        "Unconfigured Stripe must never expose a working checkout");
-      await page.getByText(/Checkout non ancora disponibile: configurazione Stripe/).waitFor({
-        state:"visible",timeout:15000,
+      // Capture the compact purchase experience BEFORE opening the detailed country audit.
+      await page.screenshot({
+        path:path.join(out,"netpro-design1-purchase-"+width+".png"),
+        fullPage:true,animations:"disabled",
       });
-      assert.equal(await page.getByTestId("netpro-f2-portal").count(),0,
-        "No real paid subscription must imply no billing portal");
+      const dynamicPrice=page.getByTestId(width<1024?"network-pro-mobile-price":"network-pro-price");
+      const basePrice=(await dynamicPrice.innerText()).trim();
+      const processors=page.getByTestId("network-pro-module-processors");
+      assert.equal(await processors.getAttribute("aria-pressed"),"false");
+      await processors.click();
+      await page.waitForFunction(({id,previous})=>
+        document.querySelector('[data-testid="'+id+'"]')?.textContent?.trim()!==previous,
+        {id:width<1024?"network-pro-mobile-price":"network-pro-price",previous:basePrice},
+        {timeout:15000});
+      assert.equal(await processors.getAttribute("aria-pressed"),"true");
+      await processors.click();
+      await page.waitForFunction(({id,expected})=>
+        document.querySelector('[data-testid="'+id+'"]')?.textContent?.trim()===expected,
+        {id:width<1024?"network-pro-mobile-price":"network-pro-price",expected:basePrice},
+        {timeout:15000});
+      assert.equal(await processors.getAttribute("aria-pressed"),"false");
       checks+=3;
+      await page.getByTestId("netpro-design1-toggle-country-details").click();
+      await page.getByTestId("netpro1b-country-IT").waitFor({state:"visible",timeout:90000});
+      const liveCount=page.getByTestId("netpro1d-live-count-producers");
+      const inItaly=(await liveCount.innerText()).replace(/\s+/g," ").trim();
+      assert.match(inItaly,/^\d+ profil[oi] pubblicat[oi] in Italia$/,
+        "Module card must show actual Italian published coverage");
+      await page.getByRole("button",{name:"Europa",exact:true}).click();
+      await page.waitForFunction(() =>
+        document.querySelector('[data-testid="netpro1d-live-count-producers"]')
+          ?.textContent?.trim().endsWith("nei Paesi europei censiti"),
+        null,{timeout:15000});
+      const inEurope=(await liveCount.innerText()).replace(/\s+/g," ").trim();
+      assert.match(inEurope,/^\d+ profil[oi] pubblicat[oi] nei Paesi europei censiti$/,
+        "European module card must describe only catalogued countries");
+      await page.getByRole("button",{name:"Italia",exact:true}).click();
+      await page.waitForFunction(() =>
+        document.querySelector('[data-testid="netpro1d-live-count-producers"]')
+          ?.textContent?.trim().endsWith("in Italia"),
+        null,{timeout:15000});
+      assert.equal((await liveCount.innerText()).replace(/\s+/g," ").trim(),inItaly,
+        "Italian coverage must return after territory switch");
       const rights=page.getByTestId("netpro1b-browse-IT-producers");
       assert.equal(await rights.count(),1,"Active IT producer link missing");
       assert.equal(await page.getByTestId("netpro1b-browse-IT-distributors").count(),0,
         "Unpaid distributors must not display browse link");
       if(width<1024){
-        const priceBox=await page.getByTestId("network-pro-price").boundingBox();
-        const moduleBox=await page.getByTestId("network-pro-module-producers").boundingBox();
-        assert.ok(priceBox&&moduleBox&&priceBox.y<moduleBox.y,
-          "Mobile must show configuration and live price before the module cards");
-        checks++;
+        const sticky=page.getByTestId("netpro-design1-mobile-checkout");
+        const stickyPosition=await sticky.evaluate(el=>getComputedStyle(el).position);
+        assert.equal(stickyPosition,"fixed","Mobile price and CTA must stay visible while selecting modules");
+        assert.equal(await page.getByTestId("netpro-design1-mobile-pay").isDisabled(),true,
+          "Checkout must stay unavailable until Stripe pricing and billing are approved");
+        assert.ok(await page.getByTestId("network-pro-mobile-price").innerText(),
+          "Live mobile price must remain visible");
+        checks+=3;
+      }else{
+        assert.equal(await page.getByTestId("netpro-design1-desktop-checkout").isDisabled(),true);
+        assert.ok(await page.getByTestId("network-pro-price").innerText());
+        checks+=2;
       }
       const overflow=await page.evaluate(()=>({
         viewport:document.documentElement.clientWidth,

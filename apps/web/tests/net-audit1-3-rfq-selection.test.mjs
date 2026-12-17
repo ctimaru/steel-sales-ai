@@ -57,7 +57,8 @@ test("NET-AUDIT1.3 list: readiness badges, claim link, selection behind a flag, 
   assert.match(ui,/Richiesta inviata/);
   assert.doesNotMatch(ui,/Rappresenti questa azienda\?|>Censita</);
   assert.match(ui,/const rfqSelection=networkRfqSelectionEnabled\(\);/);
-  assert.match(ui,/selectable=\{rfqSelection&&accessMode==="pro"&&isRfqReachable\(/);
+  assert.match(ui,/const canSelectRfq=rfqSelection&&accessMode==="pro"&&canCompose;/);
+  assert.match(ui,/selectable=\{canSelectRfq&&!company.discovery_status&&isRfqReachable\(/);
   assert.match(ui,/form="network-rfq-selection" name="supplier"/);
   // NET-AUDIT1.3b: on by default now that the receiver exists; "false" is the emergency switch.
   assert.match(read("../lib/network-rfq-supplier-handoff.ts"),/NEXT_PUBLIC_NETAUDIT1_RFQ_SELECTION!=="false"/);

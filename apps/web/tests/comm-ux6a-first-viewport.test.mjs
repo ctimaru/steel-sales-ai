@@ -33,18 +33,18 @@ test("COMM-UX6.A exposes calculator, private Distinte, new request before the ac
   assert.match(page, /data-testid="commercial-manual-entry"/);
   assert.match(page, /data-testid="commercial-history-entry"/);
   assert.doesNotMatch(page, /\+ Nuova richiesta/);
-  assert.match(calculator, /appRoutes\.rfqHub\.savedDistinte/);
+  assert.match(calculator, /<Link href=\{appRoutes\.rfqHub\.home\} data-commercial-saved-distinte-entry/);
   assert.match(calculator, /<CalculatorRegionSwitch locale="it" initialRegion="eu"/);
 });
 
 test("COMM-UX6.A retains human-approved AI handoff and readonly access rules", () => {
   assert.match(ai, /onSubmit=\{startRequest\}/);
   assert.match(ai, /sessionStorage\.setItem\("sss:commercial-ai-intake-handoff", value\)/);
-  assert.match(ai, /\?compose=1&method=ai#commercial-ai-intake/);
+  assert.match(ai, /newRequestHref\(\)/);
   assert.match(ai, /disabled=\{!ready \|\| !request\.trim\(\)\}/);
   assert.match(ai, /\{canWrite \? \(/);
   assert.match(ai, /nessuna richiesta viene inviata automaticamente/i);
   assert.match(page, /canWriteWorkspace\(context\.role\)/);
-  assert.match(page, /<BuyerDistintaBuilder/);
+  assert.doesNotMatch(page, /<BuyerDistintaBuilder/);
   assert.match(page, /non condividono automaticamente prezzi, contatti o documenti/);
 });

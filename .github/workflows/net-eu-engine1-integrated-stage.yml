@@ -1,0 +1,42 @@
+name: "NET-EU-ENGINE1 — Integrated staging release"
+on:
+  pull_request:
+    paths:
+      - 'scripts/maintenance/net_eu_engine1_integrated_stage.*'
+      - 'scripts/maintenance/test_net_eu_engine1_integrated_stage.py'
+      - 'scripts/maintenance/sss_ops1_runner.py'
+      - '.github/workflows/net-eu-engine1-integrated-stage.yml'
+      - '.github/workflows/sss-ops1-maintenance.yml'
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Existing OPS1 command guard regression (no hosted access)
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_runner.py -v
+      - name: Actual integrated migration chain and protected staging guard
+        env:
+          EU_INTEGRATED_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_net_eu_engine1_integrated_stage.py -v

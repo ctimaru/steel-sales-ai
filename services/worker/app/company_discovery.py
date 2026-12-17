@@ -8,6 +8,7 @@ import os
 import re
 import socket
 from contextlib import suppress
+import dataclasses
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -57,7 +58,7 @@ LEGAL_SUFFIX_RE = re.compile(
     re.IGNORECASE,
 )
 VAT_PATTERNS = (
-    re.compile(r"(?:P\.?\s*IVA|Partita\s+IVA|VAT(?:\s+number)?)[\s:#-]*([A-Z]{0,2}\s*\d{8,13})", re.I),
+    re.compile(r"(?:P\.?\s*IVA(?:\s*/\s*C\.?\s*F\.?)?|P\.?\s*I\.?|Partita\s+IVA|VAT(?:\s+number)?)[\s:#-]*([A-Z]{0,2}\s*\d{8,13})", re.I),
     re.compile(r"\bIT\s*(\d{11})\b", re.I),
 )
 
@@ -88,6 +89,10 @@ class CrawledPage:
     text: str
     links: tuple[str, ...]
     structured_data: tuple[dict[str, object], ...] = ()
+    # Optional page-body prose for evidence-only manufacturer extraction.
+    # None distinguishes legacy synthetic pages from fetched pages with no
+    # admissible body text. Never use raw navigation as fallback when empty.
+    evidence_blocks: tuple[str, ...] | None = None
 
 
 class _PublicHTMLParser(HTMLParser):
@@ -157,6 +162,160 @@ class _PublicHTMLParser(HTMLParser):
             links=tuple(self._links[:500]),
             structured_data=structured_data,
         )
+
+
+
+# Semantic body extraction is purposely narrower than the general discovery
+# crawler, whose full text still supports site identity and navigation.
+# Only paragraphs or explicit editorial text containers may substantiate
+# automatic public manufacturing/working statements.
+_EVIDENCE_SUPPRESSED_TAGS = {
+    "nav", "header", "footer", "aside", "form", "dialog", "button",
+    "select", "option", "script", "style", "noscript", "svg", "template",
+    "menu", "a",
+}
+_EVIDENCE_VOID_TAGS = {
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+    "meta", "param", "source", "track", "wbr",
+}
+_EVIDENCE_CHROME = re.compile(
+    r"(?<![a-z0-9])(?:nav(?:bar|igation)?|menu|breadcrumb|"
+    r"header|footer|sidebar|cookie|consent|popup|modal|"
+    r"carousel|slider|social|share|related[-_ ]?posts?|"
+    r"wp-block-navigation|pagination|toolbar|widget-nav)"
+    r"(?![a-z0-9])", re.I,
+)
+# Whitelist *textual* editor wrappers, not generic div/section wrappers.
+# Parent wrappers are never published as one combined assertion when they
+# contain nested block elements; eligible leaf blocks are parsed separately.
+_EVIDENCE_EDITOR = re.compile(
+    r"(?:text[-_ ]?editor|rich[-_ ]?text|text[-_ ]?block|"
+    r"text[-_ ]?inner|(?:product[-_ ]?)?description|"
+    r"wysiwyg|et_pb_text(?:_inner)?|elementor-widget-text-editor|"
+    r"elementor-widget-container|wpb_wrapper|wpb_text_column|"
+    r"wp-block-(?:group|columns?|media-text|html)|"
+    r"fusion-text|sqs-(?:block|html)-content|w-richtext|"
+    r"framer-text|brxe-text|textwidget|article[-_ ]?body|"
+    r"product[-_ ]?copy|hero[-_ ]?copy|editorial[-_ ]?copy)", re.I,
+)
+_EVIDENCE_BLOCK_CHILD = {
+    "div", "section", "article", "main", "p", "ul", "ol", "li", "table",
+    "tr", "td", "figure", "figcaption", "blockquote", "nav", "header",
+    "footer", "aside", "form", "h1", "h2", "h3", "h4", "h5", "h6",
+}
+_EVIDENCE_INTERACTIVE = {"a", "button", "form", "input", "select", "label", "textarea"}
+
+MAX_EVIDENCE_BLOCKS = 150
+MAX_EVIDENCE_CHARS_PER_BLOCK = 2500
+
+
+class _OfficialContentEvidenceParser(HTMLParser):
+    """Capture independent editorial leaf blocks, never a flattened DOM tree.
+
+    Long prose in modern page builders often sits inside div/span wrappers
+    rather than <p>. Allow such leaf text only inside a known editor wrapper
+    or an explicit <article>. Parents with child block elements never become
+    one stitched manufacturer statement. Navigation and calls-to-action are
+    always rejected, including when nested in a normally eligible wrapper.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._tags: list[tuple[str, bool]] = []
+        self._captures: list[dict] = []
+        self.blocks: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag = tag.lower()
+        if tag in _EVIDENCE_VOID_TAGS:
+            return
+        attributes = {key.lower(): (value or "") for key, value in attrs}
+        context = " ".join((attributes.get("class", ""), attributes.get("id", "")))
+        role = attributes.get("role", "").lower()
+        blocked = (
+            (self._tags[-1][1] if self._tags else False)
+            or tag in _EVIDENCE_SUPPRESSED_TAGS
+            or bool(_EVIDENCE_CHROME.search(context))
+            or role in {"navigation", "banner", "contentinfo", "search",
+                        "complementary", "dialog", "menu", "menubar"}
+            or attributes.get("aria-hidden", "").lower() == "true"
+            or "hidden" in attributes
+            or bool(re.search(r"display\s*:\s*none\b", attributes.get("style", ""), re.I))
+        )
+        # A content + menu mix is not one coherent narrative. Do not stitch
+        # words on either side of links or between separate div/heading blocks.
+        for capture in self._captures:
+            if tag in _EVIDENCE_BLOCK_CHILD:
+                capture["has_block_child"] = True
+            if tag in _EVIDENCE_INTERACTIVE:
+                capture["interactive_child"] = True
+
+        in_article = any(t == "article" and not skipped for t, skipped in self._tags)
+        in_editor = any(c["kind"] == "editor" for c in self._captures)
+        self._tags.append((tag, blocked))
+        if blocked or len(self.blocks) >= MAX_EVIDENCE_BLOCKS:
+            return
+
+        is_editor = (
+            tag in {"div", "section"}
+            and (
+                bool(_EVIDENCE_EDITOR.search(context))
+                or attributes.get("itemprop", "").lower() == "description"
+                or attributes.get("data-widget_type", "").lower().startswith("text-editor")
+            )
+        )
+        # Untagged leaf <div> is acceptable only inside a real <article>
+        # or inside a text editor wrapper, never in an arbitrary page header.
+        is_leaf_div = tag == "div" and (in_article or in_editor)
+        if tag == "p" or is_editor or is_leaf_div:
+            self._captures.append({
+                "tag": tag, "kind": "editor" if is_editor else ("paragraph" if tag == "p" else "leaf"),
+                "depth": len(self._tags), "parts": [], "chars": 0,
+                "has_block_child": False, "interactive_child": False,
+            })
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        # Self-closing tags are not text-bearing capture blocks.
+        return
+
+    def handle_data(self, data: str) -> None:
+        if not self._tags or self._tags[-1][1]:
+            return
+        value = " ".join(data.split())
+        if not value:
+            return
+        for capture in self._captures:
+            if capture["chars"] + len(value) <= MAX_EVIDENCE_CHARS_PER_BLOCK:
+                capture["parts"].append(value)
+                capture["chars"] += len(value)
+
+    def _finish(self, min_depth: int) -> None:
+        remaining = []
+        for capture in self._captures:
+            if capture["depth"] < min_depth:
+                remaining.append(capture)
+                continue
+            if capture["has_block_child"] or capture["interactive_child"]:
+                continue
+            prose = " ".join(capture["parts"]).strip()[:MAX_EVIDENCE_CHARS_PER_BLOCK]
+            min_chars = 54 if capture["kind"] == "leaf" else 24
+            if len(prose) >= min_chars and prose not in self.blocks and (
+                len(self.blocks) < MAX_EVIDENCE_BLOCKS
+            ):
+                self.blocks.append(prose)
+        self._captures = remaining
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        for position in range(len(self._tags) - 1, -1, -1):
+            if self._tags[position][0] == tag:
+                self._finish(position + 1)
+                del self._tags[position:]
+                break
+
+    def close(self) -> None:
+        super().close()
+        self._finish(1)
 
 
 JSON_LD_SCRIPT_RE = re.compile(
@@ -234,6 +393,7 @@ async def _assert_public_hostname(host: str) -> None:
 async def _request_public_url(
     client: httpx.AsyncClient,
     url: str,
+    accept: str = "text/html,application/xhtml+xml",
 ) -> tuple[httpx.Response, str]:
     current = canonicalize_seed_url(url)
     for _ in range(MAX_REDIRECTS + 1):
@@ -243,7 +403,7 @@ async def _request_public_url(
         async with client.stream(
             "GET",
             current,
-            headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
+            headers={"User-Agent": USER_AGENT, "Accept": accept},
             follow_redirects=False,
         ) as response:
             if response.status_code in {301, 302, 303, 307, 308}:
@@ -269,17 +429,33 @@ async def _robots_allows(client: httpx.AsyncClient, base_url: str, target_url: s
     parsed = urlsplit(base_url)
     robots_url = urlunsplit((parsed.scheme, parsed.netloc, "/robots.txt", "", ""))
     try:
-        response, _ = await _request_public_url(client, robots_url)
+        response, _ = await _request_public_url(client, robots_url, accept=ROBOTS_ACCEPT)
     except (httpx.HTTPError, CompanyDiscoveryError):
         return False
-    if response.status_code in {404, 410}:
-        return True
-    if response.status_code >= 400:
+    if not robots_status_allows_fetch(response.status_code):
         return False
+    if response.status_code >= 400:
+        return True
     parser = RobotFileParser()
     parser.set_url(robots_url)
     parser.parse(response.text.splitlines())
     return parser.can_fetch(USER_AGENT, target_url)
+
+
+# NET-IT-SEED1-YIELD1 (founder decision 30/11/2026): robots.txt is plain text;
+# asking for HTML only made some servers answer 406 and we read that as a ban.
+ROBOTS_ACCEPT = "text/plain,text/*;q=0.9,*/*;q=0.8"
+
+
+def robots_status_allows_fetch(status: int) -> bool:
+    """RFC 9309: an unavailable robots.txt (4xx) means no rules apply, while
+    a server error (5xx) means full disallow. Stricter than the RFC on purpose:
+    401/403 (access refused) and 429 (slow down) are still treated as a ban."""
+    if status < 400:
+        return True
+    if status in {401, 403, 429}:
+        return False
+    return status < 500
 
 
 async def robots_crawl_delay(client: httpx.AsyncClient, base_url: str) -> float:
@@ -288,7 +464,7 @@ async def robots_crawl_delay(client: httpx.AsyncClient, base_url: str) -> float:
     parsed = urlsplit(base_url)
     robots_url = urlunsplit((parsed.scheme, parsed.netloc, "/robots.txt", "", ""))
     try:
-        response, _ = await _request_public_url(client, robots_url)
+        response, _ = await _request_public_url(client, robots_url, accept=ROBOTS_ACCEPT)
     except (httpx.HTTPError, CompanyDiscoveryError):
         return 0.0
     if response.status_code >= 400:
@@ -319,7 +495,13 @@ async def _fetch_page(client: httpx.AsyncClient, url: str, base_url: str) -> Cra
     structured_data = _extract_structured_data(response.text)
     parser = _PublicHTMLParser()
     parser.feed(response.text)
-    return parser.result(final_url, structured_data)
+    evidence = _OfficialContentEvidenceParser()
+    evidence.feed(response.text)
+    evidence.close()
+    return dataclasses.replace(
+        parser.result(final_url, structured_data),
+        evidence_blocks=tuple(evidence.blocks),
+    )
 
 
 def _priority_links(home: CrawledPage) -> list[str]:
@@ -342,6 +524,79 @@ def _priority_links(home: CrawledPage) -> list[str]:
         if len(output) >= MAX_PAGES_PER_DOMAIN - 1:
             break
     return output
+
+
+# First-party locality evidence is deliberately narrower than generic page text.
+# Preserve the observed spelling and punctuation; ISTAT and the existing
+# geographic publisher decide whether a locality may be released.
+_IT_CONTACT_PATH = re.compile(r"(?:^|/)(?:contatti|contatto|contact|contacts|contact-us|contatti-[a-z0-9-]+|dove-siamo|sedi|locations)(?:[/.]|$)", re.I)
+_IT_ADDRESS = re.compile(
+    r"(?<![\w])(?P<street>(?i:via|viale|corso|piazza|strada|vicolo|contrada)\s+"
+    r"[A-Za-zÀ-ÖØ-öø-ÿ'’.\- ]{2,65}?,?\s+(?:n[.°]?\s*)?\d{1,4}(?:[/\-][A-Za-z0-9]{1,4})?)"
+    r"\s*[,;–—\-]?\s*(?P<postal>[0-9]{5})\s*[-–—]?\s+"
+    r"(?P<city>[A-Za-zÀ-ÖØ-öø-ÿ'’ -]{2,45}?)\s*"
+    r"\((?P<province>[A-Z]{2})\)(?!\w)"
+)
+_IT_THIRD_PARTY = re.compile(r"\b(?:cliente|clienti|customer|partner|rivenditore|rivenditori|fornitore|fornitori|supplier|dealer|cantiere|evento|fiera)\b", re.I)
+
+
+def _it_contact_page(url: str) -> bool:
+    path = urlsplit(url).path
+    return path in ("", "/", "/it", "/it/", "/en", "/en/") or bool(_IT_CONTACT_PATH.search(path))
+
+
+def _it_priority_links(home: CrawledPage) -> list[str]:
+    """Reserve at most one existing page slot for an explicitly linked contact page."""
+    ordinary = _priority_links(home)
+    for href in home.links:
+        try:
+            target = canonicalize_seed_url(urljoin(home.url, href))
+            parsed = urlsplit(target)
+        except (CompanyDiscoveryError, ValueError):
+            continue
+        if (parsed.scheme != "https" or parsed.query or parsed.fragment
+                or canonical_domain(target) != canonical_domain(home.url)
+                or not _IT_CONTACT_PATH.search(parsed.path) or target == home.url):
+            continue
+        return ([target] + [u for u in ordinary if u != target])[:MAX_PAGES_PER_DOMAIN - 1]
+    return ordinary
+
+
+def _it_text_localities(pages: list[CrawledPage], domain: str) -> list[dict[str, str]]:
+    """Read actual bounded address excerpts; never manufacture a province or city.
+
+    Home/contact pages only; a street, civic number, CAP, city and explicit
+    province must occur together. Return all distinct localities so ambiguity
+    is visible. This is evidence collection, not an address approval.
+    """
+    found: dict[tuple[str, str, str, str], dict[str, str]] = {}
+    for page in pages[:MAX_PAGES_PER_DOMAIN]:
+        try:
+            parsed = urlsplit(page.url)
+            if (parsed.scheme != "https" or parsed.query or parsed.fragment
+                    or parsed.username or parsed.password
+                    or canonical_domain(page.url) != domain or not _it_contact_page(page.url)):
+                continue
+        except ValueError:
+            continue
+        # Fetched page.text is normalized visible text, not script or metadata.
+        for match in _IT_ADDRESS.finditer(page.text[:MAX_TEXT_CHARS_PER_PAGE]):
+            context = page.text[max(0, match.start() - 100):match.start()]
+            if _IT_THIRD_PARTY.search(context):
+                continue
+            excerpt = match.group(0)
+            # The strict match contains only street, civic, CAP, city and province.
+            # Generic phone redaction would also erase civic + CAP digits.
+            if len(excerpt) > 250:
+                continue
+            city = match["city"].strip(" -")
+            if not city:
+                continue
+            key = (match["postal"], city.casefold(), match["province"], match["street"].casefold())
+            found.setdefault(key, {"city": city, "province_code": match["province"],
+                "postal_code": match["postal"], "source_url": page.url,
+                "source_excerpt": excerpt})
+    return list(found.values())
 
 
 def _redact_personal_channels(value: str) -> str:
@@ -506,13 +761,13 @@ CAPABILITY_SIGNALS: dict[str, tuple[str, ...]] = {
         "stockholder", "stockist", "stock di tubi", "magazzino tubi",
         "ampio stock", "pronta consegna",
     ),
-    "galvanizing": ("zincatura", "galvanizing", "hot dip galvanizing"),
+    "galvanizing": ("zincatura", "zincheria", "galvanizing", "hot dip galvanizing"),
     "painting_coating": (
         "verniciatura", "painting", "powder coating", "coating",
     ),
     "cut_to_length": ("taglio a misura", "cut to length", "cut-to-length"),
     "slitting": ("slitting", "taglio nastri"),
-    "heat_treatment": ("trattamento termico", "heat treatment"),
+    "heat_treatment": ("trattamento termico", "trattamenti termici", "heat treatment"),
     "testing_ndt": (
         "prove non distruttive", "non destructive testing",
         "non-destructive testing", "ultrasonic testing", "ndt",
@@ -731,8 +986,18 @@ def classify_company(
         "acciaio", "acciai", "steel", "inox", "metallic", "metalli", "lamiera",
         "lamiere", "ferro", "siderurg", "carpenteria metallica",
     )
+    # NET-IT-SEED1-YIELD1 (founder decision 30/11/2026): companies that machine
+    # steel bars and tubes (turning, milling, CNC, stamping) are part of the
+    # supply chain even when the site never says "acciaio". Explicit wording only.
+    machining_terms = (
+        "tornitura", "torneria", "fresatura", "lavorazioni meccaniche",
+        "lavorazione meccanica", "meccanica di precisione", "lavorazioni cnc",
+        "torni cnc", "tranciatura", "stampaggio lamiera", "stampaggio a freddo",
+        "imbutitura", "deformazione a freddo", "precision machining",
+        "cnc machining", "cnc turning", "cnc milling",
+    )
     has_tube = _has_any(lowered, tube_terms)
-    has_steel = _has_any(lowered, steel_terms)
+    has_steel = _has_any(lowered, steel_terms) or _has_any(lowered, machining_terms)
     if not has_tube and not has_steel:
         return [], [], [], {
             "producer": 0.0,
@@ -767,6 +1032,30 @@ def classify_company(
         ("fonderia di acciaio", 5.0),
         ("produzione di lamiere", 5.0),
         ("produzione di profilati", 5.0),
+        # NET-IT-GROWTH6 (founder decision 15/11/2026): steel producers beyond
+        # mills and tube makers — drawing, cold rolling/forming, forging, steel
+        # castings, fittings and flanges. Explicit production wording only.
+        ("produzione di acciaio", 6.0),
+        ("produzione acciaio", 5.0),
+        ("trafileria", 5.0),
+        ("trafilatura", 5.0),
+        ("produzione di trafilati", 5.0),
+        ("laminazione a freddo", 5.0),
+        ("rilaminazione", 5.0),
+        ("profilatura a freddo", 5.0),
+        ("produzione di profili", 5.0),
+        ("produzione di nastri", 5.0),
+        ("forgiatura", 4.0),
+        ("fucinatura", 4.0),
+        ("forgiati in acciaio", 5.0),
+        ("fucinati in acciaio", 5.0),
+        ("fonderia acciaio", 5.0),
+        ("getti in acciaio", 5.0),
+        ("fusioni in acciaio", 5.0),
+        ("produzione di raccordi", 5.0),
+        ("produttore di raccordi", 5.0),
+        ("produzione di flange", 5.0),
+        ("produttore di flange", 5.0),
         ("produzione", 0.5),
         ("manufacturing", 0.5),
     ))
@@ -793,6 +1082,26 @@ def classify_company(
         ("prodotti siderurgici", 4.0),
         ("steel distributor", 5.0),
         ("steel stockholder", 6.0),
+        # NET-IT-GROWTH6: iron and steel merchants as they describe themselves.
+        ("ingrosso ferro", 5.0),
+        ("ingrosso acciai", 5.0),
+        ("rivendita ferro", 5.0),
+        ("commercio metalli", 4.0),
+        ("commercio di metalli", 4.0),
+        ("commercio tubi", 5.0),
+        ("commercio di tubi", 5.0),
+        ("vendita ferro", 4.0),
+        ("vendita di ferro", 4.0),
+        ("vendita acciaio", 4.0),
+        ("vendita di acciaio", 4.0),
+        ("vendita tubi", 4.0),
+        ("vendita di tubi", 4.0),
+        ("magazzino ferro", 4.0),
+        ("centro siderurgico", 4.0),
+        ("acciai speciali", 3.0),
+        ("tubi e raccordi", 3.0),
+        ("flange e raccordi", 3.0),
+        ("lamiere e tubi", 3.0),
         ("lamiere e profilati", 3.0),
         ("travi e profilati", 3.0),
     ))
@@ -833,6 +1142,56 @@ def classify_company(
         ("piegatura lamiera", 3.0),
         ("piegatura lamiere", 3.0),
         ("taglio plasma", 3.0),
+        # NET-IT-GROWTH6: surface and heat treatment of steel, and the sheet
+        # and plate operations that carpentry wording does not cover.
+        ("zincatura a caldo", 5.0),
+        ("zincheria", 5.0),
+        ("zincatura elettrolitica", 4.0),
+        ("zincatura", 3.0),
+        ("hot dip galvanizing", 5.0),
+        ("trattamenti termici", 4.0),
+        ("trattamento termico", 4.0),
+        ("heat treatment", 4.0),
+        ("decapaggio", 4.0),
+        ("elettrolucidatura", 4.0),
+        ("cataforesi", 4.0),
+        # NET-IT-SEED1-YIELD1: machining of metal parts (asportazione e
+        # deformazione). "officina meccanica" alone also names car repair.
+        ("tornitura", 4.0),
+        ("torneria", 4.0),
+        ("fresatura", 4.0),
+        ("lavorazioni meccaniche", 4.0),
+        ("meccanica di precisione", 4.0),
+        ("lavorazione meccanica", 3.0),
+        ("lavorazioni cnc", 3.0),
+        ("torni cnc", 3.0),
+        ("centri di lavoro", 2.0),
+        ("rettifica", 2.0),
+        ("costruzioni meccaniche", 2.0),
+        ("officina meccanica", 1.0),
+        ("tranciatura", 4.0),
+        ("stampaggio lamiera", 4.0),
+        ("stampaggio a freddo", 4.0),
+        ("imbutitura", 4.0),
+        ("deformazione a freddo", 3.0),
+        ("precision machining", 4.0),
+        ("cnc machining", 4.0),
+        ("cnc turning", 4.0),
+        ("cnc milling", 4.0),
+        ("verniciatura industriale", 4.0),
+        ("verniciatura a polvere", 3.0),
+        ("granigliatura", 3.0),
+        ("passivazione", 3.0),
+        ("sabbiatura", 2.0),
+        ("ossitaglio", 4.0),
+        ("calandratura", 4.0),
+        ("taglio lamiera", 4.0),
+        ("taglio lamiere", 4.0),
+        ("presagomatura", 5.0),
+        ("sagomatura ferro", 4.0),
+        ("punzonatura", 3.0),
+        ("spianatura", 3.0),
+        ("cesoiatura", 3.0),
         ("lavorazioni meccaniche", 1.5),
     ))
     end_user_raw = _weighted_signal_score(lowered, (
@@ -907,6 +1266,8 @@ def classify_company(
             "piegatura", "bending",
         )):
             subtypes.append("fabricator")
+        if _has_any(lowered, machining_terms):
+            subtypes.append("machining_specialist")
     if "end_user" in roles:
         subtypes.append("mechanical_engineering")
 
@@ -978,6 +1339,21 @@ def extract_candidate(pages: list[CrawledPage], country_code: str) -> dict[str, 
             "title": page.title,
             "snippet": snippet,
         })
+
+    if country_code.upper() == "IT":
+        localities = _it_text_localities(pages, domain)
+        # Do not add a preferred locality when the official pages disagree.
+        # Existing structured location evidence must also be compatible.
+        if len(localities) == 1:
+            loc = localities[0]
+            compatible = all(
+                (not f.get("city") or str(f["city"]).strip().casefold() == loc["city"].casefold())
+                and (not f.get("province_code") or str(f["province_code"]).upper() == loc["province_code"])
+                for f in facility_candidates
+            )
+            if compatible and not any(loc["source_excerpt"] in str(e.get("snippet", "")) for e in evidence):
+                evidence.append({"url": loc["source_url"], "title": None,
+                                 "snippet": loc["source_excerpt"]})
 
     return {
         "source_url": pages[0].url,

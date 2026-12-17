@@ -1,0 +1,47 @@
+name: NET-DE-AUTO1.C2 bounded real first-party canary
+on:
+  pull_request:
+    types: [opened]
+    branches: ['feat/net-de-auto1-firstparty']
+    paths:
+      - '.github/workflows/net-de-auto1-c2-canary.yml'
+permissions:
+  contents: read
+concurrency:
+  group: net-de-firstparty-canary-once
+  cancel-in-progress: false
+jobs:
+  canary:
+    if: github.head_ref == 'feat/net-de-auto1-firstparty-cycle' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/worker/pyproject.toml
+      - working-directory: services/worker
+        run: python -m pip install --disable-pip-version-check -e .
+      - name: Six preflight-approved public corporate sites (evidence only)
+        working-directory: services/worker
+        run: |
+          python - <<'PY'
+          import json
+          from collections import Counter
+          from app import net_de_auto1_reviewer as de
+          domains = ["metallbau-silbereisen.de", "weber-stahlbau.de", "schenk-stahl.de",
+                     "cnc-fertigung-hansmann.de", "umformtechnik-stendal.de", "jeremias.de"]
+          report = de.run(domains, fetch=True)
+          assert report["attempted"] == 6 and report["published"] == report["staged"] == 0
+          findings = report.pop("findings")
+          report["roles"] = dict(Counter(x["role"] for x in findings if x["outcome"] == "supported"))
+          report["impressum_seen"] = sum(bool(x.get("impressum_source_url")) for x in findings)
+          report["terms_checked"] = sum(x.get("terms_checked") is True for x in findings)
+          report["restrictions_detected"] = sum(x.get("restriction_detected") is True for x in findings)
+          assert not any(x.get("publication_eligible") or x.get("rights_attested") for x in findings)
+          print("DE_C2_CANARY=" + json.dumps(report, sort_keys=True))
+          PY

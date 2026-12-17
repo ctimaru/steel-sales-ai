@@ -1,0 +1,49 @@
+name: SUPER-AI1.B2.A - freeze accepted private runtime SQL
+on:
+  push:
+    branches: [docs/super-ai1-e1b2-runtime-ops1]
+    paths:
+      - '.github/workflows/super-ai1-e1b2-runtime-freeze.yml'
+permissions:
+  contents: read
+jobs:
+  freeze:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 48cdf3332eed47e8184d1aa632171ee2484255ad
+          path: generator
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Reproduce reviewed code only and verify exact frozen migration bytes
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C generator rev-parse HEAD)" = "48cdf3332eed47e8184d1aa632171ee2484255ad"
+          test "$(git -C candidate rev-parse HEAD)" = "d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f"
+          test "$(git hash-object generator/scripts/maintenance/super-ai1-e1b2-runtime-split.mjs)" = "1258786bcc52f546feed8abe5d3c724f186a64e5"
+          test "$(git hash-object generator/scripts/maintenance/super-ai1-e1b2-runtime-package.mjs)" = "a16234d668d307dfde5ab3e066e2c29e9c73bf75"
+          node generator/scripts/maintenance/super-ai1-e1b2-runtime-split.mjs candidate supabase/staging-only/migrations/20261209195316_super_ai1_e1b2c52_inert_ledger.sql
+          node generator/scripts/maintenance/super-ai1-e1b2-runtime-package.mjs candidate
+          p=candidate/apps/web/tests/.super-ai1-private-runtime-review.sql
+          test "$(git hash-object "$p")" = "6d3def54c55cd6a2a541bda1d01c21882d1c5ad2"
+          test "$(sha256sum "$p" | cut -d' ' -f1)" = "1360ce1ef34c40e7adfbb3958b458fff592a8df5d3b2222c1498613d204e3044"
+          PYTHONPATH=scripts/maintenance python3 -c 'import sys; import super_ai1_e1b2_runtime_contract as c; from pathlib import Path; data=Path(sys.argv[1]).read_bytes(); assert len(c.expected_routines(data,"1360ce1ef34c40e7adfbb3958b458fff592a8df5d3b2222c1498613d204e3044"))==24' "$p"
+          python3 -c 'import base64,sys; from pathlib import Path; s=base64.b64encode(Path(sys.argv[1]).read_bytes()).decode(); print("E1B2_FREEZE_COUNT", (len(s)+2047)//2048); [print("E1B2_FREEZE_CHUNK",i//2048,s[i:i+2048]) for i in range(0,len(s),2048)]' "$p"
+          echo "E1B2_FREEZE_PASS: exact public repository SQL only; no runtime connection"

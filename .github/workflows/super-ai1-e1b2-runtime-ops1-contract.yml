@@ -1,0 +1,25 @@
+name: SUPER-AI1.E.1.B.2.C.5.2.B2.A - private runtime OPS1 contract (unregistered)
+on:
+  push:
+    branches: [docs/super-ai1-e1b2-runtime-ops1]
+    paths:
+      - 'scripts/maintenance/super_ai1_e1b2_runtime_contract.py'
+      - 'scripts/maintenance/test_super_ai1_e1b2_runtime_contract.py'
+      - '.github/workflows/super-ai1-e1b2-runtime-ops1-contract.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && github.ref == 'refs/heads/docs/super-ai1-e1b2-runtime-ops1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate exact package contract and negative state transitions without connection
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_e1b2_runtime_contract.py -v
+          echo "E1B2_RUNTIME_OPS1_CONTRACT_PASS: unregistered pure contract only"

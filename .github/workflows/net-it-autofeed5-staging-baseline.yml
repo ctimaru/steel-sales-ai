@@ -1,0 +1,71 @@
+name: AUTOFEED5.C2 - Staging baseline offline acceptance
+on:
+  pull_request:
+    paths:
+      - 'scripts/maintenance/net_it_autofeed5_staging_baseline.sql'
+      - 'scripts/maintenance/tests/net_it_autofeed5_staging_*.sql'
+      - '.github/workflows/net-it-autofeed5-staging-baseline.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: it_baseline_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: local_test_only
+      PGDATABASE: it_baseline_test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 75ff7264708e2015980b19717b595c38011b1bc2
+          path: phase1
+          persist-credentials: false
+      - name: Confirm exact reviewed phase1 SQL
+        run: |
+          set -euo pipefail
+          test "$(git -C phase1 rev-parse HEAD)" = 75ff7264708e2015980b19717b595c38011b1bc2
+          printf '%s  %s\n' 9ea57de62af2c96f358dda812b91e3302774c971c0741643d4875dabaa66ac93 phase1/supabase/migrations/20261205114850_net_it_autofeed5_phase1.sql | sha256sum -c -
+      - name: Recreate missing definitions on disposable PostgreSQL only
+        run: |
+          set -euo pipefail
+          test "$PGHOST" = 127.0.0.1
+          test "$PGDATABASE" = it_baseline_test
+          psql -X -v ON_ERROR_STOP=1 -f scripts/maintenance/tests/net_it_autofeed5_staging_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -c 'GRANT SELECT ON private.net_it_seed1_domains TO anon'
+          if psql -X -v ON_ERROR_STOP=1 -1 -f scripts/maintenance/net_it_autofeed5_staging_baseline.sql; then
+            echo "Unsafe ACL accepted" >&2
+            exit 1
+          fi
+          psql -X -v ON_ERROR_STOP=1 -c 'REVOKE SELECT ON private.net_it_seed1_domains FROM anon'
+          psql -X -v ON_ERROR_STOP=1 -1 -f scripts/maintenance/net_it_autofeed5_staging_baseline.sql
+          if psql -X -v ON_ERROR_STOP=1 -1 -f scripts/maintenance/net_it_autofeed5_staging_baseline.sql; then
+            echo "Unexpected recovery replay accepted" >&2
+            exit 1
+          fi
+          psql -X -v ON_ERROR_STOP=1 -v phase1=false -f scripts/maintenance/tests/net_it_autofeed5_staging_acceptance.sql
+      - name: Apply exact reviewed phase1 migration in disposable database and test rollback
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f phase1/supabase/migrations/20261205114850_net_it_autofeed5_phase1.sql
+          psql -X -v ON_ERROR_STOP=1 -v phase1=true -f scripts/maintenance/tests/net_it_autofeed5_staging_acceptance.sql
+          echo "AUTOFEED5_STAGING_BASELINE_OFFLINE_PASS"

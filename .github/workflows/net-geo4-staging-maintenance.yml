@@ -1,0 +1,91 @@
+name: NETWORK-GEO4.C1 - Staging maintenance
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/net-geo4-staging-maintenance.yml"
+      - "scripts/maintenance/net_geo4_staging_runner.py"
+      - "scripts/maintenance/test_net_geo4_staging_runner.py"
+  # Fixed owner command on PR #1679. No hosted operation on a PR or on push.
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    concurrency:
+      group: geo4-stage-offline-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run offline guards and pinned SQL rehearsal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GEO4_OFFLINE_SQL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_net_geo4_staging_runner.py -v
+
+  staging:
+    if: >-
+      github.event_name == 'issue_comment' && github.repository == 'ctimaru/steel-sales-ai' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event.issue.number == 1679 && github.event.issue.pull_request &&
+      github.event.action == 'created' && github.event.comment.user.id == 22219219 &&
+      github.event.comment.author_association == 'OWNER' && github.actor == 'ctimaru' &&
+      github.triggering_actor == 'ctimaru' && github.run_attempt == '1' &&
+      (startsWith(github.event.comment.body, 'SSS_GEO4_STAGE_PLAN ') ||
+      startsWith(github.event.comment.body, 'SSS_GEO4_STAGE_APPLY_REVIEWED '))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: staging
+    # Share the existing staging maintenance queue only for a matching
+    # authorized command, not unrelated issue comments or PR review events.
+    concurrency:
+      group: sss-maintenance-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Offline guard tests and exact owner/CI/review validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/maintenance -p test_net_geo4_staging_runner.py -v
+          python3 scripts/maintenance/net_geo4_staging_runner.py --preflight
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Execute matching staging PLAN or explicitly approved APPLY
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_READY1_DB_URL: ${{ secrets.STAGING_READY1_DB_URL }}
+          STAGING_READY1_DB_CA_PEM: ${{ secrets.STAGING_READY1_DB_CA_PEM }}
+        run: python3 scripts/maintenance/net_geo4_staging_runner.py

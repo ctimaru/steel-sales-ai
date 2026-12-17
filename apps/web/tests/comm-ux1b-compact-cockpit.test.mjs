@@ -26,7 +26,7 @@ test("COMM-UX1B replaces the tall action cards with one accessible task strip", 
   assert.match(priorities, /aria-labelledby="commercial-today-heading"/);
   assert.match(priorities, /Da verificare/);
   assert.match(priorities, /actionableRfqs\.slice\(0, 2\)/);
-  assert.match(priorities, /appRoutes\.rfqHub\.inbox/);
+  assert.match(priorities, /appRoutes\.rfqHub\.attention/);
   // COMM-DECLUTTER1: senza segnalazioni verificate l'avviso non occupa spazio.
   assert.match(priorities, /!canWrite \|\| !procurementAvailable/);
   assert.match(priorities, /nessuna segnalazione da verificare/);
@@ -58,10 +58,10 @@ test("COMM-UX1B uses natural document scrolling and dense activity rows", () => 
 });
 
 test("COMM-UX1B retains private RFQ, explicit manual actions and tenant isolation", () => {
-  assert.match(commercial, /<BuyerDistintaBuilder/);
+  assert.doesNotMatch(commercial, /<BuyerDistintaBuilder/);
   assert.match(commercial, /<CommercialUnifiedWorklist/);
   assert.match(commercial, /canWriteWorkspace\(context\.role\)/);
-  assert.match(commercial, /Nessun invio ai fornitori avviene automaticamente/);
+  assert.match(commercial, /redirect\(legacyComposeRedirect\(params\)\)/);
   assert.match(data, /\.eq\("organization_id", organizationId\)/);
   assert.match(worklist, /Attività non trovata nella vista corrente o non autorizzata/);
   assert.doesNotMatch(worklist, /service_role|SUPABASE_SERVICE_ROLE_KEY/);

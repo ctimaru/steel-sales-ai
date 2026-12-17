@@ -1,0 +1,59 @@
+name: "Identity OPS1 - generate recovery migration"
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/sss-ops1-identity-recovery-generate.yml'
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 3c11a1973528e8a44fa9c516ef1b246f5ef2c6b0
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Generate exact recovery migration in disposable CLI workspace
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "3c11a1973528e8a44fa9c516ef1b246f5ef2c6b0"
+          source="$GITHUB_WORKSPACE/supabase/review/company_identity_b6b1_staging_baseline.sql"
+          test "$(git hash-object "$source")" = "b7c0243dbef1621fd06e59dbff3818f5d0d42de5"
+          supabase --version
+          supabase migration new --help >/dev/null
+          workspace="$(mktemp -d "$RUNNER_TEMP/identity-recovery-cli.XXXXXX")"
+          cd "$workspace"
+          supabase init
+          supabase migration new company_identity_b6b1_staging_baseline
+          shopt -s nullglob
+          files=(supabase/migrations/*_company_identity_b6b1_staging_baseline.sql)
+          test "${#files[@]}" -eq 1
+          cp "$source" "${files[0]}"
+          cmp "$source" "${files[0]}"
+          mkdir -p "$RUNNER_TEMP/identity-recovery-migration"
+          cp "${files[0]}" "$RUNNER_TEMP/identity-recovery-migration/"
+          export MIGRATION_NAME="$(basename "${files[0]}")"
+          export MIGRATION_SHA256="$(sha256sum "${files[0]}" | cut -d' ' -f1)"
+          export MIGRATION_BLOB="$(git hash-object "${files[0]}")"
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          name=os.environ["MIGRATION_NAME"]
+          assert re.fullmatch(r"[0-9]{14}_company_identity_b6b1_staging_baseline[.]sql",name)
+          manifest={"schema":1,"target":"staging","source_sha":"3c11a1973528e8a44fa9c516ef1b246f5ef2c6b0",
+                    "blob":os.environ["MIGRATION_BLOB"],"sha256":os.environ["MIGRATION_SHA256"],
+                    "name":name,"cli":"2.118.0","run_id":int(os.environ["GITHUB_RUN_ID"])}
+          assert manifest["blob"]=="b7c0243dbef1621fd06e59dbff3818f5d0d42de5"
+          Path(os.environ["RUNNER_TEMP"],"identity-recovery-migration","manifest.json").write_text(json.dumps(manifest,sort_keys=True)+"\n")
+          print("IDENTITY_RECOVERY_GENERATED "+json.dumps(manifest,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: identity-recovery-migration
+          path: ${{ runner.temp }}/identity-recovery-migration/
+          if-no-files-found: error
+          retention-days: 7

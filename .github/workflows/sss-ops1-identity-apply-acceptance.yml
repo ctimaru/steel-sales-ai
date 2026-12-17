@@ -1,0 +1,103 @@
+name: "Identity OPS1 - actual selective CLI APPLY acceptance"
+on:
+  pull_request:
+    paths:
+      - 'scripts/maintenance/sss_ops1_identity_adapter.py'
+      - 'scripts/maintenance/sss_ops1_runner.py'
+      - '.github/workflows/sss-ops1-identity-apply-acceptance.yml'
+permissions:
+  contents: read
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ec7c6a4123c4bb43d217748a565fba50a9c84d58
+          path: identity-candidate
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Reproduce six missing objects on disposable local database
+        working-directory: identity-candidate
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "ec7c6a4123c4bb43d217748a565fba50a9c84d58"
+          mkdir "$RUNNER_TEMP/identity-migrations"
+          mv supabase/migrations/*_company_identity_b*.sql "$RUNNER_TEMP/identity-migrations/"
+          test "$(find "$RUNNER_TEMP/identity-migrations" -name '*.sql' | wc -l)" -eq 6
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+          db=(psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1)
+          "${db[@]}" <<'SQL'
+          DROP TABLE private.net_pipeline1b2_publication_ledger;
+          DROP TABLE private.net_it_auto2_discards;
+          DROP FUNCTION private.company_ux2c1_require_owner(uuid,uuid);
+          DROP FUNCTION private.net_it_legal_name_quality_ok(text);
+          DROP FUNCTION private.net_vat1_it_vat_ok(text);
+          SQL
+          "${db[@]}" -At -c "select format('DROP TRIGGER %I ON %s;',tgname,tgrelid::regclass) from pg_trigger where tgfoid='private.company_ux2c1_decision_immutable_guard()'::regprocedure and not tgisinternal" > "$RUNNER_TEMP/drop-triggers.sql"
+          "${db[@]}" -f "$RUNNER_TEMP/drop-triggers.sql"
+          "${db[@]}" -c 'DROP FUNCTION private.company_ux2c1_decision_immutable_guard();'
+      - name: Real isolated OPS1 PLAN, rollback rehearsal and CLI APPLY for both batches
+        env:
+          PYTHONPATH: scripts/maintenance
+          IDENTITY_DISPOSABLE_LOCAL: "1"
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, tempfile, pathlib
+          import sss_ops1_runner as r
+          import sss_ops1_identity_adapter as a
+          assert os.environ["IDENTITY_DISPOSABLE_LOCAL"] == "1"
+          assert os.environ["GITHUB_EVENT_NAME"] == "pull_request"
+          # Fixed local-only URL; no hosted credentials, event spoofing or real approval receipts.
+          url="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          env={k:os.environ[k] for k in r.BASE_ENV if k in os.environ}
+          env.update(PGHOST="127.0.0.1",PGPORT="54322",PGUSER="postgres",PGPASSWORD="postgres",PGDATABASE="postgres",LC_ALL="C")
+          assert r.read_json(env,"SELECT to_jsonb(inet_server_port()=5432 AND current_database()='postgres');") is True
+          for batch in (a.RECOVERY,a.ENGINE):
+              cmd={"batch":batch,"target":"staging","mode":"apply"}
+              if batch==a.RECOVERY:
+                  data=pathlib.Path(a.RECOVERY_OFFICIAL_PATH).read_bytes()
+                  a.verify_blob(data,a.RECOVERY_BLOB)
+                  files={a.RECOVERY_FILE:data}
+              else:
+                  files={name:pathlib.Path(os.environ["RUNNER_TEMP"],"identity-migrations",name).read_bytes() for name,_ in a.MIGRATIONS}
+                  a.verify_files(batch,files)
+              history=r.ledger(env)
+              before=a.state(env,history,cmd,r.read_json)
+              pending=r.pending_files(files,history)
+              a.expected_pending(batch,history,pending)
+              with tempfile.TemporaryDirectory() as work:
+                  cli=r.selective_workspace(url,env,history,files,pending,pathlib.Path(work))
+                  a.rehearse(env,history,files,pending,before,cmd,r.query,r.read_json,r.ledger)
+                  assert r.ledger(env)==history
+                  r.run(["supabase","db","push","--db-url",url,"--include-all","--yes"],cli,cwd=work,label="local Identity selective APPLY",timeout=600)
+              final=r.ledger(env)
+              expected=dict(history)
+              expected.update({name[:14]:name[15:-4] for name in pending})
+              assert final==expected
+              after=a.state(env,final,cmd,r.read_json)
+              a.preserve(before,after,batch)
+              try:
+                  a.expected_pending(batch,final,[])
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("replay accepted")
+              print("IDENTITY_OPS1_LOCAL_APPLY_PASS",batch,len(pending))
+          PY
+      - name: Destroy disposable local stack
+        if: always()
+        working-directory: identity-candidate
+        run: supabase stop --no-backup

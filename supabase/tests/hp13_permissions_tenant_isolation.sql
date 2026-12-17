@@ -29,6 +29,27 @@ begin
 end;
 $$;
 
+
+-- NET-MAP-DRILL1 source catalog may not be queried by a browser role.
+-- Regional function entrypoints must remain authenticated-only with a
+-- pinned search path; neither Free nor Pro access bypasses the org guard.
+select pg_temp.hp13_assert(
+  exists (
+    select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname='network_europe2_extra_regions'
+      and c.relrowsecurity
+  ) and not has_table_privilege('authenticated','public.network_europe2_extra_regions','SELECT')
+    and not has_table_privilege('anon','public.network_europe2_extra_regions','SELECT')
+    and (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      where n.nspname='public'
+        and p.proname in ('net_europe2_region_coverage','net_europe2_region_search')
+        and p.prosecdef
+        and has_function_privilege('authenticated',p.oid,'EXECUTE')
+        and not has_function_privilege('anon',p.oid,'EXECUTE')
+        and coalesce(array_to_string(p.proconfig,','),'') like '%search_path=""%')=2,
+  'NET-MAP-DRILL1 non-EU region RPCs and catalog must preserve tenant isolation'
+);
+
 -- ---------------------------------------------------------------------------
 -- 1. Structural exposure audit
 -- ---------------------------------------------------------------------------
@@ -178,6 +199,10 @@ select pg_temp.hp13_assert(
       and p.prosecdef
       and has_function_privilege('authenticated',p.oid,'EXECUTE')
       and not has_function_privilege('anon',p.oid,'EXECUTE')
+      -- NET-LAUNCH5E historical production facade; exact signature only.
+      -- Its ACL, delegation and runtime tenant denials are asserted below.
+      -- Any other overload still fails the original exposure audit.
+      and p.oid is distinct from to_regprocedure('public.netlaunch4b_browse_page(uuid,text,text,text,text,text,text,integer,integer)')::oid
       and p.proname not in (
         'p1_acknowledge_operational_alert',
         'p1_operational_alert_audit_read',
@@ -297,21 +322,93 @@ select pg_temp.hp13_assert(
         -- verification writes, claim changes or browser table grants.
         'net_europe1c_region_search',
         'net_europe1c_region_coverage',
+        -- NET-MAP-DRILL1 read-only, authenticated Free/Pro guard;
+        -- non-EU regions are not direct browser-accessible tables.
+        'net_europe2_region_search',
+        'net_europe2_region_coverage',
+        -- NET-PROFILE-PROD1: reviewed read-only profile links to official producer
+        -- product pages. Workspace active/entitled, published canonical producer,
+        -- exact first-party HTTPS domain and processed source SHA required;
+        -- bounded max four URLs, no candidate evidence or private technical claims.
+        'netprofile_prod1_official_pages',
         -- NET-UX-MAP1: reviewed read-only aggregate country ticker facade.
         -- SECURITY DEFINER required to call private ACL-revoked implementation;
         -- internal guard requires active member (Free) or valid org entitlement
         -- (Pro). Empty pinned search_path, anonymous EXECUTE revoked; no PII,
         -- private research leads, raw company contacts or mutation side effects.
         'netux_map1_country_stats',
+        -- NET-UX-FILTERS3: read-only canonical country browse for Free/Pro,
+        -- with the same active-member/entitlement checks as the ticker.
+        -- Public facade is authenticated-only and private impl inaccessible.
+        'netux_filters3_country_page',
         -- NET-PIPELINE1B.2: platform discovery.read-guarded bounded dry-run;
         -- no candidate PII exposed to anonymous callers.
         'net_pipeline1b2_preview_batch',
         -- NET-PIPELINE1B.2: guarded platform-only one-candidate publication;
         -- feature flag defaults OFF, source/domain validation, audit ledger.
-        'net_pipeline1b2_publish_one'
+        'net_pipeline1b2_publish_one',
+        -- NET-PRODUCERS B3.C2 reviewed: own verified producer admin only,
+        -- claim approved + independent proof, bounded immutable private
+        -- upload reservations, no B2 licence issue or AI-visible output.
+        -- Only public facade callable; private implementation stays denied.
+        'netproducers1_b3c2_catalog_submission',
+        -- COMM-CYCLE1 reviewed: the only write path for commercial deal
+        -- actions. Requires auth.uid + active member with write role of the
+        -- given organization, record of that same organization (row locked),
+        -- office profile via private.office_write_denied and an allowed
+        -- status transition; appends to comm_deal_events (no browser writes).
+        -- Empty pinned search_path, anon revoked; no PII, prices or email text returned.
+        'comm_cycle1_apply',
+        -- COMM-CYCLE2.A reviewed: prepares a draft/revision only from a same-org
+        -- row-locked RFQ, with auth.uid, active writer membership and Ufficio
+        -- commerciale guard; atomically copies request lines without prices
+        -- and appends exact new-offer state to comm_deal_events. Fixed empty
+        -- search_path; no anonymous execute, cross-tenant lookup or raw email.
+        'comm_cycle2a_prepare_offer',
+        -- COMM-CYCLE2.B reviewed: authenticated member with active write role,
+        -- commercial office gate, row-locked same-org latest draft, bounded
+        -- customer line IDs and numeric rates, optimistic version, exact row
+        -- coverage and append-only offer_edited audit. Empty search_path,
+        -- anonymous execute revoked, no supplier/target price access.
+        'comm_cycle2b_save_offer',
+        -- NET-VAT1 reviewed (founder: P.IVA public on the Network profile):
+        -- read-only, auth.uid() required, one published non-archived company
+        -- by id; returns only the company's own vat_id, its provenance kind
+        -- and a VIES boolean. No candidate data, URLs, PII or writes.
+        -- Empty pinned search_path, anonymous EXECUTE revoked.
+        'net_vat1_public_company_vat',
+        -- NET-RESEARCH1 reviewed: read-only, auth.uid() required, one published
+        -- non-archived company by id; returns only the researched company
+        -- profile (labels, bands, official-site source URLs). Pilot rows only
+        -- for private.is_platform_superadmin(). No quotes, PII or writes.
+        'net_research1_company_profile'
       )
   ),
   'no unreviewed authenticated SECURITY DEFINER function may be exposed'
+);
+
+-- NET-LAUNCH5E: only the exact existing production facade is a candidate for
+-- explicit review. Never grant direct execution of the private implementation.
+select pg_temp.hp13_assert(
+  exists (
+    select 1 from pg_proc p
+    where p.oid=to_regprocedure('public.netlaunch4b_browse_page(uuid,text,text,text,text,text,text,integer,integer)')
+      and p.prosecdef and p.provolatile='s'
+      and p.proconfig @> array['search_path=""']
+      and has_function_privilege('authenticated',p.oid,'EXECUTE')
+      and not has_function_privilege('anon',p.oid,'EXECUTE')
+      and strpos(pg_get_functiondef(p.oid),'private.netlaunch4b_browse_page_impl(')>0
+  ) and exists (
+    select 1 from pg_proc p
+    where p.oid=to_regprocedure('private.netlaunch4b_browse_page_impl(uuid,text,text,text,text,text,text,integer,integer)')
+      and p.prosecdef and p.provolatile='s'
+      and p.proconfig @> array['search_path=""']
+      and not has_function_privilege('authenticated',p.oid,'EXECUTE')
+      and not has_function_privilege('anon',p.oid,'EXECUTE')
+      and strpos(pg_get_functiondef(p.oid),'private.netux11_require_active_company(p_organization_id)')>0
+      and strpos(pg_get_functiondef(p.oid),'private.pa1_3_require_network_access(p_organization_id)')>0
+  ),
+  'NET-LAUNCH5E exact facade and private implementation must retain guarded ACL and fixed search path'
 );
 
 -- NET-UX-MAP1 reviewed facade: explicit tenant guard remains in the private
@@ -337,6 +434,27 @@ select pg_temp.hp13_assert(
   'NET-UX-MAP1 country statistics facade must be pinned, guarded, and deny private direct execute'
 );
 
+
+
+-- NET-UX-FILTERS3: the new Free/Pro country-reader must preserve the tenant
+-- gate and never become accessible anonymously or through the private schema.
+select pg_temp.hp13_assert(
+  exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname='public' and p.proname='netux_filters3_country_page'
+      and p.prosecdef
+      and has_function_privilege('authenticated',p.oid,'EXECUTE')
+      and not has_function_privilege('anon',p.oid,'EXECUTE')
+      and coalesce(array_to_string(p.proconfig,','),'') like '%search_path=""%'
+  ) and exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname='private' and p.proname='netux_filters3_country_page_impl'
+      and p.prosecdef
+      and not has_function_privilege('authenticated',p.oid,'EXECUTE')
+      and not has_function_privilege('anon',p.oid,'EXECUTE')
+  ),
+  'NET-UX-FILTERS3 country page must retain Free/Pro guards and private implementation ACL'
+);
 
 select pg_temp.hp13_assert(
   not exists (
@@ -504,6 +622,20 @@ select pg_temp.hp13_assert(
   'Applicant B must read its own registration recovery state'
 );
 
+-- NET-LAUNCH5E: B is linked to its own published company, but no PRO grant
+-- was seeded. Positive Free read and negative PRO read must use actual RPCs.
+select pg_temp.hp13_assert(
+  (public.netlaunch4b_browse_page(
+    '00000000-0000-0000-0000-0000000013f2'::uuid,'free','published','HP13 Network B'
+  )->'items'->0->>'id')='00000000-0000-0000-0000-0000000013d2',
+  'NET-LAUNCH5E active linked B must read its own Free browse'
+);
+select pg_temp.hp13_assert_raises(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
+    '00000000-0000-0000-0000-0000000013f2'::uuid,'pro','published'
+  )$netlaunch5e$,'Network entitlement required'
+);
+
 -- ---------------------------------------------------------------------------
 -- 4. Cross-tenant attempts: A must never access B
 -- ---------------------------------------------------------------------------
@@ -512,6 +644,23 @@ select set_config(
   'request.jwt.claim.sub',
   '00000000-0000-0000-0000-0000000013a1',
   true
+);
+
+-- Authenticated A cannot borrow B's active link or entitlement.
+select pg_temp.hp13_assert_raises(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
+    '00000000-0000-0000-0000-0000000013f2'::uuid,'free','published'
+  )$netlaunch5e$,'No active authorized company for Network Free'
+);
+select pg_temp.hp13_assert_raises(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
+    '00000000-0000-0000-0000-0000000013f2'::uuid,'pro','published'
+  )$netlaunch5e$,'active organization membership required'
+);
+select pg_temp.hp13_assert_raises(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
+    '00000000-0000-0000-0000-0000000013f1'::uuid,'free','published'
+  )$netlaunch5e$,'No active authorized company for Network Free'
 );
 
 select pg_temp.hp13_assert_raises(
@@ -723,6 +872,12 @@ select pg_temp.hp13_assert_raises(
 
 reset role;
 set local role anon;
+
+select pg_temp.hp13_assert_raises(
+  $netlaunch5e$select public.netlaunch4b_browse_page(
+    '00000000-0000-0000-0000-0000000013f2'::uuid,'free','published'
+  )$netlaunch5e$,'permission denied'
+);
 
 select pg_temp.hp13_assert(
   not has_function_privilege('anon','public.dash_feed7_platform_insights(integer)','EXECUTE'),

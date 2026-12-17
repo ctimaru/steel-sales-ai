@@ -1,11 +1,16 @@
 import Link from "next/link";
 import { canWriteWorkspace } from "@/lib/access-policy";
 import { NetworkSaveToggle } from "@/components/network-save-toggle";
+import { newRequestHref } from "@/lib/new-request-href";
 import { NetworkProfileOverview, NetworkProfileTopBar } from "@/components/network-profile-overview";
 import { NetworkProfileInventory } from "@/components/network-profile-inventory";
 import { getPublishedNetworkInventory } from "@/lib/network-stock";
 import { getReviewedCompanyEvidence, summarizeReviewedCompanyEvidence } from "@/lib/network-profile-evidence";
+import { getNetworkProducerOfficialPages } from "@/lib/network-producer-official-pages";
 import { getSavedNetworkCompanyIds } from "@/lib/network-saved-set";
+import { getNetworkCompanyVat } from "@/lib/network-vat";
+import { getNetworkCompanyResearch } from "@/lib/network-research";
+import { NetworkResearchProfile } from "@/components/network-research-profile";
 import {networkNameIt} from "@/lib/network-taxonomy-it";
 import { notFound, redirect } from "next/navigation";
 
@@ -26,7 +31,6 @@ import { FreeNetworkProfileView } from "@/components/free-network-profile";
 import { getProNetworkDiscoveryProfile, safeNetworkWebsiteUrl } from "@/lib/network-free";
 import { isNetworkFreeReadEnabled } from "@/lib/network-flags";
 import { getWorkspaceContext } from "@/lib/workspace-context";
-import { createClient } from "@/lib/supabase/server";
 
 // NET-CONTACT1: contact types shown in Italian.
 const CONTACT_TYPE_IT: Record<string, string> = {
@@ -132,6 +136,18 @@ function validityLabel(state: "valid" | "expired" | "not_yet_valid" | "unknown")
 }
 
 
+// NET-PROFILE-FAST1: start every independent read at once, but keep each read's
+// own failure behaviour (a loader that used to throw still throws when its value is used).
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
+  return promise.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
+}
+function unwrap<T>(result: Settled<T>): T {
+  if (!result.ok) throw result.error;
+  return result.value;
+}
+const COMPANY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function uniqueBy<T>(items: T[], keyFor: (item: T) => string) {
   const seen = new Set<string>();
   return items.filter((item) => {
@@ -151,68 +167,50 @@ export default async function NetworkCompanyProfilePage({
 }) {
   if (!isNetworkFrontendEnabled()) redirect("/dashboard");
   const { id } = await params;
+  if (!COMPANY_ID.test(id)) notFound();
   const context = await getWorkspaceContext();
+  // Cached per request (layout + page + requireNetworkAccess share one RPC).
   const access = await getNetworkAccessState(context.organizationId);
   if (!access.can_access_network && isNetworkFreeReadEnabled()) {
     return <FreeNetworkProfileView organizationId={context.organizationId} companyId={id} isWorkspaceAdmin={context.role==="admin"} />;
   }
-  // NET-LAUNCH1: even entitled Pro viewers must open an unconfirmed discovery
-  // in the Free profile reader, not in the canonical Pro-company query.
-  // That reader enforces active company membership and returns no private data.
-  if (access.can_access_network) {
-    const candidate = await getProNetworkDiscoveryProfile(context.organizationId,id).catch(() => null);
-    if (candidate?.company.discovery_status === "unconfirmed") {
-      return <FreeNetworkProfileView organizationId={context.organizationId} companyId={id} accessMode="pro" isWorkspaceAdmin={context.role==="admin"} />;
-    }
-  }
   await requireNetworkAccess();
 
-  const { error, message } = await searchParams;
-  const profile = await getNetworkProfile(id);
-  if (!profile) notFound();
-
-  const supabase = await createClient();
-  const { data: authData } = await supabase.auth.getUser();
-  const userId = authData.user?.id;
-  let organizationId: string | null = null;
-  let adminOrganizationId: string | null = null;
-  let canInteract = false;
-  let inquiryEligible = false;
-  let inquiryReason = "";
-  let isSaved = false;
-  let membershipRole = "";
-  let claimState: CompanyClaimState | null = null;
-
-  if (userId) {
-    const { data: memberships } = await supabase
-      .from("organization_memberships")
-      .select("organization_id,is_default,role,status")
-      .eq("user_id", userId)
-      .eq("status", "active");
-
-    const membership = memberships?.find((row) => row.is_default) ?? memberships?.[0];
-    organizationId = membership?.organization_id ?? null;
-    membershipRole = membership?.role ?? "";
-    canInteract = membership ? canInteractWithNetwork(membership.role) : false;
-
-    adminOrganizationId =
-      membership?.role === "admin" ? membership.organization_id : null;
-
-    if (adminOrganizationId) {
-      claimState = await getMyCompanyClaim(profile.company.id, adminOrganizationId);
-    }
-
-    if (organizationId) {
-      const [eligibility, savedIds] = await Promise.all([
-        getInquiryEligibility(organizationId, profile.company.id)
-          .catch(() => ({eligible:false,reason:"unavailable"})),
-        getSavedNetworkCompanyIds(organizationId, [profile.company.id]),
-      ]);
-      inquiryEligible = eligibility.eligible;
-      inquiryReason = String(eligibility.reason ?? "");
-      isSaved = savedIds.includes(profile.company.id);
-    }
+  // NET-PROFILE-FAST1: the viewer is the session workspace (same default-membership
+  // rule as before), so no second auth or membership round trip. Every read below
+  // depends only on the route id and the viewer: they run in parallel instead of
+  // one after another.
+  const organizationId: string | null = context.organizationId;
+  const membershipRole = context.role;
+  const canInteract = canInteractWithNetwork(context.role);
+  const adminOrganizationId: string | null = context.role === "admin" ? context.organizationId : null;
+  const [candidateResult, profileResult, claimResult, eligibility, savedResult, inventoryResult, reviewedEvidence, officialProductPages, query, companyVat, research] = await Promise.all([
+    // NET-LAUNCH1: even entitled Pro viewers must open an unconfirmed discovery
+    // in the Free profile reader, not in the canonical Pro-company query.
+    // That reader enforces active company membership and returns no private data.
+    getProNetworkDiscoveryProfile(context.organizationId, id).catch(() => null),
+    settle(getNetworkProfile(id)),
+    adminOrganizationId ? settle(getMyCompanyClaim(id, adminOrganizationId)) : Promise.resolve<Settled<CompanyClaimState | null>>({ ok: true, value: null }),
+    getInquiryEligibility(context.organizationId, id).catch(() => ({ eligible: false, reason: "unavailable" })),
+    settle(getSavedNetworkCompanyIds(context.organizationId, [id])),
+    settle(getPublishedNetworkInventory(context.organizationId, id)),
+    getReviewedCompanyEvidence(context.organizationId, id, "pro").catch(() => []),
+    getNetworkProducerOfficialPages(context.organizationId, id, "pro").catch(() => []),
+    searchParams,
+    getNetworkCompanyVat(id),
+    getNetworkCompanyResearch(id),
+  ]);
+  if (candidateResult?.company.discovery_status === "unconfirmed") {
+    return <FreeNetworkProfileView organizationId={context.organizationId} companyId={id} accessMode="pro" isWorkspaceAdmin={context.role==="admin"} preloadedProfile={candidateResult} />;
   }
+
+  const { error, message } = query;
+  const profile = unwrap(profileResult);
+  if (!profile) notFound();
+  const claimState: CompanyClaimState | null = unwrap(claimResult);
+  const inquiryEligible = eligibility.eligible;
+  const inquiryReason = String(eligibility.reason ?? "");
+  const isSaved = unwrap(savedResult).includes(profile.company.id);
 
   const displayName = profile.company.trading_name || profile.company.legal_name;
   const website = safeNetworkWebsiteUrl(profile.company.website_url);
@@ -302,8 +300,7 @@ export default async function NetworkCompanyProfilePage({
     profile.facilities.flatMap((facility) => facility.capabilities),
     (item) => item.key,
   );
-  const publishedInventory = await getPublishedNetworkInventory(context.organizationId, profile.company.id);
-  const reviewedEvidence = await getReviewedCompanyEvidence(context.organizationId,profile.company.id,"pro").catch(()=>[]);
+  const publishedInventory = unwrap(inventoryResult);
   const reviewedSummary = summarizeReviewedCompanyEvidence(reviewedEvidence);
   const hasCompanyDeclarations = [
     ...profile.products, ...profile.facilities, ...profile.subtypes,
@@ -348,25 +345,34 @@ export default async function NetworkCompanyProfilePage({
       <NetworkProfileOverview
         name={displayName}
         legalName={profile.company.legal_name}
+        vatId={companyVat?.vatId ?? null}
+        vatViesConfirmed={companyVat?.viesConfirmed ?? false}
         countryCode={profile.company.country_code}
         location={locationLabels[0] ?? null}
         primaryRole={primaryRole ? networkNameIt(primaryRole.name) : null}
         roles={profile.roles.map((role) => networkNameIt(role.name))}
         description={profile.company.description || reviewedSummary.description}
         products={[...productGroups.map((product) => networkNameIt(product.name)), ...reviewedSummary.products]}
+        officialProductPages={officialProductPages}
         services={[...profile.subtypes.map((subtype) => networkNameIt(subtype.name)), ...capabilities.map((capability) => networkNameIt(capability.name)), ...reviewedSummary.services]}
         evidenceSourceUrl={safeNetworkWebsiteUrl(reviewedSummary.evidenceSourceUrl)}
+        industrialSource={reviewedEvidence.some((fact) => fact.field_key === "industrial_source")}
         identityTrust={profile.trust.verified ? "verified" : profile.trust.claimed ? "claimed" : "unverified"}
         hasCompanyDeclarations={hasCompanyDeclarations}
         hasVerifiedFields={verifiedAssetCount > 0}
         technicalTopics={technicalTopics}
+        standards={technicalStandards.map((item) => item.code)}
         logoUrl={logoUrl}
         website={website}
         email={emailContact?.email}
         phone={phoneContact?.phone}
         stockCount={publishedInventory.length}
+        researchContent={research ? <NetworkResearchProfile research={research}
+          declaredDescription={profile.company.description_is_company_declared === true ? profile.company.description : null} /> : undefined}
         stockContent={publishedInventory.length ? <NetworkProfileInventory items={publishedInventory} /> : undefined}
         connectionsAvailable={Boolean((inquiryEligible && canInteract) || (organizationId && canWriteWorkspace(membershipRole)))}
+        requestHref={organizationId && canWriteWorkspace(membershipRole) ? newRequestHref({network: profile.company.id}) : undefined}
+        requestNetworkCompanyId={organizationId && canWriteWorkspace(membershipRole) ? profile.company.id : undefined}
         primaryConnectionAvailable={Boolean(inquiryEligible && canInteract)}
         hasTechnicalDetails={Boolean(profile.facilities.length || profile.markets.length || profile.certifications.length || productGroups.length || technicalStandards.length || technicalGrades.length)}
         detailsTargetId="network-profile-technical-details"
@@ -374,13 +380,13 @@ export default async function NetworkCompanyProfilePage({
           <>
             {inquiryEligible && canInteract ? (
               <Link href={"/network/" + profile.company.id + "/connect"}
-                className="app-primary inline-flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-semibold">
+                className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#bdd6c3] bg-white px-3 text-[13px] font-semibold text-[#205840] hover:bg-[#eff7f1]">
                 Connetti
               </Link>
             ) : null}
             {organizationId && canWriteWorkspace(membershipRole) ? (
               <NetworkSaveToggle companyId={profile.company.id} name={displayName} saved={isSaved}
-                returnTo={"/network/" + profile.company.id} />
+                surface="network_company_profile" appearance="toolbar" />
             ) : null}
             {/* An unavailable connection is not an action. Show only usable CTAs. */}
           </>
@@ -431,7 +437,7 @@ export default async function NetworkCompanyProfilePage({
         </section>
       ) : null}
 
-      <details id="network-profile-technical-details" data-testid="network-profile-technical-details" className="rounded-[24px] border border-[#d7e6db] bg-white p-3.5 shadow-[0_6px_24px_-22px_rgba(17,65,43,0.3)] sm:p-5">
+      <details id="network-profile-technical-details" data-testid="network-profile-technical-details" className="hidden open:block rounded-[24px] border border-[#d7e6db] bg-white p-3.5 shadow-[0_6px_24px_-22px_rgba(17,65,43,0.3)] sm:p-5">
         <summary className="flex min-h-12 cursor-pointer list-item items-center rounded-xl px-2 py-2 text-sm font-semibold text-[#20533b] marker:text-[#286344] hover:bg-[#f4f8f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#256646]">
           Esplora dati tecnici, sedi e certificazioni
           <span className="ml-2 text-xs font-normal text-[#65786c]">— Informazioni complete e fonti</span>

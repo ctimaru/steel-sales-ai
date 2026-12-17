@@ -5,6 +5,7 @@ import {hasSpecCriteria,normalizeSpecFilters} from "@/lib/network-spec-filters";
 import {getEuropeRegionCoverage} from "@/lib/network-europe-regional";
 import Link from "next/link";
 import {NetworkCompanyGrowthEntry} from "@/components/network-company-growth-entry";
+import {NetworkProducersEntry} from "@/components/network-producers-entry";
 import {NetworkReadyConnections} from "@/components/network-ready-connections";
 import {getNetworkRecipientReadiness} from "@/lib/network-recipient-readiness";
 import {getNetworkReplyIntelligence,sharedPublicProducts} from "@/lib/network-reply-intelligence";
@@ -102,6 +103,7 @@ export async function FreeNetworkDirectoryView({
   return (
     <FocusPage className="max-w-[1180px]">
       <NetworkCompanyGrowthEntry />
+      <NetworkProducersEntry />
       <NetworkInventoryBar accessMode="free" published={data.published_page.total}
         unconfirmed={data.discovery_page?.total??0} discoveryUnavailable={data.discovery_unavailable}
         filters={filters} />
@@ -164,7 +166,7 @@ export async function FreeNetworkDirectoryView({
           <div className="mt-4 divide-y divide-[#edf1ef] overflow-hidden rounded-2xl border border-[#dce2df] bg-white">
             {items.map((company) => {
               return (
-                <article key={company.id} className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                <article key={company.id} id={"directory-company-" + company.id} className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
                   <div className="min-w-0">
                     <Link href={"/network/" + company.id} className="text-base font-semibold text-[#173f35] hover:underline">
                       {company.trading_name || company.legal_name}

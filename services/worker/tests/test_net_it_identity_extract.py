@@ -1,7 +1,7 @@
 """NET-IT-AUTO2 v4: ragione sociale found on the company's own pages."""
 import unittest
 
-from app.net_it_identity_extract import find_company_identity
+from app.net_it_identity_extract import find_company_identity, is_civic_snc_address
 
 
 class FindCompanyIdentityTest(unittest.TestCase):
@@ -12,6 +12,58 @@ class FindCompanyIdentityTest(unittest.TestCase):
             "mattiolosrl.it", "mattiolosrl")
         self.assertEqual(found.legal_name, "Mattiolo S.r.l.")
         self.assertEqual(found.vat_id, "01234567890")
+
+
+    def test_coltro_images_widget_is_not_legal_name(self):
+        found = find_company_identity(
+            ["Coltro srl carpenteria metallica a Bovolone. "
+             "Immagini Coltro Srl | P.IVA: 02194750234 | REA: VR222737"],
+            "coltro-carpenteriaverona.it", "Immagini Coltro Srl")
+        self.assertIsNotNone(found)
+        self.assertEqual(found.legal_name, "Coltro srl")
+        self.assertEqual(found.vat_id, "02194750234")
+
+    def test_inbrofer_closed_dom_ui_prefix_is_not_legal_name(self):
+        found = find_company_identity(
+            ["Home Prodotti Dom Chiuso IN.BRO.FER S.R.L. "
+             "Lavorazioni inox per la nautica"],
+            "inbrofer.com", "Dom Chiuso IN.BRO.FER S.R.L.")
+        self.assertIsNotNone(found)
+        self.assertEqual(found.legal_name, "IN.BRO.FER S.R.L.")
+
+    def test_civic_snc_is_an_address_not_legal_name(self):
+        self.assertTrue(is_civic_snc_address("C.da Piana S.n.c."))
+        self.assertTrue(is_civic_snc_address("Via Roma snc"))
+        self.assertFalse(is_civic_snc_address("Flli Tiana snc"))
+        found = find_company_identity(
+            ["Indirizzo C.da Piana snc Caronia (ME). "
+             "COSTRUZIONI MECCANICHE NIGRELLI SRL P.IVA 03359330838"],
+            "grupponigrelli.it", "C.da Piana S.n.c.")
+        self.assertIsNotNone(found)
+        self.assertEqual(found.legal_name, "COSTRUZIONI MECCANICHE NIGRELLI SRL")
+
+    def test_contact_us_now_is_not_part_of_vital_name(self):
+        found = find_company_identity(
+            ["CONTATTACI ORA VITAL SRL - Via S. Antonio 78 - P.IVA 01291660288"],
+            "vitalsrl.com", "ORA VITAL SRL")
+        self.assertIsNotNone(found)
+        self.assertEqual(found.legal_name, "VITAL SRL")
+        self.assertEqual(find_company_identity(
+            ["ORA Srl P.IVA 01234567890"], "orasrl.it", "ORA").legal_name, "ORA Srl")
+
+    def test_real_brand_immagini_alone_is_not_silently_removed(self):
+        found = find_company_identity(
+            ["Immagini S.r.l. | P.IVA: 01234567890"],
+            "immaginisrl.it", "Immagini")
+        self.assertIsNotNone(found)
+        self.assertEqual(found.legal_name, "Immagini S.r.l.")
+
+    def test_clean_official_multiword_name_remains_unchanged(self):
+        found = find_company_identity(
+            ["© 2026 Nuova Officina Metallurgica S.r.l. P.IVA 01234567890"],
+            "nuovaofficinametallurgica.it", "Nuova Officina Metallurgica")
+        self.assertIsNotNone(found)
+        self.assertEqual(found.legal_name, "Nuova Officina Metallurgica S.r.l.")
 
     def test_partnership_found_and_kept_whole(self):
         found = find_company_identity(
@@ -28,6 +80,20 @@ class FindCompanyIdentityTest(unittest.TestCase):
         found = find_company_identity(
             ["Sito realizzato da Pixel Mattiolo Studio S.r.l."], "mattiolosrl.it", "Mattiolo")
         self.assertIsNone(found)
+
+    def test_credits_footer_navigation_is_not_company_name(self):
+        found = find_company_identity(
+            ["Home | Credits G.M.C. S.r.l. | P.IVA 01189480393"],
+            "gmcra.it", "Credits G.M.C. S.r.l.")
+        self.assertIsNotNone(found)
+        self.assertEqual(found.legal_name, "G.M.C. S.r.l.")
+        self.assertEqual(found.vat_id, "01189480393")
+
+    def test_real_company_named_credits_is_not_stripped(self):
+        found = find_company_identity(
+            ["Credits S.r.l. P.IVA 01234567890"], "creditssrl.it", "Credits")
+        self.assertIsNotNone(found)
+        self.assertEqual(found.legal_name, "Credits S.r.l.")
 
     def test_unrelated_company_is_ignored(self):
         found = find_company_identity(

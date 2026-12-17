@@ -89,9 +89,9 @@ test("UX2 legacy commercial URLs redirect without permanent browser caching", ()
     'source: "/uploads", destination: "/operations/uploads"',
     'source: "/review", destination: "/operations/review"',
     'source: "/alerts", destination: "/operations/alerts"',
-    'source: "/network/manage", destination: "/company/profile"',
     'source: "/data-sources", destination: "/company/data-sources"',
   ]) assert.ok(config.includes(fragment), `missing redirect ${fragment}`);
+  assert.doesNotMatch(config, /source: "\/network\/manage"/);
   assert.doesNotMatch(config, /source: "\/tubi-norme", destination: "\/knowledge\/tubes"/);
   assert.doesNotMatch(config, /source: "\/company\/tools\/tubi-norme", destination: "\/knowledge\/tubes"/);
   assert.match(config, /permanent: false/);

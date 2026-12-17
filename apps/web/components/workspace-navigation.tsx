@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { NetworkWorkspaceLink } from "@/components/network-directory-return";
+import { NetworkSavedCountBadge } from "@/components/network-save-feedback";
 import { appRoutes } from "@/lib/routes";
 import {
   getWorkspaceNavigationContext,
@@ -129,7 +131,28 @@ function NavIcon({
   );
 }
 
-function primaryItems(networkEnabled: boolean, networkEntitled: boolean) {
+/**
+ * NAV-BADGES1 (founder request, 20 Nov 2026): plan badges on the primary navigation.
+ * NAV-BADGES2 (founder request, 24 Nov 2026): only Network keeps its PRO badge; the FREE badges on
+ * Commerciale and Scuola and the Coming soon badge on Marketplace are removed.
+ */
+type PrimaryBadge = "pro";
+
+function PrimaryNavBadge({ badge, itemKey, locked, mobile = false }: { badge: PrimaryBadge; itemKey: string; locked: boolean; mobile?: boolean }) {
+  const position = mobile ? "right-[14%] top-1" : "right-1 top-1";
+  const size = mobile
+    ? "rounded-[4px] px-1 text-[8px] leading-[13px]"
+    : "rounded-[5px] px-1.5 py-[1px] text-[9px] tracking-[0.06em]";
+  return (
+    <span data-testid={"nav-" + badge + "-" + itemKey} className={"absolute " + position + " " + size + " bg-[#f2b544] text-[#3a2600] font-extrabold"}>
+      PRO
+      <span className="sr-only">{locked ? " · Premium, non attivo" : " · Premium"}</span>
+    </span>
+  );
+}
+
+// DIR-DESK2: the shell passes the Commerciale entry (Scrivania della Direzione for admins).
+function primaryItems(networkEnabled: boolean, networkEntitled: boolean, commercialHref: string = appRoutes.commercial.home) {
   return [
     {
       key: "home" as const,
@@ -140,7 +163,7 @@ function primaryItems(networkEnabled: boolean, networkEntitled: boolean) {
     },
     {
       key: "commercial" as const,
-      href: appRoutes.commercial.home,
+      href: commercialHref,
       label: "Commerciale",
       icon: "commercial" as const,
       locked: false,
@@ -153,6 +176,7 @@ function primaryItems(networkEnabled: boolean, networkEntitled: boolean) {
             label: "Network",
             icon: "network" as const,
             locked: !networkEntitled,
+            badge: "pro" as const,
           },
           {
             key: "marketplace" as const,
@@ -177,16 +201,18 @@ function primaryItems(networkEnabled: boolean, networkEntitled: boolean) {
 export function WorkspaceDesktopPrimaryNavigation({
   networkEnabled,
   networkEntitled,
+  commercialHref,
 }: {
   networkEnabled: boolean;
   networkEntitled: boolean;
+  commercialHref?: string;
 }) {
   const pathname = usePathname();
   const current = currentPrimarySpace(pathname);
 
   return (
     <nav className="hidden h-full items-stretch gap-1 lg:flex" aria-label="Navigazione principale">
-      {primaryItems(networkEnabled, networkEntitled).map((item) => {
+      {primaryItems(networkEnabled, networkEntitled, commercialHref).map((item) => {
         const selected = current === item.key;
         return (
           <Link
@@ -202,11 +228,7 @@ export function WorkspaceDesktopPrimaryNavigation({
           >
             <NavIcon name={item.icon} className="h-[21px] w-[21px]" />
             <span>{item.label}</span>
-            {item.locked ? (
-              <span className="absolute right-1 top-1 rounded-full bg-[#edf5f2] px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.08em] text-[#173f35]">
-                Premium
-              </span>
-            ) : null}
+            {"badge" in item && item.badge ? <PrimaryNavBadge badge={item.badge} itemKey={item.key} locked={item.locked} /> : null}
             {selected ? (
               <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-[#173f35]" />
             ) : null}
@@ -220,13 +242,15 @@ export function WorkspaceDesktopPrimaryNavigation({
 export function WorkspaceMobileBottomNavigation({
   networkEnabled,
   networkEntitled,
+  commercialHref,
 }: {
   networkEnabled: boolean;
   networkEntitled: boolean;
+  commercialHref?: string;
 }) {
   const pathname = usePathname();
   const current = currentPrimarySpace(pathname);
-  const items = primaryItems(networkEnabled, networkEntitled);
+  const items = primaryItems(networkEnabled, networkEntitled, commercialHref);
 
   return (
     <nav
@@ -254,6 +278,7 @@ export function WorkspaceMobileBottomNavigation({
               {"mobileLabel" in item ? item.mobileLabel : item.label}
               {item.locked ? " · 🔒" : ""}
             </span>
+            {"badge" in item && item.badge ? <PrimaryNavBadge badge={item.badge} itemKey={item.key} locked={item.locked} mobile /> : null}
           </Link>
         );
       })}
@@ -264,12 +289,14 @@ export function WorkspaceMobileBottomNavigation({
 function ContextLink({
   item,
   selected,
+  savedCount,
 }: {
   item: WorkspaceNavItem;
   selected: boolean;
+  savedCount?: number | null;
 }) {
   return (
-    <Link
+    <NetworkWorkspaceLink
       href={item.href}
       aria-current={selected ? "page" : undefined}
       className={[
@@ -280,7 +307,8 @@ function ContextLink({
       ].join(" ")}
     >
       {item.label}
-    </Link>
+      {item.contextKey === "network:saved" && savedCount !== undefined ? <NetworkSavedCountBadge initial={savedCount} /> : null}
+    </NetworkWorkspaceLink>
   );
 }
 
@@ -289,11 +317,13 @@ export function WorkspaceContextNavigation({
   networkItems,
   marketplaceItems,
   knowledgeItems,
+  savedCount,
 }: {
   commercialItems: WorkspaceNavItem[];
   networkItems: WorkspaceNavItem[];
   marketplaceItems: WorkspaceNavItem[];
   knowledgeItems: WorkspaceNavItem[];
+  savedCount?: number | null;
 }) {
   const pathname = usePathname();
   const navigation = getWorkspaceNavigationContext(pathname);
@@ -301,6 +331,8 @@ export function WorkspaceContextNavigation({
 
   // Commerciale now has one hierarchical director sidebar, not duplicate top tabs.
   if (current === "home" || current === "commercial") return null;
+  // MKT-VISION1: the Marketplace entry page only shows the vision, so no operational sub-tabs there.
+  if (current === "marketplace" && pathname === appRoutes.marketplace.home) return null;
 
   const items =
     current === "network" ? networkItems
@@ -313,12 +345,13 @@ export function WorkspaceContextNavigation({
   return (
     <nav aria-label="Sezioni workspace"
       className="border-t border-[#eef1ef] bg-white">
-      <div className="workspace-context-scroll mx-auto flex max-w-[1280px] items-center gap-1 overflow-x-auto px-3 sm:px-5 lg:px-8">
+      <div data-space={current} className="workspace-context-scroll mx-auto flex max-w-[1280px] items-center gap-1 overflow-x-auto px-3 sm:px-5 lg:px-8">
         {items.map((item) => (
           <ContextLink
             key={item.contextKey}
             item={item}
             selected={navigation.context === item.contextKey}
+            savedCount={savedCount}
           />
         ))}
       </div>
@@ -454,7 +487,7 @@ export function WorkspaceProfileMenu({
                     <ProfileMenuLink href={appRoutes.company.setup} label="Completa setup azienda" onNavigate={closeMenu} />
                   ) : null}
                   <ProfileMenuLink href={appRoutes.company.profile} label="Profilo azienda" onNavigate={closeMenu} />
-                  <ProfileMenuLink href={appRoutes.company.team} label="Team e accessi" onNavigate={closeMenu} />
+                  <ProfileMenuLink href={appRoutes.company.team} label="Team e profili" onNavigate={closeMenu} />
                   <ProfileMenuLink href={appRoutes.company.dataSources} label="Dati e fonti" onNavigate={closeMenu} />
                   <ProfileMenuLink href={appRoutes.operations.review} label="Qualità dati aziendali" onNavigate={closeMenu} />
                 </div>

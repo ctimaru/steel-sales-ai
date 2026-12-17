@@ -1,5 +1,7 @@
 "use server";
 
+import { postCommercialEmail } from "@/lib/super-ai1-e1b2-commercial-egress";
+
 import { createHash } from "node:crypto";
 
 import { buildRfqh6BuyerNotificationEmail } from "@/lib/rfqh6-negotiation";
@@ -232,31 +234,27 @@ export async function sendSupplierNegotiationMessage(
       });
 
       try {
-        const response = await fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + apiKey,
-            "Content-Type": "application/json",
-            "Idempotency-Key": "rfqh6-supplier-" + postPayload.message_id,
-          },
+        const recipient = context.buyer_email.trim().toLowerCase();
+        const messageId = postPayload.message_id;
+        const key = "rfqh6-supplier-" + messageId;
+        const endpoint = process.env.FLOW1_LOCAL_PROVIDER === "true"
+          ? "http://127.0.0.1:38081/emails" : "https://api.resend.com/emails";
+        const response = await postCommercialEmail({
+          endpoint, apiKey, recipient, idempotencyKey: key,
           body: JSON.stringify({
-            from:
-              process.env.RFQ_EMAIL_FROM ||
-              "Smart Steel Sales <rfq@smartsteelsales.com>",
-            to: [context.buyer_email],
-            subject: email.subject,
-            html: email.html,
-            text: email.text,
+            from: process.env.RFQ_EMAIL_FROM || "Smart Steel Sales <rfq@smartsteelsales.com>",
+            to: [recipient], subject: email.subject, html: email.html, text: email.text,
           }),
-          cache: "no-store",
+        }, async () => {
+          const {data,error} = await supabase.rpc("rfqh6_supplier_delivery_preflight", {
+            p_token_hash: hash, p_message_id: messageId,
+            p_recipient_email: recipient, p_idempotency_key: key, p_body: cleanBody,
+          });
+          return !error && data === true;
         });
 
         if (!response.ok) {
-          const providerError = await response.text().catch(() => "");
-          console.error(
-            "RFQH6 supplier-to-buyer notification failed:",
-            providerError || response.statusText,
-          );
+          console.error("RFQH6 supplier-to-buyer notification failed:", response.status);
         }
       } catch (notificationError) {
         console.error(

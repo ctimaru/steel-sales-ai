@@ -16,9 +16,12 @@ test("HOME-SI3 grounds the preview in genuine RFQ Hub labels, without tenant dat
   assert.match(hero, /Illustrativo — non sono dati reali/);
   assert.match(showcase, /export function PublicProductPreview/);
   assert.match(showcase, /Nuova distinta/);
-  for (const label of ["Distinte", "Campagne RFQ", "Offerte ricevute", "Purchase Order"]) {
+  // RFQHUB1: the four preview steps are grounded in the real row states of Centro RFQ.
+  const rows = read("../lib/rfq-hub-rows.ts");
+  for (const [label, real] of [["Distinte", "Distinte"], ["Campagne RFQ", "Fornitori da scegliere"],
+    ["Offerte ricevute", "Offerte da confrontare"], ["Purchase Order", "Ordine emesso"]]) {
     assert.ok(showcase.includes(label), "Missing grounded preview label " + label);
-    assert.ok(rfqPage.includes(label), "Not present in actual RFQ Hub " + label);
+    assert.ok((rfqPage + rows).includes(real), "Not present in actual RFQ Hub " + real);
   }
   assert.match(showcase, /non uno screenshot né dati reali/);
   assert.match(showcase, /senza dati aziendali/);
@@ -27,7 +30,7 @@ test("HOME-SI3 grounds the preview in genuine RFQ Hub labels, without tenant dat
 });
 
 test("HOME-SI3 creates three clear intelligence pillars with honest access boundaries", () => {
-  assert.match(home, /<PublicIntelligencePillars \/>/);
+  assert.doesNotMatch(home, /<PublicIntelligencePillars \/>/) // HOME-CALC1;
   assert.match(showcase, /id="intelligence"/);
   for (const label of ["Procurement Intelligence", "Network Intelligence", "Steel Knowledge"]) {
     assert.match(showcase, new RegExp(label));
@@ -51,7 +54,7 @@ test("HOME-SI3 links only to real public routes or safe registration, never a pr
 
 test("HOME-SI3 keeps the homepage static and the initial Network discoverable", () => {
   assert.match(home, /export const dynamic = "force-static"/);
-  assert.match(home, /<PublicCinematicHero locale="it" \/>[\s\S]*<PublicNetworkRoleExplorer \/>[\s\S]*<PublicIntelligencePillars \/>[\s\S]*Prima utilità, poi prodotto/);
+  assert.match(home, /<PublicCinematicHero locale="it" \/>[\s\S]*<PublicSteelGeometryProof locale="it" tools=\{publicTools\} \/>[\s\S]*<DeferredPublicCompanyLookup \/>/); // HOME-CALC1 order
   for (const part of [home, showcase]) {
     assert.doesNotMatch(part, /"use client"|useEffect|useState|fetch\s*\(|createClient|cookies\s*\(|getUser\s*\(|next\/image|<Image|<video|<iframe/);
   }

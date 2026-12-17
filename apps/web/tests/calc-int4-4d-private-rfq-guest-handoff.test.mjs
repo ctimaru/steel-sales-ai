@@ -63,9 +63,9 @@ test("4.4D supplier email projection removes ALL private buyer target numbers",(
  assert.equal(publicLine.targetEurM,null);
  assert.equal(publicLine.targetTotalEur,null);
  assert.equal(publicLine.weightKgM,priced.weightKgM);
- assert.match(redactionSource,/supplierVisibleBuyerLines\(exportLines\)/);
- assert.match(redactionSource,/buildBuyerDistintaPlainText\(title, supplierVisibleBuyerLines\(exportLines\), documents, false\)/);
- assert.match(redactionSource,/buildBuyerDistintaHtml\(title, supplierVisibleBuyerLines\(exportLines\), documents, false\)/);
+ // DISTINTA-ONE1: the direct supplier email is retired; nothing leaves the
+ // bill of material by email, so no buyer target can reach a supplier that way.
+ assert.doesNotMatch(redactionSource,/api\.resend\.com|buildBuyerDistintaHtml|buildBuyerDistintaPlainText/);
  const formatSrc=read("../lib/buyer-distinta.ts");
  assert.match(formatSrc,/includeBuyerTargets = true/);
  assert.match(formatSrc,/includeBuyerTargets/);
@@ -78,7 +78,7 @@ test("4.4D browser redaction remains 4.4A while auth is click-only and RFQ never
    assert.match(billSource,/data-create-inline-private-rfq[\s\S]*?onClick=\{\(\)\s*=>\s*\{\s*void createPrivateRfq\(\);\s*\}\}/);
  assert.match(billSource,/savedSnapshotRef\.current\?\.signature === signature/);
  assert.match(billSource,/createBuyerRfqCampaign\(savedId\)/);
- assert.match(billSource,/router\.push\(appRoutes\.rfqHub\.campaign\(result\.rfqId\)\)/);
+ assert.match(billSource,/router\.push\(appRoutes\.rfqHub\.campaign\(result\.rfqId\)/);
  assert.ok(billSource.includes('encodeURIComponent(CALCULATOR_ROUTES[locale]+"?resume=rfq")'));
  assert.doesNotMatch(billSource,/sendBuyerDistinta|sendSupplier|launchCampaign|publishMarketplace/);
  assert.doesNotMatch(privateSource,/sessionStorage|localStorage|cookie|fetch\(|sendBuyerDistinta/);

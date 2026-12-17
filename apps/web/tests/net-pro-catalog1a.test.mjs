@@ -43,9 +43,10 @@ test("NET-PRO-CATALOG1.A offers accessible responsive selection without fake che
   assert.match(ux, /aria-live="polite"/);
   assert.match(ux, /sm:grid-cols-2/);
   assert.match(ux, /lg:sticky lg:top-24/);
-  assert.match(ux, /Checkout non ancora disponibile: configurazione Stripe/);
-  assert.match(ux, /disabled=\{!billingReady\|\|!canCheckout\|\|!coverage\|\|hasPaidSubscription/);
-  assert.match(ux, /data-testid="netpro-f1-checkout"/);
+  assert.match(ux, /data-testid="netpro-design1-desktop-checkout"/);
+  assert.match(ux, /data-testid="netpro-design1-mobile-checkout"/);
+  assert.match(ux, /Checkout non ancora disponibile/);
+  assert.match(ux, /Nessun ordine o pagamento viene creato/);
   assert.doesNotMatch(ux, /stripe\.com\/|paymentIntent|grantEntitlement|<form[^>]*action=/i);
 });
 
@@ -53,7 +54,9 @@ test("NET-PRO-CATALOG1.A remains inside authenticated Network, visible to Free a
   assert.match(route, /isNetworkFrontendEnabled/);
   assert.match(route, /NetworkProCatalog/);
   assert.match(routes, /pro: "\/network\/pro"/);
-  assert.match(network, /href="\/network\/pro"/);
+  // NET-PRO-UX2: the link now lives in the contextual PRO strip after search results.
+  assert.match(network, /<NetworkProducersEntry country=\{filters\.country\|\|"IT"\} context=\{\{access:proAccess,role:filters.role,persona\}\}\/>/);
+  assert.match(read("components/network-producers-entry.tsx"), /href="\/network\/pro"/);
   assert.match(gate, /appRoutes\.network\.pro/);
   assert.match(gate, /non introduce un checkout fittizio/);
   assert.doesNotMatch(route, /getNetworkAccessState|requireNetworkAccess/);

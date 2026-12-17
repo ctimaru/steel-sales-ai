@@ -15,6 +15,14 @@ from app.company_discovery import (
 )
 
 
+def test_italian_vat_variants_on_company_site() -> None:
+    from app.company_discovery import _vat_id
+
+    assert _vat_id("Spark S.r.l. P.IVA/C.F. 08813540013 – REA TO") == "08813540013"
+    assert _vat_id("Miglietti – P.I. 01888430038 | Privacy") == "01888430038"
+    assert _vat_id("Partita IVA 01234567890") == "01234567890"
+
+
 def test_discovery_blocks_non_public_seed_targets() -> None:
     for url in (
         "http://127.0.0.1/admin",
@@ -456,3 +464,66 @@ def test_wood_carpentry_and_non_tube_machine_builder_are_rejected() -> None:
     roles, _, _, _, _ = classify_company(
         "Costruzione macchine e impianti industriali in acciaio per OEM.")
     assert "end_user" not in roles
+
+
+# NET-IT-GROWTH6: treatments, producers beyond mills, iron and steel merchants.
+def test_steel_treatments_qualify_as_processors() -> None:
+    for text in (
+        "Zincheria: zincatura a caldo di manufatti in acciaio e carpenteria.",
+        "Trattamenti termici di acciai: tempra, rinvenimento e bonifica.",
+        "Decapaggio e passivazione di componenti in acciaio inox.",
+        "Ossitaglio e calandratura di lamiere in acciaio di grosso spessore.",
+    ):
+        roles, _, products, _, _ = classify_company(text)
+        assert roles == ["processor_service_provider"], text
+        assert products == []
+
+
+def test_steel_producers_beyond_mills_qualify() -> None:
+    for text in (
+        "Trafileria: produzione di trafilati in acciaio al carbonio.",
+        "Forgiatura a stampo aperto di acciai legati per l'industria.",
+        "Fonderia: getti in acciaio per valvole e pompe.",
+        "Produzione di flange in acciaio inox su disegno.",
+    ):
+        roles, _, _, _, _ = classify_company(text)
+        assert "producer" in roles, text
+
+
+def test_iron_and_steel_merchants_qualify() -> None:
+    for text in (
+        "Ingrosso ferro e acciai: travi, lamiere, tondo per cemento armato.",
+        "Vendita tubi e raccordi in acciaio, flange e raccordi a magazzino.",
+    ):
+        roles, _, _, _, _ = classify_company(text)
+        assert "trader_distributor" in roles, text
+
+
+def test_treatment_words_without_steel_evidence_are_rejected() -> None:
+    roles, _, _, _, flags = classify_company(
+        "Verniciatura industriale e sabbiatura di mobili in legno e plastica.")
+    assert roles == [] and flags == ["classification_no_steel_evidence"]
+
+
+def test_robots_status_follows_rfc9309_but_keeps_refusals() -> None:
+    # NET-IT-SEED1-YIELD1: 406/404/410 mean "no rules"; 401/403/429/5xx stay a ban.
+    from app.company_discovery import robots_status_allows_fetch, ROBOTS_ACCEPT
+    assert all(robots_status_allows_fetch(s) for s in (200, 404, 406, 410))
+    assert not any(robots_status_allows_fetch(s) for s in (401, 403, 429, 500, 503))
+    assert ROBOTS_ACCEPT.startswith("text/plain")
+
+
+def test_precision_machining_shop_is_a_processor() -> None:
+    from app.company_discovery import classify_company
+    roles, subtypes, products, _, _ = classify_company(
+        "Officina di tornitura e fresatura CNC conto terzi: lavorazioni meccaniche "
+        "di precisione su disegno del cliente.")
+    assert roles == ["processor_service_provider"]
+    assert "machining_specialist" in subtypes and products == []
+
+
+def test_car_repair_shop_is_not_a_processor() -> None:
+    from app.company_discovery import classify_company
+    roles, _, _, _, _ = classify_company(
+        "Autofficina e officina meccanica: tagliandi, freni, revisioni e rettifica motori in ferro.")
+    assert roles == []
