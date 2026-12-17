@@ -1,0 +1,95 @@
+name: SSS-OPS1 - TCI guarded production PLAN and APPLY
+run-name: TCI ${{ inputs.operation }} ${{ inputs.plan_run }}
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [plan, apply]
+        required: true
+        default: plan
+      plan_run:
+        description: Required for APPLY only; successful guarded PLAN run ID
+        type: string
+        required: false
+      authorization:
+        description: Required for APPLY only; exact AUTHORIZE TCI APPLY text with run ID and receipt SHA-256
+        type: string
+        required: false
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: >-
+      github.repository == 'ctimaru/steel-sales-ai' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'ctimaru' && github.actor_id == '22219219' &&
+      github.triggering_actor == 'ctimaru' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the owner, live main, sources, workflow and target without database secrets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/maintenance/sss_ops1_tci_protected_apply.py --preflight
+  production:
+    needs: preflight
+    if: needs.preflight.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: sss-production-maintenance
+    concurrency:
+      group: sss-maintenance-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Fetch only the pinned review artifact and prior protected PLAN
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api repos/ctimaru/steel-sales-ai/actions/artifacts/17130064529/zip > "$RUNNER_TEMP/tci-source-package.zip"
+          gh api repos/ctimaru/steel-sales-ai/actions/artifacts/17133957138/zip > "$RUNNER_TEMP/tci-prior-read-only-plan.zip"
+      - name: PLAN recovery with a public certificate or APPLY after a separate exact owner dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPS1_ENABLED: ${{ vars.SSS_OPS1_PRODUCTION_ENABLED }}
+          OPS1_DB_URL: ${{ secrets.SSS_OPS1_PRODUCTION_DB_URL }}
+          OPS1_DB_CA_PEM: ${{ secrets.SSS_OPS1_PRODUCTION_DB_CA_PEM }}
+          OPS1_TCI_RECOVERY_CERT: ${{ vars.SSS_OPS1_TCI_RECOVERY_CERT_PEM }}
+        run: python3 scripts/maintenance/sss_ops1_tci_protected_apply.py --execute
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.operation == 'plan'
+        with:
+          name: ops1-tci-guarded-plan
+          path: |
+            ${{ runner.temp }}/ops1-tci-guarded/receipt.json
+            ${{ runner.temp }}/ops1-tci-guarded/recovery.cms
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.operation == 'apply'
+        with:
+          name: ops1-tci-guarded-apply
+          path: ${{ runner.temp }}/ops1-tci-guarded/receipt.json
+          if-no-files-found: error
+          retention-days: 7

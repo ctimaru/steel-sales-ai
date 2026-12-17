@@ -1,15 +1,14 @@
 """One disposable OPS1 selective CLI qualification. No hosted target option."""
-import io
 
 import os
 from pathlib import Path
 import subprocess
 import tempfile
-from zipfile import ZipFile
 
 import sss_ops1_runner as ops
 import sss_ops1_tci_production_apply_review as review
 import sss_ops1_tci_production_plan as plan
+import sss_ops1_tci_protected_apply as protected
 
 URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres?sslmode=disable"
 BASELINE = "d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f"
@@ -73,9 +72,10 @@ def run():
           (SELECT count(*) FROM public.buyer_rfq_dispatch_messages));""")
 
     before, initial, counts = state(), ops.ledger(env), business_counts()
-    sql = review.render(archive, receipt, {s: before[s]["def"] for s in review.CONSUMERS})
-    with ZipFile(io.BytesIO(archive)) as pkg:
-        files = {plan.NAME: pkg.read(plan.NAME)}
+    guarded, recovery_sql, guarded_postcheck = protected.compile_migration(
+        archive, receipt, {s: before[s] for s in review.CONSUMERS})
+    ops.require(recovery_sql and guarded_postcheck, "Guarded candidate has no restorable output")
+    files = {plan.NAME: guarded}
     with tempfile.TemporaryDirectory(prefix="tci-selective-") as work:
         work = Path(work)
         cli = ops.selective_workspace(URL, env, initial, files, [plan.NAME], work)
@@ -104,7 +104,7 @@ def run():
         after_history = ops.ledger(env)
         ops.require(after_history == {**initial, plan.VERSION: plan.NAME[15:-4]},
                     "Exact single migration was not recorded")
-        ops.query(env, sql["postcheck"], label="TCI disposable post-install catalog")
+        ops.query(env, "BEGIN READ ONLY;\nSET LOCAL search_path=public,pg_catalog;\n" + guarded_postcheck + "\nROLLBACK;", label="TCI disposable post-install catalog")
         after = state()
         for s in review.CONSUMERS:
             ops.require(all(before[s][k] == after[s][k] for k in ("oid","owner","acl")),
@@ -113,7 +113,7 @@ def run():
         # A forward, separately versioned compensation; never delete from migration history.
         recovery_version = "20261217150359"
         recovery_name = recovery_version + "_tci_disposable_compensation.sql"
-        recovery = {recovery_name: sql["compensation"].encode()}
+        recovery = {recovery_name: recovery_sql}
         with tempfile.TemporaryDirectory(prefix="tci-compensate-") as rollback:
             rollback = Path(rollback)
             rc = ops.selective_workspace(URL, env, after_history, recovery, [recovery_name], rollback)
@@ -121,7 +121,7 @@ def run():
         ops.require(state() == before and business_counts() == counts
                     and ops.ledger(env) == {**after_history, recovery_version: recovery_name[15:-4]},
                     "Compensation did not restore the catalog and retain both ledger entries")
-    print("TCI_OPS1_DISPOSABLE_SELECTIVE_PASS: one file, forced ledger abort atomic, restore exact, no hosted data")
+    print("TCI_OPS1_DISPOSABLE_GUARDED_PASS: one file with pre-commit guards, forced ledger abort atomic, restore exact, no hosted data")
 
 
 if __name__ == "__main__":

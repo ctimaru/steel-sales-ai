@@ -67,3 +67,32 @@ not proof of the protected production runtime. The actual Auth/PostgREST
 scenario was already tested by CI; the next distinct check is the selective
 protected execution path and its migration-ledger behavior on a disposable
 production-shaped baseline.
+
+## Guarded workflow now proposed in #1850
+
+The candidate workflow is main-only, manual and owner-only. It reuses the
+existing protected production environment and production maintenance queue.
+No dispatch or merge is part of the preparation. Before it can be used, a
+recovery custodian must register an **RSA public X.509 certificate** as the
+existing environment variable `SSS_OPS1_TCI_RECOVERY_CERT_PEM`. Keep the
+private key offline; verify decryption with a synthetic sample before
+registering the public certificate. Do not send a private key in chat or
+store it in GitHub. The workflow never receives the private key.
+
+For `plan` leave the two other inputs blank. The guarded PLAN qualifies
+one generated migration (the pinned source behind pre/post guards in the
+same single-file transaction), binds tooling, exact catalog/ledger,
+certificate and recovery, and publishes **only** a receipt and authenticated
+encrypted compensation. Its log shows the receipt SHA-256. It expires
+after 30 minutes or any drift. The older read-only PLAN is an input proving
+the exact source, not a permit to run the new workflow.
+
+Only after the new receipt is reviewed and a separate approval is given,
+the owner may manually dispatch `apply` with that PLAN's run ID and
+`AUTHORIZE TCI APPLY <PLAN run ID> <receipt SHA-256>`. Reuse is refused,
+including an earlier failed dispatch. Production writes must also already
+be enabled by OPS1. The runner rechecks full replaced definitions,
+owners and execution ACL, exact pending file and version, and its own
+authorization before calling the canonical selective CLI. If the CLI
+reports an uncertain outcome, independently reconcile before doing anything
+else. The workflow has no automatic compensation or contact execution.
