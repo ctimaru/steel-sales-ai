@@ -1,6 +1,8 @@
 "use client";
 
-import {useState,type ReactNode} from "react";
+import {useState,useTransition,type ReactNode} from "react";
+import {startNetworkProCheckout} from "@/app/(italian)/(workspace)/network/pro/checkout-actions";
+import {openNetworkProCustomerPortal} from "@/app/(italian)/(workspace)/network/pro/portal-actions";
 import Link from "next/link";
 import {networkCountryName} from "@/lib/network-eu-countries";
 import type {NetworkProAccess,NetworkProCoverage} from "@/lib/network-pro-coverage";
@@ -48,11 +50,32 @@ function territoryCopy(territory:NetworkProTerritory){
   return territory==="IT"?"Italia":"Paesi europei censiti";
 }
 
-export function NetworkProCatalog({coverage,access}:{coverage:NetworkProCoverage|null;access:NetworkProAccess|null}){
+export function NetworkProCatalog({coverage,access,canCheckout,billingReady,hasPaidSubscription}:{
+  coverage:NetworkProCoverage|null;access:NetworkProAccess|null;
+  canCheckout:boolean;billingReady:boolean;hasPaidSubscription:boolean;
+}){
   const [territory,setTerritory]=useState<NetworkProTerritory>("IT");
   const [billing,setBilling]=useState<"monthly"|"annual">("monthly");
   const [selected,setSelected]=useState<NetworkProModuleKey[]>(["producers","distributors"]);
   const [coverageExpanded,setCoverageExpanded]=useState(false);
+  const [isStarting,startTransition]=useTransition();
+  const [billingError,setBillingError]=useState<string|null>(null);
+  const checkoutDisabled=!billingReady||!canCheckout||!coverage||hasPaidSubscription||selected.length===0||isStarting;
+  function openBilling(portal:boolean){
+    if(portal?(!billingReady||!canCheckout||!hasPaidSubscription||isStarting):checkoutDisabled)return;
+    setBillingError(null);
+    startTransition(async()=>{
+      try{
+        const result=portal?await openNetworkProCustomerPortal():
+          await startNetworkProCheckout({modules:selected,territory,interval:billing});
+        if(result.status==="ready")window.location.assign(result.url);
+        else setBillingError(result.message);
+      }catch{setBillingError("Servizio abbonamenti temporaneamente non disponibile.");}
+    });
+  }
+  const billingAction=billingReady&&canCheckout&&hasPaidSubscription;
+  const billingDisabled=billingAction?isStarting:checkoutDisabled;
+  const billingLabel=billingAction?"Gestisci abbonamento":"Abbonati e sblocca";
   const quote=networkProQuote(selected,territory,billing);
   const countries=coverage?.countries.filter(row=>territory==="EU"||row.countryCode==="IT")??[];
   const publishedTerritory=coverage?countries.reduce((total,country)=>total+country.published,0):null;
@@ -366,14 +389,16 @@ export function NetworkProCatalog({coverage,access}:{coverage:NetworkProCoverage
                 <p className="text-[11px] leading-4 text-[#68776b]">{item.body}</p></div>
             </div>)}
           </div>
-          <button type="button" disabled aria-disabled="true" data-testid="netpro-design1-desktop-checkout"
-            title="Checkout Stripe non ancora disponibile"
+          <button type="button" disabled={billingDisabled} aria-disabled={billingDisabled}
+            onClick={()=>openBilling(billingAction)} data-testid="netpro-design1-desktop-checkout"
+            title={billingReady?undefined:"Checkout Stripe non ancora disponibile"}
             className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#124f39] px-3 text-[14px] font-extrabold text-white opacity-70"
-          ><Icon name="lock" size={19}/> Abbonati e sblocca <Icon name="arrow" size={19}/></button>
-          <p className="mt-2 rounded-lg bg-[#fff6e3] px-3 py-2 text-center text-[10.5px] leading-4 text-[#6e4a14]">
+          ><Icon name="lock" size={19}/> {billingLabel} <Icon name="arrow" size={19}/></button>
+          {billingError?<p role="alert" className="mt-2 text-sm text-[#6e4a14]">{billingError}</p>:null}
+          {!billingReady?<p className="mt-2 rounded-lg bg-[#fff6e3] px-3 py-2 text-center text-[10.5px] leading-4 text-[#6e4a14]">
             Checkout in preparazione. Prezzi proposti, ancora da validare.
             Nessun ordine o pagamento viene creato da questa schermata.
-          </p>
+          </p>:null}
           <Link href="/network" className="mt-3 inline-flex min-h-9 w-full items-center justify-center text-xs font-semibold text-[#286d4d] underline">
             Esplora il Network
           </Link>
@@ -466,13 +491,15 @@ export function NetworkProCatalog({coverage,access}:{coverage:NetworkProCoverage
             {euro.format(quote.displayedTotal)} <span className="text-[11px] font-medium">{billing==="annual"?"/ anno":"/ mese"}</span>
           </p>
         </div>
-        <button type="button" disabled aria-disabled="true" data-testid="netpro-design1-mobile-pay"
+        <button type="button" disabled={billingDisabled} aria-disabled={billingDisabled}
+            onClick={()=>openBilling(billingAction)} data-testid="netpro-design1-mobile-pay"
           className="mt-2 flex min-h-11 w-full items-center justify-center gap-3 rounded-xl bg-[#124f39] px-3 text-[14px] font-extrabold text-white opacity-70">
-          <Icon name="lock" size={18}/> Abbonati e sblocca <Icon name="arrow" size={19}/>
+          <Icon name="lock" size={18}/> {billingLabel} <Icon name="arrow" size={19}/>
         </button>
-        <p className="mt-1 text-center text-[10px] leading-4 text-[#795f38]">
+        {billingError?<p role="alert" className="mt-1 text-sm text-[#795f38]">{billingError}</p>:null}
+        {!billingReady?<p className="mt-1 text-center text-[10px] leading-4 text-[#795f38]">
           Checkout non ancora disponibile · nessun addebito
-        </p>
+        </p>:null}
       </div>
     </div>
   </main>;
