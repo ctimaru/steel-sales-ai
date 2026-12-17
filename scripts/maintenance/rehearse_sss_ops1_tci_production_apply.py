@@ -29,9 +29,23 @@ def disposable_env():
     shape = ops.read_json(env, plan.CATALOG)
     mismatches = sorted(k for k in plan.CHECKS if shape.get(k) is not True)
     ops.require(plan.catalog_ok(shape), "Disposable baseline mismatch: " + ",".join(mismatches))
-    proof = ops.query(env, """SELECT (SELECT count(*) FROM auth.users)=0
-                   AND NOT EXISTS(SELECT FROM cron.job WHERE active);""")
-    ops.require(proof == "t", "Fixture must have no users and no active jobs")
+    # Quiesce inherited jobs only on this fixed loopback baseline. Never turn
+    # a failed disposable-identity check into permission to change a database.
+    ops.require(ops.query(env, "SELECT (SELECT count(*) FROM auth.users)=0;") == "t",
+                "Fixture must have no users")
+    ops.query(env, """BEGIN;
+      DO $guard$ BEGIN
+        IF inet_server_port() IS DISTINCT FROM 5432
+          OR session_user <> 'postgres'
+          OR current_database() <> 'postgres'
+          OR EXISTS(SELECT FROM auth.users)
+        THEN RAISE EXCEPTION 'Not the disposable empty TCI fixture'; END IF;
+      END $guard$;
+      UPDATE cron.job SET active=false WHERE active;
+      COMMIT;""", label="Quiesce inherited schedules in the disposable fixture")
+    ops.require(ops.query(env, """SELECT (SELECT count(*) FROM auth.users)=0
+                   AND NOT EXISTS(SELECT FROM cron.job WHERE active);""") == "t",
+                "Fixture must have no users and no active jobs")
     return env
 
 
