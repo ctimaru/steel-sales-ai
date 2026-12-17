@@ -190,6 +190,12 @@ jobs:
             cloud=20261215103801_crawler_recovery1_cloud_reader.sql
             # Exact independently qualified #1838 / OPS1 #1840 successor.
             cloud_performance=20261215135255_crawler_recovery1_cloud_reader_performance.sql
+            # #1322 is released with billing off; reproduce its exact inert schema
+            # only in the disposable fixture, without touching hosted databases.
+            stripe_intents=20261113180000_netpro_f1_checkout_intents.sql
+            stripe_periods=20261113180500_netpro_f2_paid_entitlements.sql
+            test "$(git hash-object "supabase/migrations/$stripe_intents")" = 87b4aa57ea30752909fa58710e4dc577079d4a4d
+            test "$(git hash-object "supabase/migrations/$stripe_periods")" = 9cff4da16280b9e7c3c9dc54df9fbee99601680b
             test "$(git hash-object "candidate/supabase/migrations/$old_carp")" = 8876865e026c578dd55a4930a05447dfa6ba231c
             test "$(git hash-object "supabase/migrations/$new_carp")" = 8876865e026c578dd55a4930a05447dfa6ba231c
             test "$(git hash-object "supabase/migrations/$stock")" = 2d42f9133eaf7677f51f2f2dc633715534fb26ed
@@ -199,11 +205,24 @@ jobs:
             test "$(git hash-object "supabase/migrations/$cloud_performance")" = a904d9facb001bd8e5884a01bcb9174acf1dabea
             cmp "supabase/migrations/$cloud_performance" supabase/audits/crawler_recovery1_d2c_cloud_reader_performance_candidate.sql
             test ! -e "supabase/migrations/$old_carp"
-            for name in "$new_carp" "$stock" "$feed" "$cloud" "$cloud_performance"; do
+            for name in "$new_carp" "$stock" "$feed" "$cloud" "$cloud_performance" "$stripe_intents" "$stripe_periods"; do
               test ! -e "candidate/supabase/migrations/$name"
             done
             mv "candidate/supabase/migrations/$old_carp" "candidate/supabase/migrations/$new_carp"
-            cp "supabase/migrations/$stock" "supabase/migrations/$feed" "supabase/migrations/$cloud" "supabase/migrations/$cloud_performance" candidate/supabase/migrations/
+            cp "supabase/migrations/$stock" "supabase/migrations/$feed" "supabase/migrations/$cloud" "supabase/migrations/$cloud_performance" \
+              "supabase/migrations/$stripe_intents" "supabase/migrations/$stripe_periods" candidate/supabase/migrations/
+            diff -qr supabase/migrations candidate/supabase/migrations
+            # The live commercial boundary is still pre-Stripe: #1322 shipped
+            # without OPS1 APPLY. Exercise that exact installed contract here.
+            # P0 separately applies the full migration tree (including Stripe).
+            # Require the exact dormant app gate before excluding these two
+            # verified pending files from BOTH disposable migration trees.
+            test "$(git hash-object apps/web/lib/netpro-billing-stripe.server.ts)" = "f92025a4a24679c6919eca25203abb85067ecad2"
+            mkdir -p "$RUNNER_TEMP/flow1-pending-stripe-current" "$RUNNER_TEMP/flow1-pending-stripe-candidate"
+            for name in "$stripe_intents" "$stripe_periods"; do
+              mv "supabase/migrations/$name" "$RUNNER_TEMP/flow1-pending-stripe-current/"
+              mv "candidate/supabase/migrations/$name" "$RUNNER_TEMP/flow1-pending-stripe-candidate/"
+            done
             diff -qr supabase/migrations candidate/supabase/migrations
             cmp supabase/config.toml candidate/supabase/config.toml
             for name in p0_pre_worker_baseline p0_staging_baseline; do
@@ -369,6 +388,24 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          # Bind the deterministic chat only to the existing disposable fifth
+          # identity. It remains a viewer during all earlier role tests.
+          test "$CI" = true
+          test "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:54321"
+          test -z "${VERCEL_ENV:-}"
+          export SUPER_AI1_INDUSTRIAL_CHAT_ENABLED=1
+          export SUPER_AI1_INDUSTRIAL_CHAT_ACTORS="$(node - <<'NODE'
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const path=require('node:path');
+          const rows=JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP,'demotest23-personas.json'),'utf8'));
+          const p=rows.find(x=>x.id==='buyerViewer');
+          assert.equal(p.email,'dt23-buyer-viewer@example.test');
+          assert.equal(p.org,'00000000-0000-0000-0000-000000023301');
+          assert.match(p.userId,/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+          process.stdout.write(p.org+':'+p.userId);
+          NODE
+          )"
           AI_GATEWAY_API_KEY=flow1-rfq-ux3a-synthetic \
           NODE_OPTIONS="--require=$GITHUB_WORKSPACE/apps/web/tests/comm-rfq-ux3a-local-gateway.cjs" \
             nohup setsid npm run dev -- --hostname 127.0.0.1 --port 3000 \
@@ -533,6 +570,8 @@ jobs:
       - name: COMM-UX6.A — Authenticated first viewport 1440/390/320 and AI to private Distinta
         working-directory: apps/web
         timeout-minutes: 12
+        env:
+          PGPASSWORD: postgres
         run: node tests/comm-ux6a-chrome-acceptance.mjs
       - name: COMM-UX6.A — Retain synthetic visual evidence (no production users)
         if: always()

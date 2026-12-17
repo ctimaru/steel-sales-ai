@@ -78,3 +78,12 @@ test("UX2.A.4 singular piece edits stay in bars with an explicit review",()=>{
  }
  for(const word of ["barr","barra e invia"])assert.equal(parse("Porta la quantità della riga 2 a 1 "+word),null);
 });
+
+test("A.6.17.B.1 halves decimal quantities without rounding a line to zero or splitting bars",()=>{
+ const metric=[row("A",{quantityMode:"tonnes",quantity:"0,001"})];
+ const half=plan("Dividi a metà il primo articolo",metric);
+ assert.equal(half.review.rows[0].quantity,"0.0005");
+ assert.equal(plan("Raddoppia tutto",half.review.rows).review.rows[0].quantity,"0.001");
+ assert.equal(plan("Dimezza il primo",[row("A",{quantity:"3"})]).reason,"amount");
+ assert.equal(plan("Aggiungi altri 200 metri al primo",lines).reason,"unit");
+});
