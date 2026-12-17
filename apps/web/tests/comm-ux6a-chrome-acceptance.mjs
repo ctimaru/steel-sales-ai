@@ -238,10 +238,11 @@ async function contextualEditing(browser) {
     const box=page.getByTestId("distinta-smart-box"),composer=box.locator("textarea");
     const preview=page.getByTestId("super-ai1-clean-bill");
     const rows=preview.locator('ol > li[data-status="confirmed"]');
-    for(const [measure,n] of [["quadro 100x100x5","500"],["rettangolare 200x100x6","200"]]){
+    await box.getByRole("button",{name:"Cerca misura a catalogo",exact:true}).click();
+    const suggestions=box.getByRole("listbox",{name:"Articoli trovati",exact:true});
+    for(const [measure,dimensions,n] of [["quadro 100x100x5",/100\s*[×x]\s*100\s*[×x]\s*5\b/,"500"],["rettangolare 200x100x6",/200\s*[×x]\s*100\s*[×x]\s*6\b/,"200"]]){
       await composer.fill(measure);
-      await box.getByRole("option").first().waitFor({state:"visible",timeout:30000});
-      await composer.press("Enter");
+      await suggestions.getByRole("option").filter({hasText:dimensions}).filter({hasText:"kg/m"}).first().click({timeout:30000});
       const opts=box.getByTestId("distinta-smart-options-toggle");
       if(await opts.getAttribute("aria-expanded")!=="true")await opts.click();
       await box.getByLabel("Unità",{exact:true}).selectOption("meters");
@@ -251,6 +252,7 @@ async function contextualEditing(browser) {
       await q.fill(n);await q.press("Enter");
       await page.waitForFunction(()=>document.activeElement?.id==="distinta-smart-box");
     }
+    await box.getByRole("button",{name:"Torna alla chat",exact:true}).click();
     await rows.nth(1).waitFor({state:"visible",timeout:60000});
     const totals=page.getByTestId("super-ai1-confirmed-totals").locator("p").last();
     const numbers=async()=>[...(await totals.innerText()).matchAll(/([\d.,]+)\s*(?:m|t)/g)].map(m=>Number(m[1].replace(/\./g,"").replace(",",".")));
