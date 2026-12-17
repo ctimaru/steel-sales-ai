@@ -41,7 +41,7 @@ def disposable_env():
           OR EXISTS(SELECT FROM auth.users)
         THEN RAISE EXCEPTION 'Not the disposable empty TCI fixture'; END IF;
       END $guard$;
-      UPDATE cron.job SET active=false WHERE active;
+      SELECT cron.alter_job(job_id := jobid, active := false) FROM cron.job WHERE active;
       COMMIT;""", label="Quiesce inherited schedules in the disposable fixture")
     ops.require(ops.query(env, """SELECT (SELECT count(*) FROM auth.users)=0
                    AND NOT EXISTS(SELECT FROM cron.job WHERE active);""") == "t",
