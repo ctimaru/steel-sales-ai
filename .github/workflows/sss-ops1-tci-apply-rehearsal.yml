@@ -42,6 +42,10 @@ jobs:
           cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
           supabase start
           supabase db reset --local
+      - name: Rebuild the frozen pre-TCI production commercial cutover
+        env:
+          SUPER_AI1_CUTOVER_SOURCE_LOCAL_TEST: "1"
+        run: python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_e1b2_cutover_source.py -v
       - name: Reproduce baseline only if required by the exact TCI proof
         env:
           PGPASSWORD: postgres

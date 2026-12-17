@@ -27,7 +27,8 @@ def disposable_env():
                PGPASSWORD="postgres", PGSSLMODE="disable", PGCONNECT_TIMEOUT="5",
                PGOPTIONS="-c lock_timeout=1500ms -c statement_timeout=90000")
     shape = ops.read_json(env, plan.CATALOG)
-    ops.require(plan.catalog_ok(shape), "Disposable catalog no longer matches protected PLAN")
+    mismatches = sorted(k for k in plan.CHECKS if shape.get(k) is not True)
+    ops.require(plan.catalog_ok(shape), "Disposable baseline mismatch: " + ",".join(mismatches))
     proof = ops.query(env, """SELECT (SELECT count(*) FROM auth.users)=0
                    AND NOT EXISTS(SELECT FROM cron.job WHERE active);""")
     ops.require(proof == "t", "Fixture must have no users and no active jobs")
