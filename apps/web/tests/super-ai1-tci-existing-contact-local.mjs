@@ -4,7 +4,7 @@
  * disposable Platform Owner for the root-only LR4 action, separate from all buyers.
  */
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { origin, sql, login, people, IT, access, uuid } from "./super-ai1-entitlement-evidence-local.mjs";
 
@@ -149,11 +149,41 @@ try{
  assert.equal(selectedRow.supplier_network_company_id,company);assert.equal(selectedRow.supplier_network_contact_id,contact);
  assert.equal(selectedRow.supplier_email_normalized,email);assert.equal(selectedRow.owner_user_id,people.buyer.userId);
  assert.equal(counts().suppliers,before.suppliers+1);
+ // Verify the exact selected contact in the protected, display-only E2.C
+ // reader. The admission is for this disposable fixture and only this owner.
+ const secret=randomBytes(32).toString("hex");
+ const fingerprint=createHash("sha256").update(secret).digest("hex");
+ const previewArgs={p_rfq:rfq,p_expected_supplier_ids:[selected],p_secret:secret};
+ await deny(buyer,"super_ai1_tci_commercial_preview",previewArgs);
+ tx("INSERT INTO private.super_ai1_c1_admissions(rfq_id,organization_id,actor_id,secret_sha256,expires_at) VALUES ("+
+   [id(rfq),id(people.buyer.org),id(people.buyer.userId),q(fingerprint),"clock_timestamp()+interval '10 minutes'"].join(",")+");");
+ const previewBaseline={...before,suppliers:before.suppliers+1,admissions:1};
+ assert.deepEqual(counts(),previewBaseline);
+ const preview=await rpc(buyer,"super_ai1_tci_commercial_preview",previewArgs);
+ assert.equal(preview.contract,"tci-commercial-preview-v1");
+ assert.equal(preview.mode,"read_only_preview");
+ assert.equal(preview.sendAllowed,false);
+ assert.equal(preview.confirmationAllowed,false);
+ assert.equal(preview.rfqId,rfq);
+ assert.deepEqual(preview.recipients.map(r=>[r.id,r.email]),[[selected,email]]);
+ assert.ok(preview.lines.some(line=>line.description==="RHS 200x100x6"));
+ for(const field of ["operationId","materialSha256","token","intents"])assert.ok(!Object.hasOwn(preview,field));
+ assert.ok(!JSON.stringify(preview).includes("target_eur"));
+ for(const c of [other,viewer,free,expired,reviewer])await deny(c,"super_ai1_tci_commercial_preview",previewArgs);
+ await deny(buyer,"super_ai1_tci_commercial_preview",{...previewArgs,p_expected_supplier_ids:[historical]});
+ await deny(buyer,"super_ai1_tci_commercial_preview",{...previewArgs,p_secret:"0".repeat(64)});
+ assert.deepEqual(counts(),previewBaseline,"display-only preview must not change commercial state");
+ const replacement=register();
+ assert.notEqual(replacement,third);
+ await deny(buyer,"super_ai1_tci_commercial_preview",previewArgs);
+ await rpc(reviewer,"lr4_review_contact_privacy",reviewArgs(noteFor(replacement)));
+ assert.deepEqual((await rpc(buyer,"super_ai1_tci_commercial_preview",previewArgs)).recipients,preview.recipients);
  revoke();
  assert.equal(facts().current_path,false);
  await deny(buyer,"rfqh2_add_supplier",addArgs());
- assert.deepEqual(counts(),{...before,suppliers:before.suppliers+1});
- console.log("TCI_EXISTING_AUTH_RFQ_PASS: genuine root-only platform review, current assertion receipt, exact canonical picker/search/add, wrong actor/tenant/recipient, changed source, suppression and revocation denied, one synthetic selection, zero transport");
+ await deny(buyer,"super_ai1_tci_commercial_preview",previewArgs);
+ assert.deepEqual(counts(),previewBaseline,"revocation must not mutate the RFQ or open transport");
+ console.log("TCI_EXISTING_AUTH_RFQ_PASS: current LR4 assertion, exact selected contact in read-only preview, actor/tenant/recipient denial, revocation invalidates preview, zero confirmation or transport");
 }finally{
  for(const c of clients){const r=await c.auth.signOut({scope:"local"});assert.ok(!r.error,"Disposable sign-out failed");}
 }

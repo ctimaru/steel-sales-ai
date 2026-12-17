@@ -105,7 +105,13 @@ jobs:
           python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_a68_b1_qualification_plan.py -v
           python3 -m unittest discover -s scripts/maintenance -p test_super_ai1_tci_existing_reviewed_contact.py -v
           # Actual isolated installation only after the transactional rehearsal.
-          psql -X -w -v ON_ERROR_STOP=1 -1 -f docs/operations/super-ai1-trusted-contact/existing-reviewed-contact-candidate.sql
+          # Verified E2.C preview contract: exact installed-shape SQL, loopback only.
+          preview=supabase/staging-only/migrations/20261213145946_super_ai1_tci_commercial_preview.sql
+          test "$(git hash-object "$preview")" = "e054ded056853801eb6ce6f29cffc813fc3f63a7"
+          test "$(psql -X -qAt -w -v ON_ERROR_STOP=1 -c "select (select count(*) from auth.users)=0 and to_regprocedure('private.super_ai1_e1b2_review_projection(uuid)') is not null")" = t
+          psql -X -w -v ON_ERROR_STOP=1 -1 \
+            -f docs/operations/super-ai1-trusted-contact/existing-reviewed-contact-candidate.sql \
+            -f "$preview"
           test "$(psql -X -qAt -w -v ON_ERROR_STOP=1 -c "select to_regprocedure('private.super_ai1_tci_existing_reviewed_company_contact(uuid,uuid,text)') is not null and to_regprocedure('private.super_ai1_tci_company_contact_current(uuid,uuid,text)') is not null")" = t
           umask 077
           (cd candidate && supabase status -o env) > "$RUNNER_TEMP/sss-entitlement-local.env"
