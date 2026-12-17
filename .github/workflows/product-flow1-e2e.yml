@@ -212,6 +212,18 @@ jobs:
             cp "supabase/migrations/$stock" "supabase/migrations/$feed" "supabase/migrations/$cloud" "supabase/migrations/$cloud_performance" \
               "supabase/migrations/$stripe_intents" "supabase/migrations/$stripe_periods" candidate/supabase/migrations/
             diff -qr supabase/migrations candidate/supabase/migrations
+            # The live commercial boundary is still pre-Stripe: #1322 shipped
+            # without OPS1 APPLY. Exercise that exact installed contract here.
+            # P0 separately applies the full migration tree (including Stripe).
+            # Require the exact dormant app gate before excluding these two
+            # verified pending files from BOTH disposable migration trees.
+            test "$(git hash-object apps/web/lib/netpro-billing-stripe.server.ts)" = "f92025a4a24679c6919eca25203abb85067ecad2"
+            mkdir -p "$RUNNER_TEMP/flow1-pending-stripe-current" "$RUNNER_TEMP/flow1-pending-stripe-candidate"
+            for name in "$stripe_intents" "$stripe_periods"; do
+              mv "supabase/migrations/$name" "$RUNNER_TEMP/flow1-pending-stripe-current/"
+              mv "candidate/supabase/migrations/$name" "$RUNNER_TEMP/flow1-pending-stripe-candidate/"
+            done
+            diff -qr supabase/migrations candidate/supabase/migrations
             cmp supabase/config.toml candidate/supabase/config.toml
             for name in p0_pre_worker_baseline p0_staging_baseline; do
               cmp "supabase/ci/$name.sql" "candidate/supabase/ci/$name.sql"
