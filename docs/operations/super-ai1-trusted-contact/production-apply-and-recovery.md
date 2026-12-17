@@ -26,9 +26,9 @@ The review-only verifier does not satisfy those checks by itself.
 Before locking for the installation, check the exact app/release revision,
 apply window and recovery capability. In the protected runner, capture exact
 definitions, owners and EXECUTE ACL of the three consumers from the target
-catalog. Bind the recovery artifact to the package, PLAN and production
-fingerprint. Store it privately; no records, credentials or email addresses
-belong in that artifact. Recheck the catalog and ledger under the maintenance
+catalog. Bind the recovery recipe to the package, PLAN and production fingerprint. Publish only
+public source references and digests; no definitions fetched from production,
+records, credentials or email addresses belong in that artifact. Recheck the catalog and ledger under the maintenance
 lock. Install only the one approved migration through the selective OPS1
 execution path, with a pre-commit validation and bounded lock/statement
 timeouts. Refuse on different fingerprints, repeat migration, other pending
@@ -72,18 +72,17 @@ production-shaped baseline.
 
 The candidate workflow is main-only, manual and owner-only. It reuses the
 existing protected production environment and production maintenance queue.
-No dispatch or merge is part of the preparation. Before it can be used, a
-recovery custodian must register an **RSA public X.509 certificate** as the
-existing environment variable `SSS_OPS1_TCI_RECOVERY_CERT_PEM`. Keep the
-private key offline; verify decryption with a synthetic sample before
-registering the public certificate. Do not send a private key in chat or
-store it in GitHub. The workflow never receives the private key.
+No dispatch or merge is part of the preparation. No key or certificate is needed.
+The three previous full function definitions are reproducible byte-for-byte
+from two pinned, already-public sources (verified via PostgreSQL catalog
+serialization); if any full definition drifts, the PLAN stops. The workflow
+checks identity/owner/EXECUTE ACL independently and does not publish an actual
+database snapshot. The receipt contains a recipe and digests only.
 
 For `plan` leave the two other inputs blank. The guarded PLAN qualifies
 one generated migration (the pinned source behind pre/post guards in the
 same single-file transaction), binds tooling, exact catalog/ledger,
-certificate and recovery, and publishes **only** a receipt and authenticated
-encrypted compensation. Its log shows the receipt SHA-256. It expires
+recovery source and complete rollback hash, and publishes **only** a receipt and the public reconstruction recipe. Its log shows the receipt SHA-256. It expires
 after 30 minutes or any drift. The older read-only PLAN is an input proving
 the exact source, not a permit to run the new workflow.
 

@@ -3,7 +3,6 @@ import io
 import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -18,6 +17,21 @@ WORKFLOW = ".github/workflows/sss-ops1-tci-protected-apply.yml"
 REPO = "ctimaru/steel-sales-ai"
 APPROVAL_PREFIX = "AUTHORIZE TCI APPLY"
 PLAN_ARTIFACT = "ops1-tci-guarded-plan"
+RECOVERY_METHOD = "pinned-public-ddl-v1"
+PUBLIC_SOURCES = {
+    "supabase/staging-only/migrations/20261210153524_super_ai1_e1b2c52_private_runtime.sql":
+        "1360ce1ef34c40e7adfbb3958b458fff592a8df5d3b2222c1498613d204e3044",
+    "supabase/staging-only/migrations/20261211092222_super_ai1_e1b2c2_protected_boundary.sql":
+        "1ec761030f7167e7b949feaf123dd8e8e6b95e1fad5c9c7dc6299b18da64a4df",
+}
+PUBLIC_FULL_DEFS = {
+    "private.super_ai1_e1b2_producer_eligible_at(uuid,uuid,uuid,text,boolean)":
+        "8bb98f2cb807d037f93d2e42484a62d9390e3d33587f9b8c656df2d82c223ed3",
+    "private.distinta2_supplier_picker_impl(uuid)":
+        "a234a50011bb8b3ce47982ba4f96555f4657a5cb0bce9e1fca97a6a1c578b04d",
+    "private.rfqh2_supplier_candidates_impl(uuid,text,integer)":
+        "5072306e568bd794f3f07c398ea62e05bb3adc298938df3f6f47968d7b691150",
+}
 SIGS = ",".join(review.literal(s) for s in review.CONSUMERS)
 CATALOG = f"""SELECT jsonb_object_agg(v.sig, jsonb_build_object(
  'def',pg_get_functiondef(p.oid), 'oid',p.oid, 'owner',pg_get_userbyid(p.proowner),
@@ -78,9 +92,37 @@ def preflight():
     return main, mode, pid, approval
 
 
+def public_restore_definitions():
+    root = Path(__file__).resolve().parents[2]
+    definitions = {}
+    for path, digest in PUBLIC_SOURCES.items():
+        raw = (root / path).read_bytes()
+        source.require(source.sha256(raw) == digest, "Reviewed recovery source changed")
+        text = raw.decode()
+        for match in review.BODY.finditer(text):
+            for sig, body in review.CONSUMERS.items():
+                if match[1].lower() == sig.split("(")[0] and review.body_hash(match[3]) == body:
+                    source.require(sig not in definitions and text[match.end():].lstrip().startswith(";"),
+                                   "Ambiguous reviewed recovery definition")
+                    definitions[sig] = re.sub(r"(?i)^create(?: or replace)? function",
+                                              "CREATE OR REPLACE FUNCTION", match[0]) + ";"
+    source.require(set(definitions) == set(PUBLIC_FULL_DEFS), "Incomplete reviewed recovery source")
+    return definitions
+
+
+def public_recovery_recipe(manifest):
+    return canonical(dict(method=RECOVERY_METHOD, public_sources=PUBLIC_SOURCES,
+                          expected_original_full_definitions=PUBLIC_FULL_DEFS,
+                          consumer_identity_sha256=manifest["consumer_identity_sha256"],
+                          compensation_sha256=manifest["recovery_sql_sha256"],
+                          apply_allowed=False, requires_separate_recovery_authorization=True))
+
+
 def compile_migration(package, original_plan, snapshot):
     source.require(set(snapshot) == set(review.CONSUMERS), "Missing before-image")
-    parts = review.render(package, original_plan, {s: v["def"] for s, v in snapshot.items()})
+    source.require({s:source.sha256(v["def"].encode()) for s,v in snapshot.items()} == PUBLIC_FULL_DEFS,
+                   "Live full definitions do not match the reviewed public recovery source")
+    parts = review.render(package, original_plan, public_restore_definitions())
     with ZipFile(io.BytesIO(package)) as z:
         raw = z.read(source.NAME).decode()
     identity = {s: {k: v[k] for k in ("oid", "owner", "acl")} for s, v in snapshot.items()}
@@ -103,23 +145,11 @@ def compile_migration(package, original_plan, snapshot):
     return guarded.encode(), (parts["compensation"] + identity_check).encode(), parts["postcheck"] + identity_check
 
 
-def encrypt(data, cert, root):
-    cert_file = root / "recovery.pem"
-    cert_file.write_text(cert)
-    # Certificate only. Never load a private key in the workflow.
-    source.require(cert.count("-----BEGIN CERTIFICATE-----") == 1 and "PRIVATE KEY" not in cert
-                   and len(cert) <= 8192, "One offline recovery certificate required")
-    args = ["openssl", "cms", "-encrypt", "-aes-256-gcm", "-binary", "-outform", "DER", str(cert_file)]
-    result = subprocess.run(args, input=data, capture_output=True, timeout=15, check=False)
-    source.require(result.returncode == 0 and result.stdout, "Recovery encryption failed")
-    return result.stdout
-
-
-def validate_receipt(saved, planned, pid, approval, encrypted, now):
+def validate_receipt(saved, planned, pid, approval, recovery, now):
     source.require(saved.get("mode") == "guarded_plan" and saved.get("run_id") == int(pid)
                    and saved.get("apply_performed") is False and saved.get("manifest") == planned
-                   and saved.get("recovery_sha256") == source.sha256(encrypted),
-                   "PLAN, catalog or encrypted recovery changed")
+                   and saved.get("recovery_sha256") == source.sha256(recovery),
+                   "PLAN, catalog or recovery recipe changed")
     then = datetime.fromisoformat(saved["created_at"])
     source.require(0 <= (now - then).total_seconds() <= 1800, "Guarded PLAN expired")
     source.require(approval == f"{APPROVAL_PREFIX} {pid} {source.sha256(canonical(saved))}",
@@ -132,10 +162,10 @@ def download_plan(root, pid):
     env = {k:os.environ[k] for k in (*ops.BASE_ENV, "GH_TOKEN") if k in os.environ}
     ops.run(["gh","run","download",pid,"--repo",REPO,"--name",PLAN_ARTIFACT,"--dir",str(dest)],
             env, label="Download exact guarded PLAN")
-    receipt, recovery = dest/"receipt.json", dest/"recovery.cms"
+    receipt, recovery = dest/"receipt.json", dest/"recovery.recipe.json"
     source.require({p.name for p in dest.iterdir()} == {receipt.name,recovery.name}
                    and all(p.is_file() and not p.is_symlink() for p in (receipt,recovery))
-                   and receipt.stat().st_size <= 8192 and 0 < recovery.stat().st_size < 200000,
+                   and receipt.stat().st_size <= 8192 and 0 < recovery.stat().st_size < 8192,
                    "Unexpected guarded PLAN artifact")
     return json.loads(receipt.read_bytes()), recovery.read_bytes()
 
@@ -148,8 +178,6 @@ def execute():
     workspace = Path(os.environ["RUNNER_TEMP"])
     package = (workspace/"tci-source-package.zip").read_bytes()
     baseline_receipt = (workspace/"tci-prior-read-only-plan.zip").read_bytes()
-    cert = os.environ.get("OPS1_TCI_RECOVERY_CERT") or ""
-    source.require(cert != "", "Offline recovery certificate is required")
     with tempfile.TemporaryDirectory(prefix="ops1-tci-") as directory:
         root = Path(directory)
         ca = ops.configured_ca(root, os.environ.get("OPS1_DB_CA_PEM"))
@@ -161,7 +189,10 @@ def execute():
         guarded, recover, postcheck = compile_migration(package, baseline_receipt, snapshot)
         manifest = dict(tooling=main, target="production", batch=source.BATCH, source_artifact=source.ARTIFACT,
                         source_sql_sha256=source.SQL_SHA256, guarded_sql_sha256=source.sha256(guarded),
-                        recovery_sql_sha256=source.sha256(recover), certificate_sha256=source.sha256(cert.encode()),
+                        recovery_sql_sha256=source.sha256(recover), recovery_method=RECOVERY_METHOD,
+                        consumer_identity_sha256=source.sha256(canonical({
+                            sig: {k: v[k] for k in ("oid","owner","acl")} for sig,v in snapshot.items()
+                        })),
                         before_sha256=source.sha256(canonical(snapshot)), history_sha256=source.sha256(canonical(history)),
                         version=source.VERSION)
         files = {source.NAME:guarded}
@@ -172,16 +203,17 @@ def execute():
         now = datetime.now(timezone.utc)
         out = workspace/"ops1-tci-guarded"; out.mkdir(mode=0o700)
         if mode == "plan":
-            recovery = encrypt(recover, cert, root)
+            recovery = public_recovery_recipe(manifest)
             receipt = dict(mode="guarded_plan", run_id=int(os.environ["GITHUB_RUN_ID"]),
                            created_at=now.isoformat(), manifest=manifest,
                            recovery_sha256=source.sha256(recovery), apply_performed=False)
             (out/"receipt.json").write_bytes(canonical(receipt))
-            (out/"recovery.cms").write_bytes(recovery)
+            (out/"recovery.recipe.json").write_bytes(recovery)
             print("TCI_GUARDED_PLAN receipt_sha256=" + source.sha256(canonical(receipt)))
             return
         saved, recovery = download_plan(root, pid)
         validate_receipt(saved, manifest, pid, approval, recovery, now)
+        source.require(recovery == public_recovery_recipe(manifest), "Reviewed recovery recipe differs")
         source.require(preflight() == binding and ops.ledger(env) == history
                        and ops.read_json(env, CATALOG + ";") == snapshot, "State changed before APPLY")
         # From this line onward a lost response is ambiguous. Never automatically retry.
@@ -213,4 +245,4 @@ if __name__ == "__main__":
         # Keep credentials/definitions out of the workflow log, including exception tracebacks.
         if isinstance(exc, RuntimeError) and str(exc).startswith("APPLY unverified after dispatch;"):
             sys.exit("APPLY unverified after dispatch: reconcile ledger and catalog; do not retry.")
-        sys.exit("Protected TCI stopped: verify owner, exact PLAN, recovery certificate, environment and catalog.")
+        sys.exit("Protected TCI stopped: verify owner, exact PLAN, public recovery source, environment and catalog.")
