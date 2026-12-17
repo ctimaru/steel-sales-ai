@@ -13,7 +13,7 @@ const pilot=compile("../lib/super-ai1-rfq-preview-pilot.ts");
 const {readRfqPreviewPilot,purchasingPilotIdentity}=await import(pilot);
 const uuid=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const actor=uuid(1),org=uuid(2),rfq=uuid(3),supplier=uuid(4);
-const email="sales@tci.example.test", secret="a".repeat(64), now=Date.now();
+const email="sales@tci-preview-official.invalid", secret="a".repeat(64), now=Date.now();
 const env={
  // Model the hosted request independently from the runner. The fixture restores CI in finally.
  CI:"false",VERCEL_ENV:"production",NEXT_PUBLIC_SUPABASE_URL:"https://ecrafjdummcdfycznitx.supabase.co",
@@ -28,6 +28,8 @@ test("exact short-lived envelope and non-admin purchasing profile; other actors,
  assert.equal(readRfqPreviewPilot(env,now)?.supplier,supplier);
  for(const edit of [{CI:"true"},{VERCEL_ENV:"preview"},{NEXT_PUBLIC_SUPABASE_URL:"https://lwrrrphakpbjhbzljqhn.supabase.co"},
   {SUPER_AI1_TCI_PILOT_ENABLED:"0"},{SUPER_AI1_TCI_PILOT_RECIPIENT:"sales@example.com"},
+  {SUPER_AI1_TCI_PILOT_RECIPIENT:"sales@tci.example.test"},
+  {SUPER_AI1_TCI_PILOT_RECIPIENT:"other@tci-preview-official.invalid"},
   {SUPER_AI1_TCI_PILOT_SECRET:""},{RFQ_INVITE_SECRET:secret},{SUPER_AI1_E1B2_REVIEW_SECRET:secret},
   {SUPER_AI1_TCI_PILOT_EXPIRES_AT:new Date(now).toISOString()},
   {SUPER_AI1_TCI_PILOT_EXPIRES_AT:new Date(now+3_600_001).toISOString()}])
@@ -76,7 +78,7 @@ test("production uses one read-only RPC, renders only exact qualified synthetic 
   assert.equal(r.sendAllowed,false);assert.equal(r.confirmationAllowed,false);
   assert.deepEqual(state.rpc,["platform_access_context","super_ai1_tci_commercial_preview"]);
   assert.ok(!JSON.stringify(r).includes(secret));
-  state.email="changed@tci.example.test";
+  state.email="changed@tci-preview-official.invalid";
   assert.equal(await readPilot(),null);
   state.email=email;
   state.confirmationAllowed=true;

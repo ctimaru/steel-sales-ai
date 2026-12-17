@@ -2,7 +2,8 @@
 type Env=Readonly<Record<string,string|undefined>>;
 const UUID=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const HEX=/^[0-9a-f]{64}$/;
-const SYNTHETIC=/^[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.example\.test$/;
+// Reuse the qualified disposable fixture; .invalid is rejected by the legacy C1 write guard.
+const SYNTHETIC="sales@tci-preview-official.invalid";
 const MAX_MS=60*60*1000;
 
 export function readRfqPreviewPilot(env:Env,now=Date.now()){
@@ -14,7 +15,7 @@ export function readRfqPreviewPilot(env:Env,now=Date.now()){
   if(env.VERCEL_ENV!=="production"||env.CI==="true"||env.SUPER_AI1_TCI_PILOT_ENABLED!=="1"||
     env.NEXT_PUBLIC_SUPABASE_URL!=="https://ecrafjdummcdfycznitx.supabase.co"||
     !actor||!UUID.test(actor)||!org||!UUID.test(org)||!rfq||!UUID.test(rfq)||
-    !supplier||!UUID.test(supplier)||!email||email.length>254||!SYNTHETIC.test(email)||
+    !supplier||!UUID.test(supplier)||email!==SYNTHETIC||
     !secret||!HEX.test(secret)||secret===env.RFQ_INVITE_SECRET||secret===env.SUPER_AI1_E1B2_REVIEW_SECRET||
     !ends||!ends.endsWith("Z")||!Number.isFinite(now)||!Number.isFinite(expiry)||
     expiry<=now||expiry-now>MAX_MS)return null;
