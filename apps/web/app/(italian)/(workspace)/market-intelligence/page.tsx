@@ -126,27 +126,22 @@ function SourceCard({ source }: { source: MarketSourceOverview }) {
   );
 }
 
-export default async function MarketIntelligencePage() {
+export async function MarketIntelligenceRefreshForm() {
+  return (
+    <form action={refreshMarketData}>
+      <button className="rounded-xl bg-[#175640] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1e6b4f]">
+        Aggiorna fonti
+      </button>
+    </form>
+  );
+}
+
+export async function MarketIntelligenceDashboard() {
   const state = await loadMarketOverview();
   const sources = state.data?.sources ?? [];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-7">
-      <div className="flex flex-wrap items-end justify-between gap-5">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-indigo-600">Market intelligence</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Segnali di mercato</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-            Indicatori esterni ufficiali per leggere il contesto dei nostri prezzi commerciali. Gli indici di mercato e i cambi restano separati dai prezzi interni in €/m o €/t: il confronto misura l&apos;andamento, non l&apos;equivalenza delle unità.
-          </p>
-        </div>
-        <form action={refreshMarketData}>
-          <button className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500">
-            Aggiorna fonti
-          </button>
-        </form>
-      </div>
-
+    <div className="space-y-7">
       <section className="grid gap-4 md:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Fonti attive</p>
@@ -192,6 +187,25 @@ export default async function MarketIntelligencePage() {
           </p>
         </div>
       </section>
+    </div>
+  );
+}
+
+export default async function MarketIntelligencePage() {
+  return (
+    <div className="mx-auto max-w-7xl space-y-7">
+      <div className="flex flex-wrap items-end justify-between gap-5">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-indigo-600">Market intelligence</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Segnali di mercato</h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
+            Indicatori esterni ufficiali per leggere il contesto dei nostri prezzi commerciali. Gli indici di mercato e i cambi restano separati dai prezzi interni in €/m o €/t: il confronto misura l&apos;andamento, non l&apos;equivalenza delle unità.
+          </p>
+        </div>
+        <MarketIntelligenceRefreshForm />
+      </div>
+
+      <MarketIntelligenceDashboard />
     </div>
   );
 }
