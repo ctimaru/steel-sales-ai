@@ -62,6 +62,8 @@ test("contratti: RPC append-only, UI sulla pagina RFQ, gate P0", () => {
   assert.match(workspace, /comm_deal_events/);
   assert.match(workspace, /CommercialDealCycleActions/);
   assert.match(workspace, /data-testid="commercial-negotiation-workspace"/);
+  assert.match(workspace, /commercial-deals-desk\.module\.css/);
+  assert.match(read("../components/commercial-negotiation-note-form.tsx"), /formCard/);
   const cycleActions = read("../app/(italian)/(workspace)/commercial/cycle-actions.ts");
   assert.match(cycleActions, /appRoutes\.commercial\.rfq\(recordId\)/);
   const acceptance = read("../../../supabase/tests/comm_cycle2d_negotiation_log.sql");

@@ -15,6 +15,8 @@ import { officeWriteDenied } from "@/lib/office-profile-guard";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace-context";
 
+import premium from "./commercial-deals-desk.module.css";
+
 /** COMM-CYCLE2.D — trattativa sulla richiesta cliente (cronologia, scadenze, revisioni, azioni CYCLE1). */
 export async function CommercialCustomerNegotiationWorkspace({ rfqId }: { rfqId: string }) {
   const context = await getWorkspaceContext();
@@ -59,11 +61,11 @@ export async function CommercialCustomerNegotiationWorkspace({ rfqId }: { rfqId:
   return (
     <section
       data-testid="commercial-negotiation-workspace"
-      className="mb-4 rounded-xl border border-[#cfe3d7] bg-[#f4faf6] p-3 sm:p-4"
+      className={"mb-4 border border-[#bfd0c5] bg-gradient-to-br from-[#f9fcfa] via-white to-[#f0f7f3] p-3 sm:p-4 " + premium.workspacePanel}
       aria-labelledby="commercial-negotiation-heading"
     >
-      <p className="text-[11px] font-semibold text-[#3d6b52]">Trattativa cliente</p>
-      <h2 id="commercial-negotiation-heading" className="mt-1 text-base font-semibold text-[#143f30]">
+      <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#3d6b52]">Trattativa cliente</p>
+      <h2 id="commercial-negotiation-heading" className="mt-1 text-lg font-bold tracking-tight text-[#0f2e23] sm:text-xl">
         Workspace negoziazione
       </h2>
 
@@ -73,8 +75,8 @@ export async function CommercialCustomerNegotiationWorkspace({ rfqId }: { rfqId:
             <li
               key={d.label + d.isoDate}
               className={
-                "rounded-full px-2.5 py-1 text-[11px] font-semibold " +
-                (d.urgent ? "bg-[#fce8e4] text-[#8a2f1f]" : "bg-white text-[#3d6b52] border border-[#c9dccf]")
+                "rounded-full px-3 py-1 text-[11px] font-semibold shadow-sm " +
+                (d.urgent ? "bg-[#fce8e4] text-[#8a2f1f] ring-1 ring-[#f0c4b8]" : "border border-[#c9dccf] bg-white text-[#3d6b52]")
               }
             >
               {d.label}: {formatNegotiationDay(d.isoDate)}
@@ -85,7 +87,7 @@ export async function CommercialCustomerNegotiationWorkspace({ rfqId }: { rfqId:
       ) : null}
 
       {hasCycleActions && cycle ? (
-        <div className="mt-4 rounded-lg border border-[#d8e8de] bg-white p-3" data-testid="commercial-sales-cycle-panel">
+        <div className="mt-4 rounded-xl border border-[#cfe3d7] bg-gradient-to-br from-[#f4faf6] via-white to-[#eef6f1] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] sm:p-4" data-testid="commercial-sales-cycle-panel">
           <p className="text-[11px] font-semibold text-[#3d6b52]">Prossima azione · ciclo commerciale</p>
           <p className="mt-1 text-sm font-semibold text-[#143f30]">{deal?.action}</p>
           <p className="text-xs text-[#52685b]">{deal?.stage}</p>
@@ -100,11 +102,11 @@ export async function CommercialCustomerNegotiationWorkspace({ rfqId }: { rfqId:
       {revisions.length ? (
         <div className="mt-4" data-testid="commercial-offer-revisions">
           <p className="text-xs font-semibold text-[#3d6b52]">Revisioni offerta</p>
-          <ul className="mt-2 space-y-1.5">
+          <ul className="mt-2 divide-y divide-[#edf3ef] rounded-xl border border-[#e0eae4] bg-white">
             {revisions.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-baseline gap-2 text-xs text-[#143f30]">
-                <span className="font-semibold">Rev. {r.revision}</span>
-                <span className="rounded bg-[#eef5f0] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[#3d6b52]">
+              <li key={r.id} className="flex flex-wrap items-baseline gap-2 px-3 py-2.5 text-xs text-[#143f30]">
+                <span className="font-semibold tabular-nums">Rev. {r.revision}</span>
+                <span className="rounded-full bg-[#eef5f0] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#3d6b52]">
                   {r.status}
                 </span>
                 {r.validUntil ? <span className="text-[#52685b]">Validità {formatNegotiationDay(r.validUntil)}</span> : null}
@@ -117,16 +119,21 @@ export async function CommercialCustomerNegotiationWorkspace({ rfqId }: { rfqId:
       {timeline.length ? (
         <div className="mt-4" data-testid="commercial-negotiation-timeline">
           <p className="text-xs font-semibold text-[#3d6b52]">Cronologia</p>
-          <ol className="mt-2 max-h-72 space-y-2 overflow-y-auto pr-1">
+          <ol className="mt-2 max-h-80 space-y-2 overflow-y-auto pr-1">
             {timeline.map((entry) => (
-              <li key={entry.id} className="rounded-lg border border-[#e2eee6] bg-white px-3 py-2 text-xs">
+              <li
+                key={entry.id}
+                className="rounded-lg border border-[#e2eee6] border-l-[3px] border-l-[#3d9e75] bg-white px-3 py-2.5 text-xs shadow-[0_1px_2px_rgba(15,46,35,0.04)]"
+              >
                 <TimelineEntryBody entry={entry} />
               </li>
             ))}
           </ol>
         </div>
       ) : (
-        <p className="mt-4 text-xs text-[#52685b]">Nessun evento in cronologia ancora.</p>
+        <p className="mt-4 rounded-lg border border-dashed border-[#c9dccf] bg-white/60 px-3 py-4 text-center text-sm text-[#52685b]">
+          Nessun evento in cronologia ancora.
+        </p>
       )}
 
       {canWrite ? <CommercialNegotiationNoteForm rfqId={rfqId} /> : null}
