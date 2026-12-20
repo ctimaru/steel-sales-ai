@@ -1,0 +1,32 @@
+---
+description: Design system 3S, UI premium, conversazione, responsive e accessibilità
+globs: apps/web/**/*.{tsx,ts,css},**/*design*,docs/**/3s*
+alwaysApply: false
+---
+
+# Design system 3S (3S-DESIGN1)
+
+La qualità visiva è strategica. Riferimento operativo: pagine Notion **3S-DESIGN1** e acceptance in `docs/quality/` quando pertinenti.
+
+## Identità visiva
+
+- Palette **verde e grigia**, logo e identità Smart Steel Sales esistenti
+- Interfacce pulite, moderne, **premium**; alto contrasto e leggibilità
+- Ridurre clic e carico cognitivo
+
+## Esperienza utente
+
+- Conversazione naturale, ispirata a ChatGPT, per percorsi commerciali e SUPER-AI1
+- Mantenere **Distinta** in anteprima laterale quando pertinente
+- Supporto **multilingua** già presente — non rompere i18n
+- Riutilizzare componenti e pattern UI esistenti; evitare duplicati paralleli
+
+## Responsive e accessibilità
+
+- Compatibilità **desktop e mobile** obbligatoria per le superfici toccate
+- Rispettare contrasto e pattern a11y; per hardening collegati vedere branch/PR a11y nel repository
+- Test responsive mirati: policy in `.github/CI-LEAN1.md` (PERF2.1, NET-UX-FILTERS1)
+
+## Sviluppo UI
+
+Prima di introdurre nuovi layout: leggere il componente o la pagina adiacente e allineare spacing, tipografia e token Tailwind/CSS del progetto (`apps/web`).
