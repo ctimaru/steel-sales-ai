@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { CommercialAnalysisSatelliteShell } from "@/components/commercial-analysis-satellite-shell";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { appRoutes } from "@/lib/routes";
@@ -44,20 +45,12 @@ export default async function ReengagementPage() {
   const payload = await loadReengagementSignals();
 
   return (
-    <div className="mx-auto max-w-7xl space-y-7">
-      <header>
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#3c8192]">
-          Commercial Intelligence
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[#0b171e]">
-          Riattivazione commerciale
-        </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-          Relazioni commerciali verificate con storico reale ma senza attività recente.
-          I segnali sono deterministici e spiegabili: nessun punteggio predittivo e nessun dato esterno.
-        </p>
-      </header>
-
+    <CommercialAnalysisSatelliteShell
+      title="Riattivazione clienti"
+      description="Relazioni verificate con storico reale ma senza attività recente. Segnali deterministici, senza scoring predittivo."
+      testId="commercial-analysis-satellite-reengagement"
+    >
+      <div className="space-y-7">
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
           ["Da valutare", payload.summary.total],
@@ -198,6 +191,7 @@ export default async function ReengagementPage() {
           })}
         </section>
       )}
-    </div>
+      </div>
+    </CommercialAnalysisSatelliteShell>
   );
 }

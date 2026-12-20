@@ -26,3 +26,22 @@ test("commercial-premium module wired on desk, RFQ, offer and clients", () => {
   assert.match(read("../app/(italian)/(workspace)/commercial/analysis/page.tsx"), /CommercialSectionHeader/);
   assert.match(read("../app/(italian)/(workspace)/commercial/analysis/page.tsx"), /commercial-analysis-hub/);
 });
+
+test("analysis hub satellites use CommercialAnalysisSatelliteShell", () => {
+  const shell = "../components/commercial-analysis-satellite-shell.tsx";
+  assert.match(read(shell), /CommercialSectionHeader/);
+  const satellites = [
+    "../app/(italian)/(workspace)/commercial/price-intelligence/page.tsx",
+    "../app/(italian)/(workspace)/commercial/products/page.tsx",
+    "../app/(italian)/(workspace)/commercial/market-intelligence/page.tsx",
+    "../app/(italian)/(workspace)/commercial/explorer/page.tsx",
+    "../app/(italian)/(workspace)/commercial/demand/page.tsx",
+    "../app/(italian)/(workspace)/commercial/reengagement/page.tsx",
+    "../app/(italian)/(workspace)/commercial/conversion/page.tsx",
+    "../app/(italian)/(workspace)/commercial/conversion/relationships/page.tsx",
+  ];
+  for (const file of satellites) {
+    assert.match(read(file), /CommercialAnalysisSatelliteShell/);
+    assert.match(read(file), /commercial-analysis-satellite-/);
+  }
+});

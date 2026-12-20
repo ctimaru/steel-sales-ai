@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { CommercialAnalysisSatelliteShell } from "@/components/commercial-analysis-satellite-shell";
 import { CrossThreadDecisionForm } from "@/components/cross-thread-decision-form";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -38,30 +39,23 @@ function gapLabel(hours: number) {
 export default async function CrossThreadRelationshipPage() {
   const payload = await loadCrossThreadRelationshipEvidence();
 
-  return (
-    <div className="mx-auto max-w-7xl space-y-7">
-      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#3c8192]">
-            P2.6 · Commercial Intelligence
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[#0b171e]">
-            Relazioni cross-thread
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-            Evidenze che possono collegare RFQ, offerte e ordini appartenenti a thread email
-            diversi. Ogni candidato richiede una decisione umana: il sistema non crea relazioni
-            automaticamente e non usa dominio, filename, subject similarity o embedding.
-          </p>
-        </div>
-        <Link
-          href={appRoutes.commercial.conversion}
-          className="inline-flex w-fit rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#33454e]"
-        >
-          ← Esiti & conversione
-        </Link>
-      </header>
+  const conversionLink = (
+    <Link
+      href={appRoutes.commercial.conversion}
+      className="inline-flex w-fit min-h-10 items-center rounded-full border border-[#d6e5db] bg-white px-4 text-xs font-semibold !text-[#175640] shadow-sm hover:bg-[#f2f8f4]"
+    >
+      ← Conversione
+    </Link>
+  );
 
+  return (
+    <CommercialAnalysisSatelliteShell
+      title="Relazioni tra conversazioni"
+      description="Collegamenti possibili tra RFQ, offerte e ordini su thread diversi. Ogni candidato richiede una decisione umana."
+      testId="commercial-analysis-satellite-relationships"
+      headerAside={conversionLink}
+    >
+      <div className="space-y-7">
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
           ["Da revisionare", payload.summary.pending_total],
@@ -236,6 +230,7 @@ export default async function CrossThreadRelationshipPage() {
           ))}
         </section>
       )}
-    </div>
+      </div>
+    </CommercialAnalysisSatelliteShell>
   );
 }

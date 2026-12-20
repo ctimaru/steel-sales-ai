@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { CommercialAnalysisSatelliteShell } from "@/components/commercial-analysis-satellite-shell";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { appRoutes } from "@/lib/routes";
@@ -55,40 +56,32 @@ export default async function DemandSignalsPage({
   const payload = await loadDemandSignals(windowDays);
   const summary = payload.summary;
 
-  return (
-    <div className="mx-auto max-w-7xl space-y-7">
-      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#3c8192]">
-            Commercial Intelligence
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[#0b171e]">
-            Segnali di domanda
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-            Ripetizioni osservate nelle RFQ private del tuo workspace. Un singolo account resta
-            account demand; solo più aziende indipendenti generano un segnale multi-account.
-            Non è una stima di mercato.
-          </p>
-        </div>
-
-        <div className="inline-flex w-fit rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+  const windowToggle = (
+    <div className="inline-flex w-fit rounded-xl border border-[#d6e5db] bg-white p-1 shadow-sm">
           {([30, 90] as DemandWindow[]).map((value) => (
             <Link
               key={value}
               href={windowHref(value)}
               className={
                 value === windowDays
-                  ? "rounded-lg bg-[#1b4c5d] px-4 py-2 text-xs font-semibold text-white"
-                  : "rounded-lg px-4 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+                  ? "rounded-lg bg-[#175640] px-4 py-2 text-xs font-semibold text-white"
+                  : "rounded-lg px-4 py-2 text-xs font-semibold text-[#52685b] hover:bg-[#f2f8f4] hover:text-[#0f2e23]"
               }
             >
               {value} giorni
             </Link>
           ))}
-        </div>
-      </header>
+    </div>
+  );
 
+  return (
+    <CommercialAnalysisSatelliteShell
+      title="Segnali di domanda"
+      description="Ripetizioni nelle RFQ private del workspace. Non è una stima di mercato: solo evidenze documentate."
+      testId="commercial-analysis-satellite-demand"
+      headerAside={windowToggle}
+    >
+      <div className="space-y-7">
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card>
           <CardContent>
@@ -320,6 +313,7 @@ export default async function DemandSignalsPage({
           ))}
         </section>
       )}
-    </div>
+      </div>
+    </CommercialAnalysisSatelliteShell>
   );
 }
