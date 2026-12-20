@@ -132,6 +132,7 @@ test("pagina: elenco trattative come predefinito, con ritorno alla vista precede
   assert.doesNotMatch(desk, /<details id="commercial-assistant"[^>]*\bopen\b/);
   // Il vecchio ancoraggio della sidebar e della dashboard continua a puntare alla lista.
   assert.match(desk, /id="commercial-worklist"/);
+  assert.match(desk, /commercial-deals-desk\.module\.css/);
 });
 
 // COMM-DEALS2 — priorità su tutte le trattative con public.comm_deals2_index.
