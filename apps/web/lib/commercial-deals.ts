@@ -393,3 +393,18 @@ export async function loadDealLines(deal: CommercialDeal): Promise<DealLine[] | 
   }
   return [];
 }
+
+/** COMM-CYCLE1 + pagina richiesta vendite: una trattativa vendita collegata a rfq_id. */
+export async function loadSalesDealForRfq(
+  db: Db,
+  organizationId: string,
+  rfqId: string,
+): Promise<CommercialDeal | null> {
+  if (!UUID.test(rfqId)) return null;
+  const { data, error } = await salesByIds(db, organizationId, [rfqId]);
+  if (error || !data.length) return null;
+  const [deal] = salesDealsFromRows(data, [], [], routes);
+  if (!deal) return null;
+  await attachOutcomes(db, organizationId, [deal]);
+  return deal;
+}
