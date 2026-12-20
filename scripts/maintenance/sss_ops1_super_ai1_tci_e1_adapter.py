@@ -27,7 +27,7 @@ TEST_BLOB = "a8341f483e70a1731d27ceb2a194de3e75d5122c"
 WORKFLOW = ".github/workflows/super-ai1-tci-e1-disposable.yml"
 GATES = [
     [452226465, "SUPER-AI1 TCI.E.1 trusted supplier admission", WORKFLOW, "10eed4bb2dfc3857aa2c3bfcf5a9d4346c8f7a37"],
-    [358887567, "P0 Required Gate", ".github/workflows/p0-required-gate.yml", "7ed61385dce2e63be3ce8ba47a4687d837191cc3"],
+    [358887567, "P0 Required Gate", ".github/workflows/p0-required-gate.yml", "80f41478fefc93bd8296187450ad9ef3bccf4e2a"],
 ]
 RUNS = (49107710146, 49107710142)
 MAINTENANCE_RUN = 49107710118

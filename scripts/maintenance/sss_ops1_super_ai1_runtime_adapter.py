@@ -26,7 +26,7 @@ BRANCH="docs/super-ai1-e1b2-runtime-ops1"
 WORKFLOW=".github/workflows/super-ai1-e1b2-runtime-source.yml"
 GATES=[
  [448604595,"SUPER-AI1.B2.A - frozen private runtime source acceptance",WORKFLOW,"aa491f80ff52d5545638851a6b2f4ff792bbf108"],
- [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","7ed61385dce2e63be3ce8ba47a4687d837191cc3"],
+ [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","80f41478fefc93bd8296187450ad9ef3bccf4e2a"],
 ]
 RUNS=(48584000976,48584000933)
 MAINTENANCE_RUN=48584000923

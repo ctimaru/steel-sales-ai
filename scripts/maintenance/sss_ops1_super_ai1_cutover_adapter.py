@@ -17,7 +17,7 @@ BRANCH="docs/super-ai1-e1b2-cutover-source"
 WORKFLOW=".github/workflows/super-ai1-e1b2-cutover-source.yml"
 GATES=[
  [449599130,"SUPER-AI1.B2.C2.A4.4 - frozen cutover source acceptance",WORKFLOW,"e5a87b55b9ce48a01d72027bd9590c167784ee2a"],
- [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","7ed61385dce2e63be3ce8ba47a4687d837191cc3"]
+ [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","80f41478fefc93bd8296187450ad9ef3bccf4e2a"]
 ]
 RUNS=(48755180028,48755180031)
 MAINTENANCE_RUN=48755180143

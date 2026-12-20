@@ -30,7 +30,7 @@ WORKFLOW = ".github/workflows/super-ai1-tci-e2-disposable.yml"
 WORKFLOW_NAME = "SUPER-AI1 TCI.E.2 scoped official contact review"
 GATES = [
     [452328018, WORKFLOW_NAME, WORKFLOW, "9c2fb379dd5eb47749b8b6419d36cad2010cfb03"],
-    [358887567, "P0 Required Gate", ".github/workflows/p0-required-gate.yml", "7ed61385dce2e63be3ce8ba47a4687d837191cc3"],
+    [358887567, "P0 Required Gate", ".github/workflows/p0-required-gate.yml", "80f41478fefc93bd8296187450ad9ef3bccf4e2a"],
 ]
 PACKAGE_GATES = [[*GATES[0][:3], "2e7f6a4645e4b9fbe53d800abadebc3ee4d898b4"], GATES[1]]
 RUNS = (49117446147, 49117445962)

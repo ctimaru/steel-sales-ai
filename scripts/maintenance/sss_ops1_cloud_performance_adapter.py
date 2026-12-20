@@ -20,7 +20,7 @@ BLOB = "a904d9facb001bd8e5884a01bcb9174acf1dabea"
 DIGEST = "2fb7c48f4770fb755a34f160bbe50e039171e4c56f046bbaf78eec04c54f91bf"
 NEW_BODY = "9b5e17081b4da32d5771533bcfa4c864"
 GATES = [
-    [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","7ed61385dce2e63be3ce8ba47a4687d837191cc3"],
+    [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","80f41478fefc93bd8296187450ad9ef3bccf4e2a"],
     [414524337,"NET-IT-AUTO2 — Hourly first-party identity review",".github/workflows/net-it-auto2-reviewer.yml","c4c8eee07c9e5a220a2debef356bb2f195742808"],
     [390546333,"SUPA-LEDGER1 — Global Migration History Audit (read-only)",".github/workflows/supa-ledger1-history-audit.yml","69f1df9ec32d5b7df828b37ae6371829581e68b6"],
     [431857632,"COMPANY-UX2 Chrome Responsive Acceptance",".github/workflows/company-ux2-responsive.yml","93ed7d9eab3941ed01473ac818d299ab6f1754a2"],

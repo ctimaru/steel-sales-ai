@@ -20,7 +20,7 @@ FILES = tuple(x[0] for x in SOURCES)
 VERSIONS = tuple(x[:14] for x in FILES)
 GATES = [
     [431857632, "COMPANY-UX2 Chrome Responsive Acceptance", ".github/workflows/company-ux2-responsive.yml", "93ed7d9eab3941ed01473ac818d299ab6f1754a2"],
-    [358887567, "P0 Required Gate", ".github/workflows/p0-required-gate.yml", "7ed61385dce2e63be3ce8ba47a4687d837191cc3"],
+    [358887567, "P0 Required Gate", ".github/workflows/p0-required-gate.yml", "80f41478fefc93bd8296187450ad9ef3bccf4e2a"],
     [396102467, "FLOW1 Search to Supplier Response Acceptance", ".github/workflows/product-flow1-e2e.yml", "0e5670127d43cf9fffc2af83eaa7a336f5b8427a"],
     [413547487, "NET-UX-FILTERS1 Chrome Responsive Acceptance", ".github/workflows/net-ux-filters1-responsive.yml", "45df20300355a1199bf30278bf183e2c7fa0c692"],
     [388781003, "UI-SYSTEM2 Action Contrast Guard", ".github/workflows/ui-system2-action-contrast.yml", "c632c7afe433a9c5c1f27707d97a5a75ca19a0a5"],
