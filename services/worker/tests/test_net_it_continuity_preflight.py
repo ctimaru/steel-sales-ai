@@ -109,6 +109,37 @@ def test_snapshot_has_all_six_and_fresh():
         known_domains(snap, NOW)
 
 
+@pytest.mark.parametrize("registry", sorted(REGISTRIES))
+def test_www_alias_in_each_registry_excludes_scanner_pointer(registry):
+    snap = snapshot()
+    snap["registries"][registry] = [" WWW.EXAMPLE.IT ", "www.example.it"]
+    known = known_domains(snap, NOW)
+    assert known == {"example.it"}
+    rows, conflicts = delta_rows([pointer(), pointer("new.it")], known, POLICY, RELEASE)
+    assert [row[0] for row in rows] == ["new.it"]
+    assert conflicts == 0
+
+
+def test_registry_normalization_does_not_infer_other_aliases():
+    snap = snapshot()
+    snap["registries"]["companies"] = ["sales.example.it", "www2.example.it", "other.it"]
+    known = known_domains(snap, NOW)
+    assert known == {"sales.example.it", "www2.example.it", "other.it"}
+    rows, _ = delta_rows([pointer()], known, POLICY, RELEASE)
+    assert [row[0] for row in rows] == ["example.it"]
+
+
+def test_www_registry_snapshot_still_requires_fresh_complete_evidence():
+    snap = snapshot(as_of=(NOW - timedelta(hours=24, seconds=1)).isoformat())
+    snap["registries"]["suppressed"] = ["www.example.it"]
+    with pytest.raises(ValueError, match="stale or future"):
+        known_domains(snap, NOW)
+    snap["as_of"] = NOW.isoformat()
+    del snap["registries"]["research"]
+    with pytest.raises(ValueError, match="all six registries"):
+        known_domains(snap, NOW)
+
+
 def test_delta_holds_conflicts_and_excludes_noncanonical_categories():
     rows = [pointer("new.it"), pointer("new.it"), pointer("known.it"),
         pointer("ambiguous.it"), pointer("ambiguous.it", gers=ID),
