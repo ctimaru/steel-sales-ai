@@ -3,15 +3,15 @@ import fs from "node:fs";
 import test from "node:test";
 
 const directory = fs.readFileSync(
-  new URL("../app/(workspace)/customers/page.tsx", import.meta.url),
+  new URL("../app/(italian)/(workspace)/customers/page.tsx", import.meta.url),
   "utf8",
 );
 const detail = fs.readFileSync(
-  new URL("../app/(workspace)/customers/[companyId]/page.tsx", import.meta.url),
+  new URL("../app/(italian)/(workspace)/customers/[companyId]/page.tsx", import.meta.url),
   "utf8",
 );
 const actions = fs.readFileSync(
-  new URL("../app/(workspace)/customers/actions.ts", import.meta.url),
+  new URL("../app/(italian)/(workspace)/customers/actions.ts", import.meta.url),
   "utf8",
 );
 const shell = fs.readFileSync(
