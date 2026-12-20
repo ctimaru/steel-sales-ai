@@ -99,10 +99,11 @@ test("contratti: un'unica scrittura (funzione SQL), profilo d'ufficio, UI in ven
   const desk = read("../components/commercial-deals-desk.tsx");
   assert.match(desk, /<CommercialDealCycleActions \{\.\.\.cycle\}/);
   const rfqPage = read("../app/(italian)/(workspace)/rfqs/[id]/page.tsx");
-  assert.match(rfqPage, /CommercialSalesCyclePanel/);
-  const cyclePanel = read("../components/commercial-sales-cycle-panel.tsx");
-  assert.match(cyclePanel, /loadSalesDealForRfq/);
-  assert.match(cyclePanel, /CommercialDealCycleActions/);
+  assert.match(rfqPage, /CommercialCustomerNegotiationWorkspace/);
+  const workspace = read("../components/commercial-customer-negotiation-workspace.tsx");
+  assert.match(workspace, /loadSalesDealForRfq/);
+  assert.match(workspace, /CommercialDealCycleActions/);
+  assert.match(workspace, /data-testid="commercial-sales-cycle-panel"/);
   assert.match(desk, /key: "closed", label: "Archiviate"/);
   const campaign = read("../app/(italian)/(workspace)/marketplace/rfq-hub/[rfqId]/page.tsx");
   assert.match(campaign, /label: "Chiudi senza aggiudicare"/);

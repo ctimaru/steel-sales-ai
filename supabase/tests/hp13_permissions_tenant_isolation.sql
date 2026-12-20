@@ -371,6 +371,7 @@ select pg_temp.hp13_assert(
         -- coverage and append-only offer_edited audit. Empty search_path,
         -- anonymous execute revoked, no supplier/target price access.
         'comm_cycle2b_save_offer',
+        'comm_cycle2d_log',
         -- NET-VAT1 reviewed (founder: P.IVA public on the Network profile):
         -- read-only, auth.uid() required, one published non-archived company
         -- by id; returns only the company's own vat_id, its provenance kind
