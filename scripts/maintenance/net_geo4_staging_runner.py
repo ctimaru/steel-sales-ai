@@ -41,7 +41,7 @@ BLOBS = {
 }
 GATES = {
     358887567: ("P0 Required Gate", ".github/workflows/p0-required-gate.yml",
-                "7ed61385dce2e63be3ce8ba47a4687d837191cc3"),
+                "80f41478fefc93bd8296187450ad9ef3bccf4e2a"),
     439541748: ("NETWORK-GEO4.C1 - Isolated attempt-budget acceptance",
                 ".github/workflows/net-geo4-c1-local-review.yml",
                 "5d3868087c8b49847c10c167bebfa937dc12aa8a"),

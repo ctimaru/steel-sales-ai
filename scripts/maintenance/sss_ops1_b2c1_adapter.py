@@ -24,7 +24,7 @@ DISPATCH_WORKFLOW = ".github/workflows/sss-ops1-b2c1-staging.yml"
 DISPATCH_AUTH = "b2c1-owner-workflow-dispatch-v1"
 AUTONOMOUS_AUTH = "b2c1-registered-main-release-v1"
 GATES = [
-    [358887567, "P0 Required Gate", ".github/workflows/p0-required-gate.yml", "7ed61385dce2e63be3ce8ba47a4687d837191cc3"],
+    [358887567, "P0 Required Gate", ".github/workflows/p0-required-gate.yml", "80f41478fefc93bd8296187450ad9ef3bccf4e2a"],
     [452235404, "B2C1 preview schema - generate exact migration", ".github/workflows/b2c1-preview-schema-generate.yml", "6b60057572ca936ec2a324312e9f8a335ff50a3c"],
     [388781003, "UI-SYSTEM2 Action Contrast Guard", ".github/workflows/ui-system2-action-contrast.yml", "c632c7afe433a9c5c1f27707d97a5a75ca19a0a5"],
     [379598113, "PERF2.1 Mobile UX & Payload Acceptance", ".github/workflows/perf2-1-mobile-acceptance.yml", "eec6409807a1ad8046bd4c2a630321c218594d8a"],

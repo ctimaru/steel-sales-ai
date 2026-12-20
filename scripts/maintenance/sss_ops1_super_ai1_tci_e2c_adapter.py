@@ -31,7 +31,7 @@ V1_BRANCH="review/tci-e2c-authenticated-preview"
 V1_BASE="release/super-ai1-v1-integrated"
 GATES=[
  [452378472,"SUPER-AI1 TCI.E.2.C.3 immutable staging preview package",".github/workflows/super-ai1-tci-e2c-staging-package.yml","dbff8699acef8308173932ff4892ec113e0cde1e"],
- [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","7ed61385dce2e63be3ce8ba47a4687d837191cc3"],
+ [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","80f41478fefc93bd8296187450ad9ef3bccf4e2a"],
 ]
 RUNS=(49124806288,49123717155)
 V1_GATES=[

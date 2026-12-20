@@ -24,7 +24,7 @@ DIGEST = "4af0757b9429cb7af16c227d22227c0afc012750ed85341646162eb029a1bb9f"
 WORKFLOW = ".github/workflows/super-ai1-tci-disposable.yml"
 GATES = [
     [451568995, "SUPER-AI1 TCI.D.1 disposable database rehearsal", WORKFLOW, "e0297d4f219819855fe38b9233dff7943c8d5750"],
-    [358887567, "P0 Required Gate", ".github/workflows/p0-required-gate.yml", "7ed61385dce2e63be3ce8ba47a4687d837191cc3"],
+    [358887567, "P0 Required Gate", ".github/workflows/p0-required-gate.yml", "80f41478fefc93bd8296187450ad9ef3bccf4e2a"],
 ]
 RUNS = (49099178174, 49099178188)
 MAINTENANCE_RUN = 49099178202

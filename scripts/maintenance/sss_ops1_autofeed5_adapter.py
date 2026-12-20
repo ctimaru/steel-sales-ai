@@ -45,7 +45,7 @@ AUDIT = "https://github.com/ctimaru/steel-sales-ai/blob/43858b12afc681cffc400535
 RELEASE = "2026-11-18.0"
 REVIEW_BOT = "chatgpt-codex-connector[bot]"
 REVIEW_BOT_ID = 199175422
-P0 = [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","7ed61385dce2e63be3ce8ba47a4687d837191cc3"]
+P0 = [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","80f41478fefc93bd8296187450ad9ef3bccf4e2a"]
 REGISTRY = {
     RECOVERY: dict(pr=1724, branch="net-it-autofeed5-staging-recovery-20261205",
         accepted_sha="ba3799ed655d01dbffca25d6df597dd81e8f92f0", targets=["staging"],

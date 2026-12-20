@@ -25,7 +25,7 @@ PATH = "supabase/migrations/"+FILE
 BLOB = "025ecb9c1d04c4251a6b3cffe550e91711ff802a"
 DIGEST = "7303662e61e2c5ac29b840794621c35ec82582dedd52cbc16f53436f81ffefc2"
 GATES = [
-    [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","7ed61385dce2e63be3ce8ba47a4687d837191cc3"],
+    [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","80f41478fefc93bd8296187450ad9ef3bccf4e2a"],
     [414524337,"NET-IT-AUTO2 — Hourly first-party identity review",".github/workflows/net-it-auto2-reviewer.yml","f2814f358b723acc2e19c03acf08d78438602f91"],
     [390546333,"SUPA-LEDGER1 — Global Migration History Audit (read-only)",".github/workflows/supa-ledger1-history-audit.yml","69f1df9ec32d5b7df828b37ae6371829581e68b6"],
     [431857632,"COMPANY-UX2 Chrome Responsive Acceptance",".github/workflows/company-ux2-responsive.yml","93ed7d9eab3941ed01473ac818d299ab6f1754a2"],
