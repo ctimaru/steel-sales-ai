@@ -33,6 +33,8 @@ test("detail pages preserve conservative identity and provenance", () => {
   assert.match(data, /source_observation_id/);
   assert.match(detail, /Company 360/);
   assert.match(detail, /Provenance/);
+  assert.match(detail, /presentation\?: "default" \| "commercial"/);
+  assert.match(detail, /Provenienza tecnica/);
 });
 
 test("dashboard recent activity prefers normalized detail route", () => {

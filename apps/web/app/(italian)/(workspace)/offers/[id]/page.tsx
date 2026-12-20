@@ -13,5 +13,9 @@ export default async function OfferDetailPage({
 
   if (!entity) notFound();
 
-  return <OperationalEntityDetail entity={entity} />;
+  return (
+    <div className="mx-auto max-w-6xl pb-8">
+      <OperationalEntityDetail entity={entity} presentation="commercial" />
+    </div>
+  );
 }

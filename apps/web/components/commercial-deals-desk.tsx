@@ -358,7 +358,7 @@ export async function CommercialDealsDesk({
 
       <section id="commercial-worklist" aria-label="Elenco richieste d'offerta" className="scroll-mt-28">
         <div className={active ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]" : "min-w-0"}>
-          <div className={(active ? "hidden lg:block " : "") + "min-w-0 overflow-hidden border border-[#bfd0c5] bg-white " + premium.listSurface} data-testid="commercial-deals-list">
+          <div className={(active ? "hidden lg:block " : "") + "min-w-0 overflow-hidden border border-[#bfd0c5] bg-white " + premium.listSurface + " " + premium.dealListMobileCanvas} data-testid="commercial-deals-list">
             <div aria-hidden="true" className={"hidden border-b border-[#d3e0d7] bg-gradient-to-r from-[#eef6f1] to-[#f8fcf9] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#1a5144] " + columns}>
               <span>Richiesta</span><span>Cliente · materiale</span><span>Fase</span><span>Prossima azione</span>
             </div>
@@ -375,8 +375,9 @@ export async function CommercialDealsDesk({
                       <Link href={dealDeskHref({ ...keep, page, item: deal.key }, "")} scroll={false}
                         aria-current={selected ? "true" : undefined}
                         data-testid="commercial-deal-row"
-                        className={"group relative flex min-w-0 cursor-pointer flex-col gap-1.5 border-b border-[#e8efea] px-4 py-3.5 transition-[background,box-shadow] duration-150 last:border-b-0 hover:bg-[#f6fbf8] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#175640] max-lg:gap-2 " +
-                          columns + " " + (selected ? "bg-gradient-to-r from-[#e4f2ea] to-[#f6fbf8] shadow-[inset_4px_0_0_#175640]" : "")}>
+                        className={"group relative flex min-w-0 cursor-pointer flex-col gap-1.5 border-b border-[#e8efea] px-4 py-3.5 transition-[background,box-shadow] duration-150 last:border-b-0 hover:bg-[#f6fbf8] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#175640] max-lg:gap-2.5 max-lg:border-0 max-lg:py-4 " +
+                          premium.dealRowMobileCard + " " +
+                          columns + " " + (selected ? "bg-gradient-to-r from-[#e4f2ea] to-[#f6fbf8] shadow-[inset_4px_0_0_#175640] max-lg:ring-2 max-lg:ring-[#9fcbb3]" : "")}>
                         <CommercialDealRowPending />
                         {/* Richiesta: cosa chiede il cliente (prodotto dalle righe) e come è arrivata. */}
                         <span className="min-w-0">
