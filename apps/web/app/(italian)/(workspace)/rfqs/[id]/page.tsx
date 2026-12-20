@@ -16,10 +16,10 @@ export default async function RFQDetailPage({
   if (!entity) notFound();
 
   return (
-    <>
+    <div className="mx-auto max-w-6xl space-y-4 pb-8" data-testid="commercial-rfq-detail-stack">
       <CommercialCustomerNegotiationWorkspace rfqId={id} />
       <CommercialCustomerOfferPanel rfqId={id} />
       <OperationalEntityDetail entity={entity} />
-    </>
+    </div>
   );
 }

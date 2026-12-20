@@ -15,7 +15,7 @@ import { officeWriteDenied } from "@/lib/office-profile-guard";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace-context";
 
-import premium from "./commercial-deals-desk.module.css";
+import premium from "./commercial-premium.module.css";
 
 /** COMM-CYCLE2.D — trattativa sulla richiesta cliente (cronologia, scadenze, revisioni, azioni CYCLE1). */
 export async function CommercialCustomerNegotiationWorkspace({ rfqId }: { rfqId: string }) {

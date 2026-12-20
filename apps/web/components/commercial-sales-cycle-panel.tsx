@@ -6,6 +6,8 @@ import { officeWriteDenied } from "@/lib/office-profile-guard";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace-context";
 
+import premium from "./commercial-premium.module.css";
+
 /** Azioni COMM-CYCLE1 sulla pagina richiesta cliente (accettazione, ordine, chiusura). */
 export async function CommercialSalesCyclePanel({ rfqId }: { rfqId: string }) {
   const context = await getWorkspaceContext();
@@ -21,11 +23,11 @@ export async function CommercialSalesCyclePanel({ rfqId }: { rfqId: string }) {
   return (
     <section
       data-testid="commercial-sales-cycle-panel"
-      className="mb-4 rounded-xl border border-[#cfe3d7] bg-[#f4faf6] p-3 sm:p-4"
+      className={"mb-4 border border-[#bfd0c5] bg-gradient-to-br from-[#f9fcfa] via-white to-[#f0f7f3] p-3 sm:p-4 " + premium.workspacePanel}
       aria-labelledby="commercial-sales-cycle-heading"
     >
-      <p className="text-[11px] font-semibold text-[#3d6b52]">Ciclo commerciale</p>
-      <h2 id="commercial-sales-cycle-heading" className="mt-1 text-base font-semibold text-[#143f30]">
+      <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#3d6b52]">Ciclo commerciale</p>
+      <h2 id="commercial-sales-cycle-heading" className="mt-1 text-lg font-bold tracking-tight text-[#0f2e23]">
         {outcomeText(deal.outcome) || deal.action}
       </h2>
       <p className="mt-0.5 text-xs text-[#52685b]">{deal.stage}</p>

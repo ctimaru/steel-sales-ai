@@ -11,6 +11,8 @@ import {
   type QuoteUnit,
 } from "@/lib/comm-cycle2b-pricing";
 
+import premium from "./commercial-premium.module.css";
+
 export type CustomerOfferRevision = {
   id: string;
   revision: number;
@@ -85,16 +87,16 @@ export function CommercialCustomerOfferEditor({
   const blocked = saving || preparing;
   return (
     <section data-testid="comm-cycle2b-offer-editor"
-      className="mx-auto mt-5 max-w-6xl rounded-2xl border border-[#d7e7dd] bg-white p-4 shadow-sm sm:p-5">
+      className={"mx-auto mt-2 max-w-6xl border border-[#bfd0c5] bg-gradient-to-br from-[#f9fcfa] via-white to-[#f0f7f3] p-4 sm:p-5 " + premium.workspacePanel}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-[.12em] text-[#3a7054]">Ciclo commerciale · Offerta al cliente</p>
-          <h2 className="mt-1 text-lg font-semibold text-[#143e30]">Prepara e negozia l'offerta</h2>
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#3d6b52]">Ciclo commerciale · Offerta al cliente</p>
+          <h2 className="mt-1 text-lg font-bold tracking-tight text-[#0f2e23] sm:text-xl">Prepara e negozia l'offerta</h2>
           <p className="mt-1 text-xs text-[#566b5f]">
             La richiesta rimane il documento principale. Ogni offerta inviata resta nello storico.
           </p>
         </div>
-        <span className="rounded-full bg-[#eff6f1] px-3 py-1 text-xs font-semibold text-[#175640]">
+        <span className="rounded-full bg-[#175640]/10 px-3 py-1 text-xs font-semibold text-[#1a5144] shadow-sm">
           {latest ? "Revisione " + latest.revision + " · " + latest.status : "Nessuna offerta"}
         </span>
       </div>
@@ -115,7 +117,7 @@ export function CommercialCustomerOfferEditor({
         <form action={prepareAction} aria-busy={preparing} className="mt-4 flex flex-wrap items-center gap-3">
           <input type="hidden" name="rfq_id" value={rfqId}/>
           <button type="submit" disabled={preparing}
-            className="min-h-11 rounded-lg bg-[#175640] px-4 text-sm font-semibold text-white hover:bg-[#104632] disabled:opacity-60">
+            className="min-h-11 rounded-lg bg-[#175640] px-4 text-sm font-semibold text-white shadow-[0_2px_8px_rgba(23,86,64,0.22)] hover:bg-[#104632] disabled:opacity-60">
             {preparing ? "Preparo…" : latest ? "Crea nuova revisione" : "Prepara l'offerta"}
           </button>
           <StateMessage state={prepareState}/>
@@ -147,7 +149,7 @@ export function CommercialCustomerOfferEditor({
               const total = quoteEstimatedTotal(line.rate,line.unit,line.quantity,line.quantityUnit,line.weight);
               return (
                 <fieldset key={line.line_id} disabled={blocked}
-                  className="rounded-xl border border-[#e2ebe5] bg-[#f9fcfa] p-3">
+                  className={"p-3 " + premium.formCard}>
                   <legend className="px-1 text-[11px] font-bold text-[#3b7257]">Riga {index + 1}</legend>
                   <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.15fr)_minmax(0,0.85fr)]">
                     <div className="min-w-0">
@@ -198,7 +200,7 @@ export function CommercialCustomerOfferEditor({
             </p> : null}
           </div>
 
-          <div className="grid gap-3 rounded-xl border border-[#e1ebe4] bg-white p-3 sm:grid-cols-2">
+          <div className={"grid gap-3 p-3 sm:grid-cols-2 " + premium.formCard}>
             <label className="text-xs font-semibold text-[#3e5c4b]">
               Valida fino al
               <input type="date" name="valid_until" value={validity} onChange={(e) => setValidity(e.target.value)}
@@ -232,7 +234,7 @@ export function CommercialCustomerOfferEditor({
               <p className="mt-1">Righe valorizzate {totals.priced}/{draftLines.length} · Totali calcolabili {totals.calculated}/{draftLines.length}</p>
             </div>
             <button type="submit" disabled={blocked}
-              className="min-h-11 rounded-lg bg-[#175640] px-5 text-sm font-semibold text-white hover:bg-[#104632] disabled:opacity-60">
+              className="min-h-11 rounded-lg bg-[#175640] px-5 text-sm font-semibold text-white shadow-[0_2px_8px_rgba(23,86,64,0.22)] hover:bg-[#104632] disabled:opacity-60">
               {saving ? "Salvo…" : "Salva bozza"}
             </button>
           </div>

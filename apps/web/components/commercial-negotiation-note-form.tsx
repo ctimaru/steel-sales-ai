@@ -5,7 +5,7 @@ import { useActionState, useId } from "react";
 import { applyNegotiationLogAction } from "@/app/(italian)/(workspace)/commercial/cycle2d-actions";
 import type { CycleActionState } from "@/app/(italian)/(workspace)/commercial/cycle-actions";
 
-import premium from "./commercial-deals-desk.module.css";
+import premium from "./commercial-premium.module.css";
 
 const idle: CycleActionState = { status: "idle", message: "" };
 
