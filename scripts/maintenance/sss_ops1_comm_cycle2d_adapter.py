@@ -89,10 +89,12 @@ def merged_pr(api, main_sha):
             and p.get("base", {}).get("ref") == "main"
             and p["base"].get("repo", {}).get("full_name") == REPO,
             "COMM-CYCLE2.D source must remain the merged qualified revision")
-    for sha in (SOURCE_SHA, MERGE_SHA):
-        ancestry = api(f"repos/{REPO}/compare/{sha}...{main_sha}")
-        require(ancestry.get("status") in ("identical", "ahead") and ancestry.get("behind_by") == 0,
-                "COMM-CYCLE2.D revision absent from protected main")
+    # PR #1855 used squash merge: the original PR head is not an ancestor of
+    # main. The PR metadata binds its qualified head to MERGE_SHA; only that
+    # actual main commit is required to remain in protected main history.
+    ancestry = api(f"repos/{REPO}/compare/{MERGE_SHA}...{main_sha}")
+    require(ancestry.get("status") in ("identical", "ahead") and ancestry.get("behind_by") == 0,
+            "COMM-CYCLE2.D merged revision absent from protected main")
 
 
 def verify_qualified_run(api, run_id, workflow_id, name, tooling_sha):
@@ -179,7 +181,7 @@ def rehearse(env, history, files, pending, before, cmd, query, read_json, ledger
     body = files[FILE].decode("utf-8")
     out = query(env,
                 "BEGIN;\nSET LOCAL search_path = public, pg_catalog;\n"
-                + body + "\n" + READBACK_SQL + "\n"
+                + READBACK_SQL + "\n" + body + "\n" + READBACK_SQL + "\n"
                 + ROLLBACK_SUFFIX + "\n" + READBACK_SQL + "\nROLLBACK;\n",
                 label="COMM-CYCLE2.D rollback rehearsal")
     rows = [json.loads(line) for line in out.splitlines() if line.strip()]
