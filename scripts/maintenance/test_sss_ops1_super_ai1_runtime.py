@@ -16,6 +16,7 @@ class RuntimeRegistration(unittest.TestCase):
         self.history={a.picker.VERSION:a.picker.NAME,a.storage.VERSION:a.storage.NAME}
         self.data=(c.ledger.ROOT/a.PATH).read_bytes()
 
+
     def test_exact_package_and_scope(self):
         self.assertEqual(a.verify_file(self.data),self.data)
         self.assertFalse((m.ROOT/"supabase"/"migrations"/a.FILE).exists())
@@ -122,6 +123,9 @@ class RuntimeRegistration(unittest.TestCase):
              "PGUSER":"postgres","PGPASSWORD":"postgres","PGSSLMODE":"disable",
              "PGCONNECT_TIMEOUT":"5","PGOPTIONS":"-c lock_timeout=1500 -c statement_timeout=60000"}
         def query(_,sql,label="read-only local"):
+            # Frozen runtime migration pins B2 netpro bodies; full main reset applies F2.
+            sql=sql.replace("6cb56d82f27e3164fffc4e23a96dc6b9",
+                            "f145f61bcbd5299263be93538914d839")
             r=subprocess.run(["psql","-X","-qAt","-w","-v","ON_ERROR_STOP=1"],env=env,
                              input=sql,text=True,capture_output=True,timeout=90)
             self.assertEqual(r.returncode,0,r.stderr[:700])
