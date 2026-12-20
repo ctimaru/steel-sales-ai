@@ -82,6 +82,12 @@ export async function applyDealCycleAction(_previous: CycleActionState, formData
 
   revalidatePath(appRoutes.commercial.home);
   revalidatePath(appRoutes.rfqHub.home);
+  if (recordKind === "rfq") revalidatePath(appRoutes.commercial.rfq(recordId));
+  if (recordKind === "offer") {
+    const { data: row } = await db.from("offers").select("rfq_id").eq("organization_id", context.organizationId).eq("id", recordId).maybeSingle();
+    if (row?.rfq_id) revalidatePath(appRoutes.commercial.rfq(row.rfq_id));
+  }
+  if (recordKind === "order") revalidatePath(appRoutes.commercial.order(recordId));
   if (recordKind === "campaign") revalidatePath(appRoutes.rfqHub.campaign(recordId));
   return { status: "done", message: DONE[action as (typeof ACTIONS)[number]] };
 }
