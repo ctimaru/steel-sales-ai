@@ -101,7 +101,7 @@ export function CommercialCustomerOfferEditor({
         </span>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-2" aria-label="Revisioni dell'offerta">
+      <div className="-mx-1 mt-3 flex gap-2 overflow-x-auto px-1 pb-0.5 sm:flex-wrap sm:overflow-visible" aria-label="Revisioni dell'offerta">
         {revisions.map((rev) => (
           <span key={rev.id}
             className={"rounded-lg border px-2.5 py-1 text-[11px] font-semibold " +
@@ -117,7 +117,7 @@ export function CommercialCustomerOfferEditor({
         <form action={prepareAction} aria-busy={preparing} className="mt-4 flex flex-wrap items-center gap-3">
           <input type="hidden" name="rfq_id" value={rfqId}/>
           <button type="submit" disabled={preparing}
-            className="min-h-11 rounded-lg bg-[#175640] px-4 text-sm font-semibold text-white shadow-[0_2px_8px_rgba(23,86,64,0.22)] hover:bg-[#104632] disabled:opacity-60">
+            className="min-h-11 w-full rounded-lg bg-[#175640] px-4 text-sm font-semibold text-white shadow-[0_2px_8px_rgba(23,86,64,0.22)] hover:bg-[#104632] disabled:opacity-60 sm:w-auto">
             {preparing ? "Preparo…" : latest ? "Crea nuova revisione" : "Prepara l'offerta"}
           </button>
           <StateMessage state={prepareState}/>
@@ -151,14 +151,14 @@ export function CommercialCustomerOfferEditor({
                 <fieldset key={line.line_id} disabled={blocked}
                   className={"p-3 " + premium.formCard}>
                   <legend className="px-1 text-[11px] font-bold text-[#3b7257]">Riga {index + 1}</legend>
-                  <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.15fr)_minmax(0,0.85fr)]">
+                  <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.15fr)_minmax(0,0.85fr)]">
                     <div className="min-w-0">
                       <p className="break-words text-sm font-semibold text-[#173f35]">{line.description || "Materiale da precisare"}</p>
                       <p className="mt-1 text-xs text-[#5b6e62]">
                         Quantità: {line.quantity === null ? "da confermare" : line.quantity + " " + (line.quantityUnit || "unità")}
                       </p>
                     </div>
-                    <div className="grid grid-cols-[minmax(0,1fr)_104px] gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_104px] md:col-span-1 lg:col-span-1">
                       <label className="block min-w-0 text-[11px] font-semibold text-[#405e4b]">
                         Prezzo cliente
                         <input type="text" inputMode="decimal" value={line.rate}
@@ -226,15 +226,15 @@ export function CommercialCustomerOfferEditor({
             </label>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e2ebe5] pt-3">
-            <div className="min-w-0 text-xs text-[#4b6756]">
+          <div className="flex flex-col gap-3 border-t border-[#e2ebe5] pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <div className="min-w-0 text-xs text-[#4b6756] order-2 sm:order-1">
               <p className="font-bold">{totals.calculated > 0
                 ? "Totale calcolabile: € " + fmt.format(totals.total)
                 : "Totale da determinare"}</p>
               <p className="mt-1">Righe valorizzate {totals.priced}/{draftLines.length} · Totali calcolabili {totals.calculated}/{draftLines.length}</p>
             </div>
             <button type="submit" disabled={blocked}
-              className="min-h-11 rounded-lg bg-[#175640] px-5 text-sm font-semibold text-white shadow-[0_2px_8px_rgba(23,86,64,0.22)] hover:bg-[#104632] disabled:opacity-60">
+              className="order-1 min-h-11 w-full rounded-lg bg-[#175640] px-5 text-sm font-semibold text-white shadow-[0_2px_8px_rgba(23,86,64,0.22)] hover:bg-[#104632] disabled:opacity-60 sm:order-2 sm:w-auto">
               {saving ? "Salvo…" : "Salva bozza"}
             </button>
           </div>

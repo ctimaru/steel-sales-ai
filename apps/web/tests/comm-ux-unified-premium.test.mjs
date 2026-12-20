@@ -45,3 +45,21 @@ test("analysis hub satellites use CommercialAnalysisSatelliteShell", () => {
     assert.match(read(file), /commercial-analysis-satellite-/);
   }
 });
+
+test("A3–A4–B1 commercial mobile desk, offer editor and entity simplification", () => {
+  const css = read("../components/commercial-premium.module.css");
+  assert.match(css, /\.dealRowMobileCard/);
+  assert.match(css, /\.dealListMobileCanvas/);
+  const desk = read("../components/commercial-deals-desk.tsx");
+  assert.match(desk, /dealRowMobileCard/);
+  const editor = read("../components/commercial-customer-offer-editor.tsx");
+  assert.match(editor, /sm:grid-cols-\[minmax\(0,1fr\)_104px\]/);
+  assert.match(editor, /w-full.*sm:w-auto/s);
+  const entity = read("../components/operational-entity-detail.tsx");
+  assert.match(entity, /presentation\?: "default" \| "commercial"/);
+  assert.match(entity, /commercial-operational-entity/);
+  const rfq = read("../app/(italian)/(workspace)/rfqs/[id]/page.tsx");
+  assert.match(rfq, /presentation="commercial"/);
+  assert.match(rfq, /CommercialCustomerOfferPanel/);
+  assert.match(rfq, /CommercialCustomerNegotiationWorkspace/);
+});
