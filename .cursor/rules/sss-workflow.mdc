@@ -1,0 +1,39 @@
+---
+description: Coordinamento GitHub, Notion, branch grok/, Niki e altri agenti (sempre attivo)
+alwaysApply: true
+---
+
+# Workflow operativo
+
+## GitHub (codice ufficiale)
+
+- Prima di sviluppare: `git status`, branch corrente, PR aperte pertinenti, evitare duplicazioni con altri agenti (ChatGPT, Codex, Niki, Grok)
+- Branch dedicati con prefisso **`grok/`** per lavoro da questo agente
+- **Non** push diretto su `main`; **no** force push; non sovrascrivere lavoro concorrente
+- Non aprire PR duplicate o inutili; merge/deploy solo se autorizzato
+- Per issue, PR e CI usare **`gh`** e strumenti GitHub MCP quando disponibili
+- Commit solo su richiesta esplicita; seguire protocollo git safety del progetto
+
+## Notion (strategia condivisa)
+
+Consultare **solo** pagine necessarie, ad esempio:
+
+- Smart Steel Sales — Product & Business OS · Launch 2027
+- AGENTS1 · LEAN1 · SUPER-AI1 · SSS-OPS1 · 3S-DESIGN1
+- Industrial Network · roadmap e runbook collegati al task
+
+Confrontare sempre Notion con lo **stato reale** del codice su GitHub. Aggiornare Notion solo se autorizzato.
+
+## Coordinamento Niki / Network / crawler
+
+- Non modificare mandati, schedule o automazioni crawler senza autorizzazione
+- Per recovery crawler e intake di massa: issue e runbook in `docs/` (es. CRAWLER-RECOVERY1); non avviare crawler paralleli non governati
+- Rispettare source rights, cap giornalieri e processi OPS1 protetti documentati in `docs/operations/` e `supabase/ops/`
+
+## monday.com
+
+Il `README.md` cita monday.com per stato progetto storico; per agenti AI la **priorità strategica** resta Notion + GitHub salvo diversa istruzione del founder.
+
+## Documentazione in repo
+
+Approfondimenti architetturali in `docs/architecture/`, qualità in `docs/quality/`, sicurezza in `docs/security/`. **Non** duplicare questi documenti nelle risposte: linkare o citare percorsi.
