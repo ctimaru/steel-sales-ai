@@ -46,8 +46,8 @@ export default async function ReengagementPage() {
 
   return (
     <CommercialAnalysisSatelliteShell
-      title="Riattivazione clienti"
-      description="Relazioni verificate con storico reale ma senza attività recente. Segnali deterministici, senza scoring predittivo."
+      title="Riattivazione commerciale"
+      description="Relazioni verificate con storico reale ma senza attività recente. Segnali deterministici: nessun punteggio predittivo e nessun dato esterno."
       testId="commercial-analysis-satellite-reengagement"
     >
       <div className="space-y-7">

@@ -50,7 +50,7 @@ export default async function CrossThreadRelationshipPage() {
 
   return (
     <CommercialAnalysisSatelliteShell
-      title="Relazioni tra conversazioni"
+      title="Relazioni cross-thread"
       description="Collegamenti possibili tra RFQ, offerte e ordini su thread diversi. Ogni candidato richiede una decisione umana."
       testId="commercial-analysis-satellite-relationships"
       headerAside={conversionLink}

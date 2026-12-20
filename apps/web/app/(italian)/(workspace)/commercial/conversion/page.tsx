@@ -58,7 +58,7 @@ export default async function ConversionFoundationPage() {
 
   return (
     <CommercialAnalysisSatelliteShell
-      title="Conversione"
+      title="Esiti & conversione"
       description="Percorso RFQ → offerta → ordine solo con identità e relazioni dimostrate. I gap di dato restano separati dalle conversioni perse."
       testId="commercial-analysis-satellite-conversion"
     >
