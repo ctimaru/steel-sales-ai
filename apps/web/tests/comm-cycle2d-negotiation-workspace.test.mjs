@@ -66,6 +66,9 @@ test("contratti: RPC append-only, UI sulla pagina RFQ, gate P0", () => {
   assert.match(cycleActions, /appRoutes\.commercial\.rfq\(recordId\)/);
   const acceptance = read("../../../supabase/tests/comm_cycle2d_negotiation_log.sql");
   assert.match(acceptance, /comm_cycle2d_log/);
+  const smoke = read("../tests/ops1-production-commercial-smoke.mjs");
+  assert.match(smoke, /OPS1_SMOKE_CONFIRM/);
+  assert.match(smoke, /commercial-negotiation-workspace/);
   const gate = read("../../../.github/workflows/p0-required-gate.yml");
   assert.match(gate, /comm_cycle2d_negotiation_log\.sql/);
   const flow1 = read("../../../.github/workflows/product-flow1-e2e.yml");

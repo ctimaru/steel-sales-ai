@@ -51,4 +51,15 @@ Expect `fn=true`, constraint includes `negotiation_note` / `negotiation_counter`
 
 ## Authenticated smoke (synthetic)
 
-After APPLY and ledger readback: open `/commercial/rfqs/<id>` as a commercial write user, confirm `data-testid="commercial-negotiation-workspace"`, save one internal note (RPC `comm_cycle2d_log`), verify it appears in the timeline. No outbound email and no real counterparty communication.
+Dopo APPLY e readback: usare lo script riusabile OPS1 ([ops1-production-smoke.md](./ops1-production-smoke.md)):
+
+```bash
+cd apps/web
+export OPS1_SMOKE_CONFIRM=I_APPROVE_OPS1_PRODUCTION_SMOKE
+export OPS1_SMOKE_EMAIL='…'
+export OPS1_SMOKE_PASSWORD='…'
+export OPS1_SMOKE_RFQ_PATH='/commercial/rfqs/<uuid>'
+node tests/ops1-production-commercial-smoke.mjs
+```
+
+Verifica workspace (`commercial-negotiation-workspace`), salvataggio nota interna e comparsa in timeline. Nessuna email né comunicazione verso controparti.
