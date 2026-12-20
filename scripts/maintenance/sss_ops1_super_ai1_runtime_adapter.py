@@ -131,7 +131,7 @@ def installed(history):
 # Exact dependency tuples are independently read during PLAN, not only
 # during APPLY's rollback rehearsal. These are the immutable B2 package gates.
 DEPENDENCIES={
- "private.netpro1b_allowed_for(uuid,text,text)":("6cb56d82f27e3164fffc4e23a96dc6b9",True,"s",True,False,False),
+ "private.netpro1b_allowed_for(uuid,text,text)":("f145f61bcbd5299263be93538914d839",True,"s",True,False,False),
  "private.netpro1b_europe_country(text)":("50683aba38557125f6b3d8dd92f60608",False,"i",True,False,False),
  "private.netpro1b_module_role(text)":("38885f6a2f29f379f9aca6467b23733c",False,"i",True,False,False),
  "private.office_write_denied(uuid,text)":("b1bd73878784111df6a852ae9b184cc6",True,"s",True,False,True),
