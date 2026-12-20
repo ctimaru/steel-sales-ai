@@ -5,11 +5,11 @@ import test from "node:test";
 const analysisHub = fs.readFileSync(new URL("../app/(italian)/(workspace)/commercial/analysis/page.tsx", import.meta.url), "utf8");
 const shell = fs.readFileSync(new URL("../components/app-shell.tsx", import.meta.url), "utf8");
 const nav = fs.readFileSync(new URL("../components/workspace-navigation.tsx", import.meta.url), "utf8");
-const dashboard = fs.readFileSync(new URL("../app/(workspace)/dashboard/page.tsx", import.meta.url), "utf8");
-const marketplace = fs.readFileSync(new URL("../app/(workspace)/marketplace/page.tsx", import.meta.url), "utf8");
-const knowledge = fs.readFileSync(new URL("../app/(public)/knowledge/page.tsx", import.meta.url), "utf8");
+const dashboard = fs.readFileSync(new URL("../app/(italian)/(workspace)/dashboard/page.tsx", import.meta.url), "utf8");
+const marketplace = fs.readFileSync(new URL("../app/(italian)/(workspace)/marketplace/page.tsx", import.meta.url), "utf8");
+const knowledge = fs.readFileSync(new URL("../app/(italian)/(public)/knowledge/page.tsx", import.meta.url), "utf8");
 const sharedSchool = fs.readFileSync(new URL("../components/school-unified-experience.tsx", import.meta.url), "utf8");
-const knowledgeLayout = fs.readFileSync(new URL("../app/(public)/knowledge/layout.tsx", import.meta.url), "utf8");
+const knowledgeLayout = fs.readFileSync(new URL("../app/(italian)/(public)/knowledge/layout.tsx", import.meta.url), "utf8");
 const publicSessionAction = fs.readFileSync(new URL("../components/public-session-action.tsx", import.meta.url), "utf8");
 const routes = fs.readFileSync(new URL("../lib/routes.ts", import.meta.url), "utf8");
 const globals = fs.readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
@@ -29,6 +29,8 @@ test("UXA2 exposes five stable macro destinations over the product spaces", () =
 test("PF1 keeps Commercial Memory private while Home becomes a daily cockpit", () => {
   assert.match(shell, /WorkspaceSearchBar/);
   assert.match(analysisHub, /appRoutes\.commercial\.products/);
+  assert.match(analysisHub, /commercial-analysis-hub/);
+  assert.match(analysisHub, /Ufficio commerciale · Analisi/);
   assert.match(shell, /appRoutes\.commercial\.companies/);
 
   assert.doesNotMatch(dashboard, /Workspace privato/); // HOME-REVIEW1 (20 Nov 2026)
