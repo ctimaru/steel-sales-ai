@@ -14,7 +14,7 @@ export function CommercialDealRowPending() {
   if (!pending) return null;
   return (
     <span role="status" aria-live="polite"
-      className="pointer-events-none absolute inset-0 flex items-center justify-end border-l-4 border-[#175640] bg-[#175640]/[0.06] pr-4">
+      className="pointer-events-none absolute inset-0 flex items-center justify-end border-l-4 border-[#175640] bg-[#175640]/[0.07] pr-4 backdrop-blur-[1px]">
       <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-[#175640] shadow-sm">
         <span aria-hidden="true" className="h-3 w-3 animate-spin rounded-full border-2 border-[#175640]/30 border-t-[#175640]" />
         Apertura…
