@@ -8,6 +8,7 @@ import { commercialSearchHref } from "@/lib/commercial-search-context";
 import { getWorkspaceContext } from "@/lib/workspace-context";
 
 import styles from "@/components/commercial-cinematic.module.css";
+import premium from "@/components/commercial-premium.module.css";
 
 import { loadClientDirectory, loadCompanyActivationStatus, type ClientSegment } from "./actions";
 
@@ -76,10 +77,10 @@ export default async function CustomersPage({
 
   return (
     <div className="mx-auto max-w-5xl space-y-4" data-testid="companies-clean-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#d3e4da] bg-gradient-to-br from-[#f9fcfa] via-white to-[#f0f7f3] px-4 py-3 shadow-[0_1px_3px_rgba(15,46,35,0.06)]">
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#3e7957]">Ufficio commerciale</p>
-          <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-[#143f30]">Clienti</h1>
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#3d6b52]">Ufficio commerciale</p>
+          <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-[#0f2e23]">Clienti</h1>
         </div>
         <details className="group relative [&_summary::-webkit-details-marker]:hidden">
           <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-full border border-[#d6e5db] bg-white px-4 text-sm font-semibold text-[#175640] hover:bg-[#f2f8f4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]">
@@ -121,7 +122,7 @@ export default async function CustomersPage({
           <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[#7a9184]">⌕</span>
           <input id="companies-q" type="search" name="q" defaultValue={query} maxLength={80}
             placeholder="Cerca cliente, P.IVA o paese"
-            className="min-h-10 w-full rounded-full border border-[#d6e5db] bg-white pl-8 pr-4 text-sm text-[#143f30] placeholder:text-[#7a9184] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]" />
+            className="min-h-10 w-full rounded-full border border-[#bfd0c5] bg-white pl-8 pr-4 text-sm text-[#143f30] shadow-[inset_0_1px_2px_rgba(15,46,35,0.04)] placeholder:text-[#7a9184] focus-visible:shadow-[0_0_0_3px_rgba(23,86,64,0.18)] focus-visible:outline-none" />
           <button type="submit" className="sr-only">Cerca clienti</button>
         </form>
       </div>
@@ -180,7 +181,7 @@ export default async function CustomersPage({
           </div>
         </div>
       ) : (
-        <section aria-label={segment === "clients" ? "Elenco clienti" : "Elenco potenziali clienti"} className="overflow-hidden rounded-2xl border border-[#d6e5db] bg-white">
+        <section aria-label={segment === "clients" ? "Elenco clienti" : "Elenco potenziali clienti"} className={"overflow-hidden border border-[#bfd0c5] bg-white " + premium.listSurface}>
           <div className="divide-y divide-[#edf3ef]">
             {directory.companies.map((company) => (
               <Link
