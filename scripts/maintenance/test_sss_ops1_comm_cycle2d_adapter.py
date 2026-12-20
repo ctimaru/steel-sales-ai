@@ -60,6 +60,7 @@ class CommCycle2d(unittest.TestCase):
         def query(env, sql, label=""):
             self.assertIn("ROLLBACK", sql)
             self.assertIn(a.ROLLBACK_SUFFIX.strip(), sql)
+            self.assertEqual(sql.count("SELECT jsonb_build_object("), 3)
             return "\n".join(json.dumps(r) for r in rows)
 
         history = {}
@@ -83,3 +84,18 @@ class CommCycle2d(unittest.TestCase):
         a.preserve(copy.deepcopy(out), copy.deepcopy(out))
         with self.assertRaises(RuntimeError):
             a.preserve(out, dict(installed=True, catalog=catalog(True, events=99)))
+    def test_squash_merge_requires_merged_commit_not_pr_head_ancestry(self):
+        main = "f" * 40
+        requested = []
+        def api(path):
+            requested.append(path)
+            if path == f"repos/{a.REPO}/pulls/{a.PR}":
+                return dict(number=a.PR, state="closed", merged=True, draft=False,
+                            merge_commit_sha=a.MERGE_SHA,
+                            head=dict(sha=a.SOURCE_SHA, ref=a.BRANCH, repo=dict(full_name=a.REPO)),
+                            base=dict(ref="main", repo=dict(full_name=a.REPO)))
+            if path == f"repos/{a.REPO}/compare/{a.MERGE_SHA}...{main}":
+                return dict(status="ahead", behind_by=0)
+            raise AssertionError(f"Unexpected ancestry check: {path}")
+        a.merged_pr(api, main)
+        self.assertEqual(len(requested), 2)
