@@ -29,6 +29,13 @@ source rotation with unchanged rights and caps. Do not replay MASS13 or treat
 the release calendar as proof of availability. New special categories remain
 outside this scope.
 
+Registry comparison uses the same lowercase, whitespace and single `www.`
+prefix normalization as the MASS12 website reader. This applies to all six
+registries, including suppressed domains. Other subdomains, redirects and
+cross-domain legal identities are not inferred. A snapshot still must contain
+all six registries and be no more than 24 hours old. This is a conservative
+preflight exclusion, not a change to transactional intake or publication.
+
 The identity CLI is an aggregate-only measurement using the existing
 `review_batch(..., deep_recovery=True)`. A positive evidence count is NOT an
 approval or removal of a discard. If it demonstrates useful yield, design a

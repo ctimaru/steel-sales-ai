@@ -105,7 +105,9 @@ def known_domains(snapshot, now):
     for rows in snapshot["registries"].values():
         if not isinstance(rows, list) or any(not isinstance(d, str) for d in rows):
             raise ValueError("invalid registry snapshot")
-        known.update(d.strip().lower() for d in rows if d.strip())
+        # Match MASS12 domain_of: only the literal www. prefix is an alias.
+        # Keep every registry/state in the exclusion set, including suppression.
+        known.update(d.strip().lower().removeprefix("www.") for d in rows if d.strip())
     return known
 
 
