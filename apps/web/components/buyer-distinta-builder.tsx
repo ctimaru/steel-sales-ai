@@ -109,6 +109,8 @@ export function BuyerDistintaBuilder({
   privatePdfPilot = false,
   industrialChatPilot = false,
   generativeActions,
+  sourceCustomerRfqId = null,
+  initialLines,
 }: {
   authenticated: boolean;
   catalogOptions: BuyerDistintaCatalogOption[];
@@ -138,6 +140,8 @@ export function BuyerDistintaBuilder({
   privatePdfPilot?: boolean;
   industrialChatPilot?: boolean;
   generativeActions?: GenerativeChatActions;
+  sourceCustomerRfqId?: string | null;
+  initialLines?: BuyerDistintaDraftLine[];
 }) {
   const router = useRouter();
   const continuity=useSuperAi1Continuity();
@@ -149,7 +153,7 @@ export function BuyerDistintaBuilder({
   const [intelligentTab, setIntelligentTab] = useState<"bill" | "producers">("bill");
   const [intelligentWide, setIntelligentWide] = useState(false);
   const [liveProposals,setLiveProposals]=useState<RfqAiTextDraftResult|null>(null);
-  const [manualEditorOpen,setManualEditorOpen]=useState(false);
+  const [manualEditorOpen,setManualEditorOpen]=useState(Boolean(sourceCustomerRfqId));
   const [proposalCount, setProposalCount] = useState<number | null>(null);
   const lastProposalCount = useRef<number | null>(null);
   const lastWorkspaceLineCount = useRef(0);
@@ -181,6 +185,7 @@ export function BuyerDistintaBuilder({
   const [searchCalculatorPrefill, setSearchCalculatorPrefill] = useState<import("@/components/public-tube-weight-calculator").PublicTubeCalculatorInitialValues | null>(null);
   useEffect(() => {
     // Tab-scoped and one-shot: no RFQ, customer or source metadata moves across routes.
+    if (sourceCustomerRfqId) return;
     const key = "sss:search-calc-prefill:v1";
     let raw: string | null = null;
     try { raw = window.sessionStorage.getItem(key); window.sessionStorage.removeItem(key); } catch { return; }
@@ -211,7 +216,7 @@ export function BuyerDistintaBuilder({
         thickness: String(item.thickness),
       });
     } catch { /* An invalid search prefill is ignored, never saved. */ }
-  }, []);
+  }, [sourceCustomerRfqId]);
 
   const [quickAddedCount, setQuickAddedCount] = useState(0);
   const [compactMode, setCompactMode] = useState(true);
@@ -230,9 +235,7 @@ export function BuyerDistintaBuilder({
   const rfqInFlightRef = useRef(false);
   const [selectedCatalog, setSelectedCatalog] = useState<Record<string, { family: string; sizeKey: string; optionId: string }>>({});
   const [guidedSpecsByLine, setGuidedSpecsByLine] = useState<Record<string, GuidedTubeDraft>>({});
-  const [lines, setLines] = useState<BuyerDistintaDraftLine[]>([
-    blankLine("line-1"),
-  ]);
+  const [lines, setLines] = useState<BuyerDistintaDraftLine[]>(initialLines?.length ? initialLines : [blankLine("line-1")]);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
   const [calculatorHandoffCount, setCalculatorHandoffCount] = useState(0);
   const [calculatorHandoffOverflow, setCalculatorHandoffOverflow] = useState(false);
@@ -245,8 +248,9 @@ export function BuyerDistintaBuilder({
   // Only a same-tab session draft; no cookie, URL payload, remote autosave or email data.
   const [draftReady, setDraftReady] = useState(false);
   const [restoreCandidate, setRestoreCandidate] = useState<{ key: string; draft: BuyerSessionDraft } | null>(null);
-  const draftKey = buyerDraftKey(authenticated ? userId : null, workspace ? organizationId : null);
-  const networkHandoffKey = authenticated&&userId&&organizationId
+  const draftKey = buyerDraftKey(authenticated ? userId : null, workspace ? organizationId : null) +
+    (sourceCustomerRfqId ? ":customer-rfq:" + sourceCustomerRfqId : "");
+  const networkHandoffKey = !sourceCustomerRfqId&&authenticated&&userId&&organizationId
     ? networkReviewedHandoffKey(userId,organizationId):null;
   const [savePending, startSaveTransition] = useTransition();
   const [rfqPending, startRfqTransition] = useTransition();
@@ -289,7 +293,7 @@ export function BuyerDistintaBuilder({
     try {
       // After authentication prefer the guest handoff. Never silently load one
       // browser user's commercial text into a different account.
-      const candidates = authenticated
+      const candidates = authenticated && !sourceCustomerRfqId
         ? [buyerDraftKey(null), draftKey]
         : [draftKey];
       for (const key of candidates) {
@@ -305,7 +309,7 @@ export function BuyerDistintaBuilder({
       // Storage may be disabled in private mode; builder remains fully usable.
     }
     setDraftReady(true);
-  }, [authenticated, draftKey]);
+  }, [authenticated, draftKey, sourceCustomerRfqId]);
 
   function persistBrowserDraft() {
     try {
@@ -359,7 +363,7 @@ export function BuyerDistintaBuilder({
   // CALC-UX2: read only after the optional existing draft has been either
   // restored or explicitly discarded. Never overwrite previous RFQ lines.
   useEffect(() => {
-    if (!draftReady || restoreCandidate) return;
+    if (sourceCustomerRfqId || !draftReady || restoreCandidate) return;
     const pending = readCalculatorRfqQueue(window.sessionStorage);
     if (!pending.length) return;
     const baseSize = lines.length === 1 && isUntouchedLine(lines[0]) ? 0 : lines.length;
@@ -386,7 +390,7 @@ export function BuyerDistintaBuilder({
   // CALC-INT3C: independent opt-in US pipe queue. Never modify the EN/geometric
   // v1 handoff, and do not auto-send a line or claim API/ASTM compliance.
   useEffect(() => {
-    if (!draftReady || restoreCandidate) return;
+    if (sourceCustomerRfqId || !draftReady || restoreCandidate) return;
     const pending = readUsPipeRfqQueue(window.sessionStorage);
     if (!pending.length) return;
     const room = lines.length === 1 && isUntouchedLine(lines[0]) ? 500 : Math.max(0, 500 - lines.length);
