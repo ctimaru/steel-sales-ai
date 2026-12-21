@@ -42,3 +42,15 @@ test("missing standard keeps the technical row, without inventing a mass or leng
   assert.equal(result.lines[0].standard,"");assert.equal(result.lines[0].weightKgM,"");
   assert.equal(result.lines[0].quantity,"500");
 });
+
+test("linked creation preserves the legacy path and reads the origin only on private workspace pages",()=>{
+  const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
+  const actions=read("../app/(italian)/(public)/distinta/actions.ts");
+  const builder=read("../components/buyer-distinta-builder.tsx");
+  const incoming=read("../app/(italian)/(workspace)/rfqs/[id]/page.tsx");
+  const purchasing=read("../app/(italian)/(workspace)/marketplace/rfq-hub/[rfqId]/page.tsx");
+  assert.match(builder,/createBuyerRfqCampaign\(savedId, sourceCustomerRfqId\)/);
+  assert.match(actions,/if \(customerRfqId != null\)[\s\S]+rpc\("comm_cycle3_create_linked_campaign"[\s\S]+rpc\("rfqh1_create_campaign_from_distinta"/);
+  assert.match(incoming,/\.eq\("organization_id", context.organizationId\)\.eq\("customer_rfq_id", id\)/);
+  assert.match(purchasing,/\.eq\("organization_id", campaign.organization_id\)\s*\.eq\("campaign_id", campaign.id\)/);
+});
