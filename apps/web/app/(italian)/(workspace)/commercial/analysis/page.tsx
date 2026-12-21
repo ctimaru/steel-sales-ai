@@ -42,7 +42,7 @@ export default function CommercialAnalysisPage() {
         title="Analisi per decidere"
         description="Parti dalla domanda commerciale, poi apri lo strumento adatto. Fonti e autorizzazioni restano quelle dei dati originali."
         backHref={appRoutes.commercial.home}
-        backLabel="← Richieste d'offerta"
+        backLabel="← Vendite"
       />
       <div className="grid gap-3 lg:grid-cols-3">
         {analysisGroups.map((group) => (

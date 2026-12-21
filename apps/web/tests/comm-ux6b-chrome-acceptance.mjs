@@ -40,7 +40,7 @@ async function assertNoOverflow(page, name) {
   assert.ok(size.scroll <= size.client + 12, name + " has horizontal overflow: " + JSON.stringify(size));
 }
 // COMM-DEALS1: la lista Commerciale è un elenco di trattative (una riga per trattativa).
-// COMM-CLIENTS1 (19 nov 2026): /commercial è «Richieste d'offerta», solo vendite.
+// COMM-CLIENTS1 (19 nov 2026): /commercial è «Vendite», solo vendite.
 // Le RFQ ai fornitori (le otto campagne locali COMMUX6B) vivono nel Centro RFQ:
 // i vecchi link ?view=sent portano lì.
 async function inspectList(page, width, persona) {
@@ -50,13 +50,13 @@ async function inspectList(page, width, persona) {
 
   const response = await page.goto(base + "/commercial?q=COMMUX6B", { waitUntil: "domcontentloaded", timeout: 90000 });
   assert.equal(response?.status(), 200);
-  await page.getByRole("heading", { name: "Richieste d'offerta", exact: true, level: 1 })
+  await page.getByRole("heading", { name: "Vendite", exact: true, level: 1 })
     .waitFor({ state: "visible", timeout: 60000 });
   assert.equal(await page.getByTestId("commercial-deal-segments").count(), 0, "No Vendite/Acquisti segments any more");
   const list = page.getByTestId("commercial-deals-list");
   await list.waitFor({ state: "visible", timeout: 60000 });
   const listText = await list.innerText();
-  assert.doesNotMatch(listText, /COMMUX6B RFQ \d{2}/, "Purchase RFQs live in Centro RFQ, not in Richieste d'offerta");
+  assert.doesNotMatch(listText, /COMMUX6B RFQ \d{2}/, "Purchase RFQs live in Centro RFQ, not in Vendite");
   assert.doesNotMatch(listText, /Acquisto/);
   assert.doesNotMatch(listText, /DEMOTEST23 PRODUCER PRIVATE RFQ/, "No cross-tenant records");
   // L'assistente resta sulla pagina ma chiuso: la tabella parte nel primo schermo.
@@ -74,7 +74,7 @@ async function inspectViewer(page, width) {
     waitUntil: "domcontentloaded", timeout: 90000
   });
   assert.equal(response?.status(), 200);
-  await page.getByRole("heading", { name: "Richieste d'offerta", exact: true, level: 1 })
+  await page.getByRole("heading", { name: "Vendite", exact: true, level: 1 })
     .waitFor({ state: "visible", timeout: 60000 });
   const list = page.getByTestId("commercial-deals-list");
   await list.waitFor({ state: "visible", timeout: 60000 });
