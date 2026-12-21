@@ -2,6 +2,7 @@ import {
   BUSINESS_PLAN_VERSION,
 } from "@/lib/business-plan-content";
 import { BusinessPlanExecutionSnapshot } from "@/components/business-plan-execution-snapshot";
+import { BusinessPlan2027 } from "@/components/business-plan-2027";
 import type { BusinessPlanLocale } from "@/lib/business-plan-locale";
 import { getBusinessPlanInvestorCopy } from "@/lib/business-plan-investor-copy";
 
@@ -16,6 +17,15 @@ export function BusinessPlanHighlights({
 
   return (
     <div className="space-y-8">
+      <BusinessPlan2027 locale={locale} />
+      <details className="rounded-2xl border border-[#dce2df] bg-white p-5">
+        <summary className="cursor-pointer text-sm font-semibold text-[#173f35]">
+          {locale === "it" ? "Analisi precedente · ipotesi storiche da rivalutare" : "Previous analysis · historical assumptions to reassess"}
+        </summary>
+        <p className="my-4 text-sm leading-6 text-[#52615b]">
+          {locale === "it" ? "Questa sezione conserva la versione precedente. Dati, scenari, prezzi e stato delle funzioni possono essere superati e richiedono verifica." : "This section preserves the previous version. Data, scenarios, prices and feature status may be outdated and require verification."}
+        </p>
+        <div className="space-y-8">
       <section className="overflow-hidden rounded-[34px] bg-[#123d34] text-white shadow-[0_26px_90px_rgba(18,61,52,0.2)]">
         <div className="relative px-6 py-9 sm:px-9 sm:py-12 lg:px-12 lg:py-16">
           <div className="absolute inset-y-0 right-0 hidden w-[36%] border-l border-white/10 bg-[radial-gradient(circle_at_35%_35%,rgba(215,164,91,0.18),transparent_44%),linear-gradient(150deg,rgba(255,255,255,0.04),rgba(255,255,255,0))] lg:block" />
@@ -253,6 +263,8 @@ export function BusinessPlanHighlights({
           ))}
         </div>
       </section>
+        </div>
+      </details>
     </div>
   );
 }
