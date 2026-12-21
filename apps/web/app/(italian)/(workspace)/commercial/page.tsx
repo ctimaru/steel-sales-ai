@@ -35,6 +35,8 @@ import { canWriteOffice } from "@/lib/office-profiles";
 import { industrialServicePreviewEnabled,readProcessorServiceWorkspace } from "@/lib/industrial-service-server";
 import { IndustrialServiceProcessorInbox } from "@/components/industrial-service-integrated";
 import { appRoutes } from "@/lib/routes";
+import { SALES_RDO_NEW } from "@/lib/sales-rdo-intake";
+import { canManageSalesRdo } from "@/lib/sales-rdo-team";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +77,14 @@ export default async function CommercialHomePage({
     return (
       <FocusPage compact className="max-w-[1480px]">
         <PilotEvent eventName="commercial_home_viewed" metadata={{ surface: "commercial_deals_desk" }} />
+        {canManageSalesRdo(context) && (
+          <div className="mb-3 flex justify-end">
+            <Link href={SALES_RDO_NEW} data-testid="sales-rdo-new-link"
+              className="inline-flex min-h-11 items-center rounded-lg bg-[#175640] px-4 text-sm font-semibold !text-white">
+              + Registra RdO ricevuta
+            </Link>
+          </div>
+        )}
         <CommercialDealsDesk data={deals} state={deskState} canWrite={canWrite} calculatorReferences={references} privatePdfPilot={privatePdfPilot} />
         {serviceInbox&&<IndustrialServiceProcessorInbox initial={serviceInbox} canWrite={canWriteOffice(context.role,context.businessRole,"commercial")}/>}
         {industrialServicePreviewEnabled()&&!serviceInbox?<p role="status" className="text-xs text-[#566b5f]">Richieste lavorazioni non verificabili.</p>:null}

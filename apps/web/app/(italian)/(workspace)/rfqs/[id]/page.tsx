@@ -4,6 +4,9 @@ import { getWorkspaceContext } from "@/lib/workspace-context";
 import { canWriteOffice } from "@/lib/office-profiles";
 import { createClient } from "@/lib/supabase/server";
 import { appRoutes } from "@/lib/routes";
+import { canAdministerCompany } from "@/lib/access-policy";
+import { canManageSalesRdo, salesRdoPeople } from "@/lib/sales-rdo-team";
+import { SalesRdoAssignmentForm } from "@/components/sales-rdo-form";
 import { readLinkedMaterialComparison } from "@/lib/comm-cycle3-comparison-reader";
 import { selectLinkedComparison, summarizeLinkedComparison } from "@/lib/comm-cycle3-comparison-summary";
 import { isMarginSource } from "@/lib/comm-cycle3-margin";
@@ -29,6 +32,18 @@ export default async function RFQDetailPage({
   const canPrepare = canWriteOffice(context.role, context.businessRole, "purchasing");
 
   const db = await createClient();
+  const salesWrite = canManageSalesRdo(context);
+  const salesAdmin = canAdministerCompany(context.role);
+  const { data: assignment, error: assignmentError } = await db.from("rfqs").select("id,assigned_to_user_id,status,notes,source_message_id")
+    .eq("organization_id", context.organizationId).eq("id", id).maybeSingle();
+  const assignedTo = assignment?.assigned_to_user_id as string | null | undefined;
+  const canAssign = salesWrite && !!assignment && !assignmentError &&
+    !["closed_won", "closed_lost", "cancelled"].includes(assignment.status) &&
+    (salesAdmin || assignedTo === null || assignedTo === context.userId);
+  const manualNotes = !assignmentError && assignment?.source_message_id === null &&
+    typeof assignment.notes === "string" && assignment.notes.startsWith("Canale di ricezione: ")
+    ? assignment.notes : null;
+  const salesPeople = canAssign ? await salesRdoPeople(db, context) : [];
   const { data: links } = await db.from("comm_cycle3_customer_procurement_links")
     .select("campaign_id,buyer_rfq_campaigns!inner(id,title,status,source_distinta_id,owner_user_id,organization_id)")
     .eq("organization_id", context.organizationId).eq("customer_rfq_id", id)
@@ -51,6 +66,18 @@ export default async function RFQDetailPage({
   return (
     <div className="mx-auto max-w-6xl space-y-4 pb-8" data-testid="commercial-rfq-detail-stack">
       <OperationalEntityDetail entity={entity} presentation="commercial" />
+      {manualNotes && <section data-testid="sales-rdo-manual-notes" className="rounded-xl border border-[#cfe3d7] bg-white p-4">
+        <h2 className="text-sm font-bold text-[#173f35]">Descrizione ricevuta</h2>
+        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#3f564a]">{manualNotes}</p>
+      </section>}
+      {assignment && !assignmentError && (
+        <section className="rounded-xl border border-[#cfe3d7] bg-white p-4" aria-labelledby="sales-rdo-owner">
+          <h2 id="sales-rdo-owner" className="text-sm font-bold text-[#173f35]">Responsabile della RdO</h2>
+          <p className="mt-1 text-sm text-[#3f564a]">{assignedTo === context.userId ? "Assegnata a te" : assignedTo ?
+            (salesPeople.find(person => person.id === assignedTo)?.label ?? "Assegnata a un collega") : "Da assegnare"}</p>
+          {canAssign && <SalesRdoAssignmentForm id={id} current={assignedTo ?? null} people={salesPeople} admin={salesAdmin} />}
+        </section>
+      )}
       <section data-testid="comm-cycle3-procurement" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#cfe3d7] bg-[#f7fbf8] p-4">
         <div className="min-w-0">
           <h2 className="text-sm font-bold text-[#173f35]">Approvvigionamento</h2>
