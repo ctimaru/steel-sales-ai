@@ -1,5 +1,5 @@
 // COMM-CLIENTS1 (founder decision, 19 Nov 2026): Ufficio commerciale mirrors
-// Ufficio acquisti. «Richieste d'offerta» (sales deals only) + «Clienti»
+// Ufficio acquisti. «Vendite» (sales deals only) + «Clienti»
 // (clients with orders, prospects with requests/offers). No Scrivania,
 // no Riattivazione clienti, no Relazioni collegate in the menu.
 import assert from "node:assert/strict";
@@ -17,8 +17,8 @@ const customers = read("../app/(italian)/(workspace)/customers/page.tsx");
 const actions = read("../app/(italian)/(workspace)/customers/actions.ts");
 const migration = read("../../../supabase/migrations/20261119110000_comm_clients1_directory.sql");
 
-test("menu: Ufficio commerciale = Richieste d'offerta + Clienti, senza Scrivania", () => {
-  assert.match(nav, /label: "Richieste d'offerta", href: appRoutes\.commercial\.home, counter: "sales_attention"/);
+test("menu: Ufficio commerciale = Vendite + Clienti, senza Scrivania", () => {
+  assert.match(nav, /label: "Vendite", href: appRoutes\.commercial\.home, counter: "sales_attention"/);
   assert.match(nav, /label: "Clienti", href: appRoutes\.commercial\.companies/);
   for (const gone of ['label: "Scrivania"', 'label: "Trattative"', 'label: "Aziende"', 'label: "Riattivazione clienti"', 'label: "Relazioni collegate"']) {
     assert.equal(nav.includes(gone), false, gone);
@@ -30,12 +30,16 @@ test("menu: Ufficio commerciale = Richieste d'offerta + Clienti, senza Scrivania
   assert.match(attention, /p_segment: "sales", p_filter: "todo"/);
 });
 
-test("Richieste d'offerta: solo vendite, i link agli acquisti vanno al Centro RFQ", () => {
+test("Vendite: solo vendite, i link agli acquisti vanno al Centro RFQ", () => {
   assert.match(page, /segment: "sales" as const/);
   assert.match(page, /purchaseItemHref\(context\.organizationId/);
   assert.match(page, /params\.seg === "purchase" \|\| params\.view === "sent" \|\| params\.view === "drafts" \|\| params\.f === "drafts"/);
   assert.match(page, /redirect\(appRoutes\.rfqHub\.home\)/);
-  assert.match(desk, /Richieste d&apos;offerta<\/h1>/);
+  assert.match(desk, /Vendite<\/h1>/);
+  assert.match(desk, /data-testid="sales-rdo-intro"/);
+  assert.match(desk, /Le richieste di offerta \(RdO\) arrivano dai clienti/);
+  assert.match(desk, /data-testid="commercial-desk-tools"[\s\S]*Prepara una distinta per Acquisti/);
+  assert.match(desk, /RdO dei clienti e trattative di vendita/);
   assert.doesNotMatch(desk, /commercial-deal-segments|CommercialCampaignOperations|key: "drafts", label: "Bozze"/);
   assert.match(deals, /export async function purchaseItemHref/);
   assert.match(deals, /state\.segment === "sales" \? skip : loadPurchaseWindow/);

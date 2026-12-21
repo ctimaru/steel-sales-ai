@@ -35,7 +35,7 @@ export function OperationalEntityDetail({
   const commercial = presentation === "commercial";
   const kindLabel = commercial ? italianKind(entity.kind) : englishKind(entity.kind);
   const backHref = commercial ? appRoutes.commercial.home : "/explorer";
-  const backLabel = commercial ? "← Richieste d'offerta" : "← Commercial Explorer";
+  const backLabel = commercial ? "← Vendite" : "← Commercial Explorer";
 
   return (
     <div

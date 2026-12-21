@@ -219,10 +219,10 @@ try {
 
     if (p.id === "buyerViewer" || p.id === personas[0].id) {
       // COMM-DEALS1/2: Commerciale is one deal list (filters, one row per deal).
-      // COMM-CLIENTS1: it is «Richieste d'offerta», sales only; purchase deals live in Centro RFQ.
+      // COMM-CLIENTS1: it is «Vendite», sales only; purchase deals live in Centro RFQ.
       await step(p.id + " COMM-DEALS deal list", async () => {
         await navigate(page, "/commercial");
-        await page.getByRole("heading", { name: "Richieste d'offerta", exact: true, level: 1 })
+        await page.getByRole("heading", { name: "Vendite", exact: true, level: 1 })
           .waitFor({ state: "visible", timeout: 60000 });
         assert.equal(
           await page.getByRole("navigation", { name: "Navigazione principale" })
@@ -232,7 +232,7 @@ try {
         const worklist = page.locator("#commercial-worklist");
         assert.equal(await worklist.count(), 1);
         assert.equal(await page.getByTestId("commercial-deal-segments").count(), 0, "No Vendite/Acquisti segments");
-        assert.ok(!(await worklist.innerText()).includes(p.rfqTitle), "Purchase RFQs are not listed in Richieste d'offerta");
+        assert.ok(!(await worklist.innerText()).includes(p.rfqTitle), "Purchase RFQs are not listed in Vendite");
         if (p.id === "buyerViewer") {
           assert.equal(await page.getByTestId("commercial-new-request").count(), 0,
             "Viewer has no RFQ composition privileges");
