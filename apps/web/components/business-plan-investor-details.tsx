@@ -1,5 +1,6 @@
 import type { BusinessPlanLocale } from "@/lib/business-plan-locale";
 import { getBusinessPlanInvestorCopy } from "@/lib/business-plan-investor-copy";
+import { BusinessPlan2027 } from "@/components/business-plan-2027";
 
 function BulletList({ items }: { items: readonly string[] }) {
   return (
@@ -39,6 +40,15 @@ export function BusinessPlanInvestorDetails({
 
   return (
     <div className="space-y-8">
+      <BusinessPlan2027 locale={locale} details />
+      <details className="rounded-2xl border border-[#dce2df] bg-white p-5">
+        <summary className="cursor-pointer text-sm font-semibold text-[#173f35]">
+          {locale === "it" ? "Analisi precedente · ipotesi storiche da rivalutare" : "Previous analysis · historical assumptions to reassess"}
+        </summary>
+        <p className="my-4 text-sm leading-6 text-[#52615b]">
+          {locale === "it" ? "Questa sezione conserva la versione precedente. Dati, scenari, prezzi e stato delle funzioni possono essere superati e richiedono verifica." : "This section preserves the previous version. Data, scenarios, prices and feature status may be outdated and require verification."}
+        </p>
+        <div className="space-y-8">
       <section className="rounded-[30px] bg-[#123d34] p-6 text-white sm:p-9">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#9cc5b7]">
           {locale === "it" ? "Business Plan v2 · Investor narrative" : "Business Plan v2 · Investor narrative"}
@@ -178,6 +188,8 @@ export function BusinessPlanInvestorDetails({
           <p className="mt-5 text-sm leading-7 text-[#d8e5e0]">{d.evidence.body}</p>
         </article>
       </section>
+        </div>
+      </details>
     </div>
   );
 }
