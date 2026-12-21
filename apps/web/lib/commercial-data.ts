@@ -393,7 +393,8 @@ export async function getOperationalEntityData(
     rfq: {
       parentTable: "rfqs",
       lineTable: "rfq_lines",
-      parentSelect: "id,status,requested_at,due_at,priority,notes,company_id,conversation_id,companies(name),conversations(external_thread_id)",
+      // RFQs have both simple and organization-scoped FKs: name the joins explicitly.
+      parentSelect: "id,status,requested_at,due_at,priority,notes,company_id,conversation_id,companies!rfqs_company_id_fkey(name),conversations!rfqs_conversation_id_fkey(external_thread_id)",
       lineSelect: "id,rfq_id,requested_quantity,quantity_unit,requested_grade,requested_standard,raw_spec_text,canonical_product_key,source_observation_id",
       parentFk: "rfq_id",
     },
