@@ -21,6 +21,11 @@ values
  ('00000000-0000-0000-0000-000000023304',:'processor_user_id'::uuid,'admin','operations','active',true),
  ('00000000-0000-0000-0000-000000023301',:'buyerViewer_user_id'::uuid,'viewer',null,'active',true);
 
+-- One synthetic CRM customer for the manual sales intake. No recipient or mail channel.
+insert into public.companies(id, owner_id, organization_id, name, company_type, country)
+values ('00000000-0000-0000-0000-000000023381', :'buyer_user_id'::uuid,
+  '00000000-0000-0000-0000-000000023301', 'DEMO Intake Customer', 'customer', 'IT');
+
 -- Current published legal version: test-only acceptance for browser QA accounts.
 -- No real person has clicked or accepted anything. All rows die with the CI DB.
 insert into public.user_legal_acceptances(

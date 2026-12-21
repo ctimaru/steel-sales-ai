@@ -217,6 +217,37 @@ try {
       }
     });
 
+    if (p.id === "buyerViewer") {
+      await step("viewer cannot register a sales RdO", async () => {
+        await navigate(page, "/commercial/nuova-rdo");
+        assert.equal(await page.getByTestId("sales-rdo-register").count(), 0);
+        assert.equal(await page.getByRole("searchbox", { name: "Cerca il cliente" }).count(), 0);
+        assert.match(await page.locator("body").innerText(), /non registrare richieste/);
+      });
+    } else if (p.id === "buyer") {
+      await step("sales registers an internal RdO and persists its assignee", async () => {
+        await navigate(page, "/commercial");
+        await page.getByTestId("sales-rdo-new-link").click();
+        await page.getByRole("searchbox", { name: "Cerca il cliente" }).fill("DEMO Intake Customer");
+        await page.getByRole("button", { name: "Cerca", exact: true }).click();
+        await page.getByRole("link", { name: "DEMO Intake Customer", exact: true }).click();
+        const form = page.getByTestId("sales-rdo-register");
+        await form.getByLabel("Oggetto", { exact: true }).fill("DEMO manual inbound 23");
+        await form.getByLabel("Ricevuta via").selectOption("phone");
+        await form.getByLabel("Cosa chiede il cliente?", { exact: true }).fill("Richiesta sintetica per la commessa E2E.");
+        await form.getByRole("button", { name: "Registra RdO", exact: true }).click();
+        await page.waitForURL(url => /^\/commercial\/rfqs\/[a-f0-9-]{36}$/.test(url.pathname), { timeout: 60000 });
+        await page.getByTestId("sales-rdo-manual-notes").getByText(/Canale di ricezione: Telefono/).waitFor();
+        const assignment = page.getByTestId("sales-rdo-assign");
+        await assignment.getByLabel("Assegna a").selectOption({ label: "A me" });
+        await assignment.getByRole("button", { name: "Salva assegnazione" }).click();
+        await page.getByText("Assegnazione salvata.", { exact: true }).waitFor();
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.getByText("Assegnata a te", { exact: true }).waitFor();
+        await page.getByTestId("sales-rdo-manual-notes").getByText(/Richiesta sintetica per la commessa E2E/).waitFor();
+      });
+    }
+
     if (p.id === "buyerViewer" || p.id === personas[0].id) {
       // COMM-DEALS1/2: Commerciale is one deal list (filters, one row per deal).
       // COMM-CLIENTS1: it is «Vendite», sales only; purchase deals live in Centro RFQ.
