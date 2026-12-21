@@ -30,7 +30,7 @@ export async function linkCustomerOrderToPurchaseDraft(_previous:PurchaseLinkSta
     .select("campaign_id").eq("organization_id",org).eq("customer_rfq_id",order.rfq_id).eq("campaign_id",draft.rfq_id).maybeSingle();
   if (linkError || !link) return denied;
   // Canonical RPC rechecks scope, state and collision in the transaction and writes the audit event.
-  const {data,error}=await db.rpc("rfqh7_link_commercial_order",{p_po_draft_id:draftId,p_order_id:orderId});
+  const {data,error}=await db.rpc("comm_cycle3_link_customer_order",{p_po_draft_id:draftId,p_order_id:orderId});
   if (error || data?.po_draft_id !== draftId || data?.commercial_order_id !== orderId) return denied;
   revalidatePath(appRoutes.commercial.order(orderId));
   revalidatePath(appRoutes.rfqHub.campaign(draft.rfq_id));

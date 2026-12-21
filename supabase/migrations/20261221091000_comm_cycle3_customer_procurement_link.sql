@@ -82,88 +82,75 @@ $$;
 revoke all on function public.comm_cycle3_create_linked_campaign(uuid, uuid, text) from public, anon, authenticated;
 grant execute on function public.comm_cycle3_create_linked_campaign(uuid, uuid, text) to authenticated;
 
--- COMM-CYCLE3.A.5: reuse the existing audited order-link RPC; no issuance.
-create or replace function private.rfqh7_link_commercial_order_impl(
-  p_po_draft_id uuid,
-  p_order_id uuid
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path=''
-as $$
-declare
-  v_user_id uuid:=auth.uid();
-  v_po public.buyer_purchase_order_drafts%rowtype;
-  v_order public.orders%rowtype;
-  v_customer_rfq_id uuid;
+-- COMM-CYCLE3.A.5: add a narrow guard without replacing the live RFQH7
+-- procedure or its independent production delivery protection.
+create function private.comm_cycle3_validate_customer_order(p_org uuid, p_origin uuid, p_order uuid)
+returns void language plpgsql security definer set search_path='' as $$
 begin
-  if v_user_id is null then
-    raise exception 'Authentication required' using errcode='42501';
+  if not public.is_organization_member(p_org,true) or private.office_write_denied(p_org,'purchasing') then
+    raise exception 'Customer order not eligible for this linked purchase draft' using errcode='42501';
   end if;
-
-  select * into v_po
-  from public.buyer_purchase_order_drafts p
-  where p.id=p_po_draft_id
-    and p.owner_user_id=v_user_id
-  for update;
-
-  if not found then
-    raise exception 'PO draft not found or not accessible' using errcode='42501';
-  end if;
-
-  select * into v_order
-  from public.orders o
-  where o.id=p_order_id
-    and o.organization_id=v_po.organization_id
+  perform 1 from public.orders o
+  where o.id=p_order and o.organization_id=p_org and o.rfq_id=p_origin
+    and o.status in ('confirmed','in_production','ready','shipped','delivered')
   for share;
-
   if not found then
-    raise exception 'Commercial order not found in the same organization';
+    raise exception 'Customer order not eligible for this linked purchase draft' using errcode='42501';
   end if;
-
-  if not public.is_organization_member(v_po.organization_id,false) then
-    raise exception 'Organization access required' using errcode='42501';
-  end if;
-
-  select l.customer_rfq_id into v_customer_rfq_id
-  from public.comm_cycle3_customer_procurement_links l
-  where l.campaign_id=v_po.rfq_id and l.organization_id=v_po.organization_id;
-
-  -- Only campaigns in the new linked customer flow get the stricter contract.
-  -- Existing standalone purchase flows keep their original behavior.
-  if v_customer_rfq_id is not null then
-    if not public.is_organization_member(v_po.organization_id,true)
-       or private.office_write_denied(v_po.organization_id,'purchasing')
-       or v_order.rfq_id is distinct from v_customer_rfq_id
-       or coalesce(v_order.status::text,'') not in ('confirmed','in_production','ready','shipped','delivered') then
-      raise exception 'Customer order not eligible for this linked purchase draft' using errcode='42501';
-    end if;
-    if v_po.commercial_order_id=p_order_id and v_po.status<>'cancelled' then
-      return jsonb_build_object('po_draft_id',v_po.id,'commercial_order_id',p_order_id);
-    end if;
-    if v_po.status<>'draft' or v_po.commercial_order_id is not null then
-      raise exception 'Purchase draft already linked or not editable' using errcode='23505';
-    end if;
-  end if;
-
-  update public.buyer_purchase_order_drafts
-  set commercial_order_id=p_order_id,updated_at=now()
-  where id=v_po.id;
-
-  perform private.rfqh3_log_event(
-    v_po.rfq_id,v_po.supplier_id,v_user_id,v_po.organization_id,
-    'purchase_order_commercial_order_linked',
-    jsonb_build_object(
-      'po_draft_id',v_po.id,
-      'commercial_order_id',p_order_id
-    ),
-    v_user_id
-  );
-
-  return jsonb_build_object(
-    'po_draft_id',v_po.id,
-    'commercial_order_id',p_order_id
-  );
 end;
 $$;
+revoke all on function private.comm_cycle3_validate_customer_order(uuid,uuid,uuid) from public, anon, authenticated;
+
+create function private.comm_cycle3_po_origin_guard()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare
+  v_origin uuid;
+begin
+  if new.commercial_order_id is not distinct from old.commercial_order_id then return new; end if;
+  select l.customer_rfq_id into v_origin from public.comm_cycle3_customer_procurement_links l
+  where l.campaign_id=old.rfq_id and l.organization_id=old.organization_id;
+  if v_origin is null then return new; end if;
+  if new.commercial_order_id is null and not exists(select 1 from public.orders where id=old.commercial_order_id) then
+    return new; -- preserve the pre-existing foreign key lifecycle when its order is deleted
+  end if;
+  if old.status<>'draft' or old.commercial_order_id is not null then
+    raise exception 'Purchase draft already linked or not editable' using errcode='23505';
+  end if;
+  if old.owner_user_id is distinct from (select auth.uid()) then
+    raise exception 'Purchase draft not accessible' using errcode='42501';
+  end if;
+  perform private.comm_cycle3_validate_customer_order(old.organization_id,v_origin,new.commercial_order_id);
+  return new;
+end;
+$$;
+revoke all on function private.comm_cycle3_po_origin_guard() from public, anon, authenticated;
+create trigger comm_cycle3_po_origin_guard before update of commercial_order_id
+on public.buyer_purchase_order_drafts for each row execute function private.comm_cycle3_po_origin_guard();
+
+create function public.comm_cycle3_link_customer_order(p_po_draft_id uuid, p_order_id uuid)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_po public.buyer_purchase_order_drafts%rowtype;
+  v_origin uuid;
+begin
+  if v_actor is null then raise exception 'Authentication required' using errcode='42501'; end if;
+  select * into v_po from public.buyer_purchase_order_drafts p
+  where p.id=p_po_draft_id and p.owner_user_id=v_actor for update;
+  if not found then raise exception 'Purchase draft not accessible' using errcode='42501'; end if;
+  select l.customer_rfq_id into v_origin from public.comm_cycle3_customer_procurement_links l
+  where l.campaign_id=v_po.rfq_id and l.organization_id=v_po.organization_id;
+  if v_origin is null then raise exception 'Customer origin not accessible' using errcode='42501'; end if;
+  perform private.comm_cycle3_validate_customer_order(v_po.organization_id,v_origin,p_order_id);
+  if v_po.commercial_order_id=p_order_id and v_po.status<>'cancelled' then
+    return jsonb_build_object('po_draft_id',v_po.id,'commercial_order_id',p_order_id);
+  end if;
+  if v_po.status<>'draft' or v_po.commercial_order_id is not null then
+    raise exception 'Purchase draft already linked or not editable' using errcode='23505';
+  end if;
+  -- Canonical RFQH7 remains the only writer and still enforces the existing live guard and audit.
+  return public.rfqh7_link_commercial_order(p_po_draft_id,p_order_id);
+end;
+$$;
+revoke all on function public.comm_cycle3_link_customer_order(uuid,uuid) from public, anon, authenticated;
+grant execute on function public.comm_cycle3_link_customer_order(uuid,uuid) to authenticated;

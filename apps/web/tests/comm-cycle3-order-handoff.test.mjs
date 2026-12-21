@@ -22,6 +22,9 @@ test("the action reuses only the linking RPC and never issues, creates or sends 
   const source=read("../app/(italian)/(workspace)/commercial/cycle3-order-actions.ts");
   assert.match(source,/hasConfirmedCustomerOrder\(order\)/);
   assert.match(source,/eq\("customer_rfq_id",order.rfq_id\)\.eq\("campaign_id",draft.rfq_id\)/);
-  assert.match(source,/db\.rpc\("rfqh7_link_commercial_order"/);
+  assert.match(source,/db\.rpc\("comm_cycle3_link_customer_order"/);
+  const migration=read("../../../supabase/migrations/20261221091000_comm_cycle3_customer_procurement_link.sql");
+  assert.match(migration,/return public\.rfqh7_link_commercial_order\(p_po_draft_id,p_order_id\)/);
+  assert.doesNotMatch(migration,/create or replace function private\.rfqh7_link_commercial_order_impl/);
   assert.doesNotMatch(source,/rpc\("rfqh9_|\.insert\(|\.update\(|\.delete\(/);
 });

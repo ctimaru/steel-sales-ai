@@ -12,4 +12,4 @@ Con A.5, dall'ordine cliente confermato si apre la RFQ acquisti già collegata. 
 
 ## Ripristino
 
-Ripristinare la revisione applicativa precedente senza cancellare i collegamenti già acquisiti. Il rollback dello schema è un intervento separato e non va eseguito se esistono legami da preservare; non pubblicare o riscrivere dati per ricostruire relazioni. L’eventuale rollback dello schema deve anche ripristinare l’implementazione preesistente `private.rfqh7_link_commercial_order_impl` dalla migrazione RFQH7 originale prima di rimuovere la relazione cliente/fornitori.
+Ripristinare la revisione applicativa precedente senza cancellare i collegamenti già acquisiti. Il rollback dello schema è un intervento separato e non va eseguito se esistono legami da preservare; non pubblicare o riscrivere dati per ricostruire relazioni. Per il ripristino dello schema, rimuovere soltanto gli oggetti COMM-CYCLE3 nell’ordine dichiarato nel supporto OPS1; la funzione RFQH7 di produzione e le sue protezioni preesistenti non vengono mai sostituite. Prima di ogni rollback preservare i collegamenti già acquisiti; nessuna cancellazione in produzione è autorizzata da questo documento.
