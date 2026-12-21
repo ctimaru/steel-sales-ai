@@ -613,7 +613,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
         readOnlyByProfile={!purchasingWrite}
         assistedDeliveryEnabled={assistedDeliveryEnabled}
       />
-      <RfqQuoteComparison decisionView={offerDecisionView} />
+      <div id="confronto-offerte" className="scroll-mt-24"><RfqQuoteComparison decisionView={offerDecisionView} /></div>
       <details id="rfqc1-advanced" open={isPreparation || Boolean(awardSnapshot) || Boolean(poState?.purchase_orders?.length)} className="rounded-2xl border border-[#cddbd6] bg-white">
         <summary className="cursor-pointer px-4 py-4 text-sm font-bold text-[#214f3d]">
           Gestione RFQ · Invio, governance, offerte complete, aggiudicazione e ordini

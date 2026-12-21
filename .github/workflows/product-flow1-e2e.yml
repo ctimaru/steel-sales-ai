@@ -216,6 +216,11 @@ jobs:
             negotiation=20261220103000_comm_cycle2d_negotiation_log.sql
             test ! -e "candidate/supabase/migrations/$negotiation"
             cp "supabase/migrations/$negotiation" candidate/supabase/migrations/
+            # Add this exact linked-origin schema to both disposable comparison trees.
+            linked_origin=20261221091000_comm_cycle3_customer_procurement_link.sql
+            test "$(git hash-object "supabase/migrations/$linked_origin")" = b4ab6ffe3afc25d344560c5aa14eb5d59bd51883
+            test ! -e "candidate/supabase/migrations/$linked_origin"
+            cp "supabase/migrations/$linked_origin" candidate/supabase/migrations/
             diff -qr supabase/migrations candidate/supabase/migrations
             # The live commercial boundary is still pre-Stripe: #1322 shipped
             # without OPS1 APPLY. Exercise that exact installed contract here.
