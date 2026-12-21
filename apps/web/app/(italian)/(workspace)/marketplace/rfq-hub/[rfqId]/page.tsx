@@ -873,11 +873,9 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
         canExecute={canExecuteCritical}
       />
 
-      <Rfqh9PurchaseOrderPanel
-        rfqId={campaign.id}
-        state={poState}
-        canExecute={canExecuteCritical}
-      />
+      <div id="ordine-fornitore" className="scroll-mt-24">
+        <Rfqh9PurchaseOrderPanel rfqId={campaign.id} state={poState} canExecute={canExecuteCritical} />
+      </div>
 
       <section className="rounded-2xl border border-[#dce2df] bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e7ece9] px-5 py-4">

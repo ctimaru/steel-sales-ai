@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { CommercialOrderPurchaseHandoff } from "@/components/commercial-order-purchase-handoff";
 import { OperationalEntityDetail } from "@/components/operational-entity-detail";
 import { getOperationalEntityData } from "@/lib/commercial-data";
 
@@ -16,6 +17,7 @@ export default async function OrderDetailPage({
   return (
     <div className="mx-auto max-w-6xl pb-8">
       <OperationalEntityDetail entity={entity} presentation="commercial" />
+      <CommercialOrderPurchaseHandoff orderId={id}/>
     </div>
   );
 }
