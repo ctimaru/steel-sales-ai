@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { appRoutes } from "@/lib/routes";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
@@ -238,7 +240,7 @@ export function RfqAwardPanel({
                   </div>
                   <p className="mt-3 text-[10px] text-[#718078]">
                     {po.commercial_order_id
-                      ? "Collegato a ordine commerciale."
+                      ? <Link href={appRoutes.commercial.order(po.commercial_order_id)} className="inline-flex min-h-11 items-center font-semibold underline !text-[#175640]">Apri ordine commerciale collegato</Link>
                       : "Non ancora collegato a un ordine commerciale."}
                   </p>
                 </article>

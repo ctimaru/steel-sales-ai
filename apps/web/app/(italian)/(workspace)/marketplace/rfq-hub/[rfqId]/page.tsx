@@ -98,6 +98,16 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
 
   if (!campaign) notFound();
 
+  const { data: origin } = await supabase.from("comm_cycle3_customer_procurement_links")
+    .select("customer_rfq_id").eq("organization_id", campaign.organization_id)
+    .eq("campaign_id", campaign.id).maybeSingle();
+  const customerOrigin = origin ? (
+    <Link data-testid="comm-cycle3-customer-origin" href={appRoutes.commercial.rfq(origin.customer_rfq_id)}
+      className="inline-flex min-h-11 items-center text-sm font-semibold underline !text-[#175640]">
+      Apri la richiesta cliente collegata
+    </Link>
+  ) : null;
+
   const [
     { data: distinta, error: distintaError },
     { data: lines, error: linesError },
@@ -455,6 +465,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="truncate text-xl font-bold tracking-[-0.02em] text-[#0f2e23]">{campaign.title}</h1>
+          {customerOrigin}
           <div data-testid="super-ai1-legacy-request-steps"><RequestSteps current={currentStep} /></div>
         </div>
         <Link href={appRoutes.rfqHub.home}
@@ -585,6 +596,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
 
   return (
     <div className="min-w-0 space-y-4 pb-8">
+      {customerOrigin}
       <Rfqc1ChatWorkspace
         rfqId={campaign.id} title={campaign.title} status={campaign.status}
         dueAt={campaign.due_at} buyerMessage={campaign.buyer_message}
@@ -601,7 +613,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
         readOnlyByProfile={!purchasingWrite}
         assistedDeliveryEnabled={assistedDeliveryEnabled}
       />
-      <RfqQuoteComparison decisionView={offerDecisionView} />
+      <div id="confronto-offerte" className="scroll-mt-24"><RfqQuoteComparison decisionView={offerDecisionView} /></div>
       <details id="rfqc1-advanced" open={isPreparation || Boolean(awardSnapshot) || Boolean(poState?.purchase_orders?.length)} className="rounded-2xl border border-[#cddbd6] bg-white">
         <summary className="cursor-pointer px-4 py-4 text-sm font-bold text-[#214f3d]">
           Gestione RFQ · Invio, governance, offerte complete, aggiudicazione e ordini
@@ -861,11 +873,9 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
         canExecute={canExecuteCritical}
       />
 
-      <Rfqh9PurchaseOrderPanel
-        rfqId={campaign.id}
-        state={poState}
-        canExecute={canExecuteCritical}
-      />
+      <div id="ordine-fornitore" className="scroll-mt-24">
+        <Rfqh9PurchaseOrderPanel rfqId={campaign.id} state={poState} canExecute={canExecuteCritical} />
+      </div>
 
       <section className="rounded-2xl border border-[#dce2df] bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e7ece9] px-5 py-4">

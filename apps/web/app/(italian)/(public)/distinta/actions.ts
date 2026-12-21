@@ -12,6 +12,7 @@ import {
   type BuyerDistintaDocumentRequirements,
 } from "@/lib/buyer-distinta-documents";
 import { trackServerProductEvent } from "@/lib/product-analytics-events.server";
+import { CUSTOMER_RFQ_UUID } from "@/lib/comm-cycle3-distinta";
 import { distintaAutoTitle } from "@/lib/rfq-hub-rows";
 import { createClient } from "@/lib/supabase/server";
 
@@ -32,6 +33,7 @@ type SendBuyerDistintaInput = {
 
 export async function createBuyerRfqCampaign(
   distintaId: string,
+  customerRfqId?: string | null,
 ): Promise<{ ok: boolean; rfqId?: string; error?: string }> {
   const supabase = await createClient();
   const { data: authData } = await supabase.auth.getUser();
@@ -47,6 +49,21 @@ export async function createBuyerRfqCampaign(
     .eq("owner_user_id", authData.user.id)
     .maybeSingle();
   if (!distinta) return { ok: false, error: "Distinta non trovata o non autorizzata." };
+  if (customerRfqId != null) {
+    if (typeof customerRfqId !== "string" || !CUSTOMER_RFQ_UUID.test(customerRfqId)) {
+      return { ok:false, error:"Richiesta cliente non disponibile." };
+    }
+    const { data: linkedId, error: linkError } = await supabase.rpc("comm_cycle3_create_linked_campaign", {
+      p_distinta_id: distintaId,
+      p_customer_rfq_id: customerRfqId,
+      p_buyer_message: formatBuyerDocumentRequirements(normalizeBuyerDocumentRequirements(distinta.document_requirements)) || null,
+    });
+    if (linkError || typeof linkedId !== "string") {
+      return { ok:false, error:"Non è stato possibile creare una richiesta collegata. Verifica di avere accesso alla richiesta cliente e riprova." };
+    }
+    revalidatePath("/marketplace/rfq-hub");
+    return { ok:true, rfqId:linkedId };
+  }
   // A successful RPC may have committed even if the browser lost its response.
   // Reusing the existing owner-scoped campaign makes retries safe without
   // needing a second snapshot or a schema change.

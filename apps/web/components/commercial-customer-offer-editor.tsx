@@ -12,6 +12,8 @@ import {
 } from "@/lib/comm-cycle2b-pricing";
 
 import premium from "./commercial-premium.module.css";
+import { CommercialMarginDraftPreview, type CustomerMarginSource } from "./commercial-margin-draft-preview";
+import type { MarginPreview } from "@/app/(italian)/(workspace)/commercial/cycle3-margin-actions";
 
 export type CustomerOfferRevision = {
   id: string;
@@ -43,12 +45,13 @@ function StateMessage({ state }: { state: QuoteActionState }) {
 }
 
 export function CommercialCustomerOfferEditor({
-  rfqId, revisions, lines, canWrite,
+  rfqId, revisions, lines, canWrite, marginSource,
 }: {
   rfqId: string;
   revisions: CustomerOfferRevision[];
   lines: CustomerOfferLine[];
   canWrite: boolean;
+  marginSource?: CustomerMarginSource;
 }) {
   const router = useRouter();
   const [prepareState, prepareAction, preparing] = useActionState(prepareCustomerOffer, initial);
@@ -85,6 +88,26 @@ export function CommercialCustomerOfferEditor({
       ? { ...line, [field]: value } : line));
   };
   const blocked = saving || preparing;
+  const [markupApplied, setMarkupApplied] = useState(false);
+  const [markupIssue, setMarkupIssue] = useState("");
+  const canApplyMarkup = !blocked && draftLines.length > 0 && draftLines.every(line=>!line.rate.trim());
+  const applyMarkup = (preview:MarginPreview) => {
+    if (!editing || !canApplyMarkup || preview.offerId !== latest?.id || preview.editVersion !== latest.editVersion || !preview.rates ||
+        preview.rates.length !== draftLines.length) return;
+    const rates=new Map(preview.rates.map(rate=>[rate.line_id,rate]));
+    if (rates.size !== draftLines.length || draftLines.some(line=>!rates.has(line.line_id))) return;
+    if (draftLines.some(line=>line.weight.trim() &&
+        Number(line.weight.replace(",",".")) !== Number(rates.get(line.line_id)!.weight.replace(",",".")))) {
+      setMarkupIssue("Il peso presente in bozza non coincide con la base verificata. Nessun prezzo è stato applicato.");
+      return;
+    }
+    setMarkupIssue("");
+    setDraftLines(draftLines.map(line=>{
+      const rate=rates.get(line.line_id)!;
+      return {...line,rate:rate.rate,unit:rate.unit,weight:rate.weight};
+    }));
+    setMarkupApplied(true);
+  };
   return (
     <section data-testid="comm-cycle2b-offer-editor"
       className={"mx-auto mt-2 max-w-6xl border border-[#bfd0c5] bg-gradient-to-br from-[#f9fcfa] via-white to-[#f0f7f3] p-4 sm:p-5 " + premium.workspacePanel}>
@@ -133,6 +156,12 @@ export function CommercialCustomerOfferEditor({
       {latest?.status === "draft" && !canWrite ? (
         <p className="mt-4 text-xs text-[#8a4b00]">Hai accesso in sola lettura. Per modificare serve l'Ufficio commerciale o la Direzione.</p>
       ) : null}
+
+      {latest && editing && marginSource?.offers.length ? <CommercialMarginDraftPreview key={marginSource.campaignId}
+        rfqId={rfqId} offerId={latest.id} version={latest.editVersion} source={marginSource}
+        canApply={canApplyMarkup} apply={applyMarkup}/> : null}
+      {markupIssue ? <p role="alert" className="mt-2 text-xs text-[#982f21]">{markupIssue}</p> : null}
+      {markupApplied ? <p role="status" className="mt-2 text-xs text-[#175640]">Prezzi proposti inseriti. Usa «Salva bozza» per conservarli.</p> : null}
 
       {latest && editing ? (
         <form action={saveAction} aria-busy={saving} className="mt-4 space-y-4">
