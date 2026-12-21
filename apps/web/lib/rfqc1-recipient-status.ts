@@ -101,7 +101,7 @@ export function rfqc1PostSend(input: Parameters<typeof rfqc1ResponseSummary>[0] 
     queued > 0 ? "queued" : expired ? "expired" :
     sent > 0 && offered + declined < input.suppliers.length ? "waiting" :
     declined > 0 && offered + declined === input.suppliers.length ? "declined" : "unverified";
-  return { sent, queued, failed, unverified, offered, declined, primary };
+  return { sent, queued, failed, unverified, offered, declined, primary } as const;
 }
 
 export const rfqc1StateLabels: Record<Rfqc1RecipientState, string> = {
