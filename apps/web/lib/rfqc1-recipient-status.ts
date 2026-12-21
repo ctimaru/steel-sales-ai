@@ -76,6 +76,34 @@ export function rfqc1ResponseSummary(input: {
   return { total, answered: offered + declined, offered, declined, label: (offered + declined) + "/" + total };
 }
 
+/** Post-send receipt: use persisted dispatch evidence, not the campaign's "launched" flag. */
+export function rfqc1PostSend(input: Parameters<typeof rfqc1ResponseSummary>[0] & {
+  dispatches: readonly Rfqc1DispatchSummary[];
+  campaignStatus: string;
+  dueAt?: string | null;
+  now?: number;
+}) {
+  const bySupplier = new Map(input.dispatches.map(row => [row.supplier_id, row]));
+  let sent = 0, queued = 0, failed = 0, unverified = 0;
+  for (const supplier of input.suppliers) {
+    const row = bySupplier.get(supplier.id);
+    const status = row?.status ?? supplier.status;
+    if (["failed", "bounced", "complained"].includes(status)) failed++;
+    else if (["queued", "sending"].includes(status)) queued++;
+    else if (["sent", "delivered", "opened"].includes(status)) sent++;
+    else unverified++;
+  }
+  const { offered, declined } = rfqc1ResponseSummary(input);
+  const closed = ["closed", "awarded", "cancelled"].includes(input.campaignStatus);
+  const deadline = input.dueAt ? Date.parse(input.dueAt) : NaN;
+  const expired = Number.isFinite(deadline) && deadline < (input.now ?? Date.now());
+  const primary = offered > 0 ? "compare" : closed ? "closed" : failed > 0 ? "review" :
+    queued > 0 ? "queued" : expired ? "expired" :
+    sent > 0 && offered + declined < input.suppliers.length ? "waiting" :
+    declined > 0 && offered + declined === input.suppliers.length ? "declined" : "unverified";
+  return { sent, queued, failed, unverified, offered, declined, primary };
+}
+
 export const rfqc1StateLabels: Record<Rfqc1RecipientState, string> = {
   draft: "Bozza", queued: "In coda", sent: "Inviata",
   opened: "Aperta", working: "In lavorazione", offered: "Offerta",

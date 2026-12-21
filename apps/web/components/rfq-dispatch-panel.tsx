@@ -68,6 +68,7 @@ export function RfqDispatchPanel({
   layout = "full",
   defaultMessage = null,
   editRecipientsHref = null,
+  postSendHref = null,
   protectedTrustedReview = false,
   commercialPreviewOnly = false,
 }: {
@@ -87,6 +88,7 @@ export function RfqDispatchPanel({
   defaultMessage?: string | null;
   /** DISTINTA3B: link back to step 2 to change the recipients (step 3 only). */
   editRecipientsHref?: string | null;
+  postSendHref?: string | null;
   /** Protected preview review, determined on the server. */
   protectedTrustedReview?: boolean;
   commercialPreviewOnly?: boolean;
@@ -191,6 +193,14 @@ export function RfqDispatchPanel({
           buyerMessage: message,
           expectedSupplierIds: suppliers.map(supplier => supplier.id),
         });
+        // The server returns counts only after launch persisted. Show the receipt
+        // even when every recipient failed; pre-launch validation stays in the form.
+        if (postSendHref && typeof result.failedCount === "number") {
+          setConfirmOpen(false);
+          setConfirmChecked(false);
+          router.replace(postSendHref);
+          return;
+        }
         if (!result.ok) {
           setConfirmOpen(false);
           setConfirmChecked(false);
