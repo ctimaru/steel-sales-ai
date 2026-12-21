@@ -7,7 +7,7 @@ import { CommercialDealCycleActions } from "@/components/commercial-deal-cycle-a
 import { outcomesFromEvents } from "@/lib/commercial-cycle";
 import { Rfqc1ChatWorkspace } from "@/components/rfqc1-chat-workspace";
 import { buildRfqc1SupplierTimeline } from "@/lib/rfqc1-timeline";
-import { rfqc1RecipientState, rfqc1ResponseSummary } from "@/lib/rfqc1-recipient-status";
+import { rfqc1PostSend, rfqc1RecipientState, rfqc1ResponseSummary } from "@/lib/rfqc1-recipient-status";
 import { notFound } from "next/navigation";
 
 import {
@@ -112,8 +112,8 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
     { data: distinta, error: distintaError },
     { data: lines, error: linesError },
     { data: suppliers, error: suppliersError },
-    { data: dispatches },
-    { data: quotes },
+    { data: dispatches, error: dispatchesError },
+    { data: quotes, error: quotesError },
     { data: comparison, error: comparisonError },
     { data: negotiationThreads },
     { data: awardRow },
@@ -517,6 +517,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
             <RfqDispatchPanel protectedTrustedReview={isProtectedReviewMode()} commercialPreviewOnly={commercialPreviewMode()}
               layout="side"
               editRecipientsHref={step2Href}
+              postSendHref={step2Href + "#rfq-post-send"}
               defaultMessage={preparationMessage}
               rfqId={campaign.id}
               campaignStatus={campaign.status}
@@ -594,9 +595,48 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
     now: new Date(),
   }, (snapshotId, requestId) => readBuyerServiceWorkspace(workspace, snapshotId, requestId));
 
+  const receipt = !isPreparation && !suppliersError && !dispatchesError && !quotesError &&
+    suppliers && dispatches && quotes
+    ? rfqc1PostSend({ suppliers: supplierRows, dispatches, quotes: quoteRows,
+      campaignStatus: campaign.status, dueAt: campaign.due_at })
+    : null;
+  const postSendCopy = {
+    compare: "Hai offerte da valutare. Apri il confronto prima di decidere come proseguire.",
+    closed: "Questa richiesta è conclusa. Puoi consultare lo storico.",
+    review: "Almeno un invio non è riuscito. Controlla gli invii prima di riprovare.",
+    queued: "Ci sono invii ancora in coda. Controlla di nuovo prima di riprovare.",
+    expired: "Il termine per ricevere le offerte è passato. Consulta le risposte nella richiesta.",
+    waiting: "In attesa di risposte. Le offerte compariranno qui quando i fornitori risponderanno.",
+    declined: "I fornitori hanno declinato. Non ci sono offerte da confrontare.",
+    unverified: "Nessun invio confermato. Controlla lo stato prima di riprovare.",
+  } as const;
+
   return (
     <div className="min-w-0 space-y-4 pb-8">
       {customerOrigin}
+      {!isPreparation ? (
+        <section id="rfq-post-send" aria-labelledby="rfq-post-send-title"
+          className="scroll-mt-24 rounded-2xl border border-[#bfd0c5] bg-[#f5faf7] p-4">
+          <h2 id="rfq-post-send-title" className="text-sm font-bold text-[#173f35]">Stato della richiesta</h2>
+          {receipt ? (
+            <>
+              <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[#29483d]">
+                <div className="flex items-baseline gap-1"><dt>Invii confermati</dt><dd className="font-bold">{receipt.sent}</dd></div>
+                {receipt.queued > 0 && <div className="flex items-baseline gap-1"><dt>In coda</dt><dd className="font-bold">{receipt.queued}</dd></div>}
+                {receipt.failed > 0 && <div className="flex items-baseline gap-1"><dt>Problemi di invio</dt><dd className="font-bold">{receipt.failed}</dd></div>}
+                {receipt.unverified > 0 && <div className="flex items-baseline gap-1"><dt>Invii non verificati</dt><dd className="font-bold">{receipt.unverified}</dd></div>}
+                <div className="flex items-baseline gap-1"><dt>Offerte ricevute</dt><dd className="font-bold">{receipt.offered}</dd></div>
+                {receipt.declined > 0 && <div className="flex items-baseline gap-1"><dt>Rifiuti</dt><dd className="font-bold">{receipt.declined}</dd></div>}
+              </dl>
+              <p className="mt-2 text-sm text-[#29483d]">{postSendCopy[receipt.primary]}</p>
+              <div className="flex flex-wrap gap-x-4">
+                {receipt.offered > 0 && <a href="#confronto-offerte" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#175640] underline">Confronta le offerte</a>}
+                {receipt.failed > 0 && <a href="#rfqc1-advanced" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#175640] underline">Controlla gli invii</a>}
+              </div>
+            </>
+          ) : <p className="mt-2 text-sm text-[#29483d]">Stato non disponibile. Ricarica la pagina prima di riprovare l’invio.</p>}
+        </section>
+      ) : null}
       <Rfqc1ChatWorkspace
         rfqId={campaign.id} title={campaign.title} status={campaign.status}
         dueAt={campaign.due_at} buyerMessage={campaign.buyer_message}
@@ -614,7 +654,7 @@ export default async function BuyerRfqCampaignPage({ params, searchParams }: {
         assistedDeliveryEnabled={assistedDeliveryEnabled}
       />
       <div id="confronto-offerte" className="scroll-mt-24"><RfqQuoteComparison decisionView={offerDecisionView} /></div>
-      <details id="rfqc1-advanced" open={isPreparation || Boolean(awardSnapshot) || Boolean(poState?.purchase_orders?.length)} className="rounded-2xl border border-[#cddbd6] bg-white">
+      <details id="rfqc1-advanced" open={isPreparation || Boolean(awardSnapshot) || Boolean(poState?.purchase_orders?.length) || Boolean(receipt?.failed)} className="rounded-2xl border border-[#cddbd6] bg-white">
         <summary className="cursor-pointer px-4 py-4 text-sm font-bold text-[#214f3d]">
           Gestione RFQ · Invio, governance, offerte complete, aggiudicazione e ordini
         </summary>

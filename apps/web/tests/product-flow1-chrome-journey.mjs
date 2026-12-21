@@ -271,15 +271,15 @@ try {
       await confirm.evaluate(button => { button.click(); button.click(); });
       recipientCheckpoint = "wait local dispatch outcome";
       try {
-        // Attesa sul testo nel DOM con polling a intervallo: l'attesa di visibilità di
-        // getByText usa requestAnimationFrame e può restare ferma se la scheda non è in
-        // primo piano, anche quando il banner è già presente (visto in CI: banner corretto
-        // nel DOM allo scadere dei 60 secondi).
-        await page.waitForFunction(
-          () => /RFQ avviata: 2 invii effettuati/.test(document.body.textContent ?? ""),
-          undefined,
-          { timeout: 60000, polling: 250 },
-        );
+        // The persisted post-send screen replaces the transient launch banner.
+        // Wait for this campaign's receipt and its exact persisted dispatch count.
+        await page.waitForFunction(() => {
+          const receipt = document.getElementById("rfq-post-send");
+          const sent = receipt && [...receipt.querySelectorAll("dt")]
+            .find(item => item.textContent?.trim() === "Invii confermati");
+          return sent?.nextElementSibling?.textContent?.trim() === "2" &&
+            Boolean(receipt?.textContent?.includes("In attesa di risposte."));
+        }, undefined, { timeout: 60000, polling: 250 });
       } catch (error) {
         // Report only synthetic-local counts and fixed status categories. Never
         // print messages, recipient identities, supplier links, or credentials.
@@ -336,6 +336,9 @@ try {
         "Both dispatches must be acknowledged by the local-only provider");
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.getByRole("heading", { name: title, exact: true }).waitFor({ timeout: 60000 });
+      const reloadedReceipt = page.getByRole("region", { name: "Stato della richiesta" });
+      await reloadedReceipt.waitFor({ timeout: 60000 });
+      assert.match(await reloadedReceipt.textContent() ?? "", /Invii confermati\s*2/);
       assert.equal(captured(title).length, 2, "Reloading sent RFQ must not resend");
       await usable(page);
     });
