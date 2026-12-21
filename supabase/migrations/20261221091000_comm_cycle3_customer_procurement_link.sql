@@ -127,7 +127,7 @@ revoke all on function private.comm_cycle3_po_origin_guard() from public, anon, 
 create trigger comm_cycle3_po_origin_guard before update of commercial_order_id
 on public.buyer_purchase_order_drafts for each row execute function private.comm_cycle3_po_origin_guard();
 
-create function public.comm_cycle3_link_customer_order(p_po_draft_id uuid, p_order_id uuid)
+create function private.comm_cycle3_link_customer_order_impl(p_po_draft_id uuid, p_order_id uuid)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare
   v_actor uuid := (select auth.uid());
@@ -151,6 +151,13 @@ begin
   -- Canonical RFQH7 remains the only writer and still enforces the existing live guard and audit.
   return public.rfqh7_link_commercial_order(p_po_draft_id,p_order_id);
 end;
+$$;
+revoke all on function private.comm_cycle3_link_customer_order_impl(uuid,uuid) from public, anon, authenticated;
+grant execute on function private.comm_cycle3_link_customer_order_impl(uuid,uuid) to authenticated;
+
+create function public.comm_cycle3_link_customer_order(p_po_draft_id uuid, p_order_id uuid)
+returns jsonb language sql security invoker set search_path='' as $$
+  select private.comm_cycle3_link_customer_order_impl(p_po_draft_id,p_order_id)
 $$;
 revoke all on function public.comm_cycle3_link_customer_order(uuid,uuid) from public, anon, authenticated;
 grant execute on function public.comm_cycle3_link_customer_order(uuid,uuid) to authenticated;

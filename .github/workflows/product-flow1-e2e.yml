@@ -218,7 +218,7 @@ jobs:
             cp "supabase/migrations/$negotiation" candidate/supabase/migrations/
             # Add this exact linked-origin schema to both disposable comparison trees.
             linked_origin=20261221091000_comm_cycle3_customer_procurement_link.sql
-            test "$(git hash-object "supabase/migrations/$linked_origin")" = 6a9f561bb9b85d70507ed34cb637d5efacc4ac36
+            test "$(git hash-object "supabase/migrations/$linked_origin")" = 2b8f5425519b9f4ae94afb3858820b8fa76c189e
             test ! -e "candidate/supabase/migrations/$linked_origin"
             cp "supabase/migrations/$linked_origin" candidate/supabase/migrations/
             diff -qr supabase/migrations candidate/supabase/migrations

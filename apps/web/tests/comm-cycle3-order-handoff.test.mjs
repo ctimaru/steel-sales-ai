@@ -25,6 +25,7 @@ test("the action reuses only the linking RPC and never issues, creates or sends 
   assert.match(source,/db\.rpc\("comm_cycle3_link_customer_order"/);
   const migration=read("../../../supabase/migrations/20261221091000_comm_cycle3_customer_procurement_link.sql");
   assert.match(migration,/return public\.rfqh7_link_commercial_order\(p_po_draft_id,p_order_id\)/);
+  assert.match(migration,/create function public\.comm_cycle3_link_customer_order[^]*?language sql security invoker/);
   assert.doesNotMatch(migration,/create or replace function private\.rfqh7_link_commercial_order_impl/);
   assert.doesNotMatch(source,/rpc\("rfqh9_|\.insert\(|\.update\(|\.delete\(/);
 });
