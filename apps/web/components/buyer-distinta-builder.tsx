@@ -900,7 +900,9 @@ export function BuyerDistintaBuilder({
         const result = await createPrivateRfqOneStep({
           existingDistintaId: savedId,
           save: () => saveBuyerDistinta({ title, lines, documents }),
-          create: (savedId) => createBuyerRfqCampaign(savedId, sourceCustomerRfqId),
+          create: (savedId) => sourceCustomerRfqId
+            ? createBuyerRfqCampaign(savedId, sourceCustomerRfqId)
+            : createBuyerRfqCampaign(savedId),
           onSaved: (id) => {
             setSavedId(id);
             try { window.sessionStorage.removeItem(draftKey); } catch { /* optional tab-scoped draft */ }

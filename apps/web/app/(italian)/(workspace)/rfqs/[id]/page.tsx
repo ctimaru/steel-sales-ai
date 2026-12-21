@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { appRoutes } from "@/lib/routes";
 import { readLinkedMaterialComparison } from "@/lib/comm-cycle3-comparison-reader";
 import { selectLinkedComparison, summarizeLinkedComparison } from "@/lib/comm-cycle3-comparison-summary";
-import { formatOfferMoney } from "@/lib/commercial-offer-view";
+import { isMarginSource } from "@/lib/comm-cycle3-margin";
+import { formatOfferMoney, offerKey, offerLabel } from "@/lib/commercial-offer-view";
 import { newRequestHref } from "@/lib/new-request-href";
 
 import { OperationalEntityDetail } from "@/components/operational-entity-detail";
@@ -86,7 +87,10 @@ export default async function RFQDetailPage({
           </Link>
         </div> : null}
       </section> : null}
-      <CommercialCustomerOfferPanel rfqId={id} />
+      <CommercialCustomerOfferPanel rfqId={id} marginSource={selected && decision?.status === "ready" ? {
+        campaignId:selected.campaign_id,
+        offers:decision.offers.filter(isMarginSource).map(o=>({key:offerKey(o),label:offerLabel(o) + " · revisione " + o.revisionNo})),
+      } : undefined} />
       <CommercialCustomerNegotiationWorkspace rfqId={id} />
     </div>
   );
