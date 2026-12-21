@@ -135,7 +135,7 @@ export default async function NewRequestPage({ searchParams }: {
       ) : null}
       {sourceId && customerSource?.ok ? <section data-testid="comm-cycle3-source" className="rounded-lg border border-[#cfe3d7] bg-[#f4faf6] p-3 text-xs leading-5 text-[#315c49]">
         <p className="font-semibold">Dalla richiesta cliente · {customerSource.lines.length} articoli</p>
-        <p>Controlla le misure, i pesi teorici, le quantità e completa le lunghezze mancanti prima di scegliere i fornitori. Nessun prezzo, recapito o nota cliente è stato copiato. Il collegamento alla richiesta è disponibile qui; non viene ancora salvato nella RFQ.</p>
+        <p>Controlla misure, norme, pesi teorici e quantità; completa i dati mancanti (inclusi peso e lunghezza) prima di scegliere i fornitori. Nessun prezzo, recapito o nota cliente è stato copiato. Il collegamento alla richiesta è disponibile qui; non viene ancora salvato nella RFQ.</p>
         <Link href={appRoutes.commercial.rfq(sourceId)} className="font-semibold underline !text-[#175640]">Torna alla richiesta cliente</Link>
       </section> : null}
       <BuyerDistintaBuilder

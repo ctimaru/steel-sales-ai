@@ -33,3 +33,12 @@ test("source read is tenant-scoped and the source-specific draft never consumes 
   assert.match(builder,/sourceCustomerRfqId \|\| !draftReady \|\| restoreCandidate\) return;\s+const pending = readCalculatorRfqQueue/);
   assert.match(builder,/sourceCustomerRfqId \|\| !draftReady \|\| restoreCandidate\) return;\s+const pending = readUsPipeRfqQueue/);
 });
+
+test("missing standard keeps the technical row, without inventing a mass or length",()=>{
+  const inherited={...row,requested_standard:null,canonical_product_key:row.canonical_product_key.replace("standard=en10219","standard=_")};
+  const result=customerRfqToDistinta([inherited],()=>{throw new Error("mass model must not be selected");});
+  assert.equal(result.ok,true);
+  assert.equal(result.lines[0].description,"Tubo tondo Ø 323.9 × 10 mm");
+  assert.equal(result.lines[0].standard,"");assert.equal(result.lines[0].weightKgM,"");
+  assert.equal(result.lines[0].quantity,"500");
+});

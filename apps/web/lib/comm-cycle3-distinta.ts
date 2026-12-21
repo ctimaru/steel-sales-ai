@@ -49,7 +49,6 @@ function mapLine(row: SourceLine, mass: MassCalculator): BuyerDistintaDraftLine 
   if ((hasSpec(row.requested_standard) && !sourceStandard) || (hasSpec(parts.get("standard")) && !keyStandard) ||
       (sourceStandard && keyStandard && sourceStandard !== keyStandard)) return null;
   const standard = sourceStandard ?? keyStandard;
-  if (!standard) return null;
   const sourceGrade = canonicalGrade(row.requested_grade), keyGrade = canonicalGrade(parts.get("grade"));
   if ((hasSpec(row.requested_grade) && !sourceGrade) || (hasSpec(parts.get("grade")) && !keyGrade) ||
       (sourceGrade && keyGrade && sourceGrade !== keyGrade)) return null;
@@ -61,11 +60,12 @@ function mapLine(row: SourceLine, mass: MassCalculator): BuyerDistintaDraftLine 
     : ["t","ton","tonnes","tonnellate"].includes(unit) ? "tonnes"
     : ["pz","pcs","pezzi","barre","bars"].includes(unit) ? "bars" : null;
   if (quantity === null || quantityMode === null || (quantityMode === "bars" && !Number.isInteger(quantity))) return null;
-  const kgM = mass(family, standard, a, b, thick);
+  // Without an explicit standard, do not choose a mass model for the customer.
+  const kgM = standard ? mass(family, standard, a, b, thick) : null;
   const description = (family === "round_tube" ? "Tubo tondo Ø " + dims[0]
     : (family === "square_tube" ? "Tubo quadro " : "Tubo rettangolare ") + dims.join(" × ")) + " × " + thickRaw + " mm";
   return {
-    id: row.id, description, standard, grade, finish: "",
+    id: row.id, description, standard: standard ?? "", grade, finish: "",
     quantityMode, quantity: String(quantity), barLengthM: "",
     weightKgM: kgM !== null && Number.isFinite(kgM) && kgM > 0 ? String(Math.round(kgM * 1000) / 1000) : "",
     targetEurT: "", note: "",
