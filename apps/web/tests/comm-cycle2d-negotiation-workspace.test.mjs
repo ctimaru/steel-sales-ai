@@ -77,3 +77,17 @@ test("contratti: RPC append-only, UI sulla pagina RFQ, gate P0", () => {
   const flow1 = read("../../../.github/workflows/product-flow1-e2e.yml");
   assert.match(flow1, /20261220103000_comm_cycle2d_negotiation_log\.sql/);
 });
+
+test("smoke: due scritture sintetiche distinte e readback dopo un reload", () => {
+  const smoke = read("../tests/ops1-production-commercial-smoke.mjs");
+  assert.match(smoke, /I_APPROVE_OPS1_SYNTHETIC_NOTE_AND_COUNTER/);
+  assert.match(smoke, /pendingMarker = null; \/\/ No retry/);
+  assert.match(smoke, /request\.postData\(\)\?\.includes\(pendingMarker\)/);
+  assert.match(smoke, /noteMarker = .*NOTE/);
+  assert.match(smoke, /counterMarker = .*COUNTER/);
+  const afterReload = smoke.split("await page.reload(")[1];
+  assert.ok(afterReload);
+  assert.match(afterReload, /await verifyEntry\(noteMarker, "Nota interna"\)/);
+  assert.match(afterReload, /await verifyEntry\(counterMarker, "Controproposta"\)/);
+  assert.match(afterReload, /assert\.equal\(allowedServerActions, 2/);
+});

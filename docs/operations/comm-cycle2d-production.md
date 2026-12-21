@@ -55,11 +55,11 @@ Dopo APPLY e readback: usare lo script riusabile OPS1 ([ops1-production-smoke.md
 
 ```bash
 cd apps/web
-export OPS1_SMOKE_CONFIRM=I_APPROVE_OPS1_PRODUCTION_SMOKE
+export OPS1_SMOKE_CONFIRM=I_APPROVE_OPS1_SYNTHETIC_NOTE_AND_COUNTER
 export OPS1_SMOKE_EMAIL='…'
 export OPS1_SMOKE_PASSWORD='…'
 export OPS1_SMOKE_RFQ_PATH='/commercial/rfqs/<uuid>'
 node tests/ops1-production-commercial-smoke.mjs
 ```
 
-Verifica workspace (`commercial-negotiation-workspace`), salvataggio nota interna e comparsa in timeline. Nessuna email né comunicazione verso controparti.
+Verifica workspace (`commercial-negotiation-workspace`), salvataggio di una nota interna e una controproposta sulla sola RFQ sintetica dedicata, entrambe visibili e persistenti dopo un solo reload, senza duplicati. Se l'esito è incerto, verificare la cronologia prima di un eventuale nuovo tentativo. Nessuna email né comunicazione verso controparti.
