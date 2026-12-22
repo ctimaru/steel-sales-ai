@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { calculateBuyerDistintaLine, type BuyerDistintaDraftLine } from "@/lib/buyer-distinta";
+import type { BuyerDistintaDraftLine } from "@/lib/buyer-distinta";
 import { normalizeRfqAiCandidate, type RfqAiLineCandidate, type RfqAiRawLine } from "@/lib/rfq-ai-intake-contract";
 import type { RfqAiTextDraftResult } from "@/lib/rfq-ai-free-text";
 import type { CommercialRfqLineCorrection } from "@/lib/commercial-rfq-line-correction";
+import {canConfirmRfqAiCandidate,nextRfqReviewQuestion,type ReviewLocale} from "@/lib/rfq-ai-conversational-review";
 
 type TubeShape = "unknown" | "round" | "square" | "rectangular";
 function shapeOf(raw: RfqAiRawLine): TubeShape {
@@ -47,14 +48,18 @@ function shown(value: unknown) {
 /** Explicit per-line human confirmation. No browser-generated candidate is
  * trusted by any backend; existing RFQ save actions revalidate final lines. */
 export function RfqAiTextReview({
-  result, onInsert, onDismiss, onCandidatesChange, correction,
+  result, onInsert, onDismiss, onCandidatesChange, correction, conversational=false, locale="it", busy:externalBusy=false, onReply,
 }: {
   result: RfqAiTextDraftResult;
   onInsert: (rows: BuyerDistintaDraftLine[]) => boolean;
   onDismiss: () => void;
   /** UI preview only; candidate edits are NOT saved to Distinta. */
-  onCandidatesChange?: (updated: RfqAiLineCandidate[]) => void;
+  onCandidatesChange?: (updated: RfqAiLineCandidate[], rawById:Record<string,RfqAiRawLine>) => void;
   correction?: CommercialRfqLineCorrection | null;
+  conversational?:boolean;
+  locale?:ReviewLocale;
+  busy?:boolean;
+  onReply?:(message:string)=>void;
 }) {
   const [candidates, setCandidates] = useState(result.candidates);
   const [raw, setRaw] = useState(result.rawById);
@@ -63,16 +68,29 @@ export function RfqAiTextReview({
   const [transferError, setTransferError] = useState("");
   const [quickAnswers, setQuickAnswers] = useState<Record<string, string>>({});
   const [quickErrors, setQuickErrors] = useState<Record<string, string>>({});
+  const [technicalOpen,setTechnicalOpen]=useState(false);
   const lastCorrectionSerial = useRef(0);
   const transferStarted = useRef(false);
+  // New requests append unique IDs. The same reviewer retains earlier
+  // corrections and individual confirmations; no result is auto-approved.
+  const appended=result.candidates.filter(row=>!candidates.some(current=>current.candidateId===row.candidateId));
+  const busy=externalBusy||(conversational&&appended.length>0);
+  useEffect(()=>{
+    if(!conversational||!appended.length)return;
+    const additions=appended;
+    setCandidates(current=>[...current,...additions.filter(row=>!current.some(old=>old.candidateId===row.candidateId))]);
+    setRaw(current=>({...current,...Object.fromEntries(additions.map(row=>[row.candidateId,result.rawById[row.candidateId]]))}));
+    // Parent updates on corrections contain only existing IDs; never reset them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[result.candidates,result.rawById,conversational]);
 
   useEffect(() => {
     // The preview follows corrected candidate fields; only an explicit human
     // confirmation/import transfers approved rows to the canonical Distinta.
-    onCandidatesChange?.(candidates);
+    onCandidatesChange?.(candidates,raw);
     // Trigger only when the reviewer candidates change (not on parent render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candidates]);
+  }, [candidates,raw]);
 
   function change(candidate: RfqAiLineCandidate, patch: Partial<RfqAiRawLine>) {
     const nextRaw = { ...raw[candidate.candidateId], ...patch };
@@ -152,22 +170,24 @@ export function RfqAiTextReview({
   }
 
   function canConfirm(row: RfqAiLineCandidate) {
-    return row.sourceIntent === "buyer_request" &&
-      row.sourceExcerpt.length > 0 &&
-      row.issues.every((issue) => issue.severity !== "error") &&
-      Boolean(row.proposedLine.standard && row.proposedLine.grade) &&
-      calculateBuyerDistintaLine(row.proposedLine).complete;
+    return canConfirmRfqAiCandidate(row);
   }
   const selected = candidates.filter((candidate) =>
     confirmed[candidate.candidateId] && canConfirm(candidate),
   );
   function insertConfirmed() {
     if (!selected.length || transferStarted.current) return;
+    if(conversational&&busy)return;
+    transferRows(selected);
+  }
+  function transferRows(approved:RfqAiLineCandidate[]){
+    if(transferStarted.current||!approved.length||approved.some(row=>!canConfirm(row)))return;
+    if(conversational&&busy)return;
     // A double click must not append the same verified batch twice.
     transferStarted.current = true;
     // The existing Distinta builder will create its own unique IDs and
     // clear saved RFQ state. Nothing is submitted or emailed here.
-    if (!onInsert(selected.map((row) => row.proposedLine))) {
+    if (!onInsert(approved.map((row) => row.proposedLine))) {
       transferStarted.current = false;
       setTransferError("Impossibile importare queste righe: verifica la capacità della distinta (massimo 500).");
     } else {
@@ -175,7 +195,7 @@ export function RfqAiTextReview({
     }
   }
 
-  return (
+  const detailedReview = (
     <section className="rfqai3-review" aria-label="Revisione degli articoli estratti">
       <header className="rfqai3-review-heading">
         <div>
@@ -223,6 +243,7 @@ export function RfqAiTextReview({
               </dl>
               {missingQuestions.length ? <p className="mt-2 text-xs text-[#79511e]" data-rfqai-summary-missing>{missingQuestions.length} {missingQuestions.length === 1 ? "informazione mancante" : "informazioni mancanti"} · completa la richiesta prima della conferma</p> : null}
             </div>
+            {candidate.locator.kind === "pdf_page" ? <p className="text-xs font-semibold text-[#315641]" data-testid="super-ai1-pdf-source-page">Fonte documentale · Pagina PDF {candidate.locator.page}</p> : null}
             {candidate.sourceExcerpt ? (
               <p className="rfqai3-source" title="Testo originale">Fonte: “{candidate.sourceExcerpt}”</p>
             ) : (
@@ -409,8 +430,8 @@ export function RfqAiTextReview({
       })}
       {transferError ? <p role="alert" className="rfqai3-warning">{transferError}</p> : null}
       <div className="rfqai3-review-footer">
-        <span>{selected.length} articoli confermati</span>
-        <button type="button" className="rfqai2-primary-link" disabled={selected.length === 0}
+        <span>{selected.length} articoli confermati{conversational&&selected.length>0&&selected.length<candidates.length?" · gli altri saranno scartati":""}</span>
+        <button type="button" className="rfqai2-primary-link" disabled={selected.length === 0 || (conversational && busy)}
           onClick={insertConfirmed}>
           Inserisci {selected.length} {selected.length === 1 ? "articolo" : "articoli"} nella distinta
         </button>
@@ -418,4 +439,50 @@ export function RfqAiTextReview({
       <p className="rfqai2-privacy-note">L'importazione crea soltanto righe locali modificabili. Salvataggio e invio RFQ rimangono azioni distinte con controlli server.</p>
     </section>
   );
+  if(!conversational)return detailedReview;
+  const it=locale==="it",tr=(a:string,b:string)=>it?a:b;
+  const question=nextRfqReviewQuestion(candidates,raw);
+  const allReady=candidates.length>0&&candidates.every(canConfirm);
+  return <section data-testid="super-ai1-conversational-review" aria-label={tr("Revisione nella conversazione","Conversation review")} className="space-y-3 pl-0 sm:pl-8">
+    {question?<div className="space-y-2" role="group" aria-label={tr("Domanda attuale","Current question")}>
+      {candidates.length>1?<p className="text-xs font-medium text-[#52685b]">{tr("Proposta","Proposal")} {question.index+1} · {candidates[question.index].proposedLine.description}</p>:null}
+      <p className="text-sm leading-6 text-[#173f35]">{it?question.it:question.en}</p>
+      {question.options?<div className="flex flex-wrap gap-2">
+        {question.options.map(option=><button type="button" key={option.reply} disabled={busy}
+          className="ui-action ui-action-secondary min-h-11 rounded-xl px-4 text-sm font-medium"
+          onClick={()=>onReply?.(option.reply)}>{it?option.it:option.en}</button>)}
+      </div>:<p className="text-xs text-[#52685b]">{tr("Rispondi nella chat.","Reply in chat.")}</p>}
+    </div>:null}
+    {!question&&!allReady&&candidates.length>0?<p className="text-sm leading-6 text-[#79511e]">{tr("Alcuni dati richiedono una verifica tecnica. Puoi correggerli nei dettagli qui sotto.","Some data needs technical review. Correct it in the details below.")}</p>:null}
+    {allReady?<p className="text-sm leading-6 text-[#173f35]">{tr("Controlla la Distinta nell'anteprima. Conferma gli articoli che hai verificato.","Review the bill in the preview. Confirm the items you have checked.")}</p>:null}
+    {candidates.length===1&&allReady?
+      <button type="button" data-testid="super-ai1-confirm-single-proposal" disabled={busy} onClick={()=>transferRows([candidates[0]])}
+        className="ui-action ui-action-primary min-h-11 rounded-xl px-4 text-sm font-semibold">{tr("Conferma e aggiungi articolo","Confirm and add item")}</button>:
+      candidates.length>1?<div className="space-y-2">
+        {candidates.map((candidate,index)=>canConfirm(candidate)?<div key={candidate.candidateId} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e1e9e3] pb-2">
+          <span className="min-w-0 flex-1 text-xs text-[#173f35]">{index+1}. {candidate.proposedLine.description}</span>
+          <button type="button" disabled={busy} aria-pressed={Boolean(confirmed[candidate.candidateId])}
+            className="ui-action ui-action-secondary min-h-11 rounded-xl px-3 text-xs font-semibold"
+            onClick={()=>setConfirmed(old=>({...old,[candidate.candidateId]:!old[candidate.candidateId]}))}>
+            {confirmed[candidate.candidateId]?tr("Confermato ✓","Confirmed ✓"):tr("Conferma articolo","Confirm item")}
+          </button>
+        </div>:null)}
+        {selected.length>0?<div className="space-y-1">
+          <button type="button" disabled={busy} onClick={insertConfirmed}
+            className="ui-action ui-action-primary min-h-11 rounded-xl px-4 text-sm font-semibold">
+            {selected.length===candidates.length?tr("Aggiungi alla Distinta","Add to bill"):tr("Aggiungi solo i confermati","Add confirmed items only")} · {selected.length}/{candidates.length}
+          </button>
+          {selected.length<candidates.length?<p className="text-xs text-[#52685b]">{tr("Le altre proposte saranno scartate con questa azione.","This action will discard the other proposals.")}</p>:null}
+        </div>:null}
+      </div>:null}
+    {transferError?<p role="alert" className="text-xs text-[#8c431e]">{transferError}</p>:null}
+    {result.warnings.map((warning,i)=><p key={i} className="text-xs leading-5 text-[#52685b]">{warning}</p>)}
+    <div className="flex flex-wrap items-center gap-3">
+      <details className="w-full text-xs text-[#52685b]" onToggle={event=>setTechnicalOpen(event.currentTarget.open)}>
+        <summary className="cursor-pointer rounded-md py-2 font-medium focus-visible:outline-2 focus-visible:outline-[#175640]">{tr("Dettagli tecnici e correzione manuale","Technical details and manual correction")}</summary>
+        {technicalOpen?<fieldset disabled={busy} className="mt-2 min-w-0 border-0 p-0">{detailedReview}</fieldset>:null}
+      </details>
+      <button type="button" disabled={busy} onClick={onDismiss} className="min-h-9 rounded-md px-1 text-xs font-semibold text-[#52685b] underline underline-offset-2">{tr("Scarta proposte","Discard proposals")}</button>
+    </div>
+  </section>;
 }

@@ -41,18 +41,110 @@ jobs:
       - name: Test guards and actual selective CLI on disposable PostgreSQL
         env:
           OPS1_LOCAL_TEST: "1"
-        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_runner.py -v
+        run: |
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_runner.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_comm_cycle2d_adapter.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_comm_cycle3_adapter.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_comm_archive1_adapter.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_cloud_recovery_adapter.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_cloud_performance_adapter.py -v
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_eu_production_adapter.py -v
+
+  v1-production-rehearsal:
+    # Same existing OPS1 workflow, one secret-free qualification lane.
+    # This job cannot reach a hosted environment or generate an APPLY receipt.
+    if: github.event_name == 'pull_request' && github.repository == 'ctimaru/steel-sales-ai' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'ops/super-ai1-v1-production-cutover' || github.head_ref == 'ops/super-ai1-v1-production-registration' || (github.head_ref == 'ops/super-ai1-v1-locked-batch' || github.head_ref == 'ops/super-ai1-v1-protected-apply'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact production adaptation and negative source contracts
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_v1_production_adapter.py -v
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          path: candidate
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Start empty local production-shaped baseline
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = d1fffe3c4df8a6f46f63dc2673fe41c07d8d715f
+          test "$(supabase --version)" = 2.118.0
+          test "$(git hash-object supabase/migrations/20261118091500_distinta2_supplier_picker.sql)" = ae3d59f347bb1e0fc612a98cd468501dcdabd5e8
+          test ! -e supabase/migrations/20261118093720_distinta2_supplier_picker.sql
+          # Local fixture only: model the observed historical production
+          # migration identity at initial installation, never repair history.
+          mv supabase/migrations/20261118091500_distinta2_supplier_picker.sql supabase/migrations/20261118093720_distinta2_supplier_picker.sql
+          for pair in \
+            20261202124930_agents1_c3b2_service_persistence.sql:30d152dc2c2039d589d17df442a6e9e1c10d184f \
+            20261202130838_agents1_c3b3_service_workspace.sql:d2cec801d77c6152fe5852e83a583cd18afd129c \
+            20261204100919_rfqh6_assisted_delivery.sql:31023c14bafa72fd67287d3ff7d7d81aa0749197
+          do
+            file="supabase/migrations/${pair%:*}"
+            test "$(git hash-object "$file")" = "${pair#*:}"
+            rm "$file"
+          done
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+      - name: Actual six-source selective CLI and rollback on production ACL shape
+        env:
+          SUPER_AI1_V1_PRODUCTION_LOCAL_TEST: "1"
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SUPER_AI1_V1_LOCKED_BATCH: ${{ (github.head_ref == 'ops/super-ai1-v1-locked-batch' || github.head_ref == 'ops/super-ai1-v1-protected-apply') && '1' || '0' }}
+          SUPER_AI1_V1_RELEASE_PACKAGE: ${{ github.head_ref == 'ops/super-ai1-v1-production-registration' && '1' || '0' }}
+        run: python3 -m unittest discover -s scripts/maintenance -p test_sss_ops1_v1_production_adapter.py -v
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.head_ref == 'ops/super-ai1-v1-production-registration'
+        with:
+          name: sss-v1-production-candidate
+          path: ${{ runner.temp }}/sss-v1-production-candidate/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: (github.head_ref == 'ops/super-ai1-v1-locked-batch' || github.head_ref == 'ops/super-ai1-v1-protected-apply')
+        with:
+          ref: c2c3711ad729f7a4895e9829f1b5344255ea7297
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: (github.head_ref == 'ops/super-ai1-v1-locked-batch' || github.head_ref == 'ops/super-ai1-v1-protected-apply')
+        with:
+          node-version: "22"
+      - name: Locked package RFQ and independent PO Chrome acceptance
+        if: (github.head_ref == 'ops/super-ai1-v1-locked-batch' || github.head_ref == 'ops/super-ai1-v1-protected-apply')
+        run: bash scripts/maintenance/sss_ops1_v1_chrome.sh
+      - name: Destroy local rehearsal database
+        if: always()
+        working-directory: candidate
+        run: supabase stop --no-backup
 
   preflight:
     if: >-
       github.event_name == 'issue_comment' && github.repository == 'ctimaru/steel-sales-ai' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
-      github.event.action == 'created' && (github.event.issue.number == 1676 || github.event.issue.number == 1690 || github.event.issue.number == 1712 || (github.event.issue.number == 1724 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging autofeed5-recovery-1724 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging autofeed5-recovery-1724 '))) || (github.event.issue.number == 1719 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production autofeed5-phase1-1719 '))) || ((github.event.issue.number == 1720 || github.event.issue.number == 1717) && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging identity-') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging identity-')))) &&
+      github.event.action == 'created' && ((github.event.issue.number == 1784 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production super-ai1-v1-production ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production super-ai1-v1-production '))) || (github.event.issue.number == 1779 && startsWith(github.event.comment.body, 'SSS_OPS1_READBACK staging super-ai1-v1-production-readback ')) || (github.event.issue.number == 1833 && (startsWith(github.event.comment.body, 'SSS_OPS1_READBACK staging crawler-cloud-reader-1833 ') || startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging crawler-cloud-reader-1833 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging crawler-cloud-reader-1833 ') || startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production crawler-cloud-reader-1833 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production crawler-cloud-reader-1833 '))) || (github.event.issue.number == 1838 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging crawler-cloud-reader-performance-1838 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging crawler-cloud-reader-performance-1838 ') || startsWith(github.event.comment.body, 'SSS_OPS1_READBACK staging crawler-cloud-reader-performance-1838 ') || startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production crawler-cloud-reader-performance-1838 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production crawler-cloud-reader-performance-1838 '))) || (github.event.issue.number == 1855 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production comm-cycle2d-production-1855 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production comm-cycle2d-production-1855 '))) || (github.event.issue.number == 1867 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production comm-cycle3-production-1867 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production comm-cycle3-production-1867 '))) || (github.event.issue.number == 1872 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production comm-archive1-production-1872 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production comm-archive1-production-1872 '))) || github.event.issue.number == 1676 || github.event.issue.number == 1690 || github.event.issue.number == 1712 || (github.event.issue.number == 1724 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging autofeed5-recovery-1724 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging autofeed5-recovery-1724 '))) || (github.event.issue.number == 1719 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production autofeed5-phase1-1719 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production autofeed5-phase1-1719 '))) || (github.event.issue.number == 1774 && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging autofeed5-phase2-1774 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging autofeed5-phase2-1774 ') || startsWith(github.event.comment.body, 'SSS_OPS1_PLAN production autofeed5-phase2-1774 ') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY production autofeed5-phase2-1774 '))) || ((github.event.issue.number == 1720 || github.event.issue.number == 1717) && (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN staging identity-') || startsWith(github.event.comment.body, 'SSS_OPS1_APPLY staging identity-')))) &&
       github.event.issue.pull_request && github.event.comment.user.id == 22219219 &&
       github.event.comment.author_association == 'OWNER' && github.actor == 'ctimaru' &&
       github.triggering_actor == 'ctimaru' && github.run_attempt == '1' &&
       (startsWith(github.event.comment.body, 'SSS_OPS1_PLAN ') ||
-      startsWith(github.event.comment.body, 'SSS_OPS1_APPLY '))
+      startsWith(github.event.comment.body, 'SSS_OPS1_APPLY ') ||
+      startsWith(github.event.comment.body, 'SSS_OPS1_READBACK '))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

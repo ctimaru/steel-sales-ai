@@ -1,0 +1,182 @@
+/** TCI.E.2.C.2 genuine disposable GoTrue + PostgREST + browser.
+ * All company names, source URLs and mailboxes are synthetic; no hosted keys.
+ */
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import * as crypto from "node:crypto";
+import {readFileSync} from "node:fs";
+import {createRequire} from "node:module";
+import vm from "node:vm";
+import {chromium} from "playwright";
+import {createClient} from "@supabase/supabase-js";
+import {app,origin,sql,login,people,IT,access,uuid,revokeItaly} from "./super-ai1-entitlement-evidence-local.mjs";
+assert.equal(process.env.SUPER_AI1_TCI_COMMERCIAL_PREVIEW,"1");
+assert.equal(process.env.SUPER_AI1_E1B2_STAGING_REVIEW,"1");
+assert.equal(process.env.RESEND_API_KEY??"","");
+const secret=process.env.SUPER_AI1_E1B2_REVIEW_SECRET;
+assert.match(secret,/^[0-9a-f]{64}$/);
+assert.notEqual(secret,process.env.RFQ_INVITE_SECRET);
+const q=v=>"'"+String(v).replaceAll("'","''")+"'";
+const id=v=>{assert.match(v,uuid);return q(v)+"::uuid";};
+const sha=v=>createHash("sha256").update(v).digest("hex");
+const rfq="00000000-0000-0000-0000-000000023321";
+const company="00000000-0000-4000-8000-0000000963c2";
+const domain="tci-preview-official.invalid",email="sales@"+domain;
+const db=s=>JSON.parse(sql("BEGIN READ ONLY; "+s+" ROLLBACK;"));
+const guarded="DO $g$ BEGIN IF (SELECT count(*) FROM auth.users)<>5 OR (SELECT count(*) FROM public.organizations WHERE slug LIKE 'dt23-%')<>4 OR EXISTS(SELECT 1 FROM cron.job WHERE active) OR NOT EXISTS(SELECT 1 FROM public.network_companies WHERE id="+id(IT.id)+" AND website_domain="+q(IT.domain)+") THEN RAISE EXCEPTION 'Not disposable TCI fixture'; END IF; END $g$;";
+const counts=()=>db("SELECT jsonb_build_object('campaign',(SELECT to_jsonb(c) FROM public.buyer_rfq_campaigns c WHERE id="+id(rfq)+"),'suppliers',(SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM public.buyer_rfq_suppliers s WHERE rfq_id="+id(rfq)+"),'dispatches',(SELECT count(*) FROM public.buyer_rfq_dispatches),'messages',(SELECT count(*) FROM public.buyer_rfq_dispatch_messages),'events',(SELECT count(*) FROM private.super_ai1_e1b2_verified_events),'confirmations',(SELECT count(*) FROM private.super_ai1_e1b2_confirmations),'intents',(SELECT count(*) FROM rfqh_assisted_private.transport_intents));");
+const supplier=()=>db("SELECT to_jsonb(s.id) FROM public.buyer_rfq_suppliers s WHERE rfq_id="+id(rfq)+" AND supplier_network_company_id="+id(company)+";");
+const raw=(client,ids=[supplier()],key=secret)=>client.rpc("super_ai1_tci_commercial_preview",{p_secret:key,p_rfq:rfq,p_expected_supplier_ids:ids});
+async function deny(p){const r=await p;assert.ok(r.error&&r.data===null,"Expected denial");}
+// Execute the actual server adapter and canonical renderer using the real
+// authenticated local RPC client. Only the Next cookies/workspace adapter is
+// substituted here; the subsequent Chrome test covers the actual server action.
+const require=createRequire(import.meta.url),ts=require("typescript");
+function load(path,modules={}){
+ const source=readFileSync(new URL("../"+path,import.meta.url),"utf8");
+ const out=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,strict:true},reportDiagnostics:true});
+ assert.equal((out.diagnostics??[]).filter(d=>d.category===ts.DiagnosticCategory.Error).length,0);
+ const m={exports:{}};
+ vm.runInNewContext(out.outputText,{module:m,exports:m.exports,process:{env:process.env},Buffer,Date,JSON,Uint8Array,AbortSignal,
+   fetch:()=>{throw Error("NETWORK_FORBIDDEN");},require:name=>{if(name==="node:crypto")return crypto;if(Object.hasOwn(modules,name))return modules[name];throw Error("Unexpected module: "+name);}});
+ return m.exports;
+}
+async function adapterCheck(client,rawProjection){
+ const mode=load("lib/super-ai1-e1b2-staging-mode.ts");
+ const site=load("lib/site.ts"),legal=load("lib/legal.ts");
+ const renderer=load("lib/rfqh3-dispatch.ts",{"./site.ts":site,"./legal.ts":legal});
+ const calls=[];
+ const wrapped={auth:client.auth,rpc:async(name,args)=>{
+   calls.push(name);assert.equal(name,"super_ai1_tci_commercial_preview");
+   return client.rpc(name,args);
+ }};
+ const modules={"@/lib/supabase/server":{createClient:async()=>wrapped},
+   "@/lib/office-profile-guard":{officeWriteDenied:async area=>{assert.equal(area,"purchasing");return null;}},
+   "@/lib/super-ai1-e1b2-staging-mode":mode,"@/lib/rfqh3-dispatch":renderer};
+ const adapter=load("lib/rfqh3-commercial-preview.server.ts",modules);
+ const input={rfqId:rfq,dueAt:new Date(Date.now()+86400000).toISOString(),buyerMessage:"Synthetic adapter check",expectedSupplierIds:[supplier()]};
+ const p=await adapter.prepareStagingCommercialPreview(input);
+ assert.equal(p.mode,"read_only_preview");assert.equal(p.sendAllowed,false);assert.equal(p.confirmationAllowed,false);
+ assert.equal(p.recipients.length,1);assert.equal(p.recipients[0].email,email);
+ assert.match(p.recipients[0].text,/RHS 200x100x6/);assert.match(p.recipients[0].text,/Synthetic adapter check/);
+ assert.match(p.recipients[0].text,/link personale non generato/);
+ assert.equal(calls.join(","),"super_ai1_tci_commercial_preview");
+ // SQL permits empty optional strings; preserve that exact contract, not
+ // caller addresses or additional output fields. Test renderer on that shape.
+ const variant=JSON.parse(JSON.stringify(rawProjection));
+ variant.lines[0].finishCode="";variant.lines[0].note="";
+ const variantAdapter=load("lib/rfqh3-commercial-preview.server.ts",{...modules,
+   "@/lib/supabase/server":{createClient:async()=>({auth:client.auth,rpc:async name=>{
+     assert.equal(name,"super_ai1_tci_commercial_preview");return {data:variant,error:null};
+   }})}});
+ const v=await variantAdapter.prepareStagingCommercialPreview(input);
+ assert.equal(v.recipients[0].email,email);
+ console.log("TCI_E2C_ADAPTER_PASS: actual renderer, real authenticated RPC, exact read-only payload, optional empty text");
+}
+async function prepare(){
+ assert.equal(db("SELECT to_jsonb(count(*)) FROM private.super_ai1_c1_admissions;"),0);
+ assert.equal(db("SELECT to_jsonb(count(*)) FROM public.buyer_rfq_dispatches WHERE rfq_id="+id(rfq)+";"),0);
+ sql("BEGIN;\n"+guarded+"\n"+
+ "INSERT INTO public.network_companies(id,legal_name,country_code,website_domain,website_url,publication_status) VALUES ("+
+ [id(company),"'Synthetic TCI C2 official producer'","'IT'",q(domain),q("https://"+domain),"'published'"].join(",")+");\n"+
+ "INSERT INTO public.network_company_role_assignments(company_id,role_id,is_primary,source_assertion_id) SELECT "+id(company)+",role_id,is_primary,source_assertion_id FROM public.network_company_role_assignments WHERE company_id="+id(IT.id)+";\n"+
+ "DO $f$ DECLARE v jsonb;s jsonb;a jsonb;cid uuid; BEGIN v:=private.netcontact1_verify_company_mailbox("+id(company)+","+q(email)+","+q("https://"+domain+"/contact")+"); s:=private.netcontact1_stage_verified_company_mailbox("+id(company)+","+q(email)+"); IF v->>'status' IS DISTINCT FROM 'verified' OR s->>'status' IS DISTINCT FROM 'staged' THEN RAISE EXCEPTION 'contact fixture mismatch'; END IF; cid:=(s->>'contact_id')::uuid; a:=private.super_ai1_tci_review_company_contacts(ARRAY[cid],true); IF a->>'published' IS DISTINCT FROM '1' OR NOT private.super_ai1_tci_auto_company_contact("+id(company)+",cid,"+q(email)+") THEN RAISE EXCEPTION 'TCI official fixture not qualified'; END IF; END $f$; COMMIT;");
+ const cid=db("SELECT to_jsonb(id) FROM public.network_contacts WHERE company_id="+id(company)+" AND email="+q(email)+";");
+ const b=await login(people.buyer),f=await login(people.trader),v=await login(people.buyerViewer),free=await login(people.processor),expired=await login(people.producer);
+ try{
+  await access(b,people.buyer,true,false);
+  const added=await b.rpc("rfqh2_add_supplier",{p_rfq_id:rfq,p_identity_source:"network_contact",p_supplier_network_company_id:company,p_supplier_network_contact_id:cid,p_supplier_email:email});
+  assert.ok(!added.error,"canonical add rejected "+added.error?.code);assert.match(supplier(),uuid);
+  await deny(raw(b));
+  sql("BEGIN;\n"+guarded+"\nINSERT INTO private.super_ai1_c1_admissions(rfq_id,organization_id,actor_id,secret_sha256,expires_at) VALUES ("+
+   [id(rfq),id(people.buyer.org),id(people.buyer.userId),q(sha(secret)),"clock_timestamp()+interval '40 minutes'"].join(",")+"); COMMIT;");
+  const before=counts();
+  const p=await raw(b);
+  assert.ok(!p.error,"authorized preview failed "+p.error?.code);
+  assert.equal(p.data.contract,"tci-commercial-preview-v1");assert.equal(p.data.mode,"read_only_preview");
+  assert.equal(p.data.sendAllowed,false);assert.equal(p.data.confirmationAllowed,false);
+  assert.equal(p.data.recipients.length,1);assert.equal(p.data.recipients[0].email,email);
+  assert.ok(p.data.lines.some(x=>x.description==="RHS 200x100x6"));
+  for(const k of ["operationId","revision","materialSha256","token","intents"])assert.ok(!Object.hasOwn(p.data,k));
+  assert.ok(!JSON.stringify(p.data).includes("target_eur"));
+  await adapterCheck(b,p.data);
+  for(const c of [f,v,free,expired])await deny(raw(c));
+  await deny(raw(b,[supplier()],"0".repeat(64)));
+  await deny(raw(b,[]));await deny(raw(b,[supplier(),supplier()]));
+  await deny(raw(b,["00000000-0000-4000-8000-000000000001"]));
+  const anon=createClient(origin,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+  await deny(raw(anon));
+  // Original C1 must still reject non-example.test addresses even with valid pin.
+  await deny(b.rpc("super_ai1_c1_project",{p_secret:secret,p_rfq:rfq}));
+  sql("BEGIN;\n"+guarded+"\nINSERT INTO public.buyer_rfq_email_suppressions(email_normalized,reason) VALUES ("+q(email)+",'hard_bounce'); COMMIT;");
+  await deny(raw(b));
+  sql("BEGIN;\n"+guarded+"\nDELETE FROM public.buyer_rfq_email_suppressions WHERE email_normalized="+q(email)+"; COMMIT;");
+  assert.ok(!(await raw(b)).error);
+  assert.deepEqual(counts(),before);
+  console.log("TCI_E2C_AUTH_PASS: real GoTrue, official system-reviewed non-example.test contact, exact selection, absent/wrong pin, other tenant, viewer, Free, expired, anon, suppression and old C1 denial; no writes");
+ }finally{for(const c of [b,f,v,free,expired])await c.auth.signOut({scope:"local"});}
+}
+async function browser(){
+ const before=counts(),b=await chromium.launch({channel:"chrome",headless:true});
+ const ctx=await b.newContext({locale:"it-IT",viewport:{width:1440,height:900},reducedMotion:"reduce"});
+ await ctx.route("**/*",route=>{const u=new URL(route.request().url());return u.origin===app||u.origin===origin?route.continue():route.abort();});
+ const page=await ctx.newPage();
+ const actionStatuses=[];let pageErrors=0;
+ page.on("pageerror",()=>{pageErrors++;});
+ page.on("response",response=>{if(response.request().method()==="POST"&&new URL(response.url()).origin===app&&new URL(response.url()).pathname.includes("/rfq-hub/"))actionStatuses.push(response.status());});
+ try{
+  await page.goto(app+"/login",{waitUntil:"domcontentloaded"});
+  await page.locator('input[name="email"]').fill(people.buyer.email);
+  await page.locator('input[name="password"]').fill(people.buyer.password);
+  await page.getByRole("button",{name:"Accedi",exact:true}).click();
+  await page.waitForURL(u=>u.pathname==="/dashboard",{timeout:90000});
+  await page.goto(app+"/rfq-hub/"+rfq+"?passo=invia",{waitUntil:"domcontentloaded"});
+  const cookie=page.getByTestId("mobile-cookie-consent");
+  if(await cookie.isVisible())await cookie.getByRole("button",{name:"Accetta necessari"}).click();
+  const step=page.getByTestId("rfq-step3");await step.waitFor({timeout:60000});
+  const previewButton=step.getByRole("button",{name:"Apri anteprima commerciale",exact:true});
+  await previewButton.waitFor({timeout:60000});
+  await page.waitForFunction(()=>{const b=Array.from(document.querySelectorAll("button")).find(x=>x.textContent?.trim()==="Apri anteprima commerciale");return b&&!b.disabled;},{},{timeout:60000});
+  const message=step.getByLabel("Messaggio ai fornitori",{exact:true});
+  await message.fill("Richiesta sintetica C2: nessun invio esterno.");
+  await step.getByRole("button",{name:"Apri anteprima commerciale",exact:true}).click();
+  const view=step.getByTestId("rfq-commercial-preview"),failure=step.getByText(/Anteprima non disponibile/);
+  const waitPreview=async()=>{
+    try{await view.or(failure).first().waitFor({timeout:60000});}
+    catch{throw Error("TCI_E2C_BROWSER_NO_RESULT action_statuses="+actionStatuses.join(",")+" page_errors="+pageErrors);}
+    if(await failure.isVisible()){
+      const detail=await failure.innerText(),code=detail.match(/\bTCI_PREVIEW_[A-Z_]+\b/)?.[0]??"unknown";
+      throw Error("TCI_E2C_BROWSER_REJECTED "+code+" action_statuses="+actionStatuses.join(",")+" page_errors="+pageErrors);
+    }
+    assert.ok(await view.isVisible(),"Preview not visible");
+  };
+  await waitPreview();
+  const text=await view.innerText();assert.ok(text.includes(email));assert.match(text,/RHS 200x100x6/);
+  assert.match(text,/Richiesta sintetica C2/);assert.match(text,/link personale non generato/);
+  assert.equal(await step.getByRole("button",{name:/Conferma e (accoda|invia)/}).count(),0);
+  assert.equal(await view.locator("a").count(),0);
+  for(const width of [1440,768,390,320]){
+   await page.setViewportSize({width,height:900});await view.scrollIntoViewIfNeeded();
+   assert.ok(await view.evaluate(el=>el.getBoundingClientRect().width>0&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+12));
+  }
+  await message.fill("Modifica anteprima");
+  await view.waitFor({state:"detached"});
+  await step.getByRole("button",{name:"Apri anteprima commerciale",exact:true}).click();
+  await waitPreview();assert.match(await view.innerText(),/Modifica anteprima/);
+  await view.getByRole("button",{name:"Chiudi anteprima",exact:true}).click();
+  await view.waitFor({state:"detached"});
+  assert.deepEqual(counts(),before);
+  // Revocation and expiry are not renewal. The immutable pin remains.
+  sql("BEGIN;\n"+guarded+"\nUPDATE private.super_ai1_c1_admissions SET revoked_at=clock_timestamp() WHERE rfq_id="+id(rfq)+"; COMMIT;");
+  const buyer=await login(people.buyer);
+  try{await deny(raw(buyer));}finally{await buyer.auth.signOut({scope:"local"});}
+  await page.reload({waitUntil:"domcontentloaded"});
+  await step.getByRole("button",{name:"Apri anteprima commerciale",exact:true}).click();
+  await step.getByText(/Anteprima non disponibile/).waitFor({timeout:60000});
+  assert.equal(await view.count(),0);assert.deepEqual(counts(),before);
+  console.log("TCI_E2C_BROWSER_PASS: four widths, rendered message, no confirm or links, edit/close invalidation, revoked admission denial, zero commercial delta");
+ }finally{await ctx.close();await b.close();}
+}
+if(process.argv[2]==="prepare")await prepare();
+else if(process.argv[2]==="browser")await browser();
+else throw Error("Explicit disposable test phase required");

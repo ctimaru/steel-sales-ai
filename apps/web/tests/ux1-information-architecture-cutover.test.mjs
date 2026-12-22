@@ -16,7 +16,6 @@ const schoolHome = fs.readFileSync(new URL("../app/(workspace)/school/page.tsx",
 
 const aliases = [
   "../app/(workspace)/commercial/search/page.tsx",
-  "../app/(workspace)/commercial/products/page.tsx",
   "../app/(workspace)/commercial/companies/page.tsx",
   "../app/(workspace)/commercial/assistant/page.tsx",
   "../app/(workspace)/operations/uploads/page.tsx",

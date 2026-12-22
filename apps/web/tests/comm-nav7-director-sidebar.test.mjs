@@ -36,7 +36,7 @@ test("OFFICE-PROFILES1 exposes Direzione aziendale with the two offices while re
   // COMM-CLIENTS1: no Scrivania; Ufficio commerciale mirrors Ufficio acquisti.
   assert.equal(primary.length, 10, "Only 10 immediate destinations");
   assert.equal(items.length, 16, "Less-used destinations remain under disclosure");
-  assert.deepEqual(direction.sections[0].items.map(item => item.label), ["Richieste d'offerta", "Clienti"]);
+  assert.deepEqual(direction.sections[0].items.map(item => item.label), ["Vendite", "Clienti"]);
   assert.deepEqual(direction.sections[1].items.map(item => item.label), ["Approvvigionamento", "Fornitori"]);
   // The old Ufficio commerciale «Scrivania» stays gone; only the Direzione's admin-only desk exists.
   assert.ok(!items.some(i => /Riattivazione|Relazioni collegate|Trattative|^Aziende$/.test(i.label)));
@@ -61,7 +61,7 @@ test("OFFICE-PROFILES1 exposes Direzione aziendale with the two offices while re
 });
 
 test("COMM-NAV7 resolves active filtered RFQ tabs, detail routes and independent spaces", () => {
-  // COMM-CLIENTS1: every /commercial screen is «Richieste d'offerta».
+  // COMM-CLIENTS1: every /commercial screen is «Vendite».
   assert.equal(commercialDirectorLinkSelected("/commercial", "/commercial", null), true);
   assert.equal(commercialDirectorLinkSelected("/commercial", "/commercial", "received"), true);
   assert.equal(commercialDirectorLinkSelected("/rfq-hub", "/commercial", null), false);
@@ -92,12 +92,12 @@ test("COMM-NAV8 keeps a single director destination on deal details and legacy b
     .filter(item => commercialDirectorLinkSelected(item.href, pathname, view))
     .map(item => item.label);
 
-  const sales = ["Richieste d'offerta"];
+  const sales = ["Vendite"];
   assert.deepEqual(selected("/commercial/offers/offer-1"), sales);
   assert.deepEqual(selected("/offers/offer-1"), sales);
   assert.deepEqual(selected("/commercial/orders/order-1"), sales);
   assert.deepEqual(selected("/orders/order-1"), sales);
-  // COMM-CLIENTS1: a customer request (RDO) belongs to Richieste d'offerta.
+  // COMM-CLIENTS1: a customer request (RDO) belongs to Vendite.
   assert.deepEqual(selected("/commercial/rfqs/request-1"), sales);
   assert.deepEqual(selected("/rfqs/request-1"), sales);
   // RFQHUB1: no Inbox item; conversations belong to Approvvigionamento.

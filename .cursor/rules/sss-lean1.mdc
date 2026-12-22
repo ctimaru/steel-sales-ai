@@ -1,0 +1,36 @@
+---
+description: LEAN1 — token, crediti, test mirati, risorse e costi operativi
+alwaysApply: true
+---
+
+# Metodo LEAN1
+
+Ottimizza consumo di crediti, token, tempo e risorse infrastrutturali.
+
+## Lettura e analisi
+
+- Leggere **solo** file pertinenti al task; evitare scansioni integrali ripetute della repository
+- Riutilizzare motori, componenti e infrastrutture esistenti
+- Evitare refactoring estranei all’obiettivo dichiarato
+
+## Test e CI
+
+- Eseguire **test minimi** pertinenti alla modifica
+- Non ripetere controlli già superati sulla **stessa revisione**
+- Rispettare tutti i controlli obbligatori (es. P0 Required Gate)
+- Routing selettivo PR: seguire `.github/CI-LEAN1.md` (FLOW1, PERF2.1, NET-UX-FILTERS1). La cancellazione run obsolete **non** sostituisce test critici né RLS/RBAC/tenant isolation
+- Issue di tracking CI: GitHub #1273
+
+## Build e dipendenze
+
+- Evitare build, deploy e release superflui
+- Non aggiungere dipendenze senza necessità reale
+- Nessuna spesa aggiuntiva e nessun servizio AI a pagamento senza autorizzazione esplicita
+
+## Esecuzione
+
+Quando lo sviluppo è autorizzato: analizzare → individuare file → implementare → verifiche essenziali → completare in autonomia. Segnalare solo **blocchi effettivi**, non limitarsi alla sola pianificazione.
+
+## Report sintetico (a fine intervento)
+
+Intervento, file modificati, verifiche, branch/commit/PR, stato rilascio, problemi residui, prossimo passo consigliato.

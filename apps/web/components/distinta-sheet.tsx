@@ -37,6 +37,7 @@ export function DistintaSheet({
   onUpdateLine, onChangeStandard, onDuplicate, onRemove,
   documents, onDocumentsChange,
   savedId, savePending, rfqPending, saveMessage, rfqMessage, onSave, onCreateRfq,
+  compactChat=false, editorOpen=false, onToggleEditor,
 }: {
   lines: BuyerDistintaDraftLine[];
   calculated: BuyerDistintaCalculatedLine[];
@@ -58,6 +59,9 @@ export function DistintaSheet({
   rfqMessage: string | null;
   onSave: () => void;
   onCreateRfq: () => void;
+  compactChat?:boolean;
+  editorOpen?:boolean;
+  onToggleEditor?:()=>void;
 }) {
   const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
   const allComplete = calculated.length > 0 && calculated.every((line) => line.complete);
@@ -68,8 +72,10 @@ export function DistintaSheet({
   const label = "block text-[11px] font-semibold text-[#3f564a]";
 
   return (
-    <section aria-labelledby="distinta-sheet-title" data-testid="distinta-sheet"
-      className="rounded-2xl border border-[#bfd0c5] bg-white shadow-[0_1px_3px_rgba(15,46,35,0.08)]">
+    <section aria-label={compactChat?"Azioni sulla distinta":undefined} aria-labelledby={compactChat?undefined:"distinta-sheet-title"} data-testid="distinta-sheet"
+      className={compactChat?"min-w-0 space-y-2":"rounded-2xl border border-[#bfd0c5] bg-white shadow-[0_1px_3px_rgba(15,46,35,0.08)]"}>
+      {compactChat?<button type="button" aria-expanded={editorOpen} aria-controls="super-ai1-manual-editor" onClick={onToggleEditor} className="min-h-9 rounded-md px-1 text-xs font-semibold text-[#52685b] underline underline-offset-2">{editorOpen?"Chiudi strumenti manuali":"Strumenti manuali della Distinta"}</button>:null}
+      <div id={compactChat?"super-ai1-manual-editor":undefined} hidden={compactChat&&!editorOpen}>
       <header className="flex flex-wrap items-end justify-between gap-2 border-b border-[#d3e0d7] px-3 py-3 sm:px-4">
         <div className="min-w-0 flex-1">
           <label htmlFor="distinta-sheet-title" className="sr-only">Nome della distinta</label>
@@ -97,12 +103,12 @@ export function DistintaSheet({
               <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_4.5rem_auto]">
                 <button type="button" aria-expanded={open} aria-controls={detailsId}
                   onClick={() => setOpenRows((current) => ({ ...current, [line.id]: !open }))}
-                  className="min-w-0 rounded-md px-1 py-0.5 text-left hover:bg-[#f4f8f5]">
-                  <span className="block truncate text-sm font-semibold text-[#173f35]">
+                  className="col-span-3 min-w-0 rounded-md px-1 py-0.5 text-left hover:bg-[#f4f8f5] sm:col-span-1">
+                  <span data-testid="distinta-row-description" className="block break-words whitespace-normal text-sm font-semibold text-[#173f35]">
                     <span className="mr-1.5 text-xs font-normal text-[#4a6155]">{index + 1}</span>
                     {line.description.trim() || "Articolo da compilare"}
                   </span>
-                  <span className={"block truncate text-xs " + (calc.complete ? "text-[#3f564a]" : "font-semibold text-[#8c511c]")}>
+                  <span data-testid="distinta-row-specification" className={"block break-words whitespace-normal text-xs " + (calc.complete ? "text-[#3f564a]" : "font-semibold text-[#8c511c]")}>
                     {calc.complete
                       ? [line.standard || "Norma da indicare", line.grade, line.quantityMode === "bars" ? "barre da " + line.barLengthM + " m" : ""].filter(Boolean).join(" · ")
                       : missingText(line, calc)}
@@ -113,12 +119,12 @@ export function DistintaSheet({
                   <input id={"buyer-quantity-" + line.id} inputMode="decimal" autoComplete="off" value={line.quantity}
                     disabled={!ready} placeholder="0"
                     onChange={(event) => onUpdateLine(line.id, { quantity: event.target.value })}
-                    className="h-9 w-16 rounded-lg border border-[#bfd0c5] bg-white px-2 text-right text-sm tabular-nums text-[#173f35] outline-none focus:border-[#175640]" />
+                    className="h-11 w-16 rounded-lg border border-[#bfd0c5] bg-white px-2 text-right text-sm tabular-nums text-[#173f35] outline-none focus:border-[#175640] sm:h-9" />
                   <span className="w-9 text-xs text-[#3f564a]">{unitShort[line.quantityMode]}</span>
                 </span>
-                <span className="hidden text-right text-sm tabular-nums text-[#173f35] sm:block">{fmt(calc.tonnes, 2)} t</span>
+                <span className="text-right text-sm tabular-nums text-[#173f35]">{fmt(calc.tonnes, 2)} t</span>
                 <button type="button" onClick={() => onRemove(line.id)} aria-label={"Rimuovi riga " + (index + 1)}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg text-[#4a6155] hover:bg-[#fbefe9] hover:text-[#8c431e]">×</button>
+                  className="flex h-11 w-11 items-center justify-center rounded-lg text-[#4a6155] hover:bg-[#fbefe9] hover:text-[#8c431e] sm:h-9 sm:w-9">×</button>
               </div>
 
               <div id={detailsId} hidden={!open} className="mt-2 grid gap-2 rounded-xl bg-[#f6faf7] p-3 sm:grid-cols-3">
@@ -200,9 +206,9 @@ export function DistintaSheet({
       </ol>
       <datalist id="distinta-sheet-grades">{guidedTubeGrades.map((value) => <option key={value} value={value} />)}</datalist>
       <datalist id="distinta-sheet-finishes"><option value="Nero" /><option value="Zincato" /><option value="Decapato" /></datalist>
-
-      <footer className="space-y-3 border-t border-[#d3e0d7] px-3 py-3 sm:px-4">
-        <details className="group text-xs text-[#36584a]">
+      </div>
+      <footer className={compactChat?"space-y-2":"space-y-3 border-t border-[#d3e0d7] px-3 py-3 sm:px-4"}>
+        <details hidden={compactChat&&!editorOpen} className="group text-xs text-[#36584a]">
           <summary className="inline-flex min-h-8 cursor-pointer items-center gap-1 font-semibold">
             Documenti richiesti {documentsText ? "· " + documentsText : "· facoltativi"}
             <span aria-hidden="true" className="text-[#4a6155] group-open:rotate-180">⌄</span>
@@ -235,7 +241,7 @@ export function DistintaSheet({
         </details>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-[#36584a]">
+          <p hidden={compactChat&&allComplete} className="text-sm text-[#36584a]">
             {fmt(totalMeters, 0)} m · <span className="font-bold tabular-nums text-[#143f30]">{fmt(totalTonnes, 2)} t</span>
             {incomplete ? <span className="ml-2 text-xs font-semibold text-[#8c511c]">{incomplete === 1 ? "1 riga da completare" : incomplete + " righe da completare"}</span> : null}
           </p>

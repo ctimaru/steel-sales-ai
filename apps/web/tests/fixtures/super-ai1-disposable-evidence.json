@@ -1,0 +1,63 @@
+{
+  "contract": "super-ai1-disposable-evidence/v1",
+  "synthetic": true,
+  "notice": "Invented producers and authored QA source records. Only disposable local Supabase. Links are reserved .test placeholders; never crawl, import or publish to a shared environment. Atomic observations do not establish an exact SKU.",
+  "producers": [
+    {
+      "id": "00000000-0000-4000-8000-000000096301",
+      "assertion": "00000000-0000-4000-8000-000000096311",
+      "country": "IT",
+      "name": "SUPER-AI1 QA Italia",
+      "domain": "sss-qa-italia.example.test",
+      "sourceTitle": "QA Italia - scheda tecnica sintetica",
+      "sourcePath": "/technical",
+      "catalogTitle": "QA Italia - catalogo sintetico",
+      "catalogPath": "/catalog",
+      "observations": [
+        {
+          "kind": "technical_standard",
+          "value": "EN 10219"
+        },
+        {
+          "kind": "steel_grade",
+          "value": "S355J2H"
+        },
+        {
+          "kind": "section_shape",
+          "value": "SHS"
+        },
+        {
+          "kind": "section_shape",
+          "value": "RHS"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000096302",
+      "assertion": "00000000-0000-4000-8000-000000096312",
+      "country": "RO",
+      "name": "SUPER-AI1 QA Romania",
+      "domain": "sss-qa-romania.example.test",
+      "sourceTitle": "QA Romania - scheda tecnica sintetica",
+      "sourcePath": "/technical",
+      "observations": [
+        {
+          "kind": "technical_standard",
+          "value": "EN 10219"
+        },
+        {
+          "kind": "steel_grade",
+          "value": "S355J2H"
+        },
+        {
+          "kind": "section_shape",
+          "value": "SHS"
+        },
+        {
+          "kind": "section_shape",
+          "value": "RHS"
+        }
+      ]
+    }
+  ]
+}

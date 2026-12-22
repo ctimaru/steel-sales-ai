@@ -1,0 +1,34 @@
+---
+description: Sicurezza, autorizzazioni, produzione, segreti e limiti di costo
+alwaysApply: true
+---
+
+# Sicurezza e produzione
+
+## Infrastruttura
+
+Rispettare l’architettura esistente: GitHub, Vercel, Supabase, Railway, Stripe.
+
+## Segreti e credenziali
+
+- Non esporre `.env`, chiavi API, token o credenziali in codice, commit, log o chat
+- Non leggere né committare file che probabilmente contengono segreti senza esplicita richiesta del founder
+- Non disabilitare controlli di sicurezza, hook o guard CI
+
+## Produzione e dati
+
+Senza **autorizzazione esplicita** del founder:
+
+- Nessuna migrazione o `apply` su database di **produzione**
+- Nessun merge su `main`, push con force, deploy o promozione production
+- Nessuna modifica autonoma di permessi, RLS, ruoli o automazioni di **Niki**
+- Nessun invio di comunicazioni commerciali **reali** (email RFQ, notifiche clienti, ecc.)
+- Nessun pagamento reale o attivazione checkout live
+
+## Release
+
+Privilegiare il percorso di rilascio già definito dal progetto (PR review, OPS1 protetto, piani PLAN/APPLY documentati in `docs/` quando applicabile). Non bypassare gate di accettazione.
+
+## AI e dati industriali
+
+Non inventare evidenze, cataloghi, mailbox verificate o disponibilità. Usare solo reader e contratti autorizzati con provenienza tracciabile.

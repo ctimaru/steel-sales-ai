@@ -26,7 +26,7 @@ GATES = [
     [445624632,"SUPER-AI1.B.2.A.3 and C.1 - adapter and catalog acceptance",
      ".github/workflows/super-ai1-b2a3-c1-acceptance.yml","c5fd26119a99ec365ae39b842a50ef8bd232132c"],
     [358887567,"P0 Required Gate",
-     ".github/workflows/p0-required-gate.yml","7ed61385dce2e63be3ce8ba47a4687d837191cc3"],
+     ".github/workflows/p0-required-gate.yml","80f41478fefc93bd8296187450ad9ef3bccf4e2a"],
 ]
 RUNS = (48114152639,48114152555,48114152629,48114152637)
 REGISTRY = {BATCH:dict(pr=1733,branch=BRANCH,accepted_sha=SOURCE_SHA,targets=["staging"],gates=GATES)}

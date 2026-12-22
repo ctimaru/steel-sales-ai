@@ -26,7 +26,7 @@ BRANCH="docs/super-ai1-e1b2-runtime-ops1"
 WORKFLOW=".github/workflows/super-ai1-e1b2-runtime-source.yml"
 GATES=[
  [448604595,"SUPER-AI1.B2.A - frozen private runtime source acceptance",WORKFLOW,"aa491f80ff52d5545638851a6b2f4ff792bbf108"],
- [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","7ed61385dce2e63be3ce8ba47a4687d837191cc3"],
+ [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","80f41478fefc93bd8296187450ad9ef3bccf4e2a"],
 ]
 RUNS=(48584000976,48584000933)
 MAINTENANCE_RUN=48584000923
@@ -131,7 +131,7 @@ def installed(history):
 # Exact dependency tuples are independently read during PLAN, not only
 # during APPLY's rollback rehearsal. These are the immutable B2 package gates.
 DEPENDENCIES={
- "private.netpro1b_allowed_for(uuid,text,text)":("6cb56d82f27e3164fffc4e23a96dc6b9",True,"s",True,False,False),
+ "private.netpro1b_allowed_for(uuid,text,text)":("f145f61bcbd5299263be93538914d839",True,"s",True,False,False),
  "private.netpro1b_europe_country(text)":("50683aba38557125f6b3d8dd92f60608",False,"i",True,False,False),
  "private.netpro1b_module_role(text)":("38885f6a2f29f379f9aca6467b23733c",False,"i",True,False,False),
  "private.office_write_denied(uuid,text)":("b1bd73878784111df6a852ae9b184cc6",True,"s",True,False,True),

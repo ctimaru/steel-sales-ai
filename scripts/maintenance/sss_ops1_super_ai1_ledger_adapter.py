@@ -28,7 +28,7 @@ CONTRACT_BLOB="7810140405c6a681f11cf3b7f274fd78d5a3a928"
 TEST_BLOB="f7d25640ec515916f88c6da502df2e29615d97c4"
 GATES=[
  [447435689,"SUPER-AI1.E.1.B.2.C.5.2 - inert private commercial ledger",WORKFLOW,"5362a5249076ad4b2869f0d6c79878f566e843ee"],
- [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","7ed61385dce2e63be3ce8ba47a4687d837191cc3"],
+ [358887567,"P0 Required Gate",".github/workflows/p0-required-gate.yml","80f41478fefc93bd8296187450ad9ef3bccf4e2a"],
 ]
 RUNS=(48392117716,48392117722)
 MAINTENANCE_RUN=48392117715

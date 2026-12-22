@@ -37,6 +37,76 @@ class Contract(unittest.TestCase):
         with self.assertRaises(RuntimeError):m.owner_event(env,{**e,"comment":{**e["comment"],"updated_at":"edited"}},now)
         with self.assertRaises(RuntimeError):m.owner_event(env,{**e,"issue":{**e["issue"],"number":1677}},now)
 
+    def test_v1_readback_only(self):
+        cmd="SSS_OPS1_READBACK staging "+m.V1_READBACK+" "+m.V1_QUALIFICATION_SHA
+        parsed=m.parse_command(cmd)
+        self.assertEqual(parsed["mode"],"readback")
+        self.assertEqual(len(m.versions_for(m.V1_READBACK)),6)
+        for bad in (cmd.replace("READBACK","PLAN"),cmd.replace("READBACK","APPLY"),
+                    cmd.replace("staging","production"),cmd+" 123",
+                    cmd.replace(m.V1_QUALIFICATION_SHA,"0"*40),
+                    PLAN.replace("PLAN","READBACK")):
+            with self.assertRaises(RuntimeError):m.parse_command(bad)
+        env=dict(GITHUB_EVENT_NAME="issue_comment",GITHUB_REF="refs/heads/main",
+                 GITHUB_REF_PROTECTED="true",GITHUB_REPOSITORY=m.REPO,GITHUB_ACTOR=m.OWNER,
+                 GITHUB_ACTOR_ID=str(m.OWNER_ID),GITHUB_TRIGGERING_ACTOR=m.OWNER,GITHUB_RUN_ATTEMPT="1")
+        owner=dict(login=m.OWNER,id=m.OWNER_ID);now=datetime.now(timezone.utc)
+        event=dict(action="created",repository=dict(full_name=m.REPO,owner=owner),sender=owner,
+            issue=dict(number=1779,state="closed",pull_request={"url":"synthetic"}),
+            comment=dict(body=cmd,id=2,user=owner,author_association="OWNER",
+                         created_at=now.isoformat(),updated_at=now.isoformat()))
+        self.assertEqual(m.owner_event(env,event,now)[0],parsed)
+        for state,number in [("open",1779),("closed",1676)]:
+            with self.assertRaises(RuntimeError):
+                m.owner_event(env,{**event,"issue":{**event["issue"],"state":state,"number":number}},now)
+
+    def test_v1_plan_and_separate_apply(self):
+        b = m.v1_batch
+        body = f"SSS_OPS1_PLAN production {b.BATCH} {b.QUALIFIED} 123"
+        cmd = m.parse_command(body)
+        self.assertEqual(cmd["staging_run"], 123)
+        b.require_command(cmd)
+        for bad in (body.rsplit(" ",1)[0], body.replace("production ", "staging ",1),
+                    body.replace("PLAN","APPLY").replace(" 123"," 123 "+"a"*64+" 123"),
+                    body.replace("PLAN","READBACK"),body.replace(b.QUALIFIED,"0"*40)):
+            with self.assertRaises(RuntimeError):
+                m.parse_command(bad)
+        for change in (dict(mode="apply"), dict(target="staging"), dict(staging_run=None)):
+            with self.assertRaises(RuntimeError):
+                b.require_command({**cmd,**change})
+        with patch.object(m,"receipt_from",return_value={"verified":True}) as receipt, \
+             patch.object(b,"plan_sources",return_value={"sources":1}), \
+             patch.object(b,"check_readback") as check, patch.object(b,"materialize",return_value={"files":1}):
+            root=Path("fixture")
+            self.assertEqual(m.v1_plan_evidence(cmd,"a"*40,{"files":1},root),m.digest({"verified":True}))
+            receipt.assert_called_once_with(123,"a"*40,"readback","staging",b.staging_scope(),root)
+            check.assert_called_once_with({"verified":True},"a"*40,123,{"sources":1})
+            with self.assertRaises(RuntimeError):
+                m.v1_plan_evidence(cmd,"a"*40,{"changed":1},root)
+
+    def test_v1_apply_requires_exact_plan_and_readback(self):
+        b = m.v1_batch
+        manifest = "a"*64
+        body = f"SSS_OPS1_APPLY production {b.BATCH} {b.QUALIFIED} 987 {manifest} 123"
+        cmd = m.parse_command(body)
+        self.assertEqual(cmd["mode"],"apply")
+        plan = dict(run_id=987, mode="plan", result="planned", staging_run=123,
+                    manifest=manifest, staging_digest="b"*64, apply_authorized=False,
+                    versions=[], pending=list(m.versions_for(b.BATCH)))
+        b.check_plan(cmd,plan,"b"*64)
+        for change in (dict(staging_run=124),dict(manifest="c"*64),dict(run_id=123),
+                       dict(staging_digest="d"*64),dict(mode="apply"),dict(result="verified"),
+                       dict(versions=["unexpected"]),dict(apply_authorized=True),
+                       dict(pending=plan["pending"][:-1]),dict(pending=plan["pending"][::-1])):
+            with self.assertRaises(RuntimeError):
+                b.check_plan(cmd,{**plan,**change},"b"*64)
+        for bad in (body+" ",body.replace("production ","staging ",1),body.replace(manifest,"x"*64),
+                    body.replace(" 987 "," 123 "),body.rsplit(" ",1)[0],body.replace("APPLY","PLAN")):
+            with self.assertRaises(RuntimeError):
+                m.parse_command(bad)
+        with self.assertRaises(RuntimeError):
+            b.installed({}, {b.FILES[0][0][:14]:b.FILES[0][0][15:-4]}, {})
+
     def test_network_c1_staging_only_merged_owner_event(self):
         batch=m.REGISTRY["batches"][m.NETWORK_C1]
         sha=batch["accepted_sha"]

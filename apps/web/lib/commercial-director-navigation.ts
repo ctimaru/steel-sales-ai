@@ -48,9 +48,9 @@ export const commercialDirectorGroups: readonly CommercialDirectorGroup[] = [
         items: [
           // COMM-CLIENTS1 (19 Nov 2026): the office mirrors Ufficio acquisti
           // (Centro RFQ + Fornitori). «Scrivania» is gone: Commerciale opens on
-          // Richieste d'offerta. Riattivazione clienti and Relazioni collegate
+          // Vendite. Riattivazione clienti and Relazioni collegate
           // stay reachable from Analisi commerciale.
-          { label: "Richieste d'offerta", href: appRoutes.commercial.home, counter: "sales_attention" },
+          { label: "Vendite", href: appRoutes.commercial.home, counter: "sales_attention" },
           { label: "Clienti", href: appRoutes.commercial.companies },
         ],
       },
@@ -97,7 +97,7 @@ export const commercialDirectorGroups: readonly CommercialDirectorGroup[] = [
 
 /**
  * DIR-DESK2 (founder request, 26 Nov 2026): for the Direzione (company admins) «Commerciale» opens
- * on the Scrivania della Direzione; everyone else opens on Richieste d'offerta. The Scrivania page
+ * on the Scrivania della Direzione; everyone else opens on Vendite. The Scrivania page
  * re-checks the role server-side and sends non-admins back to /commercial.
  */
 export function commercialEntryHref(canAdmin: boolean): string {
@@ -116,7 +116,7 @@ export function commercialDirectorAllItems(group: CommercialDirectorGroup) {
 /**
  * Preserve canonical deep links. Every screen of /commercial (any ?view=, the
  * Network prospect screens) and the sales documents (RDO, offers, orders)
- * belong to «Richieste d'offerta»; campaigns and conversations to Centro RFQ.
+ * belong to «Vendite»; campaigns and conversations to Centro RFQ.
  */
 export function commercialDirectorLinkSelected(
   href: string,

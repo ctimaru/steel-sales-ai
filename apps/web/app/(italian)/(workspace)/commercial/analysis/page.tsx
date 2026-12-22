@@ -1,9 +1,10 @@
 import Link from "next/link";
 
+import { CommercialSectionHeader } from "@/components/commercial-section-header";
+import premium from "@/components/commercial-premium.module.css";
 import { appRoutes } from "@/lib/routes";
 
 // COMM-UX1A: a task-oriented entry point, not seven more permanent tabs.
-// Existing private engines, evidence links, roles and deep links are unchanged.
 const analysisGroups = [
   {
     title: "Prezzi e prodotti",
@@ -35,33 +36,31 @@ const analysisGroups = [
 
 export default function CommercialAnalysisPage() {
   return (
-    <div className="mx-auto max-w-6xl space-y-5 pb-8">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-[#246c53]">Commerciale · Analisi</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#173f35]">Analisi per decidere</h1>
-          <p className="mt-1 max-w-2xl text-sm leading-5 text-[#53665b]">
-            Parti dalla domanda commerciale, poi apri lo strumento adatto. Fonti e autorizzazioni restano quelle dei dati originali.
-          </p>
-        </div>
-        <Link href={appRoutes.commercial.home} className="inline-flex min-h-10 items-center rounded-lg border border-[#d1ded7] bg-white px-3 text-xs font-semibold text-[#173f35] hover:bg-[#f3f7f5]">
-          ← Torna alle attività
-        </Link>
-      </header>
+    <div className="mx-auto max-w-6xl space-y-4 pb-8" data-testid="commercial-analysis-hub">
+      <CommercialSectionHeader
+        kicker="Ufficio commerciale · Analisi"
+        title="Analisi per decidere"
+        description="Parti dalla domanda commerciale, poi apri lo strumento adatto. Fonti e autorizzazioni restano quelle dei dati originali."
+        backHref={appRoutes.commercial.home}
+        backLabel="← Vendite"
+      />
       <div className="grid gap-3 lg:grid-cols-3">
         {analysisGroups.map((group) => (
-          <section key={group.title} className="min-w-0 rounded-xl border border-[#dce2df] bg-white p-4">
-            <h2 className="text-base font-semibold text-[#173f35]">{group.title}</h2>
-            <p className="mt-1 min-h-10 text-xs leading-5 text-[#53665b]">{group.description}</p>
-            <ul className="mt-3 space-y-1.5">
+          <section key={group.title} className={"min-w-0 border border-[#bfd0c5] bg-white p-4 " + premium.listSurface}>
+            <h2 className="text-base font-bold tracking-tight text-[#0f2e23]">{group.title}</h2>
+            <p className="mt-1 min-h-10 text-xs leading-relaxed text-[#52685b]">{group.description}</p>
+            <ul className="mt-3 space-y-2">
               {group.links.map((link) => (
                 <li key={link.href}>
-                  <Link href={link.href} className="flex min-h-14 items-center justify-between gap-2 rounded-lg border border-[#e4ebe7] bg-[#f8faf9] px-3 py-2 transition hover:border-[#97bba9] hover:bg-[#edf5f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246c53]">
+                  <Link
+                    href={link.href}
+                    className={"flex min-h-[3.25rem] items-center justify-between gap-2 px-3 py-2.5 " + premium.analysisLinkCard + " focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]"}
+                  >
                     <span className="min-w-0">
-                      <span className="block text-sm font-semibold text-[#173f35]">{link.label}</span>
-                      <span className="block text-xs leading-4 text-[#5d6b64]">{link.detail}</span>
+                      <span className="block text-sm font-semibold text-[#143f30]">{link.label}</span>
+                      <span className="block text-xs leading-4 text-[#5c7063]">{link.detail}</span>
                     </span>
-                    <span aria-hidden="true" className="shrink-0 text-[#246c53]">→</span>
+                    <span aria-hidden="true" className="shrink-0 text-[#175640]">→</span>
                   </Link>
                 </li>
               ))}
@@ -69,7 +68,9 @@ export default function CommercialAnalysisPage() {
           </section>
         ))}
       </div>
-      <p className="text-xs text-[#53665b]">L'analisi non invia offerte, non pubblica richieste nel Marketplace e non crea automaticamente relazioni CRM.</p>
+      <p className="rounded-lg border border-dashed border-[#c9dccf] bg-white/70 px-3 py-2.5 text-xs text-[#52685b]">
+        L&apos;analisi non invia offerte, non pubblica richieste nel Marketplace e non crea automaticamente relazioni CRM.
+      </p>
     </div>
   );
 }

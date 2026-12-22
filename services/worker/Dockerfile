@@ -23,6 +23,9 @@ COPY services/worker/audits/net_it_mass12_national_20261130_gers.csv /app/audits
 # MASS13 phase 1 — immutable, pre-deduplicated discovery pointers.
 COPY services/worker/audits/net_it_mass13_phase1_20261205_gers.csv /app/audits/net_it_mass13_phase1_20261205_gers.csv
 
+# MASS13 phase 2 — independently reconciled immutable discovery pointers.
+COPY services/worker/audits/net_it_mass13_phase2_20261211_gers.csv /app/audits/net_it_mass13_phase2_20261211_gers.csv
+
 RUN pip install --no-cache-dir .
 
 EXPOSE 8000

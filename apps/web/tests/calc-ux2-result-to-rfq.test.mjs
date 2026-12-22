@@ -83,7 +83,7 @@ test("CALC-UX2 two public builders consume the same tab queue without overwritin
   assert.match(calculator,/window\.location\.assign\(locale === "it" \? "\/distinta" : `\/\$\{locale\}\/distinta`\)/);
   assert.match(calculator,/disabled=\{!currentSnapshot\}/);
   assert.match(it,/readCalculatorRfqQueue\(window\.sessionStorage\)/);
-  assert.match(it,/if \(!draftReady \|\| restoreCandidate\) return;/);
+  assert.match(it,/if \(sourceCustomerRfqId \|\| !draftReady \|\| restoreCandidate\) return;\s+const pending = readCalculatorRfqQueue/);
   assert.match(it,/setLines\(\(current\) => \{/);
   assert.match(it,/\.\.\.base, \.\.\.imported\.slice/);
   assert.match(it,/consumeCalculatorRfqIds\(window\.sessionStorage,/);

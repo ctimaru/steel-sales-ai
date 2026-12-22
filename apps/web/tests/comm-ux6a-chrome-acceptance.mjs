@@ -4,6 +4,7 @@
  * local Supabase users and Next.js. Never operates on production or Vercel.
  */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -190,6 +191,115 @@ async function calculatorTrustCheck(page, width) {
   console.log("COMM-TRUST1.A/B PASS", width);
 }
 
+// A.6.17.B.1 real role and browser acceptance in the same disposable FLOW1
+// process. Restore the viewer after the original role checks; no hosted writes.
+async function contextualEditing(browser) {
+  assert.equal(process.env.CI,"true");
+  assert.equal(process.env.VERCEL_ENV??"","");
+  assert.equal(viewer.email,"dt23-buyer-viewer@example.test");
+  assert.equal(viewer.org,"00000000-0000-0000-0000-000000023301");
+  assert.match(viewer.userId,/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  const sql=(source)=>execFileSync("psql",["-X","-qAt","-w","-h","127.0.0.1","-p","54322","-U","postgres","-d","postgres","-v","ON_ERROR_STOP=1"],{
+    input:source,encoding:"utf8",stdio:["pipe","pipe","pipe"],timeout:15000
+  }).trim();
+  const membership=`m.organization_id='${viewer.org}' and m.user_id='${viewer.userId}' and m.status='active'`;
+  const switchRole=(from,to,business)=>sql(`BEGIN;
+    DO $fixture$ BEGIN
+      IF (SELECT count(*) FROM public.organizations WHERE slug LIKE 'dt23-%')<>4
+        OR NOT EXISTS(SELECT 1 FROM public.organizations WHERE id='${viewer.org}' AND slug='dt23-buyer')
+        OR NOT EXISTS(SELECT 1 FROM auth.users WHERE id='${viewer.userId}' AND email='dt23-buyer-viewer@example.test')
+        OR EXISTS(SELECT 1 FROM public.platform_user_roles WHERE user_id='${viewer.userId}' AND status='active')
+      THEN RAISE EXCEPTION 'Not the disposable FLOW1 purchasing identity'; END IF;
+      UPDATE public.organization_memberships m SET role='${to}',business_role=${business}
+      WHERE ${membership} AND role='${from}';
+      IF NOT FOUND THEN RAISE EXCEPTION 'Unexpected disposable membership'; END IF;
+    END $fixture$; COMMIT;`);
+  const ledger=()=>sql(`SELECT jsonb_build_array(
+    (SELECT count(*) FROM public.buyer_distintas),
+    (SELECT count(*) FROM public.buyer_rfq_campaigns),
+    (SELECT count(*) FROM public.buyer_rfq_dispatches),
+    (SELECT count(*) FROM public.buyer_rfq_dispatch_messages));`);
+  const before=ledger();
+  const context=await browser.newContext({viewport:{width:1440,height:900},locale:"it-IT",reducedMotion:"reduce"});
+  const allowed=new Set([base,process.env.NEXT_PUBLIC_SUPABASE_URL]);
+  await context.route("**/*",route=>allowed.has(new URL(route.request().url()).origin)?route.continue():route.abort());
+  let switched=false;
+  try {
+    switchRole("viewer","member","'purchasing'");switched=true;
+    assert.equal(sql(`select m.role::text||':'||m.business_role::text from public.organization_memberships m where ${membership};`),"member:purchasing");
+    const page=await context.newPage();
+    await login(page,viewer);
+    await page.goto(base+"/rfq-hub/distinta",{waitUntil:"domcontentloaded",timeout:90000});
+    const cookie=page.getByTestId("mobile-cookie-consent");
+    if(await cookie.isVisible())await cookie.getByRole("button",{name:"Accetta necessari"}).click();
+    const layout=page.getByTestId("distinta-one-screen");
+    await layout.waitFor({state:"visible",timeout:60000});
+    assert.equal(await layout.getAttribute("data-industrial-chat-layout"),"pilot");
+    const box=page.getByTestId("distinta-smart-box"),composer=box.locator("textarea");
+    const preview=page.getByTestId("super-ai1-clean-bill");
+    const rows=preview.locator('ol > li[data-status="confirmed"]');
+    await box.getByRole("button",{name:"Cerca misura a catalogo",exact:true}).click();
+    const suggestions=box.getByRole("listbox",{name:"Articoli trovati",exact:true});
+    for(const [measure,dimensions,n] of [["quadro 100x100x5",/100\s*[×x]\s*100\s*[×x]\s*5\b/,"500"],["rettangolare 200x100x6",/200\s*[×x]\s*100\s*[×x]\s*6\b/,"200"]]){
+      await composer.fill(measure);
+      await suggestions.getByRole("option").filter({hasText:dimensions}).filter({hasText:"kg/m"}).first().click({timeout:30000});
+      const opts=box.getByTestId("distinta-smart-options-toggle");
+      if(await opts.getAttribute("aria-expanded")!=="true")await opts.click();
+      await box.getByLabel("Unità",{exact:true}).selectOption("meters");
+      await box.getByLabel("Norma",{exact:true}).selectOption("EN 10219");
+      await box.getByLabel("Grado",{exact:true}).fill("S355J2H");
+      const q=box.getByLabel("Quantità",{exact:true});
+      await q.fill(n);await q.press("Enter");
+      await page.waitForFunction(()=>document.activeElement?.id==="distinta-smart-box");
+    }
+    await box.getByRole("button",{name:"Torna alla chat",exact:true}).click();
+    await rows.nth(1).waitFor({state:"visible",timeout:60000});
+    const totals=page.getByTestId("super-ai1-confirmed-totals").locator("p").last();
+    const numbers=async()=>[...(await totals.innerText()).matchAll(/([\d.,]+)\s*(?:m|t)/g)].map(m=>Number(m[1].replace(/\./g,"").replace(",",".")));
+    assert.equal((await numbers())[0],700);
+    const originalSecond=await rows.nth(1).innerText();
+    assert.match(originalSecond,/200\s*[×x]\s*100\s*[×x]\s*6/);
+    const answers=page.getByTestId("commercial-rfq-assistant-message");
+    async function turn(message,expected) {
+      const n=await answers.count();
+      await composer.fill(message);await composer.press("Enter");
+      await answers.nth(n).filter({hasText:expected}).waitFor({state:"visible",timeout:60000});
+      return answers.nth(n).innerText();
+    }
+    async function edit(message) {
+      const unchanged=await totals.innerText();
+      await turn(message,"Vuoi applicarla?");
+      await page.getByTestId("super-ai1-bill-edit-review").waitFor({state:"visible"});
+      assert.equal(await totals.innerText(),unchanged,"Proposed edit must not change confirmed totals");
+      await turn("Sì","Distinta aggiornata");
+      await page.getByTestId("super-ai1-bill-edit-review").waitFor({state:"hidden"});
+    }
+    await edit("Porta il primo articolo a 750 metri.");
+    assert.equal((await numbers())[0],950);
+    assert.equal(await rows.nth(1).innerText(),originalSecond);
+    const firstWeight=Number((await rows.first().innerText()).match(/([\d.,]+) t/)?.[1].replace(/\./g,"").replace(",","."))/750*1000;
+    assert.ok(firstWeight>10&&firstWeight<20);
+    await edit("Potresti cambiare lo spessore del secondo a 12 mm?");
+    const [meters,tonnes]=await numbers();
+    const secondKgM=Math.round((2*12*(200+100-24)-(4-Math.PI)*(36**2-24**2))*7.85)/1000;
+    assert.equal(meters,950);
+    assert.ok(Math.abs(tonnes-(750*firstWeight+200*secondKgM)/1000)<0.002);
+    assert.match(await rows.nth(1).innerText(),/200\s*[×x]\s*100\s*[×x]\s*12/);
+    await turn("Calcolami il peso complessivo.","Peso e lunghezza della Distinta attuale:");
+    const originalAfter=await totals.innerText();
+    await edit("Elimina l’ultimo articolo.");
+    assert.equal(await rows.count(),1);
+    assert.equal((await numbers())[0],750);
+    await turn("Annulla l’ultima modifica.","Ultima modifica annullata");
+    await rows.nth(1).waitFor({state:"visible"});
+    assert.equal(await totals.innerText(),originalAfter);
+    assert.equal(ledger(),before,"No saved bill, RFQ, dispatch or message may be created");
+    console.log("SUPER_AI1_B1_AUTHENTICATED_PURCHASING_CHROME_PASS: member/purchasing, two rows, edit, mass, undo, zero writes");
+  } finally {
+    try { await context.close(); } finally { if(switched)switchRole("member","viewer","NULL"); }
+  }
+}
+
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
   for (const width of [1440, 390, 320]) {
@@ -278,6 +388,7 @@ try {
       }
     }
   }
+  await contextualEditing(browser);
 } finally {
   await browser.close();
 }

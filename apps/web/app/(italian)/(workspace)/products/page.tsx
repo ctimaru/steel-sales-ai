@@ -35,7 +35,7 @@ function priceLabel(item: ProductCatalogItem) {
   return `${price.currency === "EUR" ? "€" : price.currency ?? ""} ${amount}${price.unit ? `/${price.unit.toLowerCase()}` : ""}`.trim();
 }
 
-export default async function ProductsPage({
+export async function ProductsCatalogBody({
   searchParams,
 }: {
   searchParams: Promise<{ q?: string }>;
@@ -49,16 +49,7 @@ export default async function ProductsPage({
   const canWrite = canWriteWorkspace(context.role);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-7">
-      <div>
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#1a5144]">Commercial Memory</p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[#1d2824]">Product 360</h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-[#66736e]">
-          Un prodotto, tutta la sua storia: richieste, offerte, ordini, consegne, prezzi, quantità,
-          conversazioni e documenti originali.
-        </p>
-      </div>
-
+    <>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <Link href={commercialSearchHref(query, "products")}
           className="inline-flex min-h-10 items-center rounded-lg border border-[#d7dfdb] bg-white px-3 font-semibold text-[#173f35] hover:bg-[#edf5f2]">
@@ -161,6 +152,27 @@ export default async function ProductsPage({
           ))}
         </section>
       )}
+    </>
+  );
+}
+
+export default async function ProductsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  return (
+    <div className="mx-auto max-w-7xl space-y-7">
+      <div>
+        <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#1a5144]">Commercial Memory</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[#1d2824]">Product 360</h1>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-[#66736e]">
+          Un prodotto, tutta la sua storia: richieste, offerte, ordini, consegne, prezzi, quantità,
+          conversazioni e documenti originali.
+        </p>
+      </div>
+
+      <ProductsCatalogBody searchParams={searchParams} />
     </div>
   );
 }

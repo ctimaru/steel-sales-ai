@@ -213,7 +213,7 @@ export default async function DirectorDeskPage() {
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         <OfficeCard office={desk.offices.commercial} title="Ufficio commerciale"
           members={desk.members.filter((m) => m.office === "commercial")}
-          valueCaption="offerte inviate e ordini dei clienti aperti" href={appRoutes.commercial.home} linkLabel="Richieste d'offerta"
+          valueCaption="offerte inviate e ordini dei clienti aperti" href={appRoutes.commercial.home} linkLabel="Vendite"
           links={{
             todo: dealDeskHref({ filter: "todo" }), waiting: dealDeskHref({ filter: "waiting" }), due: dealDeskHref({ filter: "due" }),
             review: dealDeskHref({ filter: "review" }), rest: dealDeskHref({}),

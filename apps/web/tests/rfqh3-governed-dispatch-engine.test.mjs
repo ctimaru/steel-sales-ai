@@ -18,6 +18,8 @@ const actions = fs.readFileSync(
   new URL("../app/(workspace)/marketplace/rfq-hub/actions.ts", import.meta.url),
   "utf8",
 );
+const envelope = fs.readFileSync(new URL("../lib/rfqh3-trusted-envelope.ts", import.meta.url), "utf8");
+const egress = fs.readFileSync(new URL("../lib/super-ai1-e1b2-commercial-egress.ts", import.meta.url), "utf8");
 const dispatchLib = fs.readFileSync(
   new URL("../lib/rfqh3-dispatch.ts", import.meta.url),
   "utf8",
@@ -55,8 +57,12 @@ test("RFQH3 launch is atomic, rate limited and suppression aware", () => {
 
 test("RFQH3 sends one email per supplier with deterministic idempotency", () => {
   assert.match(actions, /for \(const dispatch of dispatches\)/);
-  assert.match(actions, /to: \[input\.recipient\]/);
-  assert.match(actions, /"Idempotency-Key": input\.idempotencyKey/);
+  assert.match(envelope, /to:\[input\.recipient\]/);
+  assert.match(egress, /b\.to\.length!==1\|\|b\.to\[0\]!==input\.recipient/);
+  assert.match(actions, /idempotencyKey: input\.idempotencyKey/);
+  assert.match(egress, /"Idempotency-Key":request\.idempotencyKey/);
+  assert.match(actions, /body: serializeRfqh3Envelope\(input\),\s*\}, input\.authorize\)/);
+  assert.match(egress, /await authorize\(\)!==true/);
   assert.match(dispatchLib, /createHmac\("sha256", secret\)/);
   assert.match(dispatchLib, /attemptVersion/);
 });

@@ -76,7 +76,8 @@ test("COMPACT6D reuses existing verified RFQAI3 parser and human approval UI",()
  assert.match(chat,/<NetworkRfqBridge key=\{latestAssistant\?\.id\} sourceText=\{rfqSource\}/);
  assert.match(chat,/const rfqSource=latestAssistant\?\.result\?\.status==="rfq"/);
  assert.match(review,/confirmed\[candidate.candidateId\] && canConfirm\(candidate\)/);
- assert.match(review,/calculateBuyerDistintaLine\(row.proposedLine\).complete/);
+ assert.match(review,/return canConfirmRfqAiCandidate\(row\)/);
+ assert.match(read("../lib/rfq-ai-conversational-review.ts"),/calculateBuyerDistintaLine\(row\.proposedLine\)\.complete/);
  assert.match(aiAction,/requireWorkspaceWriteRole/);
  assert.doesNotMatch(bridge,/createBuyerRfqCampaign|sendBuyerDistinta|createPrivateRfqOneStep/);
 });

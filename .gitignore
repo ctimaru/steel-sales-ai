@@ -4,6 +4,10 @@ node_modules/
 out/
 .vercel/
 
+# Next.js 16 — file agent generati localmente da `next dev` (non versionare)
+apps/web/AGENTS.md
+apps/web/CLAUDE.md
+
 # Python
 __pycache__/
 *.py[cod]

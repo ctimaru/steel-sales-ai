@@ -4,7 +4,7 @@ import { getExplorerData, type ExplorerFilters } from "@/lib/commercial-data";
 import type { ItemRole } from "@/lib/demo-data";
 import { getWorkspaceContext } from "@/lib/workspace-context";
 
-export default async function ExplorerPage({
+export async function ExplorerWorkspace({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -33,6 +33,14 @@ export default async function ExplorerPage({
   ]);
   const canWrite = canWriteWorkspace(context.role);
 
+  return <CommercialExplorer {...data} filters={filters} canWrite={canWrite} />;
+}
+
+export default async function ExplorerPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   return (
     <div className="mx-auto max-w-7xl">
       <div>
@@ -46,7 +54,7 @@ export default async function ExplorerPage({
         </p>
       </div>
       <div className="mt-7">
-        <CommercialExplorer {...data} filters={filters} canWrite={canWrite} />
+        <ExplorerWorkspace searchParams={searchParams} />
       </div>
     </div>
   );

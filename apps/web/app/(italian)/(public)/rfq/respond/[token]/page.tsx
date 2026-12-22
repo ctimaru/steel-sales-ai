@@ -218,9 +218,14 @@ export default async function SupplierRfqInvitePage({ params }: { params: Params
         <RfqSupplierNegotiation
           token={token}
           negotiation={negotiation}
-          quoteStatus={invite.quote?.status ?? null}
+          quote={invite.quote?{revision_no:invite.quote.revision_no,status:invite.quote.status,
+            lines:invite.quote.lines.map(line=>({line_id:line.line_id,response_status:line.response_status,
+              normalized_eur_t:line.normalized_eur_t,normalized_eur_m:line.normalized_eur_m}))}:null}
+          portalCanRespond={invite.can_respond===true&&!expired}
+          requestedLineIds={lines.map(line=>line.line_id)}
         />
 
+        <div id="rfq-supplier-offer" className="scroll-mt-4">
         <RfqSupplierResponseForm
           token={token}
           canRespond={invite.can_respond === true}
@@ -229,6 +234,7 @@ export default async function SupplierRfqInvitePage({ params }: { params: Params
           quote={invite.quote ?? null}
           uploadUrl={uploadUrl}
         />
+        </div>
 
         {claimContext?.available && claimContext.network_company_id ? (
           <section className="rounded-2xl border border-[#cfe1da] bg-[#edf5f2] p-5">

@@ -54,9 +54,15 @@ test("UX3.A routes each chat correction to review, not model memory or dispatch"
   assert.ok(intake.includes("candidateId: target.candidateId"));
   assert.ok(intake.includes('if (textResult) { setTextDraft(next); setTextError(""); return; }'));
   assert.ok(intake.includes("correction={pendingCorrection}"));
-  assert.ok(intake.includes("setTextResult((current) => current ? { ...current, candidates: updated } : null)"));
+  assert.ok(intake.includes("setTextResult((current) => current ? { ...current, candidates: updated, rawById } : null)"));
   // DISTINTA-SMART1: while proposals are pending the box sends corrections, not searches.
-  assert.ok(box.includes('const intent = ai.hasProposals ? "correction" : smartBoxIntent(value, aiEnabled);'));
+  // The original correction/search choice is unchanged unless a gated
+  // industrial command is recognized. Pending proposals remain human-owned.
+  assert.match(box, /const industrialIntent = ai\.isIndustrialTurn\?\.\(value\) === true;/);
+  assert.ok(box.includes('const intent = industrialIntent ? "ai" : ai.hasProposals ? "correction" : chatFirst&&value.trim() ? "ai" : smartBoxIntent(value, aiEnabled);'));
+  assert.match(intake, /if \(industrial && industrialDialog\) \{/);
+  assert.match(intake, /industrialDialog\.turn\(submitted,Boolean\(textResult\)\)/);
+  assert.match(read("../components/use-super-ai1-industrial-conversation.ts"), /if\(hasProposals\)\{clear\(\);return text\(/);
   assert.ok(box.includes('if (intent === "ai" || intent === "correction") { analyze(); return; }'));
   assert.ok(box.includes("disabled={disabled || ai.pending}"));
   assert.ok(reviewer.includes('lastCorrectionSerial.current = correction.serial'));
@@ -82,4 +88,16 @@ test("UX3.A changed components parse as TypeScript / TSX", () => {
     const parsed = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, kind);
     assert.deepEqual(parsed.parseDiagnostics.map(d => ts.flattenDiagnosticMessageText(d.messageText, "\n")), [], name);
   }
+});
+
+test("UX2.A.3 accepts clear direct answers only with a unique pending article",()=>{
+  assert.deepEqual(parse("EN 10219",1).patch,{standard:"EN 10219"});
+  assert.deepEqual(parse("S355J2H",1).patch,{grade:"S355J2H"});
+  assert.deepEqual(parse("20 barre",1).patch,{quantity:"20",quantityUnit:"PZ"});
+  assert.deepEqual(parse("lunghezza 6 m",1).patch,{lengthMm:"6000"});
+  assert.deepEqual(parse("quantità 120 m",1).patch,{quantity:"120",quantityUnit:"M"});
+  for(const s of ["6 m","120 metri","EN 10219 e S355J2H","manda RFQ","20 barre e 10 mm"])
+    assert.equal(parse(s,1).ok,false,s);
+  for(const s of ["EN 10219","20 barre","lunghezza 6 m"])
+    assert.equal(parse(s,2).ok,false,s);
 });

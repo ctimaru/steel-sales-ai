@@ -31,7 +31,10 @@ test("HP10 gives daily tools canonical routes inside their product space", () =>
   assert.match(routes, /knowledgeExplorer: "\/commercial\/knowledge"/);
 
   for (const wrapper of canonicalWrappers) {
-    assert.match(wrapper, /export \{ default \} from/);
+    assert.ok(
+      /export \{ default \} from/.test(wrapper) || /CommercialAnalysisSatelliteShell/.test(wrapper),
+      "canonical commercial analysis route should re-export or use analysis satellite shell",
+    );
   }
   // School's canonical route now provides a language-aware wrapper while
   // preserving the identical authorized KnowledgeExplorer server action.

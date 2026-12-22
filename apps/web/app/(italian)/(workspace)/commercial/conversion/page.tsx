@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { CommercialAnalysisSatelliteShell } from "@/components/commercial-analysis-satellite-shell";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { appRoutes } from "@/lib/routes";
@@ -56,21 +57,12 @@ export default async function ConversionFoundationPage() {
     summary.order_rfq_linked_count;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-7">
-      <header>
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#3c8192]">
-          Commercial Intelligence
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[#0b171e]">
-          Esiti & conversione
-        </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-          Legge il percorso RFQ → Offerta → Ordine solo quando identità e relazioni sono
-          dimostrate. I gap di dato restano separati dalle conversioni perse e non generano
-          scoring sintetico.
-        </p>
-      </header>
-
+    <CommercialAnalysisSatelliteShell
+      title="Esiti & conversione"
+      description="Percorso RFQ → offerta → ordine solo con identità e relazioni dimostrate. I gap di dato restano separati dalle conversioni perse."
+      testId="commercial-analysis-satellite-conversion"
+    >
+      <div className="space-y-7">
       {crossThread.summary.pending_total > 0 ? (
         <Card className="border-amber-200 bg-amber-50">
           <CardContent className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -314,6 +306,7 @@ export default async function ConversionFoundationPage() {
           ))}
         </section>
       )}
-    </div>
+      </div>
+    </CommercialAnalysisSatelliteShell>
   );
 }

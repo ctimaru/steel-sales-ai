@@ -54,7 +54,14 @@ test("NETPRO-DESIGN1: proposed prices are never fake tax calculations or an imag
   assert.doesNotMatch(ui,/IVA \(22%\)|0\.22\b|paymentIntent|stripe\.com/i);
   assert.match(catalog,/purchasable: false as const/);
   assert.match(ui,/Nessun ordine o pagamento viene creato/);
-  assert.match(ui,/disabled aria-disabled="true"/);
+  for(const id of ["netpro-design1-desktop-checkout","netpro-design1-mobile-pay"]){
+    assert.match(ui,new RegExp('<button[^>]*disabled=\\{billingDisabled\\}[^>]*aria-disabled=\\{billingDisabled\\}\\s+onClick=\\{\\(\\)=>openBilling\\(billingAction\\)\\}\\s+data-testid="'+id+'"'));
+  }
+  assert.match(ui,/\{!billingReady\?<p/);
   assert.match(ui,/Abbonati e sblocca/);
-  assert.doesNotMatch(ui,/startNetworkProCheckout|openNetworkProCustomerPortal/);
+  // The sandbox wiring must be unreachable while billing is disabled. Neither
+  // CTA sends an order directly or accepts a price from the browser.
+  assert.match(ui,/if\(portal\?\(!billingReady\|\|!canCheckout\|\|!hasPaidSubscription\|\|isStarting\):checkoutDisabled\)return/);
+  assert.match(ui,/startNetworkProCheckout\(\{modules:selected,territory,interval:billing\}\)/);
+  assert.doesNotMatch(ui,/<form[^>]*action=|fetch\(["']https:\/\/api\.stripe/);
 });

@@ -13,9 +13,15 @@ import { listNetworkRdoSavedDistintas } from "@/lib/network-rdo-saved-distintas"
 import { listBuyerDistintaPublicDimensions } from "@/lib/public-knowledge";
 import { appRoutes } from "@/lib/routes";
 import { privateNoIndexRobots } from "@/lib/seo";
+import { privatePdfPilotAllowed } from "@/lib/super-ai1-private-pdf-pilot";
+import { industrialChatAccessAllowed } from "@/lib/super-ai1-industrial-chat-pilot";
+import { hostedGenerativePilotAllowed } from "@/lib/super-ai1-hosted-generative-pilot";
+import { previewGenerativePlan, confirmGenerativePlan } from "./generative-plan-actions";
 import { requireWorkspaceWriteRole } from "@/lib/workspace-context";
 import { createClient } from "@/lib/supabase/server";
 import { nextRdoTitle, romeYear } from "@/lib/distinta-defaults";
+import { loadCustomerRfqDistinta } from "@/lib/comm-cycle3-source";
+import { CUSTOMER_RFQ_UUID } from "@/lib/comm-cycle3-distinta";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -65,16 +71,26 @@ async function loadDefaultDistintaTitle(organizationId: string): Promise<string>
 }
 
 export default async function NewRequestPage({ searchParams }: {
-  searchParams: Promise<{ lang?: string; aggiungi?: string; network?: string; source?: string; nuova?: string }>;
+  searchParams: Promise<{ lang?: string; aggiungi?: string; network?: string; source?: string; nuova?: string; customerRfq?: string }>;
 }) {
   // UI gate is not the authorization boundary. Existing server actions and
   // Supabase policies independently verify the authenticated data owner.
   const context = await requireWorkspaceWriteRole(appRoutes.rfqHub.home);
   const params = await searchParams;
   const locale=safeBuyerUiLocale(params.lang);
+  const customerRfqId = params.customerRfq;
+  const customerSource = customerRfqId !== undefined ? await loadCustomerRfqDistinta(customerRfqId) : null;
+  if (customerSource && !customerSource.ok) {
+    return <section className="space-y-3 rounded-xl border border-[#cfe3d7] bg-white p-4">
+      <h1 className="text-lg font-bold text-[#173f35]">Distinta dalla richiesta cliente</h1>
+      <p role="status" className="text-sm text-[#52685b]">{customerSource.issue}</p>
+      <Link href={appRoutes.commercial.home} className="text-sm font-semibold !text-[#175640]">Torna alle trattative</Link>
+    </section>;
+  }
+  const sourceId = customerSource?.ok && customerRfqId && CUSTOMER_RFQ_UUID.test(customerRfqId) ? customerRfqId : null;
   // A Network-originated RDO offers the user's own reusable Distinte first.
   // The company is validated server-side; direct /distinta entry remains unchanged.
-  const networkContext = await getCommercialNetworkContext(context.organizationId, params.network)
+  const networkContext = sourceId ? null : await getCommercialNetworkContext(context.organizationId, params.network)
     .catch(() => null);
   const savedChoice = networkContext && params.nuova !== "1"
     ? await listNetworkRdoSavedDistintas(context.organizationId, context.userId)
@@ -117,8 +133,19 @@ export default async function NewRequestPage({ searchParams }: {
           Dal Network · <span className="font-semibold">{networkContext.name}</span>{networkContext.name.endsWith(".") ? "" : "."} La trovi in cima al passo 2, già spuntata: non viene aggiunta in automatico, la aggiungi tu.
         </p>
       ) : null}
+      {sourceId && customerSource?.ok ? <section data-testid="comm-cycle3-source" className="rounded-lg border border-[#cfe3d7] bg-[#f4faf6] p-3 text-xs leading-5 text-[#315c49]">
+        <p className="font-semibold">Dalla richiesta cliente · {customerSource.lines.length} articoli</p>
+        <p>Controlla misure, norme, pesi teorici e quantità; completa i dati mancanti (inclusi peso e lunghezza) prima di scegliere i fornitori. Nessun prezzo, recapito o nota cliente è stato copiato. Il collegamento viene conservato quando crei la richiesta ai fornitori. Non viene mostrato ai fornitori.</p>
+        <Link href={appRoutes.commercial.rfq(sourceId)} className="font-semibold underline !text-[#175640]">Torna alla richiesta cliente</Link>
+      </section> : null}
       <BuyerDistintaBuilder
+        key={sourceId ?? "new-request"}
+        sourceCustomerRfqId={sourceId}
+        initialLines={customerSource?.ok ? customerSource.lines : undefined}
         defaultTitle={defaultTitle}
+        privatePdfPilot={privatePdfPilotAllowed(context)}
+        industrialChatPilot={industrialChatAccessAllowed(context)}
+        generativeActions={hostedGenerativePilotAllowed(context)?{preview:previewGenerativePlan,confirm:confirmGenerativePlan}:undefined}
         workspace
         focusAiIntake
         // The AI chat is Italian; a bill prepared in another language starts from the «Aggiungi articolo» bar.

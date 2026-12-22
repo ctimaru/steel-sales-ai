@@ -21,9 +21,11 @@ test("NET-PRO-UX3 module cards: audience, example question, marginal package pri
   assert.match(ui,/data-testid="netpro-ux3-select-all"/);
 });
 
-test("NET-PRO-UX3 summary stays honest: annual saving from the same quote, checkout still disabled",()=>{
+test("NET-PRO-UX3 summary stays honest: annual saving from the same quote, checkout disabled when billing is unavailable",()=>{
   assert.match(ui,/quote\.monthlyBase\*12-quote\.annualTotal/);
   assert.match(ui,/description:"Checkout in arrivo"/);
-  assert.match(ui,/disabled aria-disabled="true"/);
+  assert.match(ui,/const checkoutDisabled=!billingReady\|\|!canCheckout/);
+  assert.match(ui,/const billingAction=billingReady&&canCheckout&&hasPaidSubscription/);
+  assert.match(ui,/const billingDisabled=billingAction\?isStarting:checkoutDisabled/);
   assert.match(ui,/Nessun ordine o pagamento viene creato da questa schermata/);
 });

@@ -13,6 +13,8 @@ export type NewRequestOptions = {
   network?: string | null;
   /** Arrival from the Network chat bridge (reviewed lines waiting in this tab). */
   fromNetwork?: boolean;
+  /** Source customer request, validated server-side; never a recipient. */
+  customerRfq?: string | null;
 };
 
 export function newRequestHref(options: NewRequestOptions = {}): string {
@@ -20,6 +22,7 @@ export function newRequestHref(options: NewRequestOptions = {}): string {
   if (options.measure) params.set("aggiungi", "misura");
   if (options.network && UUID.test(options.network)) params.set("network", options.network);
   if (options.fromNetwork) params.set("source", "network");
+  if (options.customerRfq && UUID.test(options.customerRfq)) params.set("customerRfq", options.customerRfq);
   const query = params.toString();
   return BASE + (query ? "?" + query : "");
 }

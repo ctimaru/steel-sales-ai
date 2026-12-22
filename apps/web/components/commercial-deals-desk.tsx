@@ -18,8 +18,10 @@ import type { PublicTubeDimensionSummary } from "@/lib/public-knowledge";
 import { formatHubDate } from "@/lib/rfq-hub-overview";
 import { appRoutes } from "@/lib/routes";
 
+import premium from "./commercial-premium.module.css";
+
 // COMM-DEALS1 — la pagina Commerciale è un elenco di trattative.
-// COMM-CLIENTS1 (19 nov 2026) — è «Richieste d'offerta» dell'Ufficio
+// COMM-CLIENTS1 (19 nov 2026) — è «Vendite» dell'Ufficio
 // commerciale: solo vendite. Le RFQ ai fornitori e le distinte vivono nel
 // Centro RFQ dell'Ufficio acquisti.
 // Una riga = una richiesta del cliente (RDO) con offerte e ordini collegati,
@@ -40,7 +42,7 @@ const filters: ReadonlyArray<{ key: DealFilter; label: string }> = [
   { key: "closed", label: "Archiviate" },
 ];
 const emptyCopy: Record<DealFilter | "", { title: string; body: string }> = {
-  "": { title: "Ancora nessuna richiesta d'offerta", body: "Le richieste dei clienti compariranno qui, una riga per richiesta, con offerte e ordini collegati." },
+  "": { title: "Nessuna RdO ricevuta", body: "Le richieste di offerta dei clienti compariranno qui. Apri una RdO per valutarla e seguire le sue offerte e gli ordini collegati." },
   todo: { title: "Niente da fare adesso", body: "Nessuna richiesta aspetta una tua azione." },
   waiting: { title: "Niente in attesa", body: "Nessuna offerta sta aspettando la risposta del cliente." },
   due: { title: "Niente in scadenza", body: "Nessuna richiesta aperta scade nei prossimi 7 giorni." },
@@ -72,8 +74,8 @@ function Steps({ deal, labelled = false }: { deal: CommercialDeal; labelled?: bo
     <span className={"flex w-full gap-1 " + (labelled ? "" : "max-w-[180px]")} data-testid="commercial-deal-steps">
       {deal.steps.map((step) => (
         <span key={step.label} className="min-w-0 flex-1" title={step.label + ": " + stepState(step)}>
-          <span aria-hidden="true" className={"block h-1.5 w-full rounded-full " +
-            (step.done ? "bg-[#1d9e75]" : step.skipped ? "border border-dashed border-[#9fb4a7] bg-transparent" : "bg-[#d3e0d7]")} />
+          <span aria-hidden="true" className={"block h-2 w-full rounded-full shadow-[inset_0_1px_2px_rgba(15,46,35,0.08)] " +
+            (step.done ? "bg-gradient-to-r from-[#1a8f6a] to-[#1d9e75]" : step.skipped ? "border border-dashed border-[#9fb4a7] bg-transparent shadow-none" : "bg-[#d9e6df]")} />
           {labelled ? (
             <span className={"mt-1 block truncate text-[10px] font-semibold " + (step.done ? "text-[#1f5e45]" : "text-[#4a6155]")}>{step.label}</span>
           ) : null}
@@ -152,7 +154,7 @@ async function DealDetail({ deal, state, canWrite }: {
       </div>
 
       <section aria-labelledby="commercial-deal-next" data-testid="commercial-deal-next-step"
-        className="rounded-xl border border-[#cfe3d7] bg-[#f4faf6] p-3 sm:p-4">
+        className="rounded-xl border border-[#cfe3d7] bg-gradient-to-br from-[#f4faf6] via-white to-[#eef6f1] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[11px] font-semibold text-[#3d6b52]">Prossimo passo</p>
           <span className="text-[11px] font-semibold text-[#3f5248]">{deal.stage}</span>
@@ -242,11 +244,12 @@ async function DealDetail({ deal, state, canWrite }: {
 }
 
 export async function CommercialDealsDesk({
-  data, state, canWrite, calculatorReferences,
+  data, state, canWrite, calculatorReferences, privatePdfPilot = false,
 }: {
   data: CommercialDealsPage;
   state: DealDeskState;
   canWrite: boolean;
+  privatePdfPilot?: boolean;
   calculatorReferences: PublicTubeDimensionSummary[];
 }) {
   // COMM-DEALS2: pagina, priorità e conteggi arrivano già calcolati su tutte le trattative.
@@ -259,35 +262,41 @@ export async function CommercialDealsDesk({
   const keep = { filter: state.filter, query: state.query };
 
   return (
-    <div className="space-y-3" data-testid="commercial-deals-desk">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="mr-1 text-xl font-bold tracking-[-0.02em] text-[#0f2e23]">Richieste d&apos;offerta</h1>
-        <span className="text-xs font-semibold tabular-nums text-[#3f564a]" data-testid="commercial-deals-open-count">
-          {counts.segments.sales === 1 ? "1 aperta" : counts.segments.sales + " aperte"}
-        </span>
+    <div className="space-y-4" data-testid="commercial-deals-desk">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-3 rounded-2xl border border-[#d3e4da] bg-gradient-to-br from-[#f9fcfa] via-white to-[#f0f7f3] px-4 py-3 shadow-[0_1px_3px_rgba(15,46,35,0.06)]">
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#3d6b52]">Ufficio commerciale</p>
+          <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <h1 className="text-xl font-bold tracking-[-0.03em] text-[#0f2e23] sm:text-2xl">Vendite</h1>
+            <span className="inline-flex items-center rounded-full bg-[#175640]/10 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-[#1a5144]" data-testid="commercial-deals-open-count">
+              {counts.segments.sales === 1 ? "1 trattativa aperta" : counts.segments.sales + " trattative aperte"}
+            </span>
+          </div>
+          <p className="mt-1 text-sm leading-5 text-[#3f564a]" data-testid="sales-rdo-intro">
+            Le richieste di offerta (RdO) arrivano dai clienti. Qui le valuti e segui le offerte e gli ordini collegati.
+          </p>
+        </div>
         <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
           <form action={appRoutes.commercial.home} method="get" role="search" className="relative min-w-0 flex-1 sm:flex-none">
             {state.filter ? <input type="hidden" name="f" value={state.filter} /> : null}
-            <label htmlFor="commercial-deals-q" className="sr-only">Cerca tra le richieste d'offerta</label>
+            <label htmlFor="commercial-deals-q" className="sr-only">Cerca per RdO, cliente o materiale</label>
             <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[#7a9184]">⌕</span>
             <input id="commercial-deals-q" type="search" name="q" maxLength={80} defaultValue={state.query}
               placeholder="Cliente, riferimento, materiale…"
-              className="min-h-9 w-full rounded-full border border-[#bfd0c5] sm:w-[300px] bg-white pl-8 pr-3 text-sm text-[#143f30] placeholder:text-[#7a9184] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640]" />
+              className="min-h-10 w-full rounded-full border border-[#bfd0c5] bg-white pl-8 pr-3 text-sm text-[#143f30] shadow-[inset_0_1px_2px_rgba(15,46,35,0.04)] placeholder:text-[#7a9184] transition-shadow focus-visible:shadow-[0_0_0_3px_rgba(23,86,64,0.18)] focus-visible:outline-none sm:w-[320px]" />
           </form>
-          {canWrite ? (
-            // Le richieste d'offerta arrivano dai clienti: da qui si prepara una
-            // distinta per chiedere il materiale ai fornitori.
-            <Link href={newRequestHref()} data-testid="commercial-new-request"
-              className="inline-flex min-h-9 items-center rounded-full border border-[#175640] bg-white px-4 text-sm font-semibold !text-[#175640] hover:bg-[#f2f8f4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246c53]">
-              + Nuova distinta
-            </Link>
-          ) : null}
           <details className="group relative" data-testid="commercial-desk-tools">
             <summary aria-label="Altri strumenti"
               className="inline-flex min-h-9 min-w-9 cursor-pointer list-none items-center justify-center rounded-full border border-[#d6e5db] bg-white px-2.5 text-sm font-semibold !text-[#175640] hover:bg-[#f2f8f4] [&::-webkit-details-marker]:hidden">
               ⋯
             </summary>
             <div className="absolute right-0 top-[calc(100%+6px)] z-30 flex w-[270px] flex-col gap-2 rounded-xl border border-[#d6e5db] bg-white p-3 shadow-lg">
+              {canWrite ? (
+                <Link href={newRequestHref()} data-testid="commercial-new-request"
+                  className="flex min-h-11 items-center rounded-lg px-2 py-2 text-sm font-semibold !text-[#175640] hover:bg-[#f2f8f4]">
+                  Prepara una distinta per Acquisti
+                </Link>
+              ) : null}
               <CommercialCalculatorQuickAccess references={calculatorReferences} />
               <Link href={commercialSearchHref(state.query)} data-testid="commercial-history-entry" className="rounded-lg px-2 py-2 text-sm font-medium !text-[#254f3d] hover:bg-[#f2f8f4]">Cerca nello storico</Link>
             </div>
@@ -295,7 +304,7 @@ export async function CommercialDealsDesk({
         </div>
       </header>
 
-      <details id="commercial-assistant" className="group rounded-2xl border border-[#bfd0c5] bg-white shadow-[0_1px_3px_rgba(15,46,35,0.08)]" data-testid="commercial-desk-assistant">
+      <details id="commercial-assistant" className="group rounded-2xl border border-[#c5d9ce] bg-white shadow-[0_1px_2px_rgba(15,46,35,0.05)]" data-testid="commercial-desk-assistant">
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm text-[#52685b] [&::-webkit-details-marker]:hidden">
           <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-md bg-[#175640] text-xs !text-white">✦</span>
           <span className="font-semibold !text-[#175640]">Assistente</span>
@@ -303,11 +312,11 @@ export async function CommercialDealsDesk({
           <span aria-hidden="true" className="ml-auto transition group-open:rotate-180">▾</span>
         </summary>
         <div className="border-t border-[#edf3ef] p-2">
-          <CommercialAiNativeShell canWrite={canWrite} compact />
+          <CommercialAiNativeShell canWrite={canWrite} compact privatePdfPilot={privatePdfPilot} />
         </div>
       </details>
 
-      <nav aria-label="Filtra le richieste d'offerta" className="flex gap-1.5 overflow-x-auto" data-testid="commercial-deal-filters">
+      <nav aria-label="Filtra le trattative di vendita" className="-mx-0.5 flex gap-2 overflow-x-auto px-0.5 pb-0.5" data-testid="commercial-deal-filters">
         {filters.map((option) => {
           const on = state.filter === option.key;
           const urgent = option.key === "todo" && counts.filters.todo > 0;
@@ -315,11 +324,11 @@ export async function CommercialDealsDesk({
           return (
             <Link key={option.key} href={dealDeskHref({ ...keep, filter: on ? "" : option.key })}
               aria-current={on ? "true" : undefined}
-              className={"inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] " +
-                (on ? "border-[#175640] bg-[#175640] !text-white"
-                  : urgent ? "border-[#e2c27a] bg-[#fff4d6] !text-[#6b4a07] hover:bg-[#ffedc0]"
+              className={"inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-[background,box-shadow,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175640] active:scale-[0.98] " +
+                (on ? "border-[#175640] bg-[#175640] !text-white shadow-[0_2px_8px_rgba(23,86,64,0.28)]"
+                  : urgent ? "border-[#e2c27a] bg-[#fff4d6] !text-[#6b4a07] shadow-sm hover:bg-[#ffedc0]"
                   : review ? "border-dashed border-[#c9a85a] bg-white !text-[#6b4a07] hover:bg-[#fffaf0]"
-                  : "border-[#d6e5db] bg-white !text-[#3f5c4c] hover:bg-[#f2f8f4]")}>
+                  : "border-[#d6e5db] bg-white !text-[#3f5c4c] shadow-sm hover:bg-[#f2f8f4]")}>
               {option.label}
               {option.key !== "closed" ? <span className="tabular-nums">{counts.filters[option.key]}</span> : null}
               {on ? <span aria-hidden="true">×</span> : null}
@@ -348,10 +357,10 @@ export async function CommercialDealsDesk({
         </p>
       ) : null}
 
-      <section id="commercial-worklist" aria-label="Elenco richieste d'offerta" className="scroll-mt-28">
+      <section id="commercial-worklist" aria-label="RdO dei clienti e trattative di vendita" className="scroll-mt-28">
         <div className={active ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]" : "min-w-0"}>
-          <div className={(active ? "hidden lg:block " : "") + "min-w-0 overflow-hidden rounded-2xl border border-[#bfd0c5] bg-white shadow-[0_1px_3px_rgba(15,46,35,0.08)]"} data-testid="commercial-deals-list">
-            <div aria-hidden="true" className={"hidden border-b border-[#d3e0d7] bg-[#f3f8f5] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.06em] text-[#1a5144] " + columns}>
+          <div className={(active ? "hidden lg:block " : "") + "min-w-0 overflow-hidden border border-[#bfd0c5] bg-white " + premium.listSurface + " " + premium.dealListMobileCanvas} data-testid="commercial-deals-list">
+            <div aria-hidden="true" className={"hidden border-b border-[#d3e0d7] bg-gradient-to-r from-[#eef6f1] to-[#f8fcf9] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#1a5144] " + columns}>
               <span>Richiesta</span><span>Cliente · materiale</span><span>Fase</span><span>Prossima azione</span>
             </div>
             {shown.length ? (
@@ -367,11 +376,13 @@ export async function CommercialDealsDesk({
                       <Link href={dealDeskHref({ ...keep, page, item: deal.key }, "")} scroll={false}
                         aria-current={selected ? "true" : undefined}
                         data-testid="commercial-deal-row"
-                        className={"group relative flex min-w-0 cursor-pointer flex-col gap-1 border-b border-[#e4ece7] px-4 py-3 transition-colors last:border-b-0 hover:bg-[#f2f8f4] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#175640] " +
-                          columns + " " + (selected ? "bg-[#e7f3ec] shadow-[inset_4px_0_0_#175640]" : "")}>
+                        className={"group relative flex min-w-0 cursor-pointer flex-col gap-1.5 border-b border-[#e8efea] px-4 py-3.5 transition-[background,box-shadow] duration-150 last:border-b-0 hover:bg-[#f6fbf8] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#175640] max-lg:gap-2.5 max-lg:border-0 max-lg:py-4 " +
+                          premium.dealRowMobileCard + " " +
+                          columns + " " + (selected ? "bg-gradient-to-r from-[#e4f2ea] to-[#f6fbf8] shadow-[inset_4px_0_0_#175640] max-lg:ring-2 max-lg:ring-[#9fcbb3]" : "")}>
                         <CommercialDealRowPending />
                         {/* Richiesta: cosa chiede il cliente (prodotto dalle righe) e come è arrivata. */}
                         <span className="min-w-0">
+                          <span className="mb-0.5 block text-[10px] font-bold uppercase tracking-wide text-[#3d6b52] lg:hidden">Richiesta</span>
                           <span className="block truncate text-sm font-semibold text-[#143f30]">{deal.title}</span>
                           <span className="mt-0.5 block truncate text-xs tabular-nums text-[#3f564a]">
                             {[deal.reference, deal.origin].filter(Boolean).join(" · ")}
@@ -379,6 +390,7 @@ export async function CommercialDealsDesk({
                         </span>
                         {/* Cliente · materiale: chi e quanto. Senza cliente lo diciamo, non lo nascondiamo. */}
                         <span className="min-w-0">
+                          <span className="mb-0.5 block text-[10px] font-bold uppercase tracking-wide text-[#3d6b52] lg:hidden">Cliente · materiale</span>
                           {deal.counterparty
                             ? <span className="block truncate text-sm font-medium text-[#173f35]">{deal.counterparty}</span>
                             : <span className="block truncate text-sm font-semibold text-[#8a4b00]" data-testid="commercial-deal-unlinked">Cliente da collegare</span>}
@@ -386,11 +398,13 @@ export async function CommercialDealsDesk({
                         </span>
                         {/* Fase: dove siamo, in parole, e il percorso Richiesta → Offerta → Ordine → Consegna. */}
                         <span className="flex min-w-0 flex-col gap-1.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-[#3d6b52] lg:hidden">Fase</span>
                           <span className="truncate text-[13px] font-semibold text-[#173f35]">{deal.stage}</span>
                           <Steps deal={deal} />
                         </span>
                         {/* Prossima azione: cosa fare e da quanto aspetta. */}
                         <span className="min-w-0">
+                          <span className="mb-0.5 block text-[10px] font-bold uppercase tracking-wide text-[#3d6b52] lg:hidden">Prossima azione</span>
                           <span className={"flex items-center gap-1 text-sm font-semibold " + (dueSoon && deal.bucket !== "closed" ? "text-[#9a3412]" : actionTone[deal.bucket])}>
                             <span className="truncate">{outcomeText(deal.outcome) || deal.action}</span>
                             {deal.bucket === "todo" ? <span aria-hidden="true" className="shrink-0 transition group-hover:translate-x-0.5">→</span> : null}
@@ -405,9 +419,10 @@ export async function CommercialDealsDesk({
                 })}
               </ul>
             ) : (
-              <div className="px-4 py-6" data-testid="commercial-deals-empty">
-                <p className="text-sm font-semibold text-[#143f30]">{state.query ? "Nessuna richiesta per «" + state.query + "»" : emptyCopy[state.filter].title}</p>
-                <p className="mt-1 text-xs text-[#5c7063]">{state.query ? "Prova un altro nome o cerca in tutto lo storico." : emptyCopy[state.filter].body}</p>
+              <div className="px-6 py-10 text-center sm:px-10" data-testid="commercial-deals-empty">
+                <p aria-hidden="true" className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#eef6f1] to-[#dceee4] text-lg text-[#2d6b52] shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">◎</p>
+                <p className="text-base font-semibold tracking-tight text-[#143f30]">{state.query ? "Nessuna richiesta per «" + state.query + "»" : emptyCopy[state.filter].title}</p>
+                <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[#5c7063]">{state.query ? "Prova un altro nome o cerca in tutto lo storico." : emptyCopy[state.filter].body}</p>
                 {state.filter || state.query ? (
                   <Link href={dealDeskHref({})}
                     className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-[#d6e5db] px-3 text-xs font-semibold !text-[#175640] hover:bg-[#f2f8f4]">
@@ -431,7 +446,7 @@ export async function CommercialDealsDesk({
 
           {active ? (
             <aside id="commercial-detail" aria-label="Dettaglio richiesta d'offerta"
-              className="min-w-0 scroll-mt-24 rounded-2xl border border-[#bfd0c5] bg-white shadow-[0_1px_3px_rgba(15,46,35,0.08)] p-4 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto">
+              className={"min-w-0 scroll-mt-24 border border-[#bfd0c5] bg-white p-4 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto " + premium.detailSurface}>
               <CommercialDealDetailFocus targetId="commercial-detail" itemKey={active.key} />
               <Link href={dealDeskHref({ ...keep, page })} className="mb-3 inline-flex min-h-9 items-center text-xs font-semibold !text-[#175640] lg:hidden">← Richieste d&apos;offerta</Link>
               <DealDetail deal={active} state={{ ...state, page }} canWrite={canWrite} />

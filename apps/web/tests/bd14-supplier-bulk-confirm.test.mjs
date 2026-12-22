@@ -5,6 +5,8 @@ import ts from "typescript";
 
 const read = p => readFileSync(new URL(p, import.meta.url), "utf8");
 const actions = read("../app/(workspace)/marketplace/rfq-hub/actions.ts");
+const envelope = read("../lib/rfqh3-trusted-envelope.ts");
+const egress = read("../lib/super-ai1-e1b2-commercial-egress.ts");
 const page = read("../app/(workspace)/marketplace/rfq-hub/[rfqId]/page.tsx");
 const selector = read("../components/rfq-supplier-add-form.tsx");
 const dispatch = read("../components/rfq-dispatch-panel.tsx");
@@ -52,7 +54,7 @@ test("BD14: confirmation lists names/emails, hides prices and requires affirmati
   assert.match(dispatch, /Partiranno email separate/);
   assert.match(dispatch, /Il Marketplace non verrà pubblicato/);
   assert.match(dispatch, /checked=\{confirmChecked\}/);
-  assert.match(dispatch, /if \(!confirmOpen \|\| !confirmChecked/);
+  assert.match(dispatch, /if \(commercialPreviewOnly \|\| !confirmOpen \|\| !confirmChecked \|\| !isDraft \|\| !canExecute \|\|\s*suppliers\.length < 1 \|\| missingEmail > 0 \|\| launchLock\.current\) return;/);
   assert.match(dispatch, /onClick=\{launch\}/);
   assert.match(dispatch, /Conferma e invia a /);
   assert.match(dispatch, /Annulla, modifica la RFQ/);
@@ -64,7 +66,31 @@ test("BD14: the real mail action re-reads current suppliers and rejects stale co
   assert.match(actions, /matchesConfirmedRecipients\(input\.expectedSupplierIds, context\.suppliers\.map/);
   assert.match(actions, /I destinatari sono cambiati dopo la conferma/);
   assert.match(dispatch, /launchLock\.current/);
-  assert.match(actions, /"Idempotency-Key": input\.idempotencyKey/);
-  assert.match(actions, /to: \[input\.recipient\]/);
-  assert.match(dispatch, /disabled=\{launchPending \|\| suppliers\.length < 1 \|\| missingEmail > 0\}/);
+  assert.match(actions, /idempotencyKey: input\.idempotencyKey/);
+  assert.match(egress, /"Idempotency-Key":request\.idempotencyKey/);
+  assert.match(actions, /body: serializeRfqh3Envelope\(input\),\s*\}, input\.authorize\)/);
+  assert.match(egress, /await authorize\(\)!==true/);
+  assert.match(envelope, /to:\[input\.recipient\]/);
+  assert.match(egress, /b\.to\.length!==1\|\|b\.to\[0\]!==input\.recipient/);
+  assert.match(dispatch, /disabled=\{launchPending \|\| suppliers\.length < 1 \|\| missingEmail > 0 \|\| \(commercialPreviewOnly && !previewReady\)\}/);
+});
+
+test("TCI: display-only preview does not open confirmation or call any execution action", () => {
+  const review = dispatch.slice(dispatch.indexOf("  function reviewRecipients()"), dispatch.indexOf("  function retry()"));
+  const preview = review.slice(review.indexOf("if(commercialPreviewOnly){"), review.indexOf("if(protectedTrustedReview){"));
+  assert.ok(preview.length > 0);
+  assert.match(review, /if \(!isDraft \|\| !canExecute \|\| launchPending \|\| suppliers\.length < 1 \|\| missingEmail > 0 \|\| \(commercialPreviewOnly && !previewReady\)\) return;/);
+  assert.match(preview, /setConfirmOpen\(false\)/);
+  assert.match(preview, /await prepareCommercialBuyerRfqPreview\(/);
+  assert.match(preview, /expectedSupplierIds:suppliers\.map\(supplier=>supplier\.id\)/);
+  assert.match(preview, /if\(epoch!==previewEpoch\.current\|\|scope!==activePreviewScope\.current\)return;/);
+  assert.match(preview, /return;\s*\}\s*$/);
+  assert.doesNotMatch(preview, /setConfirmOpen\(true\)|launchBuyerRfq\(|confirmTrustedBuyerRfqReview\(|prepareTrustedBuyerRfqReview\(|retryFailedBuyerRfq\(|sendBuyerRfqReminders\(/);
+  assert.match(dispatch, /\{canExecute && confirmOpen && !commercialPreviewOnly \? \(/);
+  assert.match(dispatch, /\{isDraft && canExecute && confirmOpen && !commercialPreviewOnly \? \(/);
+  assert.match(dispatch, /function retry\(\) \{\s*if\(commercialPreviewOnly\)return;/);
+  assert.match(dispatch, /function remind\(\) \{\s*if\(commercialPreviewOnly\)return;/);
+  const trusted = read("../app/(workspace)/marketplace/rfq-hub/trusted-review-actions.ts");
+  assert.match(trusted, /if\(commercialPreviewMode\(\)\)throw Error\("TCI_PREVIEW_ONLY"\);return \{ok:true,review:await prepareStagingTrustedRfqReview/);
+  assert.match(trusted, /if\(commercialPreviewMode\(\)\)throw Error\("TCI_PREVIEW_ONLY"\);return \{ok:true,status:await confirmStagingTrustedRfqReview/);
 });
