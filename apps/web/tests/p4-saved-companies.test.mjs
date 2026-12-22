@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
+const journey = fs.readFileSync(new URL("../components/network-company-identity-journey.tsx", import.meta.url), "utf8");
 const activationCta = fs.readFileSync(
   new URL("../components/network-activation-cta.tsx", import.meta.url), "utf8"
 );
@@ -36,7 +37,9 @@ test("P4.1 save company is a private user action backed by network_saved_compani
 test("P4.1 Network profile exposes save/remove controls while preserving governed claim semantics", () => {
   assert.doesNotMatch(profile, /Salva azienda|Rimuovi dai salvati/);
   assert.match(profile, />\n\s*Connetti\n\s*<\/Link>/); // NET-UX LOT1: CTA renamed
-  assert.match(profile, /NetworkActivationCta mode="published"/);
+  assert.match(profile, /NetworkCompanyIdentityJourney/);
+  assert.match(journey, /state === "request" \? <NetworkActivationCta mode="published"/);
+  assert.match(profile, /<NetworkSaveToggle/);
   assert.match(activationCta, /Rivendica questa azienda/);
   assert.match(activationCta, /\/claim"/);
   assert.match(profile, /adminOrganizationId/);

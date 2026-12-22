@@ -17,6 +17,7 @@ const profilePage = fs.readFileSync(
   new URL("../app/(workspace)/network/[id]/page.tsx", import.meta.url),
   "utf8",
 );
+const identityJourney = fs.readFileSync(new URL("../components/network-company-identity-journey.tsx", import.meta.url), "utf8");
 const activationCta = fs.readFileSync(
   new URL("../components/network-activation-cta.tsx", import.meta.url), "utf8"
 );
@@ -76,7 +77,8 @@ test("HP5 derives Organization from the active workspace instead of trusting cla
 
 test("HP5 routes public profile claim CTA through a guided experience", () => {
   assert.match(activationCta, /\/claim"/);
-  assert.match(profilePage, /NetworkActivationCta mode="published"/);
+  assert.match(profilePage, /NetworkCompanyIdentityJourney/);
+  assert.match(identityJourney, /state === "request" \? <NetworkActivationCta mode="published"/);
   assert.match(activationCta, /Rivendica questa azienda/);
   assert.doesNotMatch(profilePage, /form action=\{requestNetworkClaim\}/);
   assert.match(claimPage, /Gestione del profilo aziendale/);
