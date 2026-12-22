@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { receivedCompanyDataRequestId } from "@/lib/company-identity-journey";
 
 export type CompanyDataRequestState = {
   status: "idle" | "success" | "invalid" | "error";
@@ -57,7 +58,8 @@ export async function submitCompanyDataRequest(
     p_request_text: requestText,
   });
 
-  if (error || !data || typeof data !== "object") {
+  const requestId = receivedCompanyDataRequestId(data);
+  if (error || !requestId) {
     return {
       status: "error",
       message: "Non è stato possibile registrare la richiesta. Riprova più tardi.",
@@ -65,10 +67,9 @@ export async function submitCompanyDataRequest(
     };
   }
 
-  const payload = data as { request_id?: string };
   return {
     status: "success",
     message: "Richiesta ricevuta. Sarà verificata dal team di governance dati.",
-    requestId: payload.request_id ?? null,
+    requestId,
   };
 }

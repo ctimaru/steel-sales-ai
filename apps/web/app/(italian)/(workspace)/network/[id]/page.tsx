@@ -15,7 +15,7 @@ import {networkNameIt} from "@/lib/network-taxonomy-it";
 import { notFound, redirect } from "next/navigation";
 
 import { PilotEvent } from "@/components/pilot-event";
-import { NetworkActivationCta } from "@/components/network-activation-cta";
+import { NetworkCompanyIdentityJourney } from "@/components/network-company-identity-journey";
 import { canInteractWithNetwork } from "@/lib/access-policy";
 import { getMyCompanyClaim, type CompanyClaimState } from "@/lib/company-claims";
 import {
@@ -207,7 +207,7 @@ export default async function NetworkCompanyProfilePage({
   const { error, message } = query;
   const profile = unwrap(profileResult);
   if (!profile) notFound();
-  const claimState: CompanyClaimState | null = unwrap(claimResult);
+  const claimState: CompanyClaimState | null | undefined = claimResult.ok ? claimResult.value : undefined;
   const inquiryEligible = eligibility.eligible;
   const inquiryReason = String(eligibility.reason ?? "");
   const isSaved = unwrap(savedResult).includes(profile.company.id);
@@ -376,6 +376,9 @@ export default async function NetworkCompanyProfilePage({
         primaryConnectionAvailable={Boolean(inquiryEligible && canInteract)}
         hasTechnicalDetails={Boolean(profile.facilities.length || profile.markets.length || profile.certifications.length || productGroups.length || technicalStandards.length || technicalGrades.length)}
         detailsTargetId="network-profile-technical-details"
+        ownershipContent={<NetworkCompanyIdentityJourney companyId={profile.company.id} companyName={profile.company.legal_name}
+          countryCode={profile.company.country_code} organizationId={context.organizationId} provisional={false}
+          isWorkspaceAdmin={Boolean(adminOrganizationId)} claimedStatus={profile.company.claimed_status} claim={claimState} />}
         actions={
           <>
             {inquiryEligible && canInteract ? (
@@ -392,50 +395,6 @@ export default async function NetworkCompanyProfilePage({
           </>
         }
       />
-
-      {["unclaimed", "revoked"].includes(profile.company.claimed_status) &&
-        (!adminOrganizationId || !claimState || ["rejected", "revoked"].includes(claimState.status)) ? (
-        <details className="rounded-2xl border border-[#dce6e0] bg-white px-4 py-3 text-sm" data-testid="network-unclaimed-company-claim">
-          <summary className="cursor-pointer font-semibold text-[#175640]">Rappresenti questa azienda? Rivendica il profilo</summary>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            {adminOrganizationId ? (
-              <NetworkActivationCta mode="published" companyId={profile.company.id}
-                companyName={displayName} source="network_profile" compact />
-            ) : (
-              <Link href={"/register?company=" + encodeURIComponent(displayName) +
-                "&return_to=" + encodeURIComponent("/network/" + profile.company.id + "/claim") + "#company-check"}
-                className="inline-flex min-h-10 items-center rounded-xl border border-[#c8ddd1] px-3 text-xs font-semibold text-[#175640]"
-                data-testid="network-company-claim-registration">Rivendica questa azienda</Link>
-            )}
-            <p className="text-xs leading-5 text-[#52615b]">L'affiliazione va verificata prima di gestire il profilo.</p>
-          </div>
-        </details>
-      ) : null}
-
-      {claimState && ["requested", "under_review"].includes(claimState.status) ? (
-        <section className="rounded-2xl border border-[#d9e8e2] bg-[#edf5f2] p-4 text-sm text-[#43524c]">
-          <p className="font-semibold text-[#1d2824]">Claim in verifica</p>
-          <p className="mt-1">
-            {claimState.proof_status === "verified"
-              ? "Ownership verificata · in attesa approvazione Superadmin."
-              : claimState.proof_status === "rejected"
-                ? "Ownership proof rifiutata · serve revisione."
-                : "Ownership da verificare · controllo Superadmin richiesto."}
-          </p>
-        </section>
-      ) : null}
-
-      {claimState?.status === "approved" ? (
-        <section className="flex flex-col gap-3 rounded-2xl border border-[#d9e8e2] bg-[#f3f6f4] p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="font-semibold text-[#1d2824]">Questo profilo è gestito dalla tua organizzazione</p>
-            <p className="mt-1 text-sm text-[#66736e]">Aggiorna prodotti, sedi, capability, mercati e certificazioni dalla sezione «Il mio profilo».</p>
-          </div>
-          <Link href="/network/manage" className="inline-flex h-10 items-center justify-center rounded-xl bg-[#1a5144] px-4 text-sm font-semibold text-white hover:bg-[#226657]">
-            Gestisci profilo
-          </Link>
-        </section>
-      ) : null}
 
       <details id="network-profile-technical-details" data-testid="network-profile-technical-details" className="hidden open:block rounded-[24px] border border-[#d7e6db] bg-white p-3.5 shadow-[0_6px_24px_-22px_rgba(17,65,43,0.3)] sm:p-5">
         <summary className="flex min-h-12 cursor-pointer list-item items-center rounded-xl px-2 py-2 text-sm font-semibold text-[#20533b] marker:text-[#286344] hover:bg-[#f4f8f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#256646]">

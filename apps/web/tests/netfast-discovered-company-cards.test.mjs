@@ -8,6 +8,8 @@ const profile=read("../../../supabase/migrations/20261016220200_netfast_free_pro
 const model=read("../lib/network-free.ts");
 const component=read("../components/free-network-directory.tsx");
 const detail=read("../components/free-network-profile.tsx");
+const journey=read("../components/network-company-identity-journey.tsx");
+const contract=read("../lib/company-identity-journey.ts");
 test("NETFAST only exposes source-governed candidates and research leads",()=>{
  assert.match(source,/review_status='pending_review'/);
  assert.match(source,/governance_status='approved_company_data'/);
@@ -29,5 +31,8 @@ test("NETFAST unconfirmed cards and profile route are unmistakable",()=>{
  assert.match(model,/netfast_free_profile/);
  assert.match(component,/company.discovery_status==="unconfirmed"/);
  assert.match(detail,/Origine e attendibilità delle informazioni/);
- assert.match(detail,/company-data/);
+ assert.match(detail,/ownershipContent=\{<NetworkCompanyIdentityJourney/);
+ assert.match(journey,/companyDataRequestHref\(companyName, countryCode\)/);
+ assert.match(contract,/return "\/company-data"/);
+ assert.match(journey,/state === "source" && isWorkspaceAdmin/);
 });
