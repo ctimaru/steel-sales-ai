@@ -1,0 +1,90 @@
+name: "IDENTITY B6.B2 - selective recovery rehearsal"
+on:
+  pull_request:
+    paths:
+      - 'supabase/review/company_identity_b6b1_staging_baseline.sql'
+      - '.github/workflows/company-identity-b6b2-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ec7c6a4123c4bb43d217748a565fba50a9c84d58
+          path: identity-candidate
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Rehearse on local schema before Identity migrations
+        working-directory: identity-candidate
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "ec7c6a4123c4bb43d217748a565fba50a9c84d58"
+          test "$(git hash-object ../supabase/review/company_identity_b6b1_staging_baseline.sql)" = "b7c0243dbef1621fd06e59dbff3818f5d0d42de5"
+          mkdir "$RUNNER_TEMP/identity-migrations"
+          mv supabase/migrations/*_company_identity_b*.sql "$RUNNER_TEMP/identity-migrations/"
+          test "$(find "$RUNNER_TEMP/identity-migrations" -name '*.sql' | wc -l)" -eq 6
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          supabase start
+          supabase db reset --local
+          db=(psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1)
+          # Reproduce only the six known missing objects, without CASCADE.
+          # This is a synthetic gap, not an exact hosted staging snapshot.
+          "${db[@]}" <<'SQL'
+          DROP TABLE private.net_pipeline1b2_publication_ledger;
+          DROP TABLE private.net_it_auto2_discards;
+          DROP FUNCTION private.company_ux2c1_require_owner(uuid,uuid);
+          DROP FUNCTION private.net_it_legal_name_quality_ok(text);
+          DROP FUNCTION private.net_vat1_it_vat_ok(text);
+          SQL
+          # Use a clean psql output file for exact trigger DDL.
+          "${db[@]}" -At -c "select pg_get_triggerdef(oid)||';' from pg_trigger where tgfoid='private.company_ux2c1_decision_immutable_guard()'::regprocedure and not tgisinternal" > "$RUNNER_TEMP/restore-triggers.sql"
+          "${db[@]}" -At -c "select format('DROP TRIGGER %I ON %s;',tgname,tgrelid::regclass) from pg_trigger where tgfoid='private.company_ux2c1_decision_immutable_guard()'::regprocedure and not tgisinternal" > "$RUNNER_TEMP/drop-triggers.sql"
+          "${db[@]}" -f "$RUNNER_TEMP/drop-triggers.sql"
+          "${db[@]}" -c 'DROP FUNCTION private.company_ux2c1_decision_immutable_guard();'
+          "${db[@]}" -1 -f ../supabase/review/company_identity_b6b1_staging_baseline.sql
+          "${db[@]}" -f "$RUNNER_TEMP/restore-triggers.sql"
+          "${db[@]}" <<'SQL'
+          DO $test$
+          DECLARE r text; t text; f text;
+          BEGIN
+            FOREACH t IN ARRAY ARRAY['private.net_pipeline1b2_publication_ledger','private.net_it_auto2_discards'] LOOP
+              IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid=t::regclass) THEN RAISE EXCEPTION 'RLS missing %',t; END IF;
+              FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+                IF has_table_privilege(r,t,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN RAISE EXCEPTION 'table grant % %',r,t; END IF;
+              END LOOP;
+            END LOOP;
+            FOREACH f IN ARRAY ARRAY['private.company_ux2c1_require_owner(uuid,uuid)','private.company_ux2c1_decision_immutable_guard()','private.net_it_legal_name_quality_ok(text)','private.net_vat1_it_vat_ok(text)'] LOOP
+              FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+                IF has_function_privilege(r,f,'EXECUTE') THEN RAISE EXCEPTION 'function grant % %',r,f; END IF;
+              END LOOP;
+            END LOOP;
+            IF private.net_vat1_it_vat_ok('00000000000') OR private.net_vat1_it_vat_ok('123') THEN RAISE EXCEPTION 'VAT guard'; END IF;
+            IF NOT private.net_it_legal_name_quality_ok('Acciaio S.r.l.') OR private.net_it_legal_name_quality_ok('Contattaci ora') THEN RAISE EXCEPTION 'name guard'; END IF;
+            BEGIN
+              PERFORM private.company_ux2c1_require_owner(NULL,NULL);
+              RAISE EXCEPTION 'owner guard accepted anonymous';
+            EXCEPTION WHEN insufficient_privilege THEN NULL;
+            END;
+          END $test$;
+          SQL
+          for file in "$RUNNER_TEMP"/identity-migrations/*.sql; do
+            "${db[@]}" -1 -f "$file"
+          done
+          "${db[@]}" -f supabase/tests/company_identity_b1_crosswalk_local.sql
+          "${db[@]}" -f supabase/tests/company_identity_b4_evidence_local.sql
+          echo IDENTITY_B6B2_RECOVERY_PASS
+      - name: Destroy local stack
+        if: always()
+        working-directory: identity-candidate
+        run: supabase stop --no-backup
