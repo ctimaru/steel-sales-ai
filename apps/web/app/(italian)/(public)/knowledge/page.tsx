@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import actionStyles from "@/components/commercial-action.module.css";
 import Image from "next/image";
 
 import { FocusPage } from "@/components/focus-ui";
@@ -47,10 +48,10 @@ export default function KnowledgeHomePage() {
           </p>
           <p className="mt-2 text-xs leading-5 text-[#b4cebf]">La Scuola è aperta a tutti e separata dai dati commerciali privati.</p>
           <div className="mt-5 flex flex-wrap gap-2">
-            <Link href="#ricerca-tecnica" className="school-primary-action min-h-11 !rounded-xl !border-[#39876a] !bg-[#247455] !px-5 !text-white transition hover:!bg-[#2c8461] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+            <Link href="#ricerca-tecnica" data-sss-action="on-dark-primary" className={actionStyles.action}>
               Cerca una norma o un materiale <span aria-hidden="true" className="ml-2">→</span>
             </Link>
-            <Link href="/knowledge/professore" className="inline-flex min-h-11 items-center rounded-xl border border-white/40 px-4 py-2 text-sm font-semibold !text-white transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+            <Link href="/knowledge/professore" data-sss-action="on-dark-secondary" className={actionStyles.action}>
               Chiedi al professore <span aria-hidden="true" className="ml-2">↗</span>
             </Link>
           </div>
@@ -67,21 +68,21 @@ export default function KnowledgeHomePage() {
               <label htmlFor="school-standard-q" className="mb-1.5 block text-xs font-semibold text-[#365247]">Norma tecnica</label>
               <div className="flex min-w-0 gap-1.5">
                 <input id="school-standard-q" name="q" type="search" required maxLength={64} placeholder="EN 10219" className="min-h-11 min-w-0 w-full flex-1 rounded-xl border border-[#c5d5cb] bg-white px-3 text-sm text-[#1d2824] placeholder:text-[#697a70] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b3c]" />
-                <button type="submit" className="school-primary-action !min-w-11 shrink-0 !px-3" aria-label="Cerca norma tecnica">→</button>
+                <button type="submit" data-sss-action="primary" className={actionStyles.action + " min-w-11 shrink-0"} aria-label="Cerca norma tecnica">→</button>
               </div>
             </form>
             <form action="/knowledge/gradi" method="get" role="search" aria-label="Cerca gradi di acciaio">
               <label htmlFor="school-grade-q" className="mb-1.5 block text-xs font-semibold text-[#365247]">Grado di acciaio</label>
               <div className="flex min-w-0 gap-1.5">
                 <input id="school-grade-q" name="q" type="search" required maxLength={64} placeholder="S355J2H" className="min-h-11 min-w-0 w-full flex-1 rounded-xl border border-[#c5d5cb] bg-white px-3 text-sm text-[#1d2824] placeholder:text-[#697a70] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b3c]" />
-                <button type="submit" className="school-primary-action !min-w-11 shrink-0 !px-3" aria-label="Cerca grado di acciaio">→</button>
+                <button type="submit" data-sss-action="primary" className={actionStyles.action + " min-w-11 shrink-0"} aria-label="Cerca grado di acciaio">→</button>
               </div>
             </form>
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#e5ede7] pt-3 text-xs">
             <span className="mr-1 font-medium text-[#607267]">Prova subito</span>
-            <Link href="/knowledge/norme?q=EN%2010210" className="rounded-lg bg-[#eef4f0] px-2.5 py-1.5 font-semibold text-[#184638] hover:bg-[#e0ede4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b3c]">EN 10210 ↗</Link>
-            <Link href="/knowledge/gradi?q=S355J2H" className="rounded-lg bg-[#eef4f0] px-2.5 py-1.5 font-semibold text-[#184638] hover:bg-[#e0ede4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b3c]">S355J2H ↗</Link>
+            <Link href="/knowledge/norme?q=EN%2010210" data-sss-action="filter" className={actionStyles.action}>EN 10210 ↗</Link>
+            <Link href="/knowledge/gradi?q=S355J2H" data-sss-action="filter" className={actionStyles.action}>S355J2H ↗</Link>
           </div>
         </div>
 
@@ -98,7 +99,7 @@ export default function KnowledgeHomePage() {
               ].map(([value,label]) => <span key={value} title={label} className="rounded-lg border border-[#cedfd2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#245442]">{value}</span>)}
             </div>
           </div>
-          <Link href="/knowledge/tubes?source=school&surface=home_card#calcolatore-pesi" className="school-primary-action mt-4 w-full self-start sm:w-auto">
+          <Link href="/knowledge/tubes?source=school&surface=home_card#calcolatore-pesi" data-sss-action="primary" className={actionStyles.action + " mt-4 w-full self-start sm:w-auto"}>
             Calcola e crea la distinta <span aria-hidden="true" className="ml-2">→</span>
           </Link>
         </div>
@@ -114,7 +115,7 @@ export default function KnowledgeHomePage() {
             <h2 id="school-articles-heading" className="mt-1 text-2xl font-semibold text-[#1d2824]">Approfondimenti per comprendere l’industria</h2>
             <p className="mt-2 text-sm leading-6 text-[#506157]">Storia, tecnologia e produzione: contenuti originali, con fonti e data di revisione.</p>
           </div>
-          <Link href="/knowledge/articoli" className="school-secondary-action">Tutti gli articoli <span aria-hidden="true" className="ml-2">→</span></Link>
+          <Link href="/knowledge/articoli" data-sss-action="secondary" className={actionStyles.action}>Tutti gli articoli <span aria-hidden="true" className="ml-2">→</span></Link>
         </div>
         <div className="grid gap-3 md:grid-cols-3">
           {schoolArticles.slice(0, 3).map((article, index) => (

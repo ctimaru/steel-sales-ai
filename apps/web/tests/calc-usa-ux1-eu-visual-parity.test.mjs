@@ -6,6 +6,7 @@ const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 const pipe=read("../components/us-pipe-sample-calculator.tsx");
 const hss=read("../components/us-hss-calculator.tsx");
 const ui=read("../lib/us-calculator-visual.ts");
+const actions=read("../components/commercial-action.module.css");
 const region=read("../components/calculator-region-switch.tsx");
 const eu=read("../components/public-tube-weight-calculator.tsx");
 
@@ -20,7 +21,11 @@ test("CALC-USA-UX1 both USA systems share EU-style compact responsive workbench"
   assert.match(pipe,/ui.columns \+ " mt-3"/);
   assert.match(pipe,/className=\{ui.inputs\}/);
   assert.match(pipe,/className=\{ui.results\}/);
-  assert.match(pipe,/ui.selectorActive/);
+  for(const mode of ["catalog","custom","hss"]){
+    assert.ok(pipe.includes(`aria-pressed={inputMode==="${mode}"} onClick={()=>setInputMode("${mode}")}`+
+      '\n          data-sss-action="selector" className={actionStyles.action'),`Accessible premium selector for ${mode}`);
+  }
+  assert.match(actions,/\[data-sss-action="selector"\]\[aria-pressed="true"\] \{[^}]*--action-bg: #175640;[^}]*--action-fg: #ffffff;/s);
   assert.match(hss,/data-us-hss-calculator/);
   assert.match(hss,/className=\{ui.columns\}/);
   assert.match(hss,/className=\{ui.inputs\}/);

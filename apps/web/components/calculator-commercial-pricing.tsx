@@ -1,5 +1,7 @@
 "use client";
 
+import actionStyles from "./commercial-action.module.css";
+
 import { useId, useState } from "react";
 import { convertCommercialRate, parseCommercialRate, priceInputText, type PriceBasis } from "@/lib/calculator-commercial-pricing";
 import type { TubeCalculatorLocale } from "@/lib/tube-calculator-locale";
@@ -138,7 +140,7 @@ export function CalculatorCommercialPricing({
             if (!validBuyerTarget || weightKgM === null) return;
             onChooseBuyerTarget({ basis: source.basis, raw: source.raw, weightKgM });
           }}
-          className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-[#277a58] bg-white px-3 py-2 text-sm font-bold text-[#13543c] hover:bg-[#f2fbf5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#13543c] disabled:cursor-not-allowed disabled:opacity-45">
+          data-sss-action="secondary" className={actionStyles.action + " mt-3 w-full"}>
           {labels.optInAction}
         </button>
       ) : null}
