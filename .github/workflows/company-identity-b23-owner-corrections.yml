@@ -1,0 +1,60 @@
+name: "COMPANY-IDENTITY B2/B3 — Owner correction and ledger"
+on:
+  pull_request:
+    paths:
+      - 'docs/company-identity-b23-owner-corrections-review.sql'
+      - 'supabase/migrations/*_company_identity_b23_owner_corrections.sql'
+      - 'supabase/tools/company_identity_b23_local_jwt.py'
+      - '.github/workflows/company-identity-b23-owner-corrections.yml'
+permissions:
+  contents: read
+jobs:
+  owner-correction:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.118.0
+      - name: Generate or verify exact migration locally
+        run: |
+          set -euo pipefail
+          supabase --version
+          supabase migration new --help >/dev/null
+          shopt -s nullglob
+          files=(supabase/migrations/*_company_identity_b23_owner_corrections.sql)
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            supabase migration new company_identity_b23_owner_corrections
+            files=(supabase/migrations/*_company_identity_b23_owner_corrections.sql)
+            test "${#files[@]}" -eq 1
+            cp docs/company-identity-b23-owner-corrections-review.sql "${files[0]}"
+          fi
+          cmp docs/company-identity-b23-owner-corrections-review.sql "${files[0]}"
+          printf 'IDENTITY_B23_MIGRATION_PATH=%s\n' "${files[0]}"
+          sha256sum "${files[0]}"
+      - name: Replay local schema with established CI-only baseline
+        run: |
+          set -euo pipefail
+          cp supabase/ci/p0_pre_worker_baseline.sql supabase/migrations/20260908000000_ci_pre_worker_baseline.sql
+          cp supabase/ci/p0_staging_baseline.sql supabase/migrations/20260908000001_ci_staging_baseline.sql
+          if ! supabase start > "$RUNNER_TEMP/identity-b23-start.log" 2>&1; then
+            grep -Ei 'error|failed|timeout|migration' "$RUNNER_TEMP/identity-b23-start.log" | tail -n 25 || true
+            exit 1
+          fi
+          if ! supabase db reset --local > "$RUNNER_TEMP/identity-b23-reset.log" 2>&1; then
+            grep -Ei 'error|failed|migration' "$RUNNER_TEMP/identity-b23-reset.log" | tail -n 25 || true
+            exit 1
+          fi
+      - name: Real signed local JWT, immutable corrections and decisions
+        env:
+          IDENTITY_B23_DISPOSABLE_LOCAL: "1"
+        run: python3 supabase/tools/company_identity_b23_local_jwt.py
+      - name: Destroy disposable stack
+        if: always()
+        run: |
+          supabase stop --no-backup >/dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/identity-b23-start.log" "$RUNNER_TEMP/identity-b23-reset.log"
