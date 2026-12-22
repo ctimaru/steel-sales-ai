@@ -291,6 +291,23 @@ class SourceReviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(outcome["p_verdict"], "identity_supported")
         self.assertNotIn("_identity_correction", outcome)
 
+    async def test_consolidation_page_noise_alone_cannot_support_identity(self):
+        # The positive copyright/privacy cases from #1386 already live in
+        # test_piemonte_v4_recovers_legal_name_even_if_bad_guess_matches.
+        # Recover its missing explicit negative regression. A dirty guess
+        # must not become supported merely because a footer repeats it.
+        for dirty in ("2026 Privacy Cookie S.r.l.", "Privacy Cookie S.r.l.",
+                      "Contatti Preventivo S.r.l."):
+            with self.subTest(dirty=dirty):
+                with patch("app.net_it_auto2_reviewer._fetch_page",
+                           new=AsyncMock(return_value=page(
+                               dirty, url="https://officina-prova.it/"))):
+                    outcome = await inspect_candidate(
+                        None, row(name=dirty, domain="officina-prova.it"))
+                self.assertNotEqual(outcome["p_verdict"], "identity_supported")
+                self.assertNotIn("_identity_correction", outcome)
+                self.assertNotIn("p_approved", outcome)
+
     async def test_v4_no_company_name_on_site_is_explicit(self):
         with patch("app.net_it_auto2_reviewer._fetch_page",
                   new=AsyncMock(return_value=page("Officina Emme lavori in ferro",
@@ -530,3 +547,90 @@ class ExecuteRejectedFindingTest(unittest.IsolatedAsyncioTestCase):
         recorded_b = [b for n, b in calls if n == "net_it_auto2_record" and '"b"' in b][0]
         self.assertIn('"needs_human"', recorded_b)
         self.assertIn("corporate_name_not_evidenced", recorded_b)
+
+
+class ConsolidationAuto2BatchTest(unittest.IsolatedAsyncioTestCase):
+    """#1457 acceptance on the CURRENT reviewer; no rollback to old code."""
+
+    @staticmethod
+    def records(domains):
+        return [row(domain=domain, id=f"00000000-0000-0000-0000-{i + 400:012d}")
+                for i, domain in enumerate(domains)]
+
+    async def test_four_at_most_order_and_no_persistence(self):
+        records = self.records([f"officina-prova-{i}.it" for i in range(11)])
+        active = 0
+        peak = 0
+
+        async def fake_review(client, candidate, *, deep_recovery):
+            nonlocal active, peak
+            self.assertFalse(deep_recovery)
+            active += 1
+            peak = max(peak, active)
+            try:
+                await asyncio.sleep(0.01)
+                return {"p_candidate_id": candidate["id"],
+                        "p_verdict": "identity_supported"}
+            finally:
+                active -= 1
+
+        # No network or persistence: the only worker call is the mocked
+        # first-party review. Vary completion order without changing input.
+        with patch("app.net_it_auto2_reviewer.inspect_candidate",
+                   new=fake_review):
+            findings = await review_batch(records, pause_seconds=0)
+        self.assertGreater(peak, 1)
+        self.assertLessEqual(peak, 4)
+        self.assertEqual([x["p_candidate_id"] for x in findings],
+                         [x["id"] for x in records])
+        self.assertEqual(active, 0)
+
+    async def test_same_host_is_serial_even_with_case_variation(self):
+        records = self.records(["officina-prova.it", "altro-prova.it",
+                                "OFFICINA-PROVA.IT", "officina-prova.it"])
+        active = {}
+        peak = {}
+
+        async def fake_review(client, candidate, *, deep_recovery):
+            host = candidate["domain"].strip().lower()
+            active[host] = active.get(host, 0) + 1
+            peak[host] = max(peak.get(host, 0), active[host])
+            try:
+                await asyncio.sleep(0.01)
+                return {"p_candidate_id": candidate["id"],
+                        "p_verdict": "needs_human"}
+            finally:
+                active[host] -= 1
+
+        with patch("app.net_it_auto2_reviewer.inspect_candidate",
+                   new=fake_review):
+            findings = await review_batch(records, pause_seconds=0)
+        self.assertEqual(peak["officina-prova.it"], 1)
+        self.assertEqual([x["p_candidate_id"] for x in findings],
+                         [x["id"] for x in records])
+
+    async def test_one_malformed_site_has_no_fabricated_verdict(self):
+        records = self.records(["broken-prova.it", "valid-prova.it"])
+
+        async def fake_review(client, candidate, *, deep_recovery):
+            if candidate["domain"] == "broken-prova.it":
+                raise ValueError("invalid first-party source")
+            return {"p_candidate_id": candidate["id"], "p_verdict": "needs_human"}
+
+        with patch("app.net_it_auto2_reviewer.inspect_candidate",
+                   new=fake_review):
+            findings = await review_batch(records, pause_seconds=0)
+        self.assertEqual(findings[0], {"p_candidate_id": records[0]["id"],
+                                       "_review_error": "ValueError"})
+        self.assertEqual(findings[1]["p_verdict"], "needs_human")
+
+    async def test_unexpected_error_is_not_converted_into_evidence(self):
+        async def fail_review(client, candidate, *, deep_recovery):
+            raise RuntimeError("unexpected worker failure")
+
+        with patch("app.net_it_auto2_reviewer.inspect_candidate",
+                   new=fail_review):
+            with self.assertRaises(RuntimeError):
+                await review_batch(self.records(["broken-prova.it"]),
+                                   pause_seconds=0)
+
