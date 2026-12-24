@@ -403,6 +403,8 @@ jobs:
           test "$CI" = true
           test "$NEXT_PUBLIC_SUPABASE_URL" = "http://127.0.0.1:54321"
           test -z "${VERCEL_ENV:-}"
+          # Explicitly admit the synthetic Network visual fixture in this local dev process.
+          export NETWORK_VISUAL_FIXTURE=true
           export SUPER_AI1_INDUSTRIAL_CHAT_ENABLED=1
           export SUPER_AI1_INDUSTRIAL_CHAT_ACTORS="$(node - <<'NODE'
           const assert=require('node:assert/strict');
