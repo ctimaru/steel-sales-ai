@@ -16,6 +16,8 @@ assert.equal(base, "http://127.0.0.1:3000", "Hosted browser target is forbidden"
 assert.equal(dbUrl, "http://127.0.0.1:54321", "Hosted Supabase is forbidden");
 assert.equal(process.env.FLOW1_LOCAL_PROVIDER, "true", "Synthetic fixture is mandatory");
 assert.ok(process.env.RUNNER_TEMP, "RUNNER_TEMP required");
+assert.equal(process.env.CI, "true", "Disposable CI is required");
+assert.ok(!process.env.VERCEL_ENV && process.env.VERCEL !== "1", "Hosted runtime is forbidden");
 const serviceKey = process.env.DEMOTEST23_LOCAL_SERVICE_ROLE_KEY;
 assert.ok(serviceKey && serviceKey.length > 20, "Local-only key required");
 const adminClient = createClient(dbUrl, serviceKey, {
@@ -50,7 +52,10 @@ const companies = domains.map(({domain,role}) => {
   return { ...record, role };
 });
 
-// Create a synthetic active company link for the disposable buyer organization.
+// Create a synthetic active company link for the disposable Free browsing actor.
+// Track only the link and claim created here: C.4.E reuses the processor persona
+// and requires its original unlinked state. Never remove an existing fixture.
+let createdCountryFixture = null;
 // This exercises NETUX11's real Free membership guard; the existing Pro pilot
 // entitlement alone is intentionally insufficient. Never runs on hosted DB.
 const {data:activeLinks,error:activeLinkError}=await adminClient
@@ -58,6 +63,8 @@ const {data:activeLinks,error:activeLinkError}=await adminClient
   .select("id").eq("organization_id",countryViewer.org).eq("link_status","active").limit(1);
 assert.ifError(activeLinkError);
 if(!activeLinks?.length){
+  assert.equal(countryViewer.email, "dt23-processor@example.test");
+  assert.equal(countryViewer.org, "00000000-0000-0000-0000-000000023304");
   const {data:itCompany,error:itCompanyError}=await adminClient
     .from("network_companies").select("id")
     .eq("country_code","IT").eq("publication_status","published").limit(1).single();
@@ -71,11 +78,13 @@ if(!activeLinks?.length){
       proof_verified_by:countryViewer.userId,proof_verified_at:now})
     .select("id").single();
   assert.ifError(claimError);
-  const {error:linkError}=await adminClient
+  const {data:createdLink,error:linkError}=await adminClient
     .from("organization_network_company_links")
     .insert({organization_id:countryViewer.org,network_company_id:itCompany.id,
-      claim_id:claim.id,linked_by:countryViewer.userId,link_status:"active"});
+      claim_id:claim.id,linked_by:countryViewer.userId,link_status:"active"})
+    .select("id").single();
   assert.ifError(linkError);
+  createdCountryFixture = {linkId:createdLink.id,claimId:claim.id,companyId:itCompany.id};
 }
 
 // NET-UX-FILTERS3: actual authenticated Free RPC against the disposable SQL
@@ -817,6 +826,32 @@ try {
   }
 } finally {
   await browser.close();
+}
+// All browser assertions passed in the disposable database. Release only this
+// test's own link, then its claim (the link has a restrictive claim FK).
+// If another test supplied the link, preserve it byte-for-byte.
+if (createdCountryFixture) {
+  const {linkId,claimId,companyId} = createdCountryFixture;
+  const {data:removedLink,error:removeLinkError}=await adminClient
+    .from("organization_network_company_links").delete()
+    .eq("id",linkId).eq("claim_id",claimId).eq("organization_id",countryViewer.org)
+    .eq("network_company_id",companyId).eq("linked_by",countryViewer.userId)
+    .eq("link_status","active").select("id").single();
+  assert.ifError(removeLinkError);
+  assert.equal(removedLink.id,linkId);
+  const {data:removedClaim,error:removeClaimError}=await adminClient
+    .from("network_company_claims").delete()
+    .eq("id",claimId).eq("organization_id",countryViewer.org)
+    .eq("network_company_id",companyId).eq("requested_by",countryViewer.userId)
+    .eq("status","approved").select("id").single();
+  assert.ifError(removeClaimError);
+  assert.equal(removedClaim.id,claimId);
+  const {data:remainingLinks,error:remainingLinkError}=await adminClient
+    .from("organization_network_company_links").select("id")
+    .eq("organization_id",countryViewer.org).eq("link_status","active");
+  assert.ifError(remainingLinkError);
+  assert.equal(remainingLinks.length,0,"Disposable processor link cleanup must restore the prior state");
+  console.log("NET-RO1.4.C.1 LOCAL FIXTURE CLEANUP PASS");
 }
 console.log("NET-RO1.4.C.1 SYNTHETIC CHROME PASS",assertions,
   "local-only assertions, no profile ownership changes, 1440/390/320 screenshots");
