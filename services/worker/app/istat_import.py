@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import csv
 import hashlib
 import io
 import json
@@ -25,6 +26,24 @@ from app.istat_import_legacy import EXPECTED, load_verified_csv, normalize_name
 SOURCE = "https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.xlsx"
 REFERENCE_DATE = date(2026, 2, 21)
 EXPECTED_COUNT = 7894
+# This reviewed SITUAS export is a different official source from the legacy
+# XLSX. The report date is provenance of the captured export, not a value
+# embedded in the CSV. Until OPS1 admits it, only local preview is supported.
+SITUAS_REPORT_DATE = date(2026, 12, 26)
+SITUAS_REPORT_SOURCE = "https://situas.istat.it/web/#/home/piu-consultati?id=61&dateFrom=2026-12-26"
+SITUAS_REPORT_SHA256 = "7c690fc2e56117195a4bcc84a12016e9f1b8c647f100b303135b33842ba117e4"
+SITUAS_HEADERS = (
+    "Codice Ripartizione geografica", "Codice Regione",
+    "Codice Provincia (Storico)", "Codice Provincia/Uts",
+    "Codice Comune (alfanumerico)", "Codice Comune (numerico)",
+    "Comune", "Comune (dizione italiana)", "Comune (dizione straniera)",
+    "Ripartizione geografica", "Regione", "Provincia/Uts",
+    "Tipologia Provincia/Uts", "Capoluogo di regione",
+    "Capoluogo di provincia/uts", "Sigla automobilistica",
+    "Codice catasto", "Codice fiscale", "Codice NUTS1 2024",
+    "Codice NUTS2 2024", "Codice NUTS3 2024",
+)
+
 REGIONS = {
     "01": "Piemonte", "02": "Valle d'Aosta", "03": "Lombardia",
     "04": "Trentino-Alto Adige", "05": "Veneto", "06": "Friuli-Venezia Giulia",
@@ -116,6 +135,10 @@ def load_verified_xlsx(contents: bytes) -> list[dict[str, str]]:
             })
     finally:
         workbook.close()
+    return _validate_2026_reference(records, code_region)
+
+
+def _validate_2026_reference(records: list[dict[str, str]], code_region: dict[str, str]) -> list[dict[str, str]]:
     if len(records)!=EXPECTED_COUNT or len(code_region)!=20:
         raise ValueError(f"official ISTAT row count or regions mismatch: {len(records)} rows, {len(code_region)} regions")
     caste=[r for r in records if r["municipality_name"].casefold()=="castegnero nanto"]
@@ -127,6 +150,49 @@ def load_verified_xlsx(contents: bytes) -> list[dict[str, str]]:
     ):
         raise ValueError("2026 Sardinia provincial code remapping incomplete")
     return records
+
+
+def load_reviewed_situas_csv(contents: bytes) -> list[dict[str, str]]:
+    """Parse only the byte-pinned, date-bound official SITUAS report 61.
+
+    The output is a reference preview, not a candidate or historical alias
+    admission. Do not pass it to apply_atomic; the legacy batch source and
+    canonical matching contracts require a separate protected change.
+    """
+    if len(contents) > 8_000_000 or hashlib.sha256(contents).hexdigest() != SITUAS_REPORT_SHA256:
+        raise ValueError("SITUAS reviewed snapshot SHA-256 mismatch")
+    reader = csv.DictReader(io.StringIO(contents.decode("utf-8-sig"), newline=""), delimiter=";", strict=True)
+    if tuple(reader.fieldnames or ()) != SITUAS_HEADERS:
+        raise ValueError("SITUAS report 61 schema changed")
+    records: list[dict[str, str]] = []
+    codes: set[str] = set()
+    code_region: dict[str, str] = {}
+    for row_no, row in enumerate(reader, 2):
+        if None in row or any(value is None for value in row.values()):
+            raise ValueError(f"malformed SITUAS row {row_no}")
+        code = row["Codice Comune (alfanumerico)"].strip()
+        numeric = row["Codice Comune (numerico)"].strip()
+        region_code = row["Codice Regione"].strip()
+        city = row["Comune (dizione italiana)"].strip()
+        province = row["Sigla automobilistica"].strip()
+        prov_name = row["Provincia/Uts"].strip()
+        region_name = row["Regione"].strip()
+        if (not re.fullmatch(r"[0-9]{6}", code) or code in codes
+                or not re.fullmatch(r"[0-9]{1,6}", numeric) or numeric.zfill(6) != code):
+            raise ValueError(f"invalid or duplicate SITUAS code at row {row_no}")
+        if (region_code not in REGIONS or not re.fullmatch(r"[A-Z]{2}", province)
+                or not city or not prov_name or not region_name):
+            raise ValueError(f"invalid or incomplete SITUAS locality at row {row_no}")
+        if code_region.setdefault(region_code, _h(region_name)) != _h(region_name):
+            raise ValueError(f"mixed SITUAS region spellings in code {region_code}")
+        codes.add(code)
+        records.append({
+            "istat_code": code, "municipality_name": city,
+            "municipality_normalized": normalize_name(city),
+            "province_code": province, "province_name": prov_name,
+            "region_code": region_code, "region_name": REGIONS[region_code],
+        })
+    return _validate_2026_reference(records, code_region)
 
 
 def download_official() -> bytes:
@@ -174,9 +240,23 @@ def main()->None:
     parser=argparse.ArgumentParser(description="Official ISTAT 2026 XLSX guarded load")
     parser.add_argument("--mode",choices=("preview","apply"),default="preview")
     parser.add_argument("--file",type=Path,help="Optional verified XLSX from the official permalink")
+    parser.add_argument("--situas-preview", type=Path, help="Local reviewed SITUAS report 61 export (2026-12-26); never applies or emits import lines")
     parser.add_argument("--expected-sha256",help="Optional pinned workbook SHA-256")
     parser.add_argument("--emit-reference-lines",action="store_true",help="Read-only JSON batches of CC-BY official reference for audited operator import")
     args=parser.parse_args()
+    if args.situas_preview is not None:
+        if args.mode != "preview" or args.file is not None or args.emit_reference_lines:
+            parser.error("SITUAS is preview-only; cannot combine with legacy input, apply or import-line output")
+        if args.expected_sha256 and args.expected_sha256.lower() != SITUAS_REPORT_SHA256:
+            parser.error("SITUAS preview must use the reviewed snapshot checksum")
+        records = load_reviewed_situas_csv(args.situas_preview.read_bytes())
+        print(json.dumps({
+            "status": "validated_preview", "count": len(records),
+            "reference_date": SITUAS_REPORT_DATE.isoformat(),
+            "sha256": SITUAS_REPORT_SHA256, "source": SITUAS_REPORT_SOURCE,
+            "regions": len(REGIONS), "apply": False,
+        }, ensure_ascii=False), flush=True)
+        return
     if args.mode=="apply" and args.emit_reference_lines:
         parser.error("production apply must not emit full reference into logs")
     if args.mode=="apply" and args.file:
