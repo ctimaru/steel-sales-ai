@@ -993,8 +993,8 @@ export function PublicTubeWeightCalculator({
             <ul className="mt-2 grid gap-2 sm:grid-cols-3">
               {contextualReferences.map((reference) => (
                 <li key={reference.reference_id}>
-                  <Link href={"/knowledge/tubes/" + reference.dimension_slug} className="flex min-h-14 flex-col justify-center rounded-xl border border-[#cbded4] bg-[#f7faf8] px-3 py-2 text-xs text-[#123b34] hover:border-[#719c87] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f6b5a]">
-                    <span className="font-semibold">{referenceLabel(reference)}</span>
+                  <Link href={"/knowledge/tubes/" + reference.dimension_slug} hrefLang="it" className="flex min-h-14 flex-col justify-center rounded-xl border border-[#cbded4] bg-[#f7faf8] px-3 py-2 text-xs text-[#123b34] hover:border-[#719c87] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f6b5a]">
+                    <span className="font-semibold">{referenceLabel(reference)}{locale !== "it" ? <span className="ml-1 font-normal">({t("Articolo in italiano")})</span> : null}</span>
                     <span className="mt-1 text-[#40594e]">{formatOutput(reference.weight_kg_m, 3)} kg/m · {sourceMethodLabel(referenceEvidence(reference).declaredMethod, locale === "it" ? "it" : "en")}</span>
                   </Link>
                 </li>
@@ -1041,7 +1041,7 @@ export function PublicTubeWeightCalculator({
                     return (
                       <tr key={reference.reference_id} className="school-table-row">
                         <td className="px-2 py-2.5 font-medium">
-                          <Link href={`/knowledge/tubes/${reference.dimension_slug}`} className="text-[#234e42] underline underline-offset-2 hover:text-[#123b34]">{referenceLabel(reference)}</Link>
+                          <Link href={`/knowledge/tubes/${reference.dimension_slug}`} hrefLang="it" className="text-[#234e42] underline underline-offset-2 hover:text-[#123b34]">{referenceLabel(reference)}{locale !== "it" ? <span className="ml-1 font-normal">({t("Articolo in italiano")})</span> : null}</Link>
                         </td>
                         <td className="whitespace-nowrap px-2 py-2.5 text-[#344e43]">{formatOutput(reference.weight_kg_m, 3)}</td>
                         <td className="px-2 py-2.5 text-[#344e43]">
@@ -1704,7 +1704,7 @@ export function PublicTubeWeightCalculator({
         <details data-testid="calculator-technical-disclosure"
           className="rounded-xl border border-[#dbe8e1] bg-[#fbfdfb] text-[#305d48]">
           <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#176647]">
-            Riferimenti tecnici del calcolatore
+            {t("Riferimenti tecnici del calcolatore")}
             <span aria-hidden="true">⌄</span>
           </summary>
           <div className="space-y-4 border-t border-[#e2eee7] p-3 sm:p-4">

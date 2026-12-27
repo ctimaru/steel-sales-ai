@@ -126,6 +126,8 @@ const englishText: Record<string, string> = {
   "riferimenti disponibili":"available references",
   "Pubblicato non significa verificato. La norma di prodotto della fonte può essere diversa da quella del calcolo.":"Published does not mean verified. A source's product standard may differ from the calculation standard.",
   "Misure vicine con la stessa norma dichiarata":"Nearby sizes with the same documented product standard",
+  "Riferimenti tecnici del calcolatore":"Calculator technical references",
+  "Articolo in italiano":"Article in Italian",
   "Esplora riferimenti e fonti":"Explore references and sources",
   "Cerca dimensione, peso o fonte":"Search dimension, mass or source",
   "Norma fonte":"Source standard",

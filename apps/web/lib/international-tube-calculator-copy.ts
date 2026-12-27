@@ -4,6 +4,8 @@
  */
 export const internationalTubeCalculatorCopy = {
   "de": {
+    "Riferimenti tecnici del calcolatore": "Technische Referenzen des Rechners",
+    "Articolo in italiano": "Artikel auf Italienisch",
     "Tubo tondo": "Rundrohr",
     "Tondo": "Rund",
     "Diametro esterno + spessore": "Außendurchmesser + Wanddicke",
@@ -172,6 +174,8 @@ export const internationalTubeCalculatorCopy = {
     "Personalizzata": "Benutzerdefiniert"
   },
   "fr": {
+    "Riferimenti tecnici del calcolatore": "Références techniques du calculateur",
+    "Articolo in italiano": "Article en italien",
     "Tubo tondo": "Tube rond",
     "Tondo": "Rond",
     "Diametro esterno + spessore": "Diamètre extérieur + épaisseur",
@@ -340,6 +344,8 @@ export const internationalTubeCalculatorCopy = {
     "Personalizzata": "Personnalisée"
   },
   "es": {
+    "Riferimenti tecnici del calcolatore": "Referencias técnicas de la calculadora",
+    "Articolo in italiano": "Artículo en italiano",
     "Tubo tondo": "Tubo redondo",
     "Tondo": "Redondo",
     "Diametro esterno + spessore": "Diámetro exterior + espesor",
