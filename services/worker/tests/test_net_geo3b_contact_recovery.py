@@ -372,7 +372,32 @@ def test_geo4d_istat_preflight_is_exact_and_read_only(rows, category):
         asyncio.run(coro)
 
 
-def test_geo4d_unresolved_istat_is_not_recorded_as_no_evidence(monkeypatch):
+@pytest.mark.parametrize("city,province,known", [
+    ("Carbonia", "SU", True),
+    ("Masainas", "SU", True),
+    ("Montà d'Alba", "CN", True),
+    ("Sanluri", "SU", False),
+    ("Carbonia", "CI", False),
+    ("Montà d’Alba", "CN", False),
+    ("Camagna Monferrato", "AL", False),
+])
+def test_reviewed_reference_delta_is_diagnostic_only(city, province, known):
+    class DB:
+        async def post(self, url, *, headers, json):
+            assert url.endswith("/rest/v1/rpc/crawl_it4_match_municipality")
+            assert json == {"p_city": city, "p_province_code": province}
+            return httpx.Response(200, request=httpx.Request("POST", url), json=[])
+
+    with pytest.raises(geo.LocalityRejected) as exc:
+        asyncio.run(geo.exact_istat_preflight(DB(), "https://db.example.test", {},
+            {"city": city, "province_code": province, "excerpt": f"Via Industria {city} ({province})"}))
+    assert exc.value.category == "istat_no_exact_match"
+    assert exc.value.reference_delta is known
+    assert str(exc.value) == "istat_no_exact_match"
+
+
+@pytest.mark.parametrize("known", [False, True])
+def test_geo4d_unresolved_istat_is_not_recorded_as_no_evidence(monkeypatch, known):
     state = _mock_queue(monkeypatch, _rows(1))
 
     async def inspect(_web, _row):
@@ -382,13 +407,14 @@ def test_geo4d_unresolved_istat_is_not_recorded_as_no_evidence(monkeypatch):
                 "excerpt": "Via Industria 5 36100 Vicenza (VI)"}
 
     async def reject(*_args):
-        raise geo.LocalityRejected("istat_no_exact_match")
+        raise geo.LocalityRejected("istat_no_exact_match", reference_delta=known)
 
     monkeypatch.setattr(geo, "inspect_company", inspect)
     monkeypatch.setattr(geo, "exact_istat_preflight", reject)
     report = asyncio.run(geo.run(limit=1, persist=True))
     assert report["status"] == "partial"
     assert report["error_categories"] == {"istat_no_exact_match": 1}
+    assert report["istat_reference_delta_misses"] == int(known)
     assert report["processed"] == report["no_evidence"] == report["published"] == 0
     assert not state["attempts"]
 
