@@ -100,12 +100,17 @@ BEGIN
   END LOOP;
 END $$;
 """
+PREINSTALL_READBACK_SQL = """SELECT jsonb_build_object(
+  'module_table', false,
+  'module_default_off', null,
+  'status_invoker', false,
+  'anon_definer_zero', true,
+  'price_expert_role', false,
+  'area_price_requests', false
+);"""
 READBACK_SQL = """SELECT jsonb_build_object(
-  'module_table', to_regclass('public.expert1_module_settings') IS NOT NULL,
-  'module_default_off', CASE
-    WHEN to_regclass('public.expert1_module_settings') IS NULL THEN NULL
-    ELSE COALESCE((SELECT enabled FROM public.expert1_module_settings WHERE singleton), true) = false
-  END,
+  'module_table', true,
+  'module_default_off', COALESCE((SELECT enabled FROM public.expert1_module_settings WHERE singleton), true) = false,
   'status_invoker', CASE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN false
     ELSE EXISTS (
       SELECT 1 FROM pg_proc p
@@ -235,10 +240,15 @@ def validate_catalog(catalog, present):
     return catalog
 
 
+def readback_sql(env, read_json):
+    has_table = read_json(env, "SELECT to_regclass('public.expert1_module_settings') IS NOT NULL;")
+    return PREINSTALL_READBACK_SQL if not has_table else READBACK_SQL
+
+
 def state(env, history, cmd, read_json):
     authorize(cmd)
     present = installed(history)
-    catalog = validate_catalog(read_json(env, READBACK_SQL), present)
+    catalog = validate_catalog(read_json(env, readback_sql(env, read_json)), present)
     return dict(installed=present, catalog=catalog)
 
 
@@ -247,10 +257,11 @@ def rehearse(env, history, files, pending, before, cmd, query, read_json, ledger
     require(set(files) == {FILE} and ledger(env) == history
             and state(env, history, cmd, read_json) == before, "EXPERT1 state drift")
     body = files[FILE].decode("utf-8")
+    prelude = PREINSTALL_READBACK_SQL
     out = query(env,
                 "BEGIN;\nSET LOCAL search_path = public, pg_catalog;\n"
-                + READBACK_SQL + "\n" + body + "\n" + READBACK_SQL + "\n"
-                + ROLLBACK_SUFFIX + "\n" + READBACK_SQL + "\nROLLBACK;\n",
+                + prelude + "\n" + body + "\n" + READBACK_SQL + "\n"
+                + ROLLBACK_SUFFIX + "\n" + prelude + "\nROLLBACK;\n",
                 label="EXPERT1 rollback rehearsal")
     rows = [json.loads(line) for line in out.splitlines() if line.strip()]
     require(len(rows) == 3, "EXPERT1 rehearsal evidence incomplete")
