@@ -19,6 +19,26 @@ select pg_temp.expert1_assert(
   'authenticated must not read request tables directly'
 );
 select pg_temp.expert1_assert(
+  not exists (
+    select 1
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname like 'expert1%'
+      and p.prosecdef
+      and has_function_privilege('anon', p.oid, 'EXECUTE')
+  ),
+  'no expert1 SECURITY DEFINER is executable by anon'
+);
+select pg_temp.expert1_assert(
+  not (select prosecdef from pg_proc where oid = 'public.expert1_module_status()'::regprocedure),
+  'module status reader stays SECURITY INVOKER'
+);
+select pg_temp.expert1_assert(
+  not has_column_privilege('anon', 'public.expert1_module_settings', 'updated_by', 'SELECT'),
+  'anonymous callers cannot read who changed the module flag'
+);
+select pg_temp.expert1_assert(
   exists(select 1 from public.platform_roles where role_key='price_expert' and status='active'),
   'price_expert role must exist'
 );

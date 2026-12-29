@@ -288,6 +288,8 @@ revoke all on table
 from public, anon, authenticated;
 
 -- Direct table reads stay closed. All access goes through SECURITY DEFINER RPCs.
+-- The module flag is the only browser-readable column set: public.expert1_module_status()
+-- is SECURITY INVOKER so anonymous callers never receive a public SECURITY DEFINER.
 
 create or replace function private.expert1_module_enabled()
 returns boolean
@@ -511,14 +513,25 @@ as $$
   limit 1;
 $$;
 
+create policy expert1_module_settings_flag_read
+  on public.expert1_module_settings
+  for select
+  to anon, authenticated
+  using (singleton);
+
+grant select (singleton, enabled) on table public.expert1_module_settings to anon, authenticated;
+
 create or replace function public.expert1_module_status()
 returns jsonb
 language sql
 stable
-security definer
+security invoker
 set search_path = ''
 as $$
-  select jsonb_build_object('enabled', private.expert1_module_enabled());
+  select jsonb_build_object(
+    'enabled',
+    coalesce((select s.enabled from public.expert1_module_settings s where s.singleton), false)
+  );
 $$;
 
 revoke all on function public.expert1_module_status() from public;

@@ -4,7 +4,7 @@ Modulo privato: la carpenteria chiede un'indicazione, la console Smart Steel Sal
 
 ## Attivazione locale
 
-Il flag `public.expert1_module_settings.enabled` è `false` di default.
+Il flag `public.expert1_module_settings.enabled` è `false` di default. La lettura pubblica del flag passa da `expert1_module_status()` in SECURITY INVOKER; le RPC operative restano SECURITY DEFINER e solo per utenti autenticati.
 
 1. Applica le migrazioni sul database locale isolato (`supabase db reset --local` oppure migrate locale).
 2. Accedi come titolare Platform.

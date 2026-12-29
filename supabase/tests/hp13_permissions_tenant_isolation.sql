@@ -382,7 +382,28 @@ select pg_temp.hp13_assert(
         -- non-archived company by id; returns only the researched company
         -- profile (labels, bands, official-site source URLs). Pilot rows only
         -- for private.is_platform_superadmin(). No quotes, PII or writes.
-        'net_research1_company_profile'
+        'net_research1_company_profile',
+        -- EXPERT1 reviewed: authenticated price-request RPCs only.
+        -- Identity is auth.uid() plus active membership or assigned expert.
+        -- Request tables stay closed to browser roles; anonymous EXECUTE is revoked.
+        -- Empty pinned search_path. The public flag reader is SECURITY INVOKER.
+        'expert1_set_module_enabled',
+        'expert1_create_request',
+        'expert1_list_my_requests',
+        'expert1_get_my_request',
+        'expert1_add_clarification',
+        'expert1_close_request',
+        'expert1_staff_queue',
+        'expert1_staff_get',
+        'expert1_take_request',
+        'expert1_assign_request',
+        'expert1_staff_message',
+        'expert1_save_draft',
+        'expert1_send_response',
+        'expert1_search_published_companies',
+        'expert1_list_experts',
+        'expert1_my_notifications',
+        'expert1_open_notification'
       )
   ),
   'no unreviewed authenticated SECURITY DEFINER function may be exposed'
