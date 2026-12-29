@@ -1,0 +1,26 @@
+-- Aggregate state only; no row identities, customer data or connection details.
+-- This query is valid before and after the migration (including empty replay).
+SELECT jsonb_build_object(
+ 'target_ok', current_database()='postgres' AND session_user='postgres' AND current_user='postgres' AND NOT pg_is_in_recovery(),
+ 'reference_count', (SELECT count(*) FROM public.network_it_municipalities),
+ 'current_count', (SELECT count(*) FROM public.network_it_municipalities WHERE is_current),
+ 'regions', (SELECT count(DISTINCT region_code) FROM public.network_it_municipalities WHERE is_current),
+ 'reference_digest', (SELECT md5(string_agg(concat_ws('|',istat_code,municipality_name,province_code,region_code,province_name),E'\n' ORDER BY istat_code)) FROM public.network_it_municipalities WHERE is_current),
+ 'full_digest', (SELECT md5(string_agg(((to_jsonb(m)-'created_at')||jsonb_build_object('created_at',m.created_at AT TIME ZONE 'UTC'))::text,'|' ORDER BY istat_code)) FROM public.network_it_municipalities m),
+ 'legacy_rows', (SELECT count(*) FROM public.network_it_municipalities WHERE is_current AND reference_date='2026-02-21' AND source_url='https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.xlsx'),
+ 'situas_rows', (SELECT count(*) FROM public.network_it_municipalities WHERE is_current AND reference_date='2026-12-26' AND source_url='https://situas.istat.it/web/#/home/piu-consultati?id=61&dateFrom=2026-12-26'),
+ 'reader_count',(SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' AND (p.prosrc ILIKE '%network_it_municipalities%' OR p.prosrc ILIKE '%crawl_it4_match_municipality%')),
+ 'reader_digest',(SELECT md5(string_agg(n.nspname||'.'||p.proname||'|'||pg_get_function_identity_arguments(p.oid)||'|'||md5(pg_get_functiondef(p.oid)),E'\n' ORDER BY n.nspname||'.'||p.proname,pg_get_function_identity_arguments(p.oid))) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' AND (p.prosrc ILIKE '%network_it_municipalities%' OR p.prosrc ILIKE '%crawl_it4_match_municipality%')),
+ 'activation_acl',(SELECT NOT p.prosecdef AND p.proconfig=ARRAY['search_path=""'] AND pg_get_userbyid(p.proowner)='postgres' AND NOT has_function_privilege('anon',p.oid,'EXECUTE') AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE') AND has_function_privilege('service_role',p.oid,'EXECUTE') FROM pg_proc p WHERE p.oid=to_regprocedure('public.netux3a_activate_istat_import(uuid)')),
+ 'archive_table',to_regclass('private.net_geo3_istat_reference_history') IS NOT NULL,
+ 'restore_table',to_regclass('private.net_geo3_istat_reference_restore_receipts') IS NOT NULL,
+ 'private_owner_rls_count',(SELECT count(*) FROM pg_class c WHERE c.oid IN (to_regclass('private.net_geo3_istat_reference_history'),to_regclass('private.net_geo3_istat_reference_restore_receipts')) AND c.relrowsecurity AND pg_get_userbyid(c.relowner)='postgres' AND NOT has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE') AND NOT has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE') AND NOT has_table_privilege('service_role',c.oid,'SELECT,INSERT,UPDATE,DELETE')),
+ 'batches',(SELECT count(*) FROM public.network_it_istat_import_batches),
+ 'staging',(SELECT count(*) FROM public.network_it_istat_import_staging),
+ 'historic_batch',(SELECT count(*) FROM public.network_it_istat_import_batches WHERE status='activated' AND activated_at IS NOT NULL AND source_url='https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.xlsx' AND reference_date='2026-02-21' AND expected_count=7894),
+ 'historic_stage_digest',(SELECT md5(string_agg(to_jsonb(s)::text,'|' ORDER BY s.batch_id,s.istat_code)) FROM public.network_it_istat_import_staging s JOIN public.network_it_istat_import_batches b ON b.id=s.batch_id AND b.status='activated' AND b.reference_date='2026-02-21' AND b.source_url='https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.xlsx'),
+ 'situas_batch',(SELECT count(*) FROM public.network_it_istat_import_batches WHERE status='activated' AND activated_at IS NOT NULL AND source_url='https://situas.istat.it/web/#/home/piu-consultati?id=61&dateFrom=2026-12-26' AND reference_date='2026-12-26' AND file_sha256='7c690fc2e56117195a4bcc84a12016e9f1b8c647f100b303135b33842ba117e4' AND expected_count=7894),
+ 'historic_observations',(SELECT count(*) FROM private.net_it_region_official_locality_observations WHERE lower(btrim(city))='masainas' AND province_code='CI'),
+ 'historic_ledger',(SELECT count(*) FROM private.net_it_region_geo_auto_ledger WHERE istat_code='119010' AND lower(btrim(city))='masainas' AND province_code='CI'),
+ 'historic_chain',(SELECT count(*) FROM private.net_it_region_geo_auto_ledger l JOIN public.network_facilities f ON f.id=l.facility_id AND f.company_id=l.company_id WHERE f.archived_at IS NULL AND l.istat_code='119010' AND lower(btrim(l.city))='masainas' AND l.province_code='CI' AND EXISTS (SELECT 1 FROM private.net_it_region_official_locality_observations o WHERE o.company_id=l.company_id AND lower(btrim(o.city))='masainas' AND o.province_code='CI'))
+) AS state;
