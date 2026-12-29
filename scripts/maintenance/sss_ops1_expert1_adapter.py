@@ -106,16 +106,20 @@ READBACK_SQL = """SELECT jsonb_build_object(
     WHEN to_regclass('public.expert1_module_settings') IS NULL THEN NULL
     ELSE COALESCE((SELECT enabled FROM public.expert1_module_settings WHERE singleton), true) = false
   END,
-  'status_invoker', EXISTS (
-    SELECT 1 FROM pg_proc p
-    WHERE p.oid = to_regprocedure('public.expert1_module_status()')
-      AND NOT p.prosecdef
-      AND has_function_privilege('anon', p.oid, 'EXECUTE')),
-  'anon_definer_zero', (
-    SELECT count(*)::int FROM pg_proc p
-    JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public' AND p.proname LIKE 'expert1%' AND p.prosecdef
-      AND has_function_privilege('anon', p.oid, 'EXECUTE')) = 0,
+  'status_invoker', CASE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN false
+    ELSE EXISTS (
+      SELECT 1 FROM pg_proc p
+      WHERE p.oid = to_regprocedure('public.expert1_module_status()')
+        AND NOT p.prosecdef
+        AND has_function_privilege('anon', p.oid, 'EXECUTE'))
+  END,
+  'anon_definer_zero', CASE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN true
+    ELSE (
+      SELECT count(*)::int FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proname LIKE 'expert1%' AND p.prosecdef
+        AND has_function_privilege('anon', p.oid, 'EXECUTE')) = 0
+  END,
   'price_expert_role', EXISTS (
     SELECT 1 FROM public.platform_roles
     WHERE role_key = 'price_expert' AND status = 'active'),
