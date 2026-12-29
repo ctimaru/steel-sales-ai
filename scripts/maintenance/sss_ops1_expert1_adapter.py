@@ -241,7 +241,8 @@ def validate_catalog(catalog, present):
 
 
 def readback_sql(env, read_json):
-    has_table = read_json(env, "SELECT to_regclass('public.expert1_module_settings') IS NOT NULL;")
+    has_table = read_json(env,
+                         "SELECT to_jsonb(to_regclass('public.expert1_module_settings') IS NOT NULL);")
     return PREINSTALL_READBACK_SQL if not has_table else READBACK_SQL
 
 
