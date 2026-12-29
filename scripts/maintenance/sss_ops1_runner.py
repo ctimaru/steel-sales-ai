@@ -50,11 +50,12 @@ import sss_ops1_comm_cycle2d_adapter as comm_cycle2d
 import sss_ops1_comm_cycle3_adapter as comm_cycle3
 import sss_ops1_comm_archive1_adapter as comm_archive1
 import sss_ops1_geo3_situas_adapter as geo3_situas
+import sss_ops1_expert1_adapter as expert1
 
 SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime, super_ai1_cutover.BATCH:super_ai1_cutover, super_ai1_tci.BATCH:super_ai1_tci, super_ai1_tci_e1.BATCH:super_ai1_tci_e1, super_ai1_tci_e2.BATCH:super_ai1_tci_e2, super_ai1_tci_e2c.BATCH:super_ai1_tci_e2c}
 
 STAGING_ADAPTERS = {**SUPER_AI1_ADAPTERS, stock.BATCH: stock, b2c1.BATCH: b2c1}
-CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production, cloud_recovery.BATCH: cloud_recovery, cloud_performance.BATCH: cloud_performance, eu_production.BATCH: eu_production, comm_cycle2d.BATCH: comm_cycle2d, comm_cycle3.BATCH: comm_cycle3, comm_archive1.BATCH: comm_archive1, geo3_situas.BATCH: geo3_situas}
+CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production, cloud_recovery.BATCH: cloud_recovery, cloud_performance.BATCH: cloud_performance, eu_production.BATCH: eu_production, comm_cycle2d.BATCH: comm_cycle2d, comm_cycle3.BATCH: comm_cycle3, comm_archive1.BATCH: comm_archive1, geo3_situas.BATCH: geo3_situas, expert1.BATCH: expert1}
 
 REPO = "ctimaru/steel-sales-ai"
 OWNER, OWNER_ID = "ctimaru", 22219219
@@ -119,6 +120,8 @@ def versions_for(batch):
         return (comm_archive1.VERSION,)
     if batch == geo3_situas.BATCH:
         return (geo3_situas.VERSION,)
+    if batch == expert1.BATCH:
+        return (expert1.VERSION,)
     if batch in SUPER_AI1_ADAPTERS:
         return (SUPER_AI1_ADAPTERS[batch].VERSION,)
     if batch in autofeed5.REGISTRY:
@@ -191,6 +194,8 @@ def parse_command(body):
         comm_archive1.authorize(cmd)
     if batch == geo3_situas.BATCH:
         geo3_situas.authorize(cmd)
+    if batch == expert1.BATCH:
+        expert1.authorize(cmd)
     return cmd
 
 def owner_event(env=None, event=None, now=None):
@@ -209,7 +214,7 @@ def owner_event(env=None, event=None, now=None):
             and owner(repo["owner"]) and owner(event["sender"]) and owner(c["user"])
             and c["author_association"] == "OWNER" and c["created_at"] == c["updated_at"]
             and type(c["id"]) is int and c["id"] > 0
-            and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"] in (NETWORK_C1,autofeed5.RECOVERY,V1_READBACK,v1_batch.BATCH,cloud_recovery.BATCH,cloud_performance.BATCH,eu_production.BATCH,comm_cycle2d.BATCH) else ("open",)))
+            and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"] in (NETWORK_C1,autofeed5.RECOVERY,V1_READBACK,v1_batch.BATCH,cloud_recovery.BATCH,cloud_performance.BATCH,eu_production.BATCH,comm_cycle2d.BATCH,expert1.BATCH) else ("open",)))
             and bool(issue.get("pull_request"))
             and issue["number"] == REGISTRY["batches"][cmd["batch"]]["pr"],
             "Unexpected or edited owner command")
@@ -814,6 +819,8 @@ def execute():
             stage_receipt=comm_archive1.qualified_evidence(cmd,api,tooling,verify_runs)
         elif cmd["batch"]==geo3_situas.BATCH and cmd["target"]=="production":
             stage_receipt=geo3_situas.qualified_evidence(cmd,api,tooling,verify_runs)
+        elif cmd["batch"]==expert1.BATCH and cmd["target"]=="production":
+            stage_receipt=expert1.qualified_evidence(cmd,api,tooling)
         elif cmd["target"]=="production":
             p=receipt_from(cmd["staging_run"],tooling,"apply","staging",cmd,root)
             require(p.get("result")=="verified" and p.get("versions")==list(versions),
@@ -899,6 +906,11 @@ def execute():
                     verified = comm_cycle2d.independent_readback(env, final, cmd, read_json, ledger)
                     require(comm_cycle2d.independent_readback(env, final, cmd, read_json, ledger) == verified,
                             "COMM-CYCLE2.D independent readback changed")
+                    after = dict(after, readback=verified)
+                elif cmd["batch"] == expert1.BATCH:
+                    verified = expert1.independent_readback(env, final, cmd, read_json, ledger)
+                    require(expert1.independent_readback(env, final, cmd, read_json, ledger) == verified,
+                            "EXPERT1 independent readback changed")
                     after = dict(after, readback=verified)
                 elif cmd["batch"] == comm_cycle3.BATCH:
                     verified = comm_cycle3.independent_readback(env, final, cmd, read_json, ledger)
