@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { calculatorRfqFromValues, enqueueCalculatorRfq, type CalculatorRfqItem } from "@/lib/calculator-rfq-handoff";
 import { tubeCalculatorText, type TubeCalculatorLocale } from "@/lib/tube-calculator-locale";
@@ -472,6 +472,7 @@ export function PublicTubeWeightCalculator({
   inlineBill?: ReactNode;
   onChooseBuyerTarget?: (value: { basis: "tonne" | "metre"; raw: string; weightKgM: number }) => void;
 }) {
+  const copyLinkDescriptionId = useId();
   const inEmbeddedBuilder = Boolean(onAddToDistinta) && !inlinePublicDistinta;
   const t = (text: string) => tubeCalculatorText(text, locale);
   const inlineCopy = localizedInlineBill(locale);
@@ -763,7 +764,8 @@ export function PublicTubeWeightCalculator({
       calculationDimensionLabel(calculation),
       `${formatKgM(calculation.kgM)} kg/m`,
       `${formatOutput(calculation.kgBar, 2)} ${t("kg/barra")} · ${calculation.length} m`,
-      `${calculation.quantity} ${barsWord(Number(calculation.quantity))} · ${formatOutput(calculation.totalMeters, 1)} m · ${formatTonnes(calculation.totalTonnes)} t`,
+      `${calculation.quantity} ${barsWord(Number(calculation.quantity))} · ${formatOutput(calculation.totalMeters, 3)} m · ${formatTonnes(calculation.totalTonnes)} t`,
+      t("Peso teorico, non certificato."),
     ].join("\n");
   }
 
@@ -993,8 +995,8 @@ export function PublicTubeWeightCalculator({
             <ul className="mt-2 grid gap-2 sm:grid-cols-3">
               {contextualReferences.map((reference) => (
                 <li key={reference.reference_id}>
-                  <Link href={"/knowledge/tubes/" + reference.dimension_slug} className="flex min-h-14 flex-col justify-center rounded-xl border border-[#cbded4] bg-[#f7faf8] px-3 py-2 text-xs text-[#123b34] hover:border-[#719c87] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f6b5a]">
-                    <span className="font-semibold">{referenceLabel(reference)}</span>
+                  <Link href={"/knowledge/tubes/" + reference.dimension_slug} hrefLang="it" className="flex min-h-14 flex-col justify-center rounded-xl border border-[#cbded4] bg-[#f7faf8] px-3 py-2 text-xs text-[#123b34] hover:border-[#719c87] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f6b5a]">
+                    <span className="font-semibold">{referenceLabel(reference)}{locale !== "it" ? <span className="ml-1 font-normal">({t("Articolo in italiano")})</span> : null}</span>
                     <span className="mt-1 text-[#40594e]">{formatOutput(reference.weight_kg_m, 3)} kg/m · {sourceMethodLabel(referenceEvidence(reference).declaredMethod, locale === "it" ? "it" : "en")}</span>
                   </Link>
                 </li>
@@ -1041,7 +1043,7 @@ export function PublicTubeWeightCalculator({
                     return (
                       <tr key={reference.reference_id} className="school-table-row">
                         <td className="px-2 py-2.5 font-medium">
-                          <Link href={`/knowledge/tubes/${reference.dimension_slug}`} className="text-[#234e42] underline underline-offset-2 hover:text-[#123b34]">{referenceLabel(reference)}</Link>
+                          <Link href={`/knowledge/tubes/${reference.dimension_slug}`} hrefLang="it" className="text-[#234e42] underline underline-offset-2 hover:text-[#123b34]">{referenceLabel(reference)}{locale !== "it" ? <span className="ml-1 font-normal">({t("Articolo in italiano")})</span> : null}</Link>
                         </td>
                         <td className="whitespace-nowrap px-2 py-2.5 text-[#344e43]">{formatOutput(reference.weight_kg_m, 3)}</td>
                         <td className="px-2 py-2.5 text-[#344e43]">
@@ -1521,7 +1523,7 @@ export function PublicTubeWeightCalculator({
                     <svg aria-hidden="true" className={cinematic.actionIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V3H4v13h4" strokeLinejoin="round" /></svg>
                     {cine.copy}
                   </button>
-                  <button type="button" data-calc-copy-link disabled={!currentSnapshot}
+                  <button type="button" data-calc-copy-link disabled={!currentSnapshot} aria-describedby={copyLinkDescriptionId}
                     onClick={async () => {
                       if (!currentSnapshot) return;
                       try {
@@ -1534,6 +1536,7 @@ export function PublicTubeWeightCalculator({
                     data-sss-action="on-dark-secondary" className={actionStyles.action + " min-w-0 flex-1 basis-[112px]"}>
                     {utilityCopy.link}
                   </button>
+                  <p id={copyLinkDescriptionId} className="sr-only">{t("La copia avviene sul dispositivo. Il link contiene i dati tecnici del calcolo, incluse misure, barre, eventuale peso obiettivo e densità, non i prezzi. Chi apre il link vede i dati, che il sito riceve per ripristinare il calcolo.")}</p>
                 </div>
               ) : null}
               {!inEmbeddedBuilder ? <dl className={cinematic.geometry} data-cinematic-geometry>
@@ -1561,7 +1564,6 @@ export function PublicTubeWeightCalculator({
 
 
 
-              <p className="sr-only">{t("Nessuna misura o quantità viene inviata al backend per questa funzione.")}</p>
             </div>
           </aside>
         </div>
@@ -1704,7 +1706,7 @@ export function PublicTubeWeightCalculator({
         <details data-testid="calculator-technical-disclosure"
           className="rounded-xl border border-[#dbe8e1] bg-[#fbfdfb] text-[#305d48]">
           <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#176647]">
-            Riferimenti tecnici del calcolatore
+            {t("Riferimenti tecnici del calcolatore")}
             <span aria-hidden="true">⌄</span>
           </summary>
           <div className="space-y-4 border-t border-[#e2eee7] p-3 sm:p-4">

@@ -4,6 +4,9 @@
  */
 export const internationalTubeCalculatorCopy = {
   "de": {
+    "Peso teorico, non certificato.": "Theoretisches Gewicht, nicht zertifiziert.",
+    "Riferimenti tecnici del calcolatore": "Technische Referenzen des Rechners",
+    "Articolo in italiano": "Artikel auf Italienisch",
     "Tubo tondo": "Rundrohr",
     "Tondo": "Rund",
     "Diametro esterno + spessore": "Außendurchmesser + Wanddicke",
@@ -100,7 +103,7 @@ export const internationalTubeCalculatorCopy = {
     "Rimuovi": "Entfernen",
     "dai preferiti": "aus Favoriten",
     "Aggiungi ai preferiti le misure che usi più spesso.": "Häufig verwendete Abmessungen als Favoriten speichern.",
-    "Nessuna misura o quantità viene inviata al backend per questa funzione.": "Für diese Funktion werden keine Maße oder Mengen an den Server gesendet.",
+    "La copia avviene sul dispositivo. Il link contiene i dati tecnici del calcolo, incluse misure, barre, eventuale peso obiettivo e densità, non i prezzi. Chi apre il link vede i dati, che il sito riceve per ripristinare il calcolo.": "Das Kopieren erfolgt auf Ihrem Gerät. Der Link enthält technische Berechnungsdaten wie Maße, Stäbe, gegebenenfalls Zielgewicht und Dichte, aber keine Preise. Wer den Link öffnet, sieht diese Daten, die die Website zur Wiederherstellung der Berechnung erhält.",
     "Dimensioni di riferimento": "Referenzabmessungen",
     "pesi verificati per": "geprüfte Gewichte für",
     "Cerca una misura per confrontare il calcolo con valori già presenti nel catalogo tecnico.": "Maß suchen, um die Berechnung mit technischen Quellen zu vergleichen.",
@@ -172,6 +175,9 @@ export const internationalTubeCalculatorCopy = {
     "Personalizzata": "Benutzerdefiniert"
   },
   "fr": {
+    "Peso teorico, non certificato.": "Poids théorique, non certifié.",
+    "Riferimenti tecnici del calcolatore": "Références techniques du calculateur",
+    "Articolo in italiano": "Article en italien",
     "Tubo tondo": "Tube rond",
     "Tondo": "Rond",
     "Diametro esterno + spessore": "Diamètre extérieur + épaisseur",
@@ -268,7 +274,7 @@ export const internationalTubeCalculatorCopy = {
     "Rimuovi": "Supprimer",
     "dai preferiti": "des favoris",
     "Aggiungi ai preferiti le misure che usi più spesso.": "Enregistrez vos dimensions fréquentes en favoris.",
-    "Nessuna misura o quantità viene inviata al backend per questa funzione.": "Aucune dimension ni quantité n'est transmise au serveur par cette fonction.",
+    "La copia avviene sul dispositivo. Il link contiene i dati tecnici del calcolo, incluse misure, barre, eventuale peso obiettivo e densità, non i prezzi. Chi apre il link vede i dati, che il sito riceve per ripristinare il calcolo.": "La copie se fait sur votre appareil. Le lien contient les données techniques du calcul, dont les dimensions, les barres, le poids cible et la densité le cas échéant, mais pas les prix. En ouvrant le lien, vous voyez ces données, que le site reçoit pour restaurer le calcul.",
     "Dimensioni di riferimento": "Dimensions de référence",
     "pesi verificati per": "masses vérifiées pour",
     "Cerca una misura per confrontare il calcolo con valori già presenti nel catalogo tecnico.": "Rechercher une dimension pour comparer le calcul aux sources techniques.",
@@ -340,6 +346,9 @@ export const internationalTubeCalculatorCopy = {
     "Personalizzata": "Personnalisée"
   },
   "es": {
+    "Peso teorico, non certificato.": "Peso teórico, no certificado.",
+    "Riferimenti tecnici del calcolatore": "Referencias técnicas de la calculadora",
+    "Articolo in italiano": "Artículo en italiano",
     "Tubo tondo": "Tubo redondo",
     "Tondo": "Redondo",
     "Diametro esterno + spessore": "Diámetro exterior + espesor",
@@ -436,7 +445,7 @@ export const internationalTubeCalculatorCopy = {
     "Rimuovi": "Eliminar",
     "dai preferiti": "de favoritos",
     "Aggiungi ai preferiti le misure che usi più spesso.": "Guarde sus medidas habituales como favoritos.",
-    "Nessuna misura o quantità viene inviata al backend per questa funzione.": "Esta función no envía dimensiones ni cantidades al servidor.",
+    "La copia avviene sul dispositivo. Il link contiene i dati tecnici del calcolo, incluse misure, barre, eventuale peso obiettivo e densità, non i prezzi. Chi apre il link vede i dati, che il sito riceve per ripristinare il calcolo.": "La copia se realiza en su dispositivo. El enlace contiene los datos técnicos del cálculo, incluidas las medidas, las barras, el peso objetivo y la densidad cuando proceda, no los precios. Quien abre el enlace ve estos datos, que el sitio recibe para restaurar el cálculo.",
     "Dimensioni di riferimento": "Dimensiones de referencia",
     "pesi verificati per": "pesos verificados para",
     "Cerca una misura per confrontare il calcolo con valori già presenti nel catalogo tecnico.": "Busque una medida para comparar el cálculo con las fuentes técnicas.",
