@@ -616,9 +616,14 @@ def receipt_from(run_id, tooling, mode, target, cmd, directory):
                 "Untrusted staging dispatch evidence run")
     else:
         # Production and legacy owner-comment receipts have exactly the old trust boundary.
+        agent_plan = (cmd.get("batch") == expert1.BATCH and mode == "plan" and target == "production"
+                      and r.get("actor", {}).get("id") == expert1.AGENT_COMMENT_USER_ID
+                      and r.get("actor", {}).get("login") == expert1.AGENT_LOGIN)
+        actor = r.get("actor", {})
         require(r.get("path","").split("@",1)[0]==WORKFLOW and r.get("event")=="issue_comment"
                 and r.get("head_branch")=="main" and r.get("head_sha")==tooling
-                and r.get("run_attempt")==1 and r.get("actor",{}).get("id")==OWNER_ID
+                and r.get("run_attempt")==1
+                and (actor.get("id") == OWNER_ID or agent_plan)
                 and r.get("repository",{}).get("full_name")==REPO, "Untrusted evidence run")
     require(r.get("status")=="completed" and r.get("conclusion")=="success", "Untrusted evidence run")
     if dispatch:
