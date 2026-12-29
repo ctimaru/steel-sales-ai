@@ -56,6 +56,11 @@ export const PLATFORM_IA_MODULES = [
     placement: "utility", rollout: "ready_for_plr2",
   },
   {
+    key: "priceRequests", href: appRoutes.platform.priceRequests, label: "Intelligence prezzi",
+    area: "overview", access: { kind: "permission", key: "price_requests.queue" },
+    placement: "primary", rollout: "ready_for_plr2",
+  },
+  {
     key: "registrations", href: appRoutes.platform.registrations, label: "Registrazioni e attivazioni",
     area: "companies", access: { kind: "permission", key: "registrations.read" },
     placement: "primary", rollout: "ready_for_plr2",
@@ -177,6 +182,8 @@ export const PLATFORM_IA_ROUTE_INVENTORY = [
   { path: "/platform/company-claims", module: "claims" },
   { path: "/platform/network-trust", module: "networkTrust" },
   { path: "/platform/network-trust/posts", module: "networkTrust" },
+  { path: "/platform/price-requests", module: "priceRequests" },
+  { path: "/platform/price-requests/[id]", module: "priceRequests" },
   { path: "/platform/knowledge", module: "knowledge" },
   { path: "/platform/knowledge/[type]/[id]", module: "knowledge" },
   { path: "/platform/steel-pulse", module: "steelPulse" },

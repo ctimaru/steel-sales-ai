@@ -97,6 +97,7 @@ function rfqContext(pathname: string): WorkspaceContextKey {
   if (isAnyPath(pathname, [appRoutes.rfqHub.intelligence, appRoutes.marketplace.procurementIntelligence])) {
     return "rfq:intelligence";
   }
+  if (isPath(pathname, appRoutes.rfqHub.priceRequests)) return "rfq:home";
   return "rfq:home";
 }
 
@@ -226,6 +227,7 @@ export function getWorkspaceNavigationContext(
       appRoutes.marketplace.procurementInbox,
       appRoutes.marketplace.suppliers,
       appRoutes.marketplace.procurementIntelligence,
+      appRoutes.rfqHub.priceRequests,
     ])
   ) {
     // Procurement is one part of the Commercial workspace, not a primary destination.

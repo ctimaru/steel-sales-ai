@@ -13,6 +13,7 @@ import {analyzeIndustrialDistinta,analyzeIndustrialCandidates} from "@/app/(ital
 import type {BuyerDistintaDraftLine} from "@/lib/buyer-distinta";
 import {planIndustrialTurn} from "@/lib/super-ai1-industrial-dialog";
 import {campaignSearchKeys,searchHintFingerprint,readCampaignSearchHint,writeCampaignSearchHint,resumeSearchHint,CAMPAIGN_SEARCH_HINT_TTL,type CampaignSearchHint} from "@/lib/super-ai1-campaign-search-checkpoint";
+import {Expert1WorkspaceCta} from "./expert1-workspace-cta";
 import {candidateContactSearch,parseCampaignDraftCommand,parseSupplierContactIntent,resolveSupplierContactIntent,supplierContactReply,parseCampaignContinuityIntent,existingContactsReply,excludedProducerIds,campaignPreparationPlan,parseCampaignShortDecision,resolveCampaignProducerDecision,currentCampaignDecisionSnapshot,recoverCampaignContactDecision,campaignContactRecoveryReply,parseCampaignContactSelection,currentContactSelectionCommand,CAMPAIGN_DECISION_TTL,type ContactSelectionOffer,type CampaignDecisionSnapshot,type ProducerDecisionList,type CampaignCommandHandler,type ContactSearchReadback,type CampaignDocumentData,type SupplierDocumentState,type DispatchDocumentState} from "@/lib/super-ai1-campaign-document";
 
 type DocumentPanel="summary"|"producers"|"operations";
@@ -422,6 +423,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
           </div>
           {producerPending?<p role="status" className="pt-1 text-xs text-[#52685b]">{contactPending?tr("Sto verificando i contatti…","Checking contacts…"):tr("Sto cercando…","Searching…")}</p>:null}
           <p className="pt-1 text-[11px] text-[#52685b]">{tr("Chat privata · nessun invio ai fornitori","Private chat · no supplier dispatch")}</p>
+          <Expert1WorkspaceCta locale={it?"it":"en"} source="super_ai1" />
         </form>
       </section>
     </div>

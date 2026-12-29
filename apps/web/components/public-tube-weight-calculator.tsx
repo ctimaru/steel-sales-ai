@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { calculatorRfqFromValues, enqueueCalculatorRfq, type CalculatorRfqItem } from "@/lib/calculator-rfq-handoff";
+import { Expert1WorkspaceCta } from "@/components/expert1-workspace-cta";
 import { tubeCalculatorText, type TubeCalculatorLocale } from "@/lib/tube-calculator-locale";
 import { CalculatorInstallGuide } from "@/components/calculator-install-guide";
 import { parseCommercialRate } from "@/lib/calculator-commercial-pricing";
@@ -1512,6 +1513,7 @@ export function PublicTubeWeightCalculator({
                   ? "Il peso è teorico: la riga appare subito a fianco, senza inviare una RFQ."
                   : "Gratuito · nessun login richiesto. Il grado acciaio resta da confermare.")}
               </p>
+              <Expert1WorkspaceCta locale={locale === "en" ? "en" : "it"} source="calculator" />
 
 
 

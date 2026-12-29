@@ -18,6 +18,7 @@ import { industrialChatAccessAllowed } from "@/lib/super-ai1-industrial-chat-pil
 import { hostedGenerativePilotAllowed } from "@/lib/super-ai1-hosted-generative-pilot";
 import { previewGenerativePlan, confirmGenerativePlan } from "./generative-plan-actions";
 import { requireWorkspaceWriteRole } from "@/lib/workspace-context";
+import { Expert1EntryLink, Expert1MyRequestsLink } from "@/components/expert1-entry-link";
 import { createClient } from "@/lib/supabase/server";
 import { nextRdoTitle, romeYear } from "@/lib/distinta-defaults";
 import { loadCustomerRfqDistinta } from "@/lib/comm-cycle3-source";
@@ -120,9 +121,13 @@ export default async function NewRequestPage({ searchParams }: {
           <h1 className="text-xl font-bold tracking-tight text-[#0f2e23]">Nuova richiesta</h1>
           <RequestSteps current={0} testId="new-request-steps" />
         </div>
-        <Link href={appRoutes.commercial.home} className="inline-flex min-h-9 items-center rounded-full border border-[#7a9585] bg-white px-3 text-sm font-semibold !text-[#175640] hover:border-[#175640] hover:bg-[#f2f8f4]">
-          Trattative
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Expert1EntryLink />
+          <Expert1MyRequestsLink />
+          <Link href={appRoutes.commercial.home} className="inline-flex min-h-9 items-center rounded-full border border-[#7a9585] bg-white px-3 text-sm font-semibold !text-[#175640] hover:border-[#175640] hover:bg-[#f2f8f4]">
+            Trattative
+          </Link>
+        </div>
       </header>
       {savedChoice?.error ? <p role="status" className="rounded-lg border border-[#e9c46a] bg-[#fffaf0] px-3 py-2 text-xs text-[#674b15]">
         Le Distinte salvate non sono disponibili in questo momento. Puoi comunque creare una nuova richiesta.

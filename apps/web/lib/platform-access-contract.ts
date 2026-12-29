@@ -9,7 +9,8 @@ export type PlatformPermissionDefinition = {
     | "claims"
     | "knowledge"
     | "network_trust"
-    | "tenant_access";
+    | "tenant_access"
+    | "price_requests";
   action: string;
   risk: PlatformPermissionRisk;
   description: string;
@@ -317,6 +318,28 @@ export const PLATFORM_PERMISSIONS = [
   },
 
   {
+    key: "price_requests.queue",
+    area: "price_requests",
+    action: "queue",
+    risk: "medium",
+    description: "Open the private expert price-request queue for authorized cases.",
+  },
+  {
+    key: "price_requests.work",
+    area: "price_requests",
+    action: "work",
+    risk: "high",
+    description: "Take, clarify and answer assigned expert price requests.",
+  },
+  {
+    key: "price_requests.assign",
+    area: "price_requests",
+    action: "assign",
+    risk: "high",
+    description: "Assign or reassign expert price requests to authorized staff.",
+  },
+
+  {
     key: "tenant_access.break_glass",
     area: "tenant_access",
     action: "break_glass",
@@ -335,7 +358,8 @@ export type PlatformStaffRoleKey =
   | "knowledge_editor"
   | "knowledge_publisher"
   | "network_trust_admin"
-  | "platform_auditor";
+  | "platform_auditor"
+  | "price_expert";
 
 export type PlatformStaffRoleTemplate = {
   key: PlatformStaffRoleKey;
@@ -433,6 +457,16 @@ export const PLATFORM_STAFF_ROLE_TEMPLATES = [
     ],
   },
   {
+    key: "price_expert",
+    label: "Price Expert",
+    description: "Answers assigned private price requests without general customer or tenant privileges.",
+    permissions: [
+      CONSOLE_ACCESS,
+      "price_requests.queue",
+      "price_requests.work",
+    ],
+  },
+  {
     key: "platform_auditor",
     label: "Platform Auditor",
     description: "Read-only platform oversight across operational queues and privileged-action audit.",
@@ -457,6 +491,7 @@ export const ROOT_ONLY_PERMISSIONS = [
   "platform.settings.manage",
   "discovery.governance_review",
   "tenant_access.break_glass",
+  "price_requests.assign",
 ] as const satisfies readonly PlatformPermissionKey[];
 
 export const PLATFORM_ROUTE_PERMISSION_CONTRACT = [
