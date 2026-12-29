@@ -240,6 +240,7 @@ async function loadIndustrialHook(react){
    react,
    "@/lib/super-ai1-bill-edit":compile("super-ai1-bill-edit",{"./buyer-distinta":buyer,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1}),
    "@/lib/super-ai1-chat-coverage-input":input,
+   "@/lib/super-ai1-generative-plan":compile("super-ai1-generative-plan",{"./super-ai1-agent-core":agent,"./super-ai1-chat-coverage-input":input,"./network-eu-countries":countries,"./super-ai1-industrial-reasoning":d1}),
    "@/lib/super-ai1-industrial-dialog":compile("super-ai1-industrial-dialog",{"./network-eu-countries":countries,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1,"./super-ai1-multi-item-reasoning":d2})
  };
  return await import(url(Object.entries(modules).reduce((s,[key,value])=>s.replace(JSON.stringify(key),JSON.stringify(value)),js)));
@@ -389,4 +390,40 @@ test("A.6.17.B.1 consecutive edits use the same local bill, require scoped confi
  assert.equal(render().industrialDialog.matches("Annulla l'ultima modifica e manda l'offerta"),false);
  assert.equal(applied,8);
  assert.equal(revealed,8);
+});
+
+test("Distinta GPT simulation stays local and invalidates pending plans",async()=>{
+ const {useIndustrialConversation}=await loadIndustrialHook(url("export const useRef=current=>({current}),useState=v=>[v,()=>{}],useEffect=()=>{};"));
+ let calls=0,wallMm=8,confirmations=0,edits=0;
+ const generative={
+  preview:async input=>{
+   calls++;
+   assert.doesNotMatch(JSON.stringify(input),/private note|targetEurT/);
+   return {status:"waiting_review",review:{rowCount:2,country:null,maxEvidencePages:0,plan:{
+    version:"super-ai1-generative-plan/v1",kind:"plan",steps:[{tool:"propose_distinta",comparison:{row:1,wallMm}}]
+   }}};
+  },
+  confirm:async()=>{confirmations++;return {status:"unavailable"};}
+ };
+ const original=ctx(),snapshot=JSON.stringify(original);
+ const make=patch=>useIndustrialConversation({...original,enabled:true,ready:true,generative,applyBillEdit:()=>{edits++;return true;},...patch}).industrialDialog;
+ const chat=make({});
+ const command="Simula GPT: riga 1 spessore 8 mm";
+ assert.ok(chat.matches(command));
+ const local=await chat.turn(command,false);
+ assert.match(local,/Simulazione locale senza API.*6 → 8 mm.*Totale ipotetico/);
+ assert.match(await chat.turn(command+" invia RFQ",false),/Esempio/);
+ assert.match(await chat.turn(command,true),/Prima verifica/);
+ assert.match(await make({locale:"en"}).turn("Simulate GPT: row 1 wall 8.5 mm",false),/Hypothetical total/);
+ assert.match(await make({generative:undefined}).turn("Pianifica: riga 1 spessore 8 mm",false),/GPT non disponibile/);
+ assert.equal(calls,0);
+ const preview=await chat.turn("Pianifica: riga 1 spessore 8 mm",false);
+ assert.ok(preview.includes(local.slice(local.indexOf("Peso teorico"))),preview);
+ await chat.turn("Simula GPT",false);
+ assert.match(await chat.turn("conferma piano",false),/valido/);
+ wallMm=6;
+ assert.match(await chat.turn("Pianifica: confronto",false),/non verificabile/);
+ assert.match(await chat.turn("conferma piano",false),/valido/);
+ assert.deepEqual([calls,confirmations,edits],[2,0,0]);
+ assert.equal(JSON.stringify(original),snapshot);
 });
