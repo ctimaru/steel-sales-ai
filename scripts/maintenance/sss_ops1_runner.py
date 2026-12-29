@@ -49,11 +49,12 @@ import sss_ops1_eu_production_adapter as eu_production
 import sss_ops1_comm_cycle2d_adapter as comm_cycle2d
 import sss_ops1_comm_cycle3_adapter as comm_cycle3
 import sss_ops1_comm_archive1_adapter as comm_archive1
+import sss_ops1_geo3_situas_adapter as geo3_situas
 
 SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime, super_ai1_cutover.BATCH:super_ai1_cutover, super_ai1_tci.BATCH:super_ai1_tci, super_ai1_tci_e1.BATCH:super_ai1_tci_e1, super_ai1_tci_e2.BATCH:super_ai1_tci_e2, super_ai1_tci_e2c.BATCH:super_ai1_tci_e2c}
 
 STAGING_ADAPTERS = {**SUPER_AI1_ADAPTERS, stock.BATCH: stock, b2c1.BATCH: b2c1}
-CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production, cloud_recovery.BATCH: cloud_recovery, cloud_performance.BATCH: cloud_performance, eu_production.BATCH: eu_production, comm_cycle2d.BATCH: comm_cycle2d, comm_cycle3.BATCH: comm_cycle3, comm_archive1.BATCH: comm_archive1}
+CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production, cloud_recovery.BATCH: cloud_recovery, cloud_performance.BATCH: cloud_performance, eu_production.BATCH: eu_production, comm_cycle2d.BATCH: comm_cycle2d, comm_cycle3.BATCH: comm_cycle3, comm_archive1.BATCH: comm_archive1, geo3_situas.BATCH: geo3_situas}
 
 REPO = "ctimaru/steel-sales-ai"
 OWNER, OWNER_ID = "ctimaru", 22219219
@@ -116,6 +117,8 @@ def versions_for(batch):
         return (comm_cycle3.VERSION,)
     if batch == comm_archive1.BATCH:
         return (comm_archive1.VERSION,)
+    if batch == geo3_situas.BATCH:
+        return (geo3_situas.VERSION,)
     if batch in SUPER_AI1_ADAPTERS:
         return (SUPER_AI1_ADAPTERS[batch].VERSION,)
     if batch in autofeed5.REGISTRY:
@@ -186,6 +189,8 @@ def parse_command(body):
         comm_cycle3.authorize(cmd)
     if batch == comm_archive1.BATCH:
         comm_archive1.authorize(cmd)
+    if batch == geo3_situas.BATCH:
+        geo3_situas.authorize(cmd)
     return cmd
 
 def owner_event(env=None, event=None, now=None):
@@ -807,6 +812,8 @@ def execute():
             stage_receipt=comm_cycle3.qualified_evidence(cmd,api,tooling,verify_runs)
         elif cmd["batch"]==comm_archive1.BATCH and cmd["target"]=="production":
             stage_receipt=comm_archive1.qualified_evidence(cmd,api,tooling,verify_runs)
+        elif cmd["batch"]==geo3_situas.BATCH and cmd["target"]=="production":
+            stage_receipt=geo3_situas.qualified_evidence(cmd,api,tooling,verify_runs)
         elif cmd["target"]=="production":
             p=receipt_from(cmd["staging_run"],tooling,"apply","staging",cmd,root)
             require(p.get("result")=="verified" and p.get("versions")==list(versions),
@@ -836,6 +843,17 @@ def execute():
             require(all(v in history for v in VERSIONS[:2]), "C3 staging prerequisite missing")
         work=root/"workspace";work.mkdir(mode=0o700)
         cli=selective_workspace(url,env,history,files,pending,work)
+        # GEO3 alone requires the exact activation AND forward recovery rehearsal
+        # on PLAN, rather than only a dry-run. No production changes persist.
+        geo3_expected=None
+        if cmd["batch"] == geo3_situas.BATCH:
+            geo3_expected=geo3_situas.rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
+            require(command_live()==cmd and candidate(cmd)==files and ledger(env)==history
+                    and batch_state(env,history,cmd)==before,"GEO3 state changed after rollback rehearsal")
+            stage_receipt=digest(dict(qualified_source=stage_receipt,rehearsed_install=geo3_expected))
+            if cmd["mode"]=="apply":
+                require(plan.get("geo3_rehearsal_sha256")==digest(geo3_expected),
+                        "GEO3 APPLY requires an actual matching rollback rehearsal receipt")
         current=manifest(cmd,tooling,ca,history,before,files,pending,stage_receipt)
         if cmd["mode"]=="apply":
             require(current==expected_manifest, "PLAN changed: obtain fresh PLAN")
@@ -844,6 +862,8 @@ def execute():
             super_ai1_expected=None
             if cmd["batch"] == v1_batch.BATCH:
                 v1_batch.verify_workspace(work/"supabase"/"migrations", files)
+            elif cmd["batch"] == geo3_situas.BATCH:
+                super_ai1_expected=geo3_expected # already rehearsed, exact manifest now verified
             elif cmd["batch"] in CATALOG_ADAPTERS:
                 super_ai1_expected=CATALOG_ADAPTERS[cmd["batch"]].rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
             elif cmd["batch"] in autofeed5.REGISTRY:
@@ -890,6 +910,10 @@ def execute():
                     require(comm_archive1.independent_readback(env, final, cmd, read_json, ledger) == verified,
                             "COMM-ARCHIVE1 independent readback changed")
                     after = dict(after, readback=verified)
+                elif cmd["batch"] == geo3_situas.BATCH:
+                    verified=geo3_situas.independent_readback(env,final,cmd,read_json,ledger)
+                    geo3_situas.preserve(geo3_expected,verified)
+                    after=dict(after,readback=verified)
             elif cmd["batch"] in autofeed5.REGISTRY:
                 autofeed5.preserve(before,after,cmd)
             elif cmd["batch"] in identity.REGISTRY:
@@ -911,6 +935,9 @@ def execute():
             receipt.update(apply_authorized=False, staging_run=cmd["staging_run"], staging_digest=stage_receipt)
             if cmd["mode"] == "apply":
                 receipt.update(plan_run=cmd["plan_run"], installed=after, pending=[])
+        if cmd["batch"]==geo3_situas.BATCH:
+            receipt.update(geo3_rehearsal_sha256=digest(geo3_expected),
+                           apply_authorized=False if cmd["mode"]=="plan" else True)
         if cmd.get("_authorization") in DISPATCH_SCOPES:
             receipt["authorization"] = cmd["_authorization"]
         if auto_staging.is_autonomous(cmd):
