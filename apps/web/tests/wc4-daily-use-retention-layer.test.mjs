@@ -16,7 +16,9 @@ test("WC4 keeps retention local and anonymous-first", () => {
   assert.match(calculator, /sss\.weightCalculator\.favorites\.v1/);
   assert.match(calculator, /sss\.weightCalculator\.savedTool\.v1/);
   assert.match(calculator, /window\.localStorage/);
-  assert.match(calculator, /Nessuna misura o quantità viene inviata al backend/);
+  assert.match(calculator, /window\.localStorage\.setItem\(key, JSON\.stringify\(calculations\)\)/);
+  assert.match(calculator, /window\.localStorage\.setItem\(WC4_SAVED_TOOL_KEY, JSON\.stringify\(calculation\)\)/);
+  assert.match(calculator, /I preferiti rimangono su questo dispositivo\./);
 });
 
 test("WC4 records and restores recent calculations", () => {
@@ -50,6 +52,15 @@ test("WC4 can copy a commercial result and a shareable URL", () => {
   assert.match(calculator, /params\.set\("length", calculation\.length\)/);
   assert.match(calculator, /params\.set\("quantity", calculation\.quantity\)/);
   assert.match(calculator, /#calcolatore-pesi/);
+  const shareUrl = calculator.match(/function shareUrl\([^\n]*\) \{[\s\S]*?\n  \}/)?.[0];
+  assert.ok(shareUrl);
+  assert.deepEqual(
+    [...shareUrl.matchAll(/params\.set\("([^"]+)"/g)].map(([, key]) => key),
+    ["standard", "family", "od", "width", "height", "thickness", "length", "quantity", "target", "density"],
+  );
+  assert.match(calculator, /aria-describedby=\{copyLinkDescriptionId\}/);
+  assert.match(calculator, /id=\{copyLinkDescriptionId\} className="sr-only"/);
+  assert.match(calculator, /La copia avviene sul dispositivo\. Il link contiene i dati tecnici del calcolo, incluse misure, barre, eventuale peso obiettivo e densità, non i prezzi\. Chi apre il link vede i dati, che il sito riceve per ripristinare il calcolo\./);
 });
 
 test("WC4 shared URLs restore the full calculator state", () => {
