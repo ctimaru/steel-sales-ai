@@ -168,11 +168,12 @@ def parse_place(row: tuple) -> dict | None:
         return None
     if not (3 <= len(label) <= 180) or any(c in label for c in "@<>"):
         return None
-    if not isinstance(source_dataset, str) or not SOURCE.fullmatch(source_dataset):
+    # Places has multiple source-specific licenses. Stay within the existing
+    # CDLA-only source allowlist and require an explicit compatible license.
+    if (not isinstance(source_dataset, str) or not SOURCE.fullmatch(source_dataset)
+            or source_dataset.lower() not in CDLA_DATASETS):
         return None
-    # The Places theme is CDLA Permissive 2.0, not OSM/ODbL. Discard
-    # any record that explicitly declares an incompatible source license.
-    if source_license and source_license.lower().replace(" ", "-") not in {
+    if not isinstance(source_license, str) or source_license.lower().replace(" ", "-") not in {
         "cdla-permissive-2.0", "cdla-permissive-v2",
     }:
         return None
