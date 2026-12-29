@@ -99,7 +99,7 @@ const englishText: Record<string, string> = {
   "Rimuovi": "Remove",
   "dai preferiti": "from favourites",
   "Aggiungi ai preferiti le misure che usi più spesso.": "Save dimensions you use frequently as favourites.",
-  "Nessuna misura o quantità viene inviata al backend per questa funzione.": "No measurement or quantity is sent to the backend by the calculator.",
+  "La copia avviene sul dispositivo. Il link contiene i dati tecnici del calcolo, incluse misure, barre, eventuale peso obiettivo e densità, non i prezzi. Chi apre il link vede i dati, che il sito riceve per ripristinare il calcolo.": "Copying takes place on your device. The link contains technical calculation data, including dimensions, bars, any target weight and density, not prices. Anyone opening the link can see the data, which the site receives to restore the calculation.",
   "Dimensioni di riferimento": "Reference dimensions",
   "pesi verificati per": "verified weights for",
   "Cerca una misura per confrontare il calcolo con valori già presenti nel catalogo tecnico.": "Search a dimension to compare your calculation with published technical references.",

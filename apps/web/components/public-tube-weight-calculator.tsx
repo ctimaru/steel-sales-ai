@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { calculatorRfqFromValues, enqueueCalculatorRfq, type CalculatorRfqItem } from "@/lib/calculator-rfq-handoff";
 import { tubeCalculatorText, type TubeCalculatorLocale } from "@/lib/tube-calculator-locale";
@@ -472,6 +472,7 @@ export function PublicTubeWeightCalculator({
   inlineBill?: ReactNode;
   onChooseBuyerTarget?: (value: { basis: "tonne" | "metre"; raw: string; weightKgM: number }) => void;
 }) {
+  const copyLinkDescriptionId = useId();
   const inEmbeddedBuilder = Boolean(onAddToDistinta) && !inlinePublicDistinta;
   const t = (text: string) => tubeCalculatorText(text, locale);
   const inlineCopy = localizedInlineBill(locale);
@@ -1522,7 +1523,7 @@ export function PublicTubeWeightCalculator({
                     <svg aria-hidden="true" className={cinematic.actionIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V3H4v13h4" strokeLinejoin="round" /></svg>
                     {cine.copy}
                   </button>
-                  <button type="button" data-calc-copy-link disabled={!currentSnapshot}
+                  <button type="button" data-calc-copy-link disabled={!currentSnapshot} aria-describedby={copyLinkDescriptionId}
                     onClick={async () => {
                       if (!currentSnapshot) return;
                       try {
@@ -1535,6 +1536,7 @@ export function PublicTubeWeightCalculator({
                     data-sss-action="on-dark-secondary" className={actionStyles.action + " min-w-0 flex-1 basis-[112px]"}>
                     {utilityCopy.link}
                   </button>
+                  <p id={copyLinkDescriptionId} className="sr-only">{t("La copia avviene sul dispositivo. Il link contiene i dati tecnici del calcolo, incluse misure, barre, eventuale peso obiettivo e densità, non i prezzi. Chi apre il link vede i dati, che il sito riceve per ripristinare il calcolo.")}</p>
                 </div>
               ) : null}
               {!inEmbeddedBuilder ? <dl className={cinematic.geometry} data-cinematic-geometry>
@@ -1562,7 +1564,6 @@ export function PublicTubeWeightCalculator({
 
 
 
-              <p className="sr-only">{t("Nessuna misura o quantità viene inviata al backend per questa funzione.")}</p>
             </div>
           </aside>
         </div>
