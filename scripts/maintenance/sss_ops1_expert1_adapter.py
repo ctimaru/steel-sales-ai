@@ -13,6 +13,9 @@ import re
 REPO = "ctimaru/steel-sales-ai"
 BATCH = "expert1-production-1879"
 PR = 1879
+COMMAND_ISSUES = (1879, 1881)
+AGENT_COMMENT_USER_ID = 206951365
+AGENT_LOGIN = "cursor[bot]"
 BRANCH = "cursor/expert1-price-requests-7ee9"
 SOURCE_SHA = "74979c3743a2da1c020e1b137fde20974ad0a892"
 MERGE_SHA = "e659b6c6639b9f57c333035bc6682e0ac7997025"
@@ -34,7 +37,28 @@ GATES = [
     [379577576, "SEC1 Public RPC Privilege Boundary / Local Acceptance", ".github/workflows/sec1-public-rpc-security.yml", "de402c2a8c7cc7072131a3d1edbdc02462b8b438"],
     [388781003, "UI-SYSTEM2 Action Contrast Guard", ".github/workflows/ui-system2-action-contrast.yml", "c632c7afe433a9c5c1f27707d97a5a75ca19a0a5"],
 ]
-REGISTRY = {BATCH: dict(pr=PR, branch=BRANCH, accepted_sha=SOURCE_SHA, targets=["production"], gates=GATES)}
+REGISTRY = {
+    BATCH: dict(
+        pr=PR,
+        branch=BRANCH,
+        accepted_sha=SOURCE_SHA,
+        targets=["production"],
+        gates=GATES,
+        command_issues=list(COMMAND_ISSUES),
+    )
+}
+
+
+def agent_comment(cmd, comment_user, sender):
+    return (
+        cmd.get("batch") == BATCH
+        and comment_user.get("id") == AGENT_COMMENT_USER_ID
+        and comment_user.get("login") == AGENT_LOGIN
+        and sender.get("id") == AGENT_COMMENT_USER_ID
+        and sender.get("login") == AGENT_LOGIN
+    )
+
+
 CONTRACT_MARK = "price_requests.queue"
 ROLLBACK_SUFFIX = """
 DELETE FROM public.platform_role_permissions

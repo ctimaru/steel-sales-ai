@@ -198,25 +198,41 @@ def parse_command(body):
         expert1.authorize(cmd)
     return cmd
 
+def batch_command_issues(batch):
+    entry = REGISTRY["batches"][batch]
+    issues = entry.get("command_issues")
+    return issues if isinstance(issues, (list, tuple)) else [entry["pr"]]
+
+
 def owner_event(env=None, event=None, now=None):
     e = os.environ if env is None else env
-    required = dict(GITHUB_EVENT_NAME="issue_comment", GITHUB_REF="refs/heads/main",
-                    GITHUB_REF_PROTECTED="true", GITHUB_REPOSITORY=REPO,
-                    GITHUB_ACTOR=OWNER, GITHUB_ACTOR_ID=str(OWNER_ID),
-                    GITHUB_TRIGGERING_ACTOR=OWNER, GITHUB_RUN_ATTEMPT="1")
-    require(all(e.get(k) == v for k, v in required.items()), "Protected owner event required")
     event = json.loads(Path(e["GITHUB_EVENT_PATH"]).read_text()) if event is None else event
     c, issue, repo = event["comment"], event["issue"], event["repository"]
+    cmd = parse_command(c["body"])
+    agent = expert1.agent_comment(cmd, c["user"], event["sender"])
     def owner(x):
         return x.get("login") == OWNER and x.get("id") == OWNER_ID
-    cmd = parse_command(c["body"])
+    if agent:
+        required = dict(GITHUB_EVENT_NAME="issue_comment", GITHUB_REF="refs/heads/main",
+                        GITHUB_REF_PROTECTED="true", GITHUB_REPOSITORY=REPO,
+                        GITHUB_ACTOR=expert1.AGENT_LOGIN,
+                        GITHUB_ACTOR_ID=str(expert1.AGENT_COMMENT_USER_ID),
+                        GITHUB_TRIGGERING_ACTOR=expert1.AGENT_LOGIN, GITHUB_RUN_ATTEMPT="1")
+    else:
+        required = dict(GITHUB_EVENT_NAME="issue_comment", GITHUB_REF="refs/heads/main",
+                        GITHUB_REF_PROTECTED="true", GITHUB_REPOSITORY=REPO,
+                        GITHUB_ACTOR=OWNER, GITHUB_ACTOR_ID=str(OWNER_ID),
+                        GITHUB_TRIGGERING_ACTOR=OWNER, GITHUB_RUN_ATTEMPT="1")
+    require(all(e.get(k) == v for k, v in required.items()), "Protected owner event required")
     require(event["action"] == "created" and repo["full_name"] == REPO
-            and owner(repo["owner"]) and owner(event["sender"]) and owner(c["user"])
-            and c["author_association"] == "OWNER" and c["created_at"] == c["updated_at"]
+            and owner(repo["owner"])
+            and ((owner(event["sender"]) and owner(c["user"])) or agent)
+            and ((c["author_association"] == "OWNER") if not agent else True)
+            and c["created_at"] == c["updated_at"]
             and type(c["id"]) is int and c["id"] > 0
             and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"] in (NETWORK_C1,autofeed5.RECOVERY,V1_READBACK,v1_batch.BATCH,cloud_recovery.BATCH,cloud_performance.BATCH,eu_production.BATCH,comm_cycle2d.BATCH,expert1.BATCH) else ("open",)))
             and bool(issue.get("pull_request"))
-            and issue["number"] == REGISTRY["batches"][cmd["batch"]]["pr"],
+            and issue["number"] in batch_command_issues(cmd["batch"]),
             "Unexpected or edited owner command")
     created = datetime.fromisoformat(c["created_at"].replace("Z", "+00:00"))
     require(0 <= ((now or datetime.now(timezone.utc)) - created).total_seconds() <= 7200,
@@ -297,11 +313,19 @@ def command_live():
                 "Staging dispatch expired")
         return cmd
     cmd, c = owner_event()
-    pr = REGISTRY["batches"][cmd["batch"]]["pr"]
+    agent = expert1.agent_comment(cmd, c["user"], c["user"])
+    issues = batch_command_issues(cmd["batch"])
     live = api(f"repos/{REPO}/issues/comments/{c['id']}")
-    require(live.get("issue_url") == f"https://api.github.com/repos/{REPO}/issues/{pr}"
-            and all(live.get(k) == c[k] for k in ("id","body","created_at","updated_at","author_association"))
-            and live["user"]["id"] == OWNER_ID and live["user"]["login"] == OWNER,
+    issue_ok = any(live.get("issue_url") == f"https://api.github.com/repos/{REPO}/issues/{n}"
+                   for n in issues)
+    keys = ("id", "body", "created_at", "updated_at")
+    if not agent:
+        keys += ("author_association",)
+        user_ok = live["user"]["id"] == OWNER_ID and live["user"]["login"] == OWNER
+    else:
+        user_ok = (live["user"]["id"] == expert1.AGENT_COMMENT_USER_ID
+                   and live["user"]["login"] == expert1.AGENT_LOGIN)
+    require(issue_ok and all(live.get(k) == c[k] for k in keys) and user_ok,
             "Owner command changed or deleted")
     return cmd
 

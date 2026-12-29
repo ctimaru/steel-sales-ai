@@ -25,6 +25,13 @@ def catalog(present=False):
 
 
 class Expert1(unittest.TestCase):
+    def test_command_issues_and_agent_gate(self):
+        self.assertEqual(a.REGISTRY[a.BATCH]["command_issues"], [1879, 1881])
+        cmd = command()
+        self.assertTrue(a.agent_comment(cmd, {"id": a.AGENT_COMMENT_USER_ID, "login": a.AGENT_LOGIN},
+                                        {"id": a.AGENT_COMMENT_USER_ID, "login": a.AGENT_LOGIN}))
+        self.assertFalse(a.agent_comment(cmd, {"id": 1, "login": "other"}, {"id": 1, "login": "other"}))
+
     def test_exact_owner_commands(self):
         plan = runner.parse_command(
             f"SSS_OPS1_PLAN production {a.BATCH} {a.SOURCE_SHA} {a.QUALIFIED_RUNS[0][0]}")
