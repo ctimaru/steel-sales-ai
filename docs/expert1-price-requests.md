@@ -68,7 +68,7 @@ Usare dati **fittizi** (es. Verona, rettangolare S355, importi di prova). Non in
 1. `expert1_set_module_enabled(false, 'rollback operativo')` — nasconde accessi, blocca RPC operative, **conserva** dati.
 2. Ripristino schema solo tramite piano OPS1 approvato; in emergenza non cancellare le tabelle EXPERT1 a mano.
 
-Riferimenti OPS1 generici: [sss-ops1-maintenance-release.md](./operations/sss-ops1-maintenance-release.md), [sss-ops1-production-readiness.md](./operations/sss-ops1-production-readiness.md).
+Riferimenti OPS1: batch registrato in [expert1-protected-release.md](./operations/expert1-protected-release.md); generici [sss-ops1-maintenance-release.md](./operations/sss-ops1-maintenance-release.md), [sss-ops1-production-readiness.md](./operations/sss-ops1-production-readiness.md).
 
 ## Fuori perimetro
 
