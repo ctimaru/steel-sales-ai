@@ -4,6 +4,7 @@
  */
 export const internationalTubeCalculatorCopy = {
   "de": {
+    "Peso teorico, non certificato.": "Theoretisches Gewicht, nicht zertifiziert.",
     "Riferimenti tecnici del calcolatore": "Technische Referenzen des Rechners",
     "Articolo in italiano": "Artikel auf Italienisch",
     "Tubo tondo": "Rundrohr",
@@ -174,6 +175,7 @@ export const internationalTubeCalculatorCopy = {
     "Personalizzata": "Benutzerdefiniert"
   },
   "fr": {
+    "Peso teorico, non certificato.": "Poids théorique, non certifié.",
     "Riferimenti tecnici del calcolatore": "Références techniques du calculateur",
     "Articolo in italiano": "Article en italien",
     "Tubo tondo": "Tube rond",
@@ -344,6 +346,7 @@ export const internationalTubeCalculatorCopy = {
     "Personalizzata": "Personnalisée"
   },
   "es": {
+    "Peso teorico, non certificato.": "Peso teórico, no certificado.",
     "Riferimenti tecnici del calcolatore": "Referencias técnicas de la calculadora",
     "Articolo in italiano": "Artículo en italiano",
     "Tubo tondo": "Tubo redondo",

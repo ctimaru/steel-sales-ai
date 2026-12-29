@@ -763,7 +763,8 @@ export function PublicTubeWeightCalculator({
       calculationDimensionLabel(calculation),
       `${formatKgM(calculation.kgM)} kg/m`,
       `${formatOutput(calculation.kgBar, 2)} ${t("kg/barra")} · ${calculation.length} m`,
-      `${calculation.quantity} ${barsWord(Number(calculation.quantity))} · ${formatOutput(calculation.totalMeters, 1)} m · ${formatTonnes(calculation.totalTonnes)} t`,
+      `${calculation.quantity} ${barsWord(Number(calculation.quantity))} · ${formatOutput(calculation.totalMeters, 3)} m · ${formatTonnes(calculation.totalTonnes)} t`,
+      t("Peso teorico, non certificato."),
     ].join("\n");
   }
 

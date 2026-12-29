@@ -2,6 +2,7 @@
 import { internationalTubeCalculatorCopy } from "@/lib/international-tube-calculator-copy";
 export type TubeCalculatorLocale = "it" | "en" | "de" | "fr" | "es";
 const englishText: Record<string, string> = {
+  "Peso teorico, non certificato.": "Theoretical weight, not certified.",
   "Tubo tondo": "Round tube",
   "Tondo": "CHS",
   "Diametro esterno + spessore": "Outside diameter + thickness",
