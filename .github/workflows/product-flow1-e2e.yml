@@ -221,6 +221,16 @@ jobs:
             test "$(git hash-object "supabase/migrations/$linked_origin")" = 2b8f5425519b9f4ae94afb3858820b8fa76c189e
             test ! -e "candidate/supabase/migrations/$linked_origin"
             cp "supabase/migrations/$linked_origin" candidate/supabase/migrations/
+            # GEO3 is already on main and must stay identical in both disposable trees.
+            geo3=20261228084203_geo3_situas_reference_cutover.sql
+            test "$(git hash-object "supabase/migrations/$geo3")" = 5079e9b85620d8cfbb8273499cf0f12190a2021d
+            test ! -e "candidate/supabase/migrations/$geo3"
+            cp "supabase/migrations/$geo3" candidate/supabase/migrations/
+            # EXPERT1 additive schema; the module remains disabled by default.
+            expert1=20261229160000_expert1_price_requests.sql
+            test "$(git hash-object "supabase/migrations/$expert1")" = "97ea730e8bd38a456926464ea9a1779dd3ff5f87"
+            test ! -e "candidate/supabase/migrations/$expert1"
+            cp "supabase/migrations/$expert1" candidate/supabase/migrations/
             diff -qr supabase/migrations candidate/supabase/migrations
             # The live commercial boundary is still pre-Stripe: #1322 shipped
             # without OPS1 APPLY. Exercise that exact installed contract here.

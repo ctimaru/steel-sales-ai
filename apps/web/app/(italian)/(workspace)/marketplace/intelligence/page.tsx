@@ -4,6 +4,7 @@ import { FocusHeader, FocusPage } from "@/components/focus-ui";
 import { appRoutes } from "@/lib/routes";
 import type { ProcurementIntelligenceData } from "@/lib/rfqh12-procurement-intelligence";
 import { createClient } from "@/lib/supabase/server";
+import { Expert1EntryLink, Expert1MyRequestsLink } from "@/components/expert1-entry-link";
 
 export const dynamic = "force-dynamic";
 
@@ -111,6 +112,8 @@ export default async function ProcurementIntelligencePage({
             >
               RFQ Hub
             </Link>
+            <Expert1EntryLink />
+            <Expert1MyRequestsLink />
           </>
         }
       />

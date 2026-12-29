@@ -8,6 +8,7 @@ import Link from "next/link";
 
 import { DeferredPublicCompanyLookup } from "@/components/deferred-public-company-lookup";
 import { PublicContactSection } from "@/components/public-contact-section";
+import { Expert1PublicCta } from "@/components/expert1-public-cta";
 import { absoluteUrl } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -111,6 +112,7 @@ export default function PublicHomePage() {
           your company, contacts, footer. Role tabs, pillars, the five-tool shelf and the
           registration steps live on their own pages. */}
       <PublicSteelGeometryProof locale="it" tools={publicTools} />
+      <Expert1PublicCta locale="it" />
 
 
       <section id="aziende" className={cineStyles.companySection}>

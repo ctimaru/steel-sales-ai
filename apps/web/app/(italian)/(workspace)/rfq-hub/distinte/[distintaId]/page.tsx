@@ -13,6 +13,8 @@ import { getWorkspaceContext } from "@/lib/workspace-context";
 import { canWriteOffice } from "@/lib/office-profiles";
 import { industrialServicePreviewEnabled,readBuyerServiceWorkspace } from "@/lib/industrial-service-server";
 import { IndustrialServiceBuyerWorkspace } from "@/components/industrial-service-integrated";
+import { Expert1EntryLink } from "@/components/expert1-entry-link";
+import { appRoutes as expert1Routes } from "@/lib/routes";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Distinta salvata · RFQ Hub", robots: privateNoIndexRobots };
@@ -67,6 +69,7 @@ export default async function SavedBuyerDistintaPage({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canCreateRfq && !snapshot.archived_at ? <RfqHubCreateFromSnapshot distintaId={snapshot.id}/>:null}
+          <Expert1EntryLink href={`${expert1Routes.rfqHub.priceRequestNew}?distintaId=${snapshot.id}&source=distinta`} />
           <Link href={appRoutes.rfqHub.home}
             className="app-secondary inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-semibold">Tutte le distinte</Link>
         </div>
