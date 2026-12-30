@@ -67,17 +67,19 @@ Frontend principale in apps/web, Next.js e TypeScript, Node 22. Worker FastAPI i
 
 Leggi le istruzioni applicabili del repository e docs/operations/super-ai1-v1-integrated-release.md. Le PR storiche #1744 e #1745 sono rimaste aperte anche dopo integrazioni di codice. Il loro stato non dimostra l’assenza del codice su main. Verifica i file effettivi. Mantieni separate le attività di Niki dai flussi AI dei clienti.
 
-## Cosa resta da fare
+## Stato dopo l’intervento Grok Build (PR #1887)
 
-1. Recupera e revisiona le modifiche del ramo e della PR #1887. Controlla che il worker importi e monti davvero il router PDF e mantenga gli accessi previsti.
-2. Mappa le funzioni di prezzo esistenti e integrale nello stato della stessa Distinta e della stessa chat. Questa unificazione Distinta/prezzo è la nuova priorità e non è stata implementata nel lavoro precedente.
-3. Completa l’orchestrazione conversazionale. Il modello interpreta la richiesta e propone chiamate a strumenti tipizzati. Calcoli, prezzi, dati commerciali e autorizzazioni devono essere eseguiti dai servizi applicativi. Gestisci richieste composte, chiarimenti, errori, conferme e annullamenti. Evita che un aggiornamento della quantità lasci un prezzo totale obsoleto.
-4. Riusa l’ingresso documenti esistente e verifica PDF ed Excel per le capacità effettivamente supportate. Il parser PDF recuperato gestisce PDF testuali e richieste esplicite, con revisione manuale per casi ambigui. Non dichiarare supporto alle scansioni senza realizzarlo e provarlo.
-5. Collega l’uscita della ricerca fornitori alla selezione e alla bozza RFQ canoniche. L’invio richiede destinatari e contenuto effettivi confermati. Usa destinatari sintetici e cattura locale durante il collaudo.
-6. Completa il collaudo dell’app con autenticazione reale in un ambiente isolato. Prova separazione tra aziende, aggiornamenti successivi della Distinta, documenti, prezzi, ricerca, RFQ e riapertura dello stato.
-7. Verifica i limiti di consumo, richieste duplicate, mancata risposta del provider, attribuzione per azienda/utente e stop per budget. Mantieni separati importi prenotati, costi stimati e costi riconciliati.
-8. Esegui i controlli necessari sulla revisione finale, aggiorna la stessa PR e registra con precisione implementato, testato, pubblicato e ancora da verificare. Evita PR duplicate e modifiche alle funzioni non coinvolte.
-9. Arriva a una configurazione concreta e verificabile del primo pilota pagante. Presentala al fondatore e attendi autorizzazione prima della prima chiamata.
+Implementato nel ramo. Distinti: verificato in locale su questa revisione / ancora da collaudare / non pubblicato.
+
+1. Worker PDF: router montato in `services/worker/app/main.py` (`include_router(private_pdf_router)`), default off, token HMAC, MIME/size. File worker non modificati in questo commit; FastAPI/huggingface assenti in questo ambiente, quindi i 30 test Python non sono stati ripetuti qui.
+2. Unificazione Distinta/prezzo: `apps/web/lib/distinta-prezzo-workspace.ts` + pannello `distinta-prezzo-panel.tsx`. Prezzo indicato, offerta documentata, target Distinta e vendita restano distinti. Un €/t indicato aggiorna il totale sulla Distinta corrente (anche a più righe). Un’offerta documentata resta sul fingerprint della specifica originale e non segue lo spessore nuovo.
+3. Orchestrazione deterministica (trasporto AI simulato): `distinta-prezzo-conversation.ts` nella chat esistente. «Pianifica» / «Simula GPT» restano collaudo. Calcoli dai servizi Distinta, non dal testo del modello. Materiale libero («Mi servono 40 barre…») resta sull’intake RFQ.
+4. Documenti: parser PDF testuale + richiesta esplicita; scansioni non dichiarate. Excel resta sul percorso intake esistente (`spreadsheet_row`). Le righe revisionate condividono lo stesso workspace prezzo.
+5. «Cerca produttori italiani e prepara la richiesta» avvia la ricerca Network e guida la bozza RFQ; l’invio resta sulla schermata destinatari. Nessun click sintetico di invio.
+6. Collaudo autenticato isolato A4.5: **non completato**. Collaudo browser Playwright: non eseguito in questo ambiente (playwright non è dipendenza di `apps/web`).
+7. Limiti pilota ricontrollati in `PLANNER_LIMITS` (8000/768 token, 0,025 USD). Configurazione in `docs/operations/distinta-prezzo-pilot.md`. **Nessuna inferenza pagata.**
+8. Test di questa revisione: TypeScript `tsc --noEmit` ok; `distinta-prezzo-workspace.test.mjs` + hook industrial-dialog / bill-edit / comm-rfq-ux2b: tutti superati (percorso 900 €/t, quantità vs spessore, ricarico≠margine, confronto, ricerca+RFQ senza invio, Distinta mista).
+9. Prima chiamata GPT: in attesa di autorizzazione del fondatore.
 
 ## Vincoli del gateway attuale da comprendere
 

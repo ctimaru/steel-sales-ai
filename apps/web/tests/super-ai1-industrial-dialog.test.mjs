@@ -236,9 +236,15 @@ test("broader discovery is an explicit campaign intent, bound to the current cou
 async function loadIndustrialHook(react){
  const hook=read("../components/use-super-ai1-industrial-conversation.ts");
  const js=ts.transpileModule(hook,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+ const billEdit=compile("super-ai1-bill-edit",{"./buyer-distinta":buyer,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1});
+ const workspace=compile("distinta-prezzo-workspace",{"./buyer-distinta":buyer});
+ const prezzo=compile("distinta-prezzo-conversation",{"./super-ai1-bill-edit":billEdit,"./buyer-distinta":buyer,"./distinta-prezzo-workspace":workspace});
  const modules={
    react,
-   "@/lib/super-ai1-bill-edit":compile("super-ai1-bill-edit",{"./buyer-distinta":buyer,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1}),
+   "@/lib/super-ai1-bill-edit":billEdit,
+   "@/lib/buyer-distinta":buyer,
+   "@/lib/distinta-prezzo-conversation":prezzo,
+   "@/lib/distinta-prezzo-workspace":workspace,
    "@/lib/super-ai1-chat-coverage-input":input,
    "@/lib/super-ai1-generative-plan":compile("super-ai1-generative-plan",{"./super-ai1-agent-core":agent,"./super-ai1-chat-coverage-input":input,"./network-eu-countries":countries,"./super-ai1-industrial-reasoning":d1}),
    "@/lib/super-ai1-industrial-dialog":compile("super-ai1-industrial-dialog",{"./network-eu-countries":countries,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1,"./super-ai1-multi-item-reasoning":d2})
@@ -390,6 +396,51 @@ test("A.6.17.B.1 consecutive edits use the same local bill, require scoped confi
  assert.equal(render().industrialDialog.matches("Annulla l'ultima modifica e manda l'offerta"),false);
  assert.equal(applied,8);
  assert.equal(revealed,8);
+});
+
+test("Distinta price turns share bill state, keep offers on the original spec and never send RFQ",async()=>{
+ globalThis.window={requestAnimationFrame:fn=>fn()};
+ globalThis.document={querySelector:()=>null};
+ const react=url(`let cells=[],i=0;
+ export const begin=()=>{i=0};
+ export const useRef=v=>{const n=i++;return cells[n]??(cells[n]={current:v})};
+ export const useState=v=>{const n=i++; if(!(n in cells))cells[n]=v;return [cells[n],value=>{cells[n]=value}]};
+ export const useEffect=()=>{};`);
+ const {begin}=await import(react);
+ const {useIndustrialConversation}=await loadIndustrialHook(react);
+ const {billEditRevision}=await import(compile("super-ai1-bill-edit",{"./buyer-distinta":buyer,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1}));
+ let lines=[row("A",{targetEurT:""})],searches=0,writes=0;
+ const render=()=>{
+   begin();
+   const h=useIndustrialConversation({...ctx({lines}),ready:true,enabled:true,allComplete:true,
+     revealBill:()=>{},
+     applyBillEdit:r=>{
+       if(r.revision!==billEditRevision(lines,"it"))return false;
+       lines=r.rows;return true;
+     }});
+   h.coverageRef.current={
+     country:()=>"IT",
+     search:async()=>{searches++;return {status:"ready",reply:"Trovati 2 produttori sintetici."};},
+   };
+   return h;
+ };
+ const say=async(message,match)=>{
+   const {industrialDialog:chat}=render();
+   assert.equal(chat.matches(message),true,message);
+   const answer=await chat.turn(message,false);
+   assert.match(answer,match,message);
+   return answer;
+ };
+ await say("Il fornitore chiede 900 euro a tonnellata, quanto spendo?",/Prezzo indicato dall’utente/);
+ assert.equal(render().priceQuotes.length,1);
+ await say("Il fornitore chiede 900 euro a tonnellata, quanto spendo?",/Prezzo indicato dall’utente/);
+ assert.equal(render().priceQuotes.length,1);
+ await say("Porta lo spessore a 8 mm.",/anteprima/);
+ await say("Sì",/Distinta aggiornata/);
+ assert.match(lines[0].description,/8 mm/);
+ await say("Cerca produttori italiani e prepara la richiesta.",/Trovati 2 produttori sintetici/);
+ assert.equal(searches,1);
+ assert.equal(writes,0);
 });
 
 test("Distinta GPT simulation stays local and invalidates pending plans",async()=>{

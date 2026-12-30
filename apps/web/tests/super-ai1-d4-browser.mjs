@@ -77,6 +77,8 @@ try{
  await turn("IT",/Ho trovato 2 produttori.*Acciaieria sintetica A/);await result.waitFor();
  assert.equal(await page.evaluate(()=>window.fixtureCalls),1);
  assert.equal(await panel.getByLabel("Paese dei produttori").inputValue(),"IT");
+ await turn("Il fornitore chiede 900 euro a tonnellata, quanto spendo?",/Prezzo indicato dall/);
+ assert.match(await assistant.last().innerText(),/€\/t/);
  await turn("mostra fonti",/Consulta le evidenze/);
  await turn("alternative tecniche",/Quale articolo/);
  await turn("2",/ipotesi di confronto/);

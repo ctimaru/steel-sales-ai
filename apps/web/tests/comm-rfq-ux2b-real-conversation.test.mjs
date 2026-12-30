@@ -31,7 +31,7 @@ test("UX2.B the focused view shows the recent turns under the box, not the legac
   assert.match(css, /\.workspace\[data-preview-state="closed"\] \.preview \{ display: none; \}/);
   assert.match(intake, /isIndustrialTurn: industrialDialog\?\.matches,/);
   assert.match(industrialHook, /const industrialDialog:IndustrialDialogControls\|undefined=enabled\?\{/);
-  assert.match(industrialHook, /\}:undefined;\s+return \{coverageRef,industrialDialog,billEditReview:currentBillReview\};/);
+  assert.match(industrialHook, /\}:undefined;\s+return \{coverageRef,industrialDialog,billEditReview:currentBillReview,priceQuotes\};/);
   assert.match(industrialHook, /const currentBillReview=enabled&&billReview\?\.revision===billEditRevision\(lines,locale\)\?billReview:null;/);
   assert.match(builder, /enabled:industrialCoverageEnabled/);
   assert.match(box, /role="combobox"/);
