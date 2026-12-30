@@ -148,6 +148,7 @@ select count(*) as one_size_hub from public.k7_public_tube_size_hub('round-tube'
 select jsonb_typeof(public.sp4_public_steel_pulse_feed(3)) as pulse_cards_json_kind;
 select public.netproducers1_catalog_observed_preview('',24)->>'contract' as public_catalog_preview;
 select public.netproducers1_structured_public('',160)->>'contract' as structured_producer_facts;
+select public.expert1_module_status() ->> 'enabled' as expert1_module_flag;
 reset role;
 rollback;
 select 'SEC1.1 PASS — 14 public SECURITY INVOKER readers, 15 reviewed internal definers; no anon privileged RPC; published reads preserved; ROLLBACK' as result;

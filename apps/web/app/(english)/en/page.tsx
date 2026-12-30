@@ -7,6 +7,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { PublicContactSection } from "@/components/public-contact-section";
+import { Expert1PublicCta } from "@/components/expert1-public-cta";
 import { absoluteUrl } from "@/lib/site";
 
 export const dynamic = "force-static";
@@ -105,6 +106,7 @@ export default function EnglishHomePage() {
       <HomeCinematicTools locale="en" />
 
       <PublicSteelGeometryProof locale="en" />
+      <Expert1PublicCta locale="en" />
 
       <section className={cineStyles.enNetwork} aria-labelledby="en-network-heading">
         <div className="mx-auto max-w-[1120px] px-4 py-14 sm:px-6 lg:px-8">

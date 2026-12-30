@@ -60,6 +60,11 @@ const ROLE_COPY: Record<
     description:
       "Visibilità read-only su staff, audit e principali code operative della piattaforma.",
   },
+  price_expert: {
+    title: "Esperto prezzi",
+    description:
+      "Gestisce esclusivamente le richieste di prezzo assegnate, senza privilegi generali sui clienti.",
+  },
 };
 
 const STATUS_LABELS = {

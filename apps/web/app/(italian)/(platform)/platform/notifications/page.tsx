@@ -2,6 +2,7 @@ import Link from "next/link";
 import { NotificationRefreshButton } from "@/components/notification-refresh-button";
 
 import { setPlatformNotificationState } from "@/app/(platform)/platform/notifications/actions";
+import { Expert1NotificationPanel } from "@/components/expert1-notification-panel";
 import { NotificationFormButton } from "@/app/(workspace)/notifications/notification-form-button";
 import { appRoutes } from "@/lib/routes";
 import { createClient } from "@/lib/supabase/server";
@@ -97,6 +98,8 @@ export default async function PlatformNotificationsPage({
           </Link>
         </div>
       </div>
+
+      <Expert1NotificationPanel />
 
       {query.error ? (
         <p role="alert" className="rounded-xl border border-[#edd5ad] bg-[#fffaf0] p-4 text-sm text-[#835f23]">

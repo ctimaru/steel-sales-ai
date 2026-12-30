@@ -431,6 +431,7 @@ jobs:
             cpost4_capacity_range.sql \
             rfqhub1b_supplier_contacts.sql \
             rfqhub1d_supplier_links.sql \
+            expert1_price_requests.sql \
             company_ux2c1_description_review.sql \
             company_ux2c1_public_description.sql \
             company_ux2c2_industrial_review.sql; do

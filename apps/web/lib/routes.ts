@@ -41,6 +41,9 @@ export const appRoutes = {
     suppliers: "/rfq-hub/suppliers",
     supplier: (id: string) => `/rfq-hub/suppliers/${id}`,
     intelligence: "/rfq-hub/intelligence",
+    priceRequests: "/rfq-hub/price-requests",
+    priceRequestNew: "/rfq-hub/price-requests/new",
+    priceRequest: (id: string) => `/rfq-hub/price-requests/${id}`,
     createDistinta: "/rfq-hub/distinta",
     savedDistinte: "/rfq-hub/distinte",
     savedDistinta: (id: string) => `/rfq-hub/distinte/${id}`,
@@ -165,6 +168,8 @@ export const appRoutes = {
     knowledgePage: (type: "standard" | "grade", id: string) =>
       `/platform/knowledge/${type}/${id}`,
     networkTrust: "/platform/network-trust",
+    priceRequests: "/platform/price-requests",
+    priceRequest: (id: string) => `/platform/price-requests/${id}`,
   },
 } as const;
 

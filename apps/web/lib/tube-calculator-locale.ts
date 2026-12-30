@@ -2,6 +2,7 @@
 import { internationalTubeCalculatorCopy } from "@/lib/international-tube-calculator-copy";
 export type TubeCalculatorLocale = "it" | "en" | "de" | "fr" | "es";
 const englishText: Record<string, string> = {
+  "Peso teorico, non certificato.": "Theoretical weight, not certified.",
   "Tubo tondo": "Round tube",
   "Tondo": "CHS",
   "Diametro esterno + spessore": "Outside diameter + thickness",
@@ -98,7 +99,7 @@ const englishText: Record<string, string> = {
   "Rimuovi": "Remove",
   "dai preferiti": "from favourites",
   "Aggiungi ai preferiti le misure che usi più spesso.": "Save dimensions you use frequently as favourites.",
-  "Nessuna misura o quantità viene inviata al backend per questa funzione.": "No measurement or quantity is sent to the backend by the calculator.",
+  "La copia avviene sul dispositivo. Il link contiene i dati tecnici del calcolo, incluse misure, barre, eventuale peso obiettivo e densità, non i prezzi. Chi apre il link vede i dati, che il sito riceve per ripristinare il calcolo.": "Copying takes place on your device. The link contains technical calculation data, including dimensions, bars, any target weight and density, not prices. Anyone opening the link can see the data, which the site receives to restore the calculation.",
   "Dimensioni di riferimento": "Reference dimensions",
   "pesi verificati per": "verified weights for",
   "Cerca una misura per confrontare il calcolo con valori già presenti nel catalogo tecnico.": "Search a dimension to compare your calculation with published technical references.",
@@ -126,6 +127,8 @@ const englishText: Record<string, string> = {
   "riferimenti disponibili":"available references",
   "Pubblicato non significa verificato. La norma di prodotto della fonte può essere diversa da quella del calcolo.":"Published does not mean verified. A source's product standard may differ from the calculation standard.",
   "Misure vicine con la stessa norma dichiarata":"Nearby sizes with the same documented product standard",
+  "Riferimenti tecnici del calcolatore":"Calculator technical references",
+  "Articolo in italiano":"Article in Italian",
   "Esplora riferimenti e fonti":"Explore references and sources",
   "Cerca dimensione, peso o fonte":"Search dimension, mass or source",
   "Norma fonte":"Source standard",

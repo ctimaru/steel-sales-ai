@@ -65,13 +65,49 @@ PUBLISHABLE_CONTEXT = re.compile(
 EMAIL = re.compile(r"[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}", re.IGNORECASE)
 ISTAT_TIMEOUT_SECONDS = 12.0
 
+# Diagnostic subset only: exact new municipality/province pairs compared against
+# the 2026-02-21 reference, from the official SITUAS report 61 of 2026-12-26
+# (SHA-256 7c690fc2e56117195a4bcc84a12016e9f1b8c647f100b303135b33842ba117e4).
+# Not aliases, not an admission list, never changes the matcher or evidence.
+# Remove this counter after the governed reference cutover is verified.
+REVIEWED_REFERENCE_DELTA = frozenset({
+    ("montà d'alba", "CN"),
+    ("camino monferrato", "AL"),
+    ("vallecrosia al mare", "IM"),
+    ("buggerru", "SU"),
+    ("calasetta", "SU"),
+    ("carbonia", "SU"),
+    ("carloforte", "SU"),
+    ("domusnovas", "SU"),
+    ("fluminimaggiore", "SU"),
+    ("giba", "SU"),
+    ("gonnesa", "SU"),
+    ("iglesias", "SU"),
+    ("masainas", "SU"),
+    ("musei", "SU"),
+    ("narcao", "SU"),
+    ("nuxis", "SU"),
+    ("perdaxius", "SU"),
+    ("piscinas", "SU"),
+    ("portoscuso", "SU"),
+    ("san giovanni suergiu", "SU"),
+    ("santadi", "SU"),
+    ("sant'anna arresi", "SU"),
+    ("sant'antioco", "SU"),
+    ("tratalias", "SU"),
+    ("villamassargia", "SU"),
+    ("villaperuccio", "SU"),
+    ("teulada", "SU"),
+})
+
 
 class LocalityRejected(RuntimeError):
     """Fixed aggregate reason; unresolved evidence is not negative evidence."""
 
-    def __init__(self, category: str):
+    def __init__(self, category: str, *, reference_delta: bool = False):
         super().__init__(category)
         self.category = category
+        self.reference_delta = reference_delta
 
 
 def explicit_text_localities(pages: list[object], domain: str) -> list[Locality]:
@@ -140,7 +176,8 @@ async def exact_istat_preflight(db, base: str, headers: dict[str, str],
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         raise LocalityRejected("istat_contract")
     if len(rows) == 0:
-        raise LocalityRejected("istat_no_exact_match")
+        raise LocalityRejected("istat_no_exact_match", reference_delta=(
+            city.strip().lower(), province) in REVIEWED_REFERENCE_DELTA)
     if len(rows) != 1:
         raise LocalityRejected("istat_ambiguous")
     row = rows[0]
@@ -309,6 +346,7 @@ async def run(*, limit: int = MAX_SITES, persist: bool = False) -> dict[str, obj
         "blocked": 0, "errors": 0, "published": 0,
         "claim_waves": 0, "site_timeouts": 0, "record_timeouts": 0, "istat_timeouts": 0,
         "budget_exhausted": False, "error_categories": {},
+        "istat_reference_delta_misses": 0,
     }
     async with httpx.AsyncClient(timeout=httpx.Timeout(35.0)) as db, \
             httpx.AsyncClient(timeout=httpx.Timeout(12.0),
@@ -386,6 +424,8 @@ async def run(*, limit: int = MAX_SITES, persist: bool = False) -> dict[str, obj
                 report[counter] = int(report[counter]) + 1
                 failure(phase + "_deadline")
             except LocalityRejected as exc:
+                if exc.category == "istat_no_exact_match" and exc.reference_delta:
+                    report["istat_reference_delta_misses"] = int(report["istat_reference_delta_misses"]) + 1
                 failure(exc.category)
             except httpx.HTTPStatusError as exc:
                 failure(record_error_category(exc, phase))

@@ -50,11 +50,12 @@ import sss_ops1_comm_cycle2d_adapter as comm_cycle2d
 import sss_ops1_comm_cycle3_adapter as comm_cycle3
 import sss_ops1_comm_archive1_adapter as comm_archive1
 import sss_ops1_geo3_situas_adapter as geo3_situas
+import sss_ops1_expert1_adapter as expert1
 
 SUPER_AI1_ADAPTERS = {super_ai1.BATCH:super_ai1, super_ai1_reader.BATCH:super_ai1_reader, super_ai1_picker.BATCH:super_ai1_picker, super_ai1_ledger.BATCH:super_ai1_ledger, super_ai1_runtime.BATCH:super_ai1_runtime, super_ai1_cutover.BATCH:super_ai1_cutover, super_ai1_tci.BATCH:super_ai1_tci, super_ai1_tci_e1.BATCH:super_ai1_tci_e1, super_ai1_tci_e2.BATCH:super_ai1_tci_e2, super_ai1_tci_e2c.BATCH:super_ai1_tci_e2c}
 
 STAGING_ADAPTERS = {**SUPER_AI1_ADAPTERS, stock.BATCH: stock, b2c1.BATCH: b2c1}
-CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production, cloud_recovery.BATCH: cloud_recovery, cloud_performance.BATCH: cloud_performance, eu_production.BATCH: eu_production, comm_cycle2d.BATCH: comm_cycle2d, comm_cycle3.BATCH: comm_cycle3, comm_archive1.BATCH: comm_archive1, geo3_situas.BATCH: geo3_situas}
+CATALOG_ADAPTERS = {**STAGING_ADAPTERS, stock_production.BATCH: stock_production, cloud_recovery.BATCH: cloud_recovery, cloud_performance.BATCH: cloud_performance, eu_production.BATCH: eu_production, comm_cycle2d.BATCH: comm_cycle2d, comm_cycle3.BATCH: comm_cycle3, comm_archive1.BATCH: comm_archive1, geo3_situas.BATCH: geo3_situas, expert1.BATCH: expert1}
 
 REPO = "ctimaru/steel-sales-ai"
 OWNER, OWNER_ID = "ctimaru", 22219219
@@ -119,6 +120,8 @@ def versions_for(batch):
         return (comm_archive1.VERSION,)
     if batch == geo3_situas.BATCH:
         return (geo3_situas.VERSION,)
+    if batch == expert1.BATCH:
+        return (expert1.VERSION,)
     if batch in SUPER_AI1_ADAPTERS:
         return (SUPER_AI1_ADAPTERS[batch].VERSION,)
     if batch in autofeed5.REGISTRY:
@@ -191,27 +194,45 @@ def parse_command(body):
         comm_archive1.authorize(cmd)
     if batch == geo3_situas.BATCH:
         geo3_situas.authorize(cmd)
+    if batch == expert1.BATCH:
+        expert1.authorize(cmd)
     return cmd
+
+def batch_command_issues(batch):
+    entry = REGISTRY["batches"][batch]
+    issues = entry.get("command_issues")
+    return issues if isinstance(issues, (list, tuple)) else [entry["pr"]]
+
 
 def owner_event(env=None, event=None, now=None):
     e = os.environ if env is None else env
-    required = dict(GITHUB_EVENT_NAME="issue_comment", GITHUB_REF="refs/heads/main",
-                    GITHUB_REF_PROTECTED="true", GITHUB_REPOSITORY=REPO,
-                    GITHUB_ACTOR=OWNER, GITHUB_ACTOR_ID=str(OWNER_ID),
-                    GITHUB_TRIGGERING_ACTOR=OWNER, GITHUB_RUN_ATTEMPT="1")
-    require(all(e.get(k) == v for k, v in required.items()), "Protected owner event required")
     event = json.loads(Path(e["GITHUB_EVENT_PATH"]).read_text()) if event is None else event
     c, issue, repo = event["comment"], event["issue"], event["repository"]
+    cmd = parse_command(c["body"])
+    agent = expert1.agent_comment(cmd, c["user"], event["sender"])
     def owner(x):
         return x.get("login") == OWNER and x.get("id") == OWNER_ID
-    cmd = parse_command(c["body"])
+    if agent:
+        required = dict(GITHUB_EVENT_NAME="issue_comment", GITHUB_REF="refs/heads/main",
+                        GITHUB_REF_PROTECTED="true", GITHUB_REPOSITORY=REPO,
+                        GITHUB_ACTOR=expert1.AGENT_LOGIN,
+                        GITHUB_ACTOR_ID=str(expert1.AGENT_COMMENT_USER_ID),
+                        GITHUB_TRIGGERING_ACTOR=expert1.AGENT_LOGIN, GITHUB_RUN_ATTEMPT="1")
+    else:
+        required = dict(GITHUB_EVENT_NAME="issue_comment", GITHUB_REF="refs/heads/main",
+                        GITHUB_REF_PROTECTED="true", GITHUB_REPOSITORY=REPO,
+                        GITHUB_ACTOR=OWNER, GITHUB_ACTOR_ID=str(OWNER_ID),
+                        GITHUB_TRIGGERING_ACTOR=OWNER, GITHUB_RUN_ATTEMPT="1")
+    require(all(e.get(k) == v for k, v in required.items()), "Protected owner event required")
     require(event["action"] == "created" and repo["full_name"] == REPO
-            and owner(repo["owner"]) and owner(event["sender"]) and owner(c["user"])
-            and c["author_association"] == "OWNER" and c["created_at"] == c["updated_at"]
+            and owner(repo["owner"])
+            and ((owner(event["sender"]) and owner(c["user"])) or agent)
+            and ((c["author_association"] == "OWNER") if not agent else True)
+            and c["created_at"] == c["updated_at"]
             and type(c["id"]) is int and c["id"] > 0
-            and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"] in (NETWORK_C1,autofeed5.RECOVERY,V1_READBACK,v1_batch.BATCH,cloud_recovery.BATCH,cloud_performance.BATCH,eu_production.BATCH,comm_cycle2d.BATCH) else ("open",)))
+            and issue["state"] in (("open","closed") if cmd["batch"]==eu_release.BATCH else (("closed",) if cmd["batch"] in (NETWORK_C1,autofeed5.RECOVERY,V1_READBACK,v1_batch.BATCH,cloud_recovery.BATCH,cloud_performance.BATCH,eu_production.BATCH,comm_cycle2d.BATCH,expert1.BATCH) else ("open",)))
             and bool(issue.get("pull_request"))
-            and issue["number"] == REGISTRY["batches"][cmd["batch"]]["pr"],
+            and issue["number"] in batch_command_issues(cmd["batch"]),
             "Unexpected or edited owner command")
     created = datetime.fromisoformat(c["created_at"].replace("Z", "+00:00"))
     require(0 <= ((now or datetime.now(timezone.utc)) - created).total_seconds() <= 7200,
@@ -292,11 +313,19 @@ def command_live():
                 "Staging dispatch expired")
         return cmd
     cmd, c = owner_event()
-    pr = REGISTRY["batches"][cmd["batch"]]["pr"]
+    agent = expert1.agent_comment(cmd, c["user"], c["user"])
+    issues = batch_command_issues(cmd["batch"])
     live = api(f"repos/{REPO}/issues/comments/{c['id']}")
-    require(live.get("issue_url") == f"https://api.github.com/repos/{REPO}/issues/{pr}"
-            and all(live.get(k) == c[k] for k in ("id","body","created_at","updated_at","author_association"))
-            and live["user"]["id"] == OWNER_ID and live["user"]["login"] == OWNER,
+    issue_ok = any(live.get("issue_url") == f"https://api.github.com/repos/{REPO}/issues/{n}"
+                   for n in issues)
+    keys = ("id", "body", "created_at", "updated_at")
+    if not agent:
+        keys += ("author_association",)
+        user_ok = live["user"]["id"] == OWNER_ID and live["user"]["login"] == OWNER
+    else:
+        user_ok = (live["user"]["id"] == expert1.AGENT_COMMENT_USER_ID
+                   and live["user"]["login"] == expert1.AGENT_LOGIN)
+    require(issue_ok and all(live.get(k) == c[k] for k in keys) and user_ok,
             "Owner command changed or deleted")
     return cmd
 
@@ -587,9 +616,14 @@ def receipt_from(run_id, tooling, mode, target, cmd, directory):
                 "Untrusted staging dispatch evidence run")
     else:
         # Production and legacy owner-comment receipts have exactly the old trust boundary.
+        agent_plan = (cmd.get("batch") == expert1.BATCH and mode == "plan" and target == "production"
+                      and r.get("actor", {}).get("id") == expert1.AGENT_COMMENT_USER_ID
+                      and r.get("actor", {}).get("login") == expert1.AGENT_LOGIN)
+        actor = r.get("actor", {})
         require(r.get("path","").split("@",1)[0]==WORKFLOW and r.get("event")=="issue_comment"
                 and r.get("head_branch")=="main" and r.get("head_sha")==tooling
-                and r.get("run_attempt")==1 and r.get("actor",{}).get("id")==OWNER_ID
+                and r.get("run_attempt")==1
+                and (actor.get("id") == OWNER_ID or agent_plan)
                 and r.get("repository",{}).get("full_name")==REPO, "Untrusted evidence run")
     require(r.get("status")=="completed" and r.get("conclusion")=="success", "Untrusted evidence run")
     if dispatch:
@@ -814,6 +848,8 @@ def execute():
             stage_receipt=comm_archive1.qualified_evidence(cmd,api,tooling,verify_runs)
         elif cmd["batch"]==geo3_situas.BATCH and cmd["target"]=="production":
             stage_receipt=geo3_situas.qualified_evidence(cmd,api,tooling,verify_runs)
+        elif cmd["batch"]==expert1.BATCH and cmd["target"]=="production":
+            stage_receipt=expert1.qualified_evidence(cmd,api,tooling)
         elif cmd["target"]=="production":
             p=receipt_from(cmd["staging_run"],tooling,"apply","staging",cmd,root)
             require(p.get("result")=="verified" and p.get("versions")==list(versions),
@@ -899,6 +935,11 @@ def execute():
                     verified = comm_cycle2d.independent_readback(env, final, cmd, read_json, ledger)
                     require(comm_cycle2d.independent_readback(env, final, cmd, read_json, ledger) == verified,
                             "COMM-CYCLE2.D independent readback changed")
+                    after = dict(after, readback=verified)
+                elif cmd["batch"] == expert1.BATCH:
+                    verified = expert1.independent_readback(env, final, cmd, read_json, ledger)
+                    require(expert1.independent_readback(env, final, cmd, read_json, ledger) == verified,
+                            "EXPERT1 independent readback changed")
                     after = dict(after, readback=verified)
                 elif cmd["batch"] == comm_cycle3.BATCH:
                     verified = comm_cycle3.independent_readback(env, final, cmd, read_json, ledger)
