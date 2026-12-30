@@ -26,7 +26,7 @@ class RomaniaOvertureTests(unittest.TestCase):
         row = (
             "00000000-0000-4000-8000-000000000001",
             "ATELIER TUBURI SRL", "https://www.ateliertuburi.ro/",
-            "metal_fabricator", "meta", None, 24.4, 45.9, 0.91,
+            "metal_fabricator", "meta", "CDLA-Permissive-2.0", 24.4, 45.9, 0.91,
         )
         parsed = parse_place(row)
         assert parsed is not None
@@ -40,7 +40,7 @@ class RomaniaOvertureTests(unittest.TestCase):
         base = [
             "00000000-0000-4000-8000-000000000001",
             "METAL LAB", "https://metal-lab.ro/",
-            "metal_fabricator", "meta", None, 24.4, 45.9, 0.91,
+            "metal_fabricator", "meta", "CDLA-Permissive-2.0", 24.4, 45.9, 0.91,
         ]
         for index, replacement in [(3, "restaurant"), (5, "ODbL-1.0"),
                                    (6, 16.7), (7, 52.0), (8, 0.45)]:
@@ -48,13 +48,39 @@ class RomaniaOvertureTests(unittest.TestCase):
             invalid[index] = replacement
             self.assertIsNone(parse_place(tuple(invalid)))
 
+    def test_source_and_license_must_both_be_explicitly_cdla(self) -> None:
+        row = (
+            "00000000-0000-4000-8000-000000000001",
+            "METAL LAB", "https://metal-lab.ro/",
+            "metal_fabricator", "meta", "CDLA-Permissive-2.0", 24.4, 45.9, 0.91,
+        )
+        for dataset, license in (
+            ("Meta", "CDLA-Permissive-2.0"),
+            ("microsoft", "CDLA Permissive 2.0"),
+            ("uberall", "cdla-permissive-v2"),
+        ):
+            with self.subTest(dataset=dataset, license=license):
+                parsed = parse_place((*row[:4], dataset, license, *row[6:]))
+                self.assertIsNotNone(parsed)
+                assert parsed is not None
+                self.assertEqual(parsed["source_dataset"], dataset)
+                self.assertEqual(parsed["license"], "CDLA-Permissive-2.0")
+        for license in (None, "", " ", 0, 1, False, True, [], {}, ["CDLA-Permissive-2.0"],
+                        "Apache-2.0", "CC0-1.0", "ODbL-1.0", "unknown"):
+            with self.subTest(license=license):
+                self.assertIsNone(parse_place((*row[:5], license, *row[6:])))
+        for dataset in (None, "", " ", 7, [], {}, "Foursquare", "foursquare",
+                        "AllThePlaces", "alltheplaces", "unknown-source", "RenderSEO"):
+            with self.subTest(dataset=dataset):
+                self.assertIsNone(parse_place((*row[:4], dataset, *row[5:])))
+
     def test_keyword_hints_never_verify_a_company(self) -> None:
         # Overture may misclassify a genuinely industrial company. Accept
         # only its name as a private research hint, not as an industrial proof.
         row = (
             "00000000-0000-4000-8000-000000000042",
             "SIDER METAL CNC SRL", "https://sidermetal-test.ro/",
-            NAME_HINT_CATEGORY, "meta", None, 25.1, 46.2, 0.9,
+            NAME_HINT_CATEGORY, "meta", "CDLA-Permissive-2.0", 25.1, 46.2, 0.9,
         )
         candidate = parse_place(row)
         self.assertIsNotNone(candidate)
@@ -71,7 +97,7 @@ class RomaniaOvertureTests(unittest.TestCase):
         row = (
             "00000000-0000-4000-8000-000000000043",
             "Hotel Continental", "https://continentalhotels.ro/",
-            NAME_HINT_CATEGORY, "meta", None, 23.1, 46.2, 0.99,
+            NAME_HINT_CATEGORY, "meta", "CDLA-Permissive-2.0", 23.1, 46.2, 0.99,
         )
         self.assertIsNone(parse_place(row))
         for label in (
@@ -93,7 +119,7 @@ class RomaniaOvertureTests(unittest.TestCase):
         row = [
             "00000000-0000-4000-8000-000000000044",
             "", "https://sample-metal.ro/",
-            NAME_HINT_CATEGORY, "meta", None, 24.5, 45.0, 0.95,
+            NAME_HINT_CATEGORY, "meta", "CDLA-Permissive-2.0", 24.5, 45.0, 0.95,
         ]
         for label in (
             "Laser Time", "Laser Dent Center", "Profiladent",

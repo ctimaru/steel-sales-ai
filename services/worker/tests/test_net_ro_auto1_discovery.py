@@ -35,7 +35,7 @@ class TestRenewal(unittest.TestCase):
     def test_one_resolved_release_is_used_for_read_and_write(self):
         row = ("00000000-0000-4000-8000-000000000001",
                "ATELIER TUBURI SRL", "https://atelier-test.ro/",
-               "metal_fabricator", "meta", None, 24.4, 45.9, .91)
+               "metal_fabricator", "meta", "CDLA-Permissive-2.0", 24.4, 45.9, .91)
         with patch.object(feed, "resolve_latest_release", return_value=feed.RELEASE) as resolve, \
              patch.object(feed, "scan_page", return_value=2), \
              patch.object(feed, "query_places", return_value=[row, row]) as scan, \
@@ -71,7 +71,7 @@ class TestRenewal(unittest.TestCase):
 class TestAutoRefill(unittest.TestCase):
     def test_expanded_typed_source_keeps_original_taxonomy(self):
         row = ("00000000-0000-4000-8000-000000000012", "ATELIER TUBURI SRL",
-               "https://atelier-test.ro/", "steel_fabricator", "meta", None, 24.4, 45.9, .91)
+               "https://atelier-test.ro/", "steel_fabricator", "meta", "CDLA-Permissive-2.0", 24.4, 45.9, .91)
         result = feed.refill_items([row, row])
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["category"], "metal_fabricator")
