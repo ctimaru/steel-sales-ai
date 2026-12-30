@@ -38,7 +38,7 @@ env:
   SUPABASE_SERVICE_ROLE_KEY: ""
 jobs:
   source:
-    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'release/super-ai1-v1-integrated'))
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'release/super-ai1-v1-integrated' || github.head_ref == 'feat/distinta-gpt-local-preview')))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -69,7 +69,7 @@ jobs:
       - name: Integrated application TypeScript
         run: npm run typecheck
   browser:
-    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'release/super-ai1-v1-integrated'))
+    if: github.repository == 'ctimaru/steel-sales-ai' && github.event.repository.private == false && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'release/super-ai1-v1-integrated' || github.head_ref == 'feat/distinta-gpt-local-preview')))
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
