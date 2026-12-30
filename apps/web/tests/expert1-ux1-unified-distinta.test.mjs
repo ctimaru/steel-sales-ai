@@ -39,6 +39,18 @@ test("EXPERT1-UX1 Distinta is the canonical workspace and entries converge", () 
   assert.doesNotMatch(cta, /EXPERT1/);
 });
 
+test("EXPERT1-UX1 FLOW1 chrome smoke stays Distinta-centric and never sends RFQ", () => {
+  const chrome = read("../tests/expert1-ux1-chrome.mjs");
+  const flow = read("../../../.github/workflows/product-flow1-e2e.yml");
+  assert.match(flow, /expert1-ux1-chrome\.mjs/);
+  assert.match(flow, /expert1_ux1_flow1_seed\.sql/);
+  assert.match(chrome, /rfq-hub\/distinte\//);
+  assert.match(chrome, /#valutazione/);
+  assert.match(chrome, /Cerca fornitori e prepara RFQ/);
+  assert.match(chrome, /buyer_rfq_campaigns/);
+  assert.doesNotMatch(chrome, /\/api\/rfq\/submit/);
+});
+
 test("EXPERT1-UX1 valuation fingerprint flags Distinta edits without rewriting history", async () => {
   const docsSrc = ts.transpileModule(read("../lib/buyer-distinta-documents.ts"), {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
