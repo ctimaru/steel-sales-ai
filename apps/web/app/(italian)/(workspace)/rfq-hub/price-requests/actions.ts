@@ -73,6 +73,7 @@ export async function createExpert1Request(form: {
       p_idempotency_key: form.idempotency_key,
     });
     revalidatePath(appRoutes.rfqHub.priceRequests);
+    if (form.source_distinta_id) revalidatePath(appRoutes.rfqHub.savedDistinta(form.source_distinta_id));
     return { ok: true, id: result.id, public_code: result.public_code };
   } catch (error) {
     return fail(error);
@@ -123,6 +124,19 @@ export async function loadDistintaLinesForExpert(distintaId: string) {
     .order("line_position", { ascending: true })
     .limit(200);
   return { snapshot, lines: lines ?? [] };
+}
+
+export async function loadExpert1ForDistinta(distintaId: string) {
+  if (!(await expert1ModuleEnabled())) return [];
+  const listed = await expert1Rpc<Array<Record<string, unknown>>>("expert1_list_my_requests").catch(() => []);
+  const details = await Promise.all(
+    listed.slice(0, 25).map((item) =>
+      expert1Rpc<Record<string, unknown>>("expert1_get_my_request", { p_id: String(item.id) }).catch(() => null),
+    ),
+  );
+  return details.filter((item): item is Record<string, unknown> =>
+    Boolean(item && String(item.source_distinta_id ?? "") === distintaId),
+  );
 }
 
 export async function goToCreatedRequest(id: string) {

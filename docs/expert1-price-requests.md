@@ -15,7 +15,7 @@ Il flag `public.expert1_module_settings.enabled` è `false` di default. La lettu
 
 ## Ruoli di prova
 
-- Compratore: `/rfq-hub/price-requests` e `/rfq-hub/price-requests/new`
+- Compratore: Distinta `/rfq-hub/distinta` e Distinta salvata `/rfq-hub/distinte/[id]#valutazione`. Route compatibili: `/rfq-hub/price-requests` (storico) e `/rfq-hub/price-requests/new`
 - Titolare: `/platform/price-requests` — coda completa, presa in carico, assegnazione
 - Esperto: assegna il ruolo `price_expert` da `/platform/people`, poi apre solo le pratiche assegnate
 
@@ -57,7 +57,7 @@ Migrazione canonica: `supabase/migrations/20261229160000_expert1_price_requests.
 
 Usare dati **fittizi** (es. Verona, rettangolare S355, importi di prova). Non inoltrare RFQ ai fornitori.
 
-1. **Compratore** (org di collaudo): `/rfq-hub/price-requests/new` → invio almeno una riga → codice pratica visibile.
+1. **Compratore** (org di collaudo): Distinta salvata → **Chiedi una valutazione** (o route compatibile `/rfq-hub/price-requests/new?distintaId=…`) → conferma esplicita → la risposta compare sulla Distinta originale.
 2. **Titolare**: `/platform/price-requests` → presa in carico o assegnazione a esperto delegato.
 3. **Esperto** (`price_expert`, solo pratiche assegnate): bozza → anteprima → invio risposta con intervallo €/t e al massimo tre aziende Network **pubblicate**.
 4. **Compratore**: refresh dettaglio → importi aggregati e disclaimer orientativo; opzionale “Prepara richiesta d’offerta” **senza invio**.

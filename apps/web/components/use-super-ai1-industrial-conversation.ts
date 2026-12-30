@@ -185,9 +185,10 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       const offer=pendingRef.current,turnId=generation.current;
       pendingRef.current=plan.pending;
       if(plan.kind==="reply")return plan.message;
-      if(plan.kind==="rfq"){
+      if(plan.kind==="rfq"||plan.kind==="expert"){
         // Guide only. Never invoke createRfqHub or synthesize a click.
-        const focusBill=()=>document.querySelector<HTMLElement>('[data-testid="distinta-choose-suppliers"]')?.focus();
+        const testId=plan.kind==="expert"?"distinta-ask-valuation":"distinta-choose-suppliers";
+        const focusBill=()=>document.querySelector<HTMLElement>('[data-testid="'+testId+'"]')?.focus();
         if(revealBill){revealBill();window.requestAnimationFrame(focusBill);}else focusBill();
         return plan.message;
       }

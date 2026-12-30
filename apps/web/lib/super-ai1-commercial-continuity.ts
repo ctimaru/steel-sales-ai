@@ -85,6 +85,8 @@ export function answerCampaignConversation(message:string,summary:CampaignSummar
     if(!count)return reply(tr("Scegli almeno un fornitore prima di preparare il messaggio e la scadenza.","Choose at least one supplier before preparing the message and deadline."),"suppliers");
     return reply(tr("Prepariamo l'offerta da richiedere. Puoi rivedere il messaggio e la scadenza nel documento prima di confermare.","Let's prepare the request. You can review the message and deadline in the document before confirming."),"review");
   }
+  if(/^(?:chiedi(?: una| la)? valutazione(?: a un esperto)?|chiedi(?: il)? prezzo a un esperto|ask (?:an )?expert|ask for (?:a )?valuation|quanto potrebbero costare|quanto costa(?:no)?|how much (?:could|would) (?:they|it) cost)$/.test(s))
+    return reply(tr("Non invento prezzi. La valutazione dell'esperto resta sulla Distinta originale: aprila, rivedi il riepilogo e conferma l'invio. Non è un'offerta del fornitore.","I do not invent prices. Expert valuation stays on the original bill: open it, review the summary and confirm. It is not a supplier offer."));
   if(/^(?:invia|manda|spedisci|conferma invio|send|dispatch)(?: (?:la|una|the)?\s*(?:rfq|richiesta(?: di offerta)?|offerta|request))?$/.test(s))
     return reply(tr("Non invio richieste dalla chat. L'invio richiede la verifica e la conferma esplicita nella schermata dedicata.","I do not dispatch from chat. Sending requires review and explicit confirmation in the dedicated panel."));
   if(/^(?:modifica|cambia|aggiorna|raddoppia|elimina|aggiungi|porta|imposta|riduci|aumenta|edit|change|update|double|remove|delete|add|set)\b/.test(s))

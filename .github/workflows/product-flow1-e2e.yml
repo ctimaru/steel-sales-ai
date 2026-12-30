@@ -7,6 +7,8 @@ on:
       - "apps/web/tests/product-flow1-*.mjs"
       - "apps/web/tests/rfqc1-*.mjs"
       - "apps/web/tests/calc-dist3-chrome-authenticated-private-save.mjs"
+      - "apps/web/tests/expert1-ux1-chrome.mjs"
+      - "apps/web/components/expert1-*"
       - "apps/web/tests/comm-rfq-ux3a-*.mjs"
       - "apps/web/tests/comm-rfq-ux3a-*.cjs"
       - "apps/web/tests/comm-rfq-ux3b-*.mjs"
@@ -78,6 +80,7 @@ on:
       - "supabase/tests/product_flow1_local_search_seed.sql"
       - "supabase/tests/demotest2_3_chrome_seed.sql"
       - "supabase/tests/rfqh14_2_chrome_procurement_seed.sql"
+      - "supabase/tests/expert1_ux1_flow1_seed.sql"
   workflow_dispatch:
   # Nightly full cross-domain coverage; PR runs focus on procurement.
   schedule:
@@ -97,7 +100,7 @@ jobs:
   search-to-response:
     name: Real Worker and Chrome / desktop and mobile / local mail transport
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 53
     env:
       CI: "true"
       DEMOTEST23_WEB_URL: http://127.0.0.1:3000
@@ -564,6 +567,29 @@ jobs:
         working-directory: apps/web
         timeout-minutes: 9
         run: node tests/calc-dist3-chrome-authenticated-private-save.mjs
+      - name: EXPERT1-UX1 enable module and producer as local owner (disposable DB)
+        shell: bash
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres \
+            -v ON_ERROR_STOP=1 \
+            -f "$RUNNER_TEMP/demotest23-psql-vars.sql" \
+            -f supabase/tests/expert1_ux1_flow1_seed.sql
+      - name: EXPERT1-UX1 Distinta valuation Chrome, no RFQ dispatch
+        working-directory: apps/web
+        timeout-minutes: 8
+        run: node tests/expert1-ux1-chrome.mjs
+      - name: EXPERT1-UX1 disable module after local smoke
+        if: always()
+        shell: bash
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "update public.expert1_module_settings set enabled = false, updated_at = now() where singleton;"
       # Raw logs and provider captures can contain capability URLs. Never upload them.
       - name: COMM-UX6.B — Seed eight PRIVATE buyer campaigns in disposable local DB
         shell: bash

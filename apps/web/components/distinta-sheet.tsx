@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { appRoutes } from "@/lib/routes";
 import { guidedTubeGrades } from "@/lib/buyer-tube-guidance";
@@ -37,7 +37,7 @@ export function DistintaSheet({
   onUpdateLine, onChangeStandard, onDuplicate, onRemove,
   documents, onDocumentsChange,
   savedId, savePending, rfqPending, saveMessage, rfqMessage, onSave, onCreateRfq,
-  compactChat=false, editorOpen=false, onToggleEditor,
+  compactChat=false, editorOpen=false, onToggleEditor, onAskValuation, valuationEnabled=false,
 }: {
   lines: BuyerDistintaDraftLine[];
   calculated: BuyerDistintaCalculatedLine[];
@@ -62,8 +62,18 @@ export function DistintaSheet({
   compactChat?:boolean;
   editorOpen?:boolean;
   onToggleEditor?:()=>void;
+  onAskValuation?: () => void;
+  valuationEnabled?: boolean;
 }) {
   const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
+  const [moduleOn, setModuleOn] = useState(false);
+  useEffect(() => {
+    if (!valuationEnabled || !onAskValuation) return;
+    fetch("/api/expert1/module-status", { cache: "no-store" })
+      .then((response) => response.json())
+      .then((data: { enabled?: boolean }) => setModuleOn(data.enabled === true))
+      .catch(() => setModuleOn(false));
+  }, [valuationEnabled, onAskValuation]);
   const allComplete = calculated.length > 0 && calculated.every((line) => line.complete);
   const incomplete = calculated.filter((line) => !line.complete).length;
   const busy = !ready || savePending || rfqPending;
@@ -257,6 +267,12 @@ export function DistintaSheet({
                 {savePending ? "Salvataggio…" : "Salva solo la distinta"}
               </button>
             )}
+            {valuationEnabled && moduleOn && onAskValuation ? (
+              <button type="button" onClick={onAskValuation} disabled={busy} data-testid="distinta-ask-valuation"
+                className="min-h-10 text-xs font-semibold text-[#175640] underline underline-offset-4 disabled:text-[#9aaba1] disabled:no-underline">
+                Chiedi una valutazione
+              </button>
+            ) : null}
             <button type="button" onClick={onCreateRfq} disabled={busy} data-testid="distinta-choose-suppliers"
               className="inline-flex min-h-11 items-center rounded-xl bg-[#175640] px-5 text-sm font-bold text-white hover:bg-[#104632] disabled:cursor-not-allowed disabled:opacity-60">
               {rfqPending ? "Preparazione…" : "Scegli i fornitori →"}

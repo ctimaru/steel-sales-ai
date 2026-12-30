@@ -112,7 +112,7 @@ export default async function ProcurementIntelligencePage({
             >
               RFQ Hub
             </Link>
-            <Expert1EntryLink />
+            <Expert1EntryLink href={`${appRoutes.rfqHub.createDistinta}#valutazione`} />
             <Expert1MyRequestsLink />
           </>
         }

@@ -89,6 +89,18 @@ test("help, sources, RFQ and send are explicit guidance, not mutations",()=>{
  assert.equal(plan("invia RFQ",c).kind,"reply");assert.match(plan("invia RFQ",c).message,/Non invio/);
  assert.equal(plan("annulla",ctx({pending:plan("alternativa",c).pending})).pending,null);
 });
+test("expert valuation stays on the bill and never invents a price",()=>{
+ const c=ctx();
+ const ask=plan("chiedi una valutazione",c);
+ assert.equal(ask.kind,"expert");
+ assert.match(ask.message,/Anteprima/);
+ assert.match(ask.message,/100x100x5/);
+ assert.match(ask.message,/non invio/i);
+ assert.doesNotMatch(ask.message,/\d+\s*€/);
+ assert.equal(plan("quanto potrebbero costare",c).kind,"reply");
+ assert.match(plan("quanto potrebbero costare",c).message,/Non indico prezzi/);
+ assert.equal(plan("ask for a valuation",ctx({locale:"en"})).kind,"expert");
+});
 test("English commands and replies use the same local context and calculations",()=>{
  const c=ctx({locale:"en"});
  const q=plan("Find producers",c);assert.match(q.message,/Which country/);

@@ -15,7 +15,7 @@ export type IndustrialContext = {
   country: string; pending: IndustrialPending | null; allComplete: boolean; allowExploratory?:boolean; producerSearchOnly?:boolean;
 };
 export type IndustrialPlan = {
-  kind:"reply"|"sources"|"rfq"; message:string; pending:IndustrialPending|null;
+  kind:"reply"|"sources"|"rfq"|"expert"; message:string; pending:IndustrialPending|null;
 } | {kind:"search";country:string;message:string;pending:null;broaden?:true};
 type Command =
   | {kind:"search"|"broaden"|"broader_accept";territory:string}
@@ -24,7 +24,7 @@ type Command =
   | {kind:"row_reply";row:number}
   | {kind:"compare";row:number;thickness:string}
   | {kind:"thickness_reply";thickness:string}
-  | {kind:"help"|"cancel"|"sources"|"rfq"|"send"|"clarify_options"};
+  | {kind:"help"|"cancel"|"sources"|"rfq"|"send"|"clarify_options"|"expert"|"price"};
 
 const fold=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[’‘]/g,"'").trim();
 const countries=new Map<string,string>();
@@ -125,6 +125,8 @@ function command(message:string,pending:IndustrialPending|null,allowStandaloneCo
   if(/^(?:(?:mostra|consulta|show|view)\s+)?(?:(?:le|the)\s+)?(?:fonti|cataloghi|sources|catalogues|catalogs)$/.test(s))return {kind:"sources"};
   if(/^(?:prepara(?: la)? rfq|prepara(?: la| una)? richiesta di offerta|scegli(?: i)? fornitori|prepare(?: the)? rfq|choose(?: the)? suppliers|select(?: the)? suppliers)$/.test(s))return {kind:"rfq"};
   if(/^(?:invia|manda|spedisci|send|dispatch)(?: la| una| the)? (?:rfq|richiesta di offerta|offerta|request)$/.test(s))return {kind:"send"};
+  if(/^(?:chiedi(?: una| la)? valutazione(?: a un esperto)?|chiedi(?: il)? prezzo a un esperto|ask (?:an )?expert(?: for (?:a )?(?:price|valuation))?|ask for (?:a )?valuation)$/.test(s))return {kind:"expert"};
+  if(/^(?:quanto potrebbero costare|quanto costa(?:no)?|quanto potrebbe costare|how much (?:could|would) (?:they|it) cost|what (?:could|would) (?:they|it) cost)$/.test(s))return {kind:"price"};
   // Common natural phrasing for Italy. Full-string match keeps mixed
   // material requests and commercial send instructions outside this branch.
   if(/^(?:cerca(?:mi)?|cerco|cerchiamo|trova(?:mi)?|individua|ricerca|find|search(?: for)?|show)(?: i| gli| the)? (?:produttori|fornitori|producers|suppliers) (?:italiani(?: compatibili)?|compatibili italiani|italian(?: suppliers)?|compatibili in italia)$/.test(s))
@@ -181,11 +183,21 @@ export function planIndustrialTurn(message:string,ctx:IndustrialContext):Industr
   if(cmd.kind==="broader_accept"&&(ctx.pending?.kind!=="broader_offer"||ctx.country!==ctx.pending.country))
     return say("La ricerca è cambiata. Vuoi ampliare quella in Italia?","The search has changed. Would you like to broaden the search in Italy?");
   if(cmd.kind==="clarify_options")return say("Intendi altri produttori o una variante tecnica? Per confrontare altri produttori nella richiesta, completa la Distinta e scegli i fornitori. Non ho modificato nulla.","Do you mean other producers or a technical alternative? To compare other producers in your request, complete the bill and choose suppliers. Nothing has changed.");
-  if(cmd.kind==="help")return say("Posso cercare produttori per la Distinta («cerca produttori in Italia»), confrontare uno spessore («confronta riga 1 con spessore 8 mm»), mostrarti le fonti e guidarti nella preparazione RFQ. Per nuovi articoli continua a usare lo stesso campo. Nessun invio automatico.",
-    "I can search producers for your bill (“find producers in Italy”), compare a wall thickness (“compare line 1 with thickness 8 mm”), show sources and guide RFQ preparation. Use this same field for new items. Nothing is sent automatically.");
+  if(cmd.kind==="help")return say("Posso cercare produttori per la Distinta («cerca produttori in Italia»), chiedere una valutazione all'esperto («chiedi una valutazione»), confrontare uno spessore, mostrarti le fonti e guidarti nella RFQ. Non invento prezzi. Nessun invio automatico.",
+    "I can search producers for your bill (“find producers in Italy”), ask for an expert valuation (“ask for a valuation”), compare a wall thickness, show sources and guide the RFQ. I do not invent prices. Nothing is sent automatically.");
   if(cmd.kind==="cancel")return say("Chiarimento annullato. La Distinta e le analisi non sono state modificate.","Clarification cancelled. Your bill and analyses have not changed.");
   if(cmd.kind==="sources")return {kind:"sources",pending:null,message:it?"Consulta le evidenze e apri il singolo produttore per vedere fonti, date e cataloghi ufficiali.":"Open an individual producer in the evidence panel to see sources, dates and official catalogue links."};
   if(cmd.kind==="send")return say("Non invio richieste dalla chat. Verifica gli articoli, scegli i destinatari nel percorso RFQ e conferma l'invio nella schermata dedicata.","I do not send requests from chat. Review the items, choose recipients in the RFQ workflow and confirm dispatch on the dedicated screen.");
+  if(cmd.kind==="price")return say("Non indico prezzi automatici. Se vuoi un'indicazione, chiedi una valutazione all'esperto dalla Distinta; per un prezzo vincolante procedi con i fornitori. Nessun importo è stato inventato.",
+    "I do not give automatic prices. For an indication, ask for an expert valuation from the bill; for a binding price, proceed with suppliers. No amount was invented.");
+  if(cmd.kind==="expert"){
+    if(!ctx.lines.length)return say("Aggiungi e conferma almeno un articolo nella Distinta prima di chiedere una valutazione.","Add and review at least one item in the bill before asking for a valuation.");
+    const preview=ctx.lines.map((line,index)=>`${index+1}. ${line.description.trim()||"(articolo)"} · ${line.quantity} ${line.quantityMode}`).join("\n");
+    const missing=ctx.allComplete?"":(it?" Completa prima le righe incomplete.":" Complete incomplete rows first.");
+    return {kind:"expert",pending:null,message:it?
+      "Posso preparare una richiesta di valutazione con gli articoli già in Distinta. Anteprima:\n"+preview+"\nManca solo zona di consegna o ritiro. Usa «Chiedi una valutazione», rivedi il riepilogo e conferma l'invio. Non invento prezzi e non invio nulla dalla chat."+missing:
+      "I can prepare an expert valuation with the items already in the bill. Preview:\n"+preview+"\nOnly the delivery or pickup area is still needed. Use “Ask for a valuation”, review the summary and confirm. I do not invent prices and I do not send anything from chat."+missing};
+  }
   if(cmd.kind==="rfq")return ctx.allComplete&&ctx.lines.length>0?
     {kind:"rfq",pending:null,message:it?"La Distinta è compilata. Usa «Scegli i fornitori» per creare una bozza privata e verificare i destinatari. Nessuna RFQ è stata creata o inviata dalla chat.":"The bill is complete. Use “Choose suppliers” to create a private draft and review recipients. No RFQ was created or sent by chat."}:
     say("Completa prima tutte le righe della Distinta, poi scegli i fornitori. Non ho creato alcuna RFQ.","Complete all bill rows before choosing suppliers. No RFQ has been created.");

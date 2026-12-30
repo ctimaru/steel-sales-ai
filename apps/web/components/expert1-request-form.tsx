@@ -33,12 +33,14 @@ export function Expert1RequestForm({
   sourceKind = "manual",
   sourceDistintaId,
   sourceLabel,
+  lockedFromDistinta = false,
 }: {
   locale?: Expert1Locale;
   initialLines?: Expert1LineInput[];
   sourceKind?: string;
   sourceDistintaId?: string;
   sourceLabel?: string;
+  lockedFromDistinta?: boolean;
 }) {
   const it = locale === "it";
   const router = useRouter();
@@ -98,7 +100,11 @@ export function Expert1RequestForm({
         setError(result.ok ? "Invio non riuscito" : result.error);
         return;
       }
-      router.push(appRoutes.rfqHub.priceRequest(result.id));
+      router.push(
+        sourceDistintaId
+          ? `${appRoutes.rfqHub.savedDistinta(sourceDistintaId)}#valutazione`
+          : appRoutes.rfqHub.priceRequest(result.id),
+      );
       router.refresh();
     });
   }
@@ -156,9 +162,21 @@ export function Expert1RequestForm({
                       checked={selected[index] ?? false}
                       onChange={(event) => setSelected((current) => current.map((value, i) => (i === index ? event.target.checked : value)))}
                     />
-                    {it ? `Riga ${index + 1}` : `Line ${index + 1}`}
+                    {it ? `Articolo ${index + 1}` : `Item ${index + 1}`}
                   </label>
                 </legend>
+                {lockedFromDistinta ? (
+                  <p className="mt-2 text-sm">
+                    <strong>{line.product_description}</strong>
+                    <span className="mt-1 block text-xs text-[var(--text-secondary)]">
+                      {line.quantity} {line.quantity_unit}
+                      {[line.standard_code, line.grade_code].filter(Boolean).length
+                        ? ` · ${[line.standard_code, line.grade_code].filter(Boolean).join(" · ")}`
+                        : ""}
+                    </span>
+                  </p>
+                ) : (
+                <>
                 <label className="mt-2 block text-sm font-semibold">
                   {it ? "Prodotto" : "Product"}
                   <input className="mt-1 w-full rounded-lg border px-3 py-2" value={line.product_description} onChange={(event) => updateLine(index, { product_description: event.target.value })} />
@@ -184,17 +202,21 @@ export function Expert1RequestForm({
                     </select>
                   </label>
                 </div>
+                </>
+                )}
                 {ambiguities.length ? (
                   <p className="mt-2 text-xs font-semibold text-[#8a5a00]" role="status">
-                    {it ? "Ambiguità: " : "Ambiguities: "}{ambiguities.join(" · ")}
+                    {it ? "Dati da completare: " : "Missing details: "}{ambiguities.join(" · ")}
                   </p>
                 ) : null}
               </fieldset>
             );
           })}
+          {lockedFromDistinta ? null : (
           <button type="button" className="app-secondary inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-semibold" onClick={() => { setLines((current) => [...current, emptyLine()]); setSelected((current) => [...current, true]); }}>
             {it ? "Aggiungi riga" : "Add line"}
           </button>
+          )}
           {error ? <p role="alert" className="text-sm font-semibold text-[#8a1f1f]">{error}</p> : null}
           <button type="button" className="app-primary inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-semibold" onClick={goReview}>
             {it ? "Rivedi riepilogo" : "Review summary"}

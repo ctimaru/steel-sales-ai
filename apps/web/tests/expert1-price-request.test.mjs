@@ -14,7 +14,7 @@ test("EXPERT1 keeps intelligence route and adds distinct destinations", () => {
   assert.match(routes, /intelligence: "\/rfq-hub\/intelligence"/);
   assert.match(routes, /priceRequests: "\/rfq-hub\/price-requests"/);
   assert.match(routes, /priceRequests: "\/platform\/price-requests"/);
-  assert.match(ia, /Intelligence prezzi/);
+  assert.match(ia, /Coda valutazioni/);
   assert.match(ia, /price_requests.queue/);
 });
 

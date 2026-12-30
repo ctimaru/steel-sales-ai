@@ -9,7 +9,7 @@ import { privateNoIndexRobots } from "@/lib/seo";
 import { getWorkspaceContext } from "@/lib/workspace-context";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Le mie richieste di prezzo", robots: privateNoIndexRobots };
+export const metadata = { title: "Storico valutazioni", robots: privateNoIndexRobots };
 
 export default async function Expert1MyRequestsPage({
   searchParams,
@@ -31,14 +31,14 @@ export default async function Expert1MyRequestsPage({
     <div className="space-y-4 pb-10">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-[var(--brand-deep)]">{locale === "it" ? "Le mie richieste" : "My requests"}</h1>
-          <p className="text-sm text-[var(--text-secondary)]">{locale === "it" ? "Richieste private agli esperti. Nessuna RFQ automatica." : "Private expert requests. No automatic RFQ."}</p>
+          <h1 className="text-xl font-extrabold text-[var(--brand-deep)]">{locale === "it" ? "Storico valutazioni" : "Valuation history"}</h1>
+          <p className="text-sm text-[var(--text-secondary)]">{locale === "it" ? "Valutazioni private sulla Distinta. Nessuna RFQ automatica." : "Private valuations on the bill. No automatic RFQ."}</p>
         </div>
         <Expert1EntryLink />
       </header>
       {error ? <p role="alert">{error}</p> : null}
       {!error && items.length === 0 ? (
-        <p className="rounded-xl border bg-white p-4 text-sm">{locale === "it" ? "Nessuna richiesta. Puoi crearne una senza Distinta." : "No requests yet. You can create one without a bill."}</p>
+        <p className="rounded-xl border bg-white p-4 text-sm">{locale === "it" ? "Nessuna valutazione. Apri una Distinta e chiedi un’indicazione all’esperto." : "No valuations yet. Open a bill and ask the expert for an indication."}</p>
       ) : null}
       <ul className="space-y-2">
         {items.map((item) => (

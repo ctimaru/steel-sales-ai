@@ -6,7 +6,7 @@ import { privateNoIndexRobots } from "@/lib/seo";
 import { getWorkspaceContext } from "@/lib/workspace-context";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Richiesta di prezzo", robots: privateNoIndexRobots };
+export const metadata = { title: "Valutazione Distinta", robots: privateNoIndexRobots };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
