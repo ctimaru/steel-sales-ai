@@ -56,6 +56,8 @@ test("CALC-UX4: shared public/private calculator uses one canonical value for di
     assert.ok(calc.includes(needle),needle);
   assert.ok(calc.indexOf("data-commercial-targets")<calc.indexOf("data-cockpit-results"),
     "Target inputs belong in the left column, before the live result");
+  assert.match(calc, /t\("Metri totali"\)[\s\S]*?\{values\.totalMeters == null \? "—" : formatOutput\(values\.totalMeters, 3\)\}/,
+    "Primary length metric must preserve up to three decimals, like the bill and copy");
   assert.ok(calc.includes("values.totalMeters! : values.totalTonnes!"),
     "Private price uses supplied metres/tonnes, not the unrounded target");
   assert.ok(!helper.includes("localStorage")&&!helper.includes("fetch("));

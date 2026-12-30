@@ -1458,7 +1458,7 @@ export function PublicTubeWeightCalculator({
                 <div className="min-w-0 rounded-lg bg-white/8 px-2 py-1.5">
                   <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-white/85">{t("Metri totali")}</p>
                   <p className="metric-number mt-1 break-words text-base font-semibold tabular-nums">
-                    {values.totalMeters == null ? "—" : formatOutput(values.totalMeters, 1)}
+                    {values.totalMeters == null ? "—" : formatOutput(values.totalMeters, 3)}
                     <span className="ml-1 text-[10px] text-white/85">m</span>
                   </p>
                 </div>
