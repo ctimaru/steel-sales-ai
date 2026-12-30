@@ -1,6 +1,8 @@
-# Distinta + prezzo — primo pilota pagante (da autorizzare)
+# Distinta + prezzo — primo pilota pagante
 
-Configurazione concreta del pilota GPT esistente. **Nessuna chiamata a pagamento è autorizzata da questo documento.** Attendere decisione esplicita del fondatore.
+Configurazione concreta del pilota GPT esistente. Autorizzazione del fondatore ricevuta il **30 dicembre 2026** (chat Cursor: prima chiamata). **La prima inferenza non è stata eseguita:** manca la catena OPS1 su staging.
+
+Autorizzazione interpretata: una chiamata sintetica su staging/preview, tetto 5 USD, nessuna produzione, nessun merge su `main`, nessun riuso delle chiavi Niki.
 
 ## Cosa è già nel codice (verificato a livello di sorgente)
 
@@ -21,13 +23,33 @@ Configurazione concreta del pilota GPT esistente. **Nessuna chiamata a pagamento
 
 Il pilota espone strumenti di **calcolo e ricerca evidenze**, non l’intera automazione commerciale. La chat Distinta/prezzo di questa PR è collaudabile con trasporto simulato, senza inferenza.
 
-## Prima chiamata (solo dopo autorizzazione)
+## Stato verificato il 30 dicembre 2026
 
-1. Staging Supabase `lwrrrphakpbjhbzljqhn`, trial `authorize_trial` con cap ≤ 5 USD.
-2. Variabili server-only elencate sopra, attore allowlist di una coppia reale e lecita.
-3. Pacchetto sintetico invariato; niente testo cliente nel primo tentativo.
-4. Una chiamata, no retry automatico, no produzione.
-5. Verificare ledger: admission, usage token, `actual_microusd` dopo reconcile, stop se overrun.
+| Voce | Esito |
+|------|--------|
+| Staging `lwrrrphakpbjhbzljqhn` | attivo; schema `sss_super_ai1_pilot` presente |
+| Policy pilota | `enabled=false`, nessun trial, 0 tentativi |
+| Ruolo `sss_super_ai1_runtime` | esiste, **NOLOGIN** (il driver hosted richiede LOGIN + password dedicata) |
+| `SUPER_AI1_GENERATIVE_GATEWAY_KEY` | assente da Vercel (preview e production) |
+| `SUPER_AI1_GENERATIVE_ACTOR` | assente da Vercel |
+| `SUPER_AI1_GENERATIVE_DB_*` | assenti da Vercel |
+| Preview di `feat/distinta-gpt-local-preview` | nessun deployment |
+| Flag su questo branch | `SUPER_AI1_GENERATIVE_PILOT=0` (preview only) |
+| Pacchetto sintetico su questo branch | `1e29fe9fb838fdb060d9bb0cc7b3d3edd92a93b4259103c0e88bb7a01a2f77c5` |
+| Inferenza Distinta di questa PR | **non eseguita** |
+
+Gateway team (ultimi 30 giorni, aggregato, non Distinta): `openai/gpt-5.4-mini` 1 richiesta a costo 0. Non è il ledger di questo pilota.
+
+## Cosa serve per la prima chiamata (OPS1, solo preview/staging)
+
+1. Coppia lecita `organizationId:userId` su staging (membro purchasing, non un UUID inventato).
+2. OPS1: LOGIN e password dedicata per `sss_super_ai1_runtime`; `SUPER_AI1_GENERATIVE_DB_HOST` / `_PASSWORD` / `_CA_PEM` solo preview di questo branch.
+3. Chiave Gateway dedicata, scadenza 30 giorni, tetto **5 USD**/mese, salvata in `SUPER_AI1_GENERATIVE_GATEWAY_KEY` (sensitive, solo questo branch). Non riusare chiavi Niki.
+4. `authorize_trial` su staging, cap 5 USD, binding = SHA della chiave, packet = digest sopra.
+5. Accendere `SUPER_AI1_GENERATIVE_PILOT=1` solo su preview di questo branch, una chiamata sul caso sintetico, no retry, no production.
+6. Verificare ledger: admission, token, `actual_microusd`, stop se overrun.
+
+Rollback: lasciare `SUPER_AI1_GENERATIVE_PILOT=0`; revocare la chiave; `pause_trial()` se il trial è attivo.
 
 ## Estensione futura (da verificare col modello reale)
 
@@ -35,5 +57,3 @@ Il pilota espone strumenti di **calcolo e ricerca evidenze**, non l’intera aut
 - Conferma che il modello proponga solo tool tipizzati e non calcoli prezzi da sé.
 - Binding Auth/tenant sul percorso autenticato A4.5 (workflow `super-ai1-e1b2-a45-application.yml`).
 - Nessun invio RFQ, nessuna quotazione di mercato inventata, nessuna attivazione PDF privato senza flag e token.
-
-Rollback: togliere `SUPER_AI1_GENERATIVE_PILOT` / attore / chiave. Il modulo Distinta resta usabile in locale con «Simula GPT» e i turni prezzo deterministici.

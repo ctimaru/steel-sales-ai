@@ -79,7 +79,7 @@ Implementato nel ramo. Distinti: verificato in locale su questa revisione / anco
 6. Collaudo autenticato isolato A4.5: **non completato**. Collaudo browser Playwright: non eseguito in questo ambiente (playwright non è dipendenza di `apps/web`).
 7. Limiti pilota ricontrollati in `PLANNER_LIMITS` (8000/768 token, 0,025 USD). Configurazione in `docs/operations/distinta-prezzo-pilot.md`. **Nessuna inferenza pagata.**
 8. Test di questa revisione: TypeScript `tsc --noEmit` ok; `distinta-prezzo-workspace.test.mjs` + hook industrial-dialog / bill-edit / comm-rfq-ux2b: tutti superati (percorso 900 €/t, quantità vs spessore, ricarico≠margine, confronto, ricerca+RFQ senza invio, Distinta mista).
-9. Prima chiamata GPT: in attesa di autorizzazione del fondatore.
+9. Prima chiamata GPT: **autorizzata il 30 dicembre 2026, non eseguita.** Manca OPS1 (chiave dedicata, attore, LOGIN runtime, `authorize_trial`). Dettaglio in `docs/operations/distinta-prezzo-pilot.md`.
 
 ## Vincoli del gateway attuale da comprendere
 
