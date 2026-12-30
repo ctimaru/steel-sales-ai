@@ -879,6 +879,29 @@ export function BuyerDistintaBuilder({
     });
   }
 
+  function askExpertValuation() {
+    if (!authenticated || !draftReady || restoreCandidate || !allComplete) {
+      setSaveMessage("Completa gli articoli della Distinta prima di chiedere una valutazione.");
+      if (!allComplete) goToIncompleteRow();
+      return;
+    }
+    if (savePending || rfqPending) return;
+    startSaveTransition(async () => {
+      let id = savedId;
+      if (!id) {
+        const result = await saveBuyerDistinta({ title, lines, documents });
+        if (!result.ok || !result.distintaId) {
+          setSaveMessage(result.error ?? "Salvataggio non riuscito.");
+          return;
+        }
+        id = result.distintaId;
+        setSavedId(id);
+        try { window.sessionStorage.removeItem(draftKey); } catch { /* optional storage */ }
+      }
+      router.push(appRoutes.rfqHub.savedDistinta(id) + "#valutazione");
+    });
+  }
+
   function createRfqHub() {
     if(industrialCoverageEnabled&&(lastProposalCount.current!==null||!conversationSnapshot.current.ready)){setRfqMessage("Completa o scarta le proposte prima di scegliere i fornitori.");return;}
     if(billEditReview){setRfqMessage(uiLocale==="en"?"Apply or cancel the proposed edit first.":"Prima applica o annulla la modifica proposta.");return;}
@@ -968,6 +991,8 @@ export function BuyerDistintaBuilder({
               rfqMessage={rfqMessage}
               onSave={saveDistinta}
               onCreateRfq={createRfqHub}
+              onAskValuation={workspace && authenticated ? askExpertValuation : undefined}
+              valuationEnabled={Boolean(workspace && authenticated)}
               compactChat={industrialCoverageEnabled}
               editorOpen={manualEditorOpen}
               onToggleEditor={()=>setManualEditorOpen(x=>!x)}

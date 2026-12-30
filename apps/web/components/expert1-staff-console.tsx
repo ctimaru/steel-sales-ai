@@ -79,20 +79,24 @@ export function Expert1StaffConsole({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-testid="expert1-expert-workspace">
       <header className="rounded-xl border bg-white p-4">
+        <p className="text-xs font-bold uppercase tracking-wide text-[var(--brand-primary)]">Postazione esperti</p>
         <p className="text-xs font-bold">{detail.public_code}</p>
         <h1 className="text-xl font-extrabold text-[var(--brand-deep)]">{statusLabel(detail.status)}</h1>
         <p className="text-sm">{detail.destination_place}</p>
+        {detail.responses?.length ? <p className="text-xs">Revisioni inviate: {detail.responses.map((item) => `v${item.version_no}`).join(" · ")}</p> : null}
       </header>
 
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <section className="rounded-xl border bg-white p-4">
-        <h2 className="text-sm font-bold">Articoli</h2>
+        <h2 className="text-sm font-bold">Distinta ricevuta</h2>
         {detail.lines.map((line) => (
-          <p key={String(line.id)} className="text-sm">
+          <p key={String(line.id)} className="mt-2 text-sm">
             {String(line.product_description)} · {String(line.quantity)} {String(line.quantity_unit)}
             {line.dimensions ? ` · ${String(line.dimensions)}` : ""}
             {line.grade_code ? ` · ${String(line.grade_code)}` : ""}
+            {line.standard_code ? ` · ${String(line.standard_code)}` : ""}
           </p>
         ))}
       </section>
@@ -252,21 +256,27 @@ export function Expert1StaffConsole({
       </section>
 
       <section className="rounded-xl border bg-white p-4 space-y-2">
-        <h2 className="text-sm font-bold">Conversazione</h2>
+        <h2 className="text-sm font-bold">Comunicazioni</h2>
         {detail.messages.map((item) => (
-          <p key={item.id} className="text-sm">[{item.visibility}] {item.author_kind}: {item.body}</p>
+          <p key={item.id} className="text-sm">
+            <span className={item.visibility === "internal" ? "font-semibold text-[#8a5a00]" : "font-semibold"}>
+              {item.visibility === "internal" ? "Nota interna" : "Visibile al cliente"}
+            </span>
+            {" · "}{item.author_kind}: {item.body}
+          </p>
         ))}
-        <textarea className="w-full rounded border px-2 py-1" value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Chiedi chiarimento al richiedente" />
+        <textarea className="w-full rounded border px-2 py-1" value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Messaggio visibile al cliente" />
         <button type="button" className="app-secondary min-h-11 rounded-lg px-3 text-sm" onClick={() => start(async () => {
           const result = await sendExpert1StaffMessage(detail.id, message, "requester", crypto.randomUUID());
           if (!result.ok) setError(result.error); else window.location.reload();
-        })}>Invia chiarimento visibile</button>
-        <textarea className="w-full rounded border px-2 py-1" value={internal} onChange={(event) => setInternal(event.target.value)} placeholder="Nota interna" />
+        })}>Invia al cliente</button>
+        <textarea className="w-full rounded border px-2 py-1" value={internal} onChange={(event) => setInternal(event.target.value)} placeholder="Nota interna riservata (non visibile al cliente)" />
         <button type="button" className="app-secondary min-h-11 rounded-lg px-3 text-sm" onClick={() => start(async () => {
           const result = await sendExpert1StaffMessage(detail.id, internal, "internal", crypto.randomUUID());
           if (!result.ok) setError(result.error); else window.location.reload();
         })}>Salva nota interna</button>
       </section>
+      </div>
       {error ? <p role="alert" className="text-sm font-semibold text-[#8a1f1f]">{error}</p> : null}
     </div>
   );

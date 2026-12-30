@@ -5,7 +5,7 @@ import { PilotEvent } from "@/components/pilot-event";
 import { RfqHubStartButton } from "@/components/rfq-hub-start-button";
 import { RfqNetworkSupplierReceiver } from "@/components/rfq-network-supplier-receiver";
 import { SavedDistintaActions } from "@/components/saved-distinta-actions";
-import { Expert1EntryLink, Expert1MyRequestsLink } from "@/components/expert1-entry-link";
+import { Expert1MyRequestsLink } from "@/components/expert1-entry-link";
 import { canWriteWorkspace } from "@/lib/access-policy";
 import { appRoutes } from "@/lib/routes";
 import { canWriteOffice } from "@/lib/office-profiles";
@@ -283,7 +283,6 @@ export default async function BuyerRfqHubPage({
               data-commercial-action="primary" className={actionStyles.action + " text-sm"}>
               + Nuova richiesta
             </Link>
-            <Expert1EntryLink />
             <Expert1MyRequestsLink />
           </div>
         ) : <span className="text-xs font-semibold text-[var(--text-secondary)]">Consultazione</span>}

@@ -56,7 +56,7 @@ export const PLATFORM_IA_MODULES = [
     placement: "utility", rollout: "ready_for_plr2",
   },
   {
-    key: "priceRequests", href: appRoutes.platform.priceRequests, label: "Intelligence prezzi",
+    key: "priceRequests", href: appRoutes.platform.priceRequests, label: "Coda valutazioni",
     area: "overview", access: { kind: "permission", key: "price_requests.queue" },
     placement: "primary", rollout: "ready_for_plr2",
   },

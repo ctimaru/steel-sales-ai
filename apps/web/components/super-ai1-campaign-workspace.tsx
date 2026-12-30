@@ -423,7 +423,7 @@ export function SuperAi1CampaignWorkspace(props:Props){
           </div>
           {producerPending?<p role="status" className="pt-1 text-xs text-[#52685b]">{contactPending?tr("Sto verificando i contatti…","Checking contacts…"):tr("Sto cercando…","Searching…")}</p>:null}
           <p className="pt-1 text-[11px] text-[#52685b]">{tr("Chat privata · nessun invio ai fornitori","Private chat · no supplier dispatch")}</p>
-          <Expert1WorkspaceCta locale={it?"it":"en"} source="super_ai1" />
+          <Expert1WorkspaceCta locale={it?"it":"en"} source="super_ai1" extraQuery={props.binding.distintaId ? `&distintaId=${props.binding.distintaId}` : ""} />
         </form>
       </section>
     </div>

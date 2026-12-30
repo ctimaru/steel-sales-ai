@@ -13,8 +13,9 @@ import { getWorkspaceContext } from "@/lib/workspace-context";
 import { canWriteOffice } from "@/lib/office-profiles";
 import { industrialServicePreviewEnabled,readBuyerServiceWorkspace } from "@/lib/industrial-service-server";
 import { IndustrialServiceBuyerWorkspace } from "@/components/industrial-service-integrated";
-import { Expert1EntryLink } from "@/components/expert1-entry-link";
-import { appRoutes as expert1Routes } from "@/lib/routes";
+import { Expert1DistintaWorkspace } from "@/components/expert1-distinta-workspace";
+import { expert1ModuleEnabled } from "@/lib/expert1-server";
+import { loadExpert1ForDistinta } from "@/app/(workspace)/rfq-hub/price-requests/actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Distinta salvata · RFQ Hub", robots: privateNoIndexRobots };
@@ -50,6 +51,10 @@ export default async function SavedBuyerDistintaPage({
 
   const servicePreview=industrialServicePreviewEnabled()&&snapshot.owner_user_id===context.userId&&!lineError&&Boolean(lines?.length);
   const serviceWorkspace=servicePreview?await readBuyerServiceWorkspace(context,snapshot.id).catch(()=>null):null;
+  const expertEnabled = await expert1ModuleEnabled();
+  const expertRequests = expertEnabled && snapshot.owner_user_id === context.userId
+    ? await loadExpert1ForDistinta(snapshot.id).catch(() => [])
+    : [];
   const documents = formatBuyerDocumentRequirements(normalizeBuyerDocumentRequirements(snapshot.document_requirements));
   const canCreateRfq = canWriteWorkspace(context.role) && snapshot.owner_user_id === context.userId &&
     !campaignError && (relatedCampaigns?.length ?? 0) === 0;
@@ -69,7 +74,11 @@ export default async function SavedBuyerDistintaPage({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canCreateRfq && !snapshot.archived_at ? <RfqHubCreateFromSnapshot distintaId={snapshot.id}/>:null}
-          <Expert1EntryLink href={`${expert1Routes.rfqHub.priceRequestNew}?distintaId=${snapshot.id}&source=distinta`} />
+          {expertEnabled ? (
+            <a href="#valutazione" className="inline-flex min-h-11 items-center rounded-lg border border-[#1f6b5a] bg-white px-3 text-sm font-semibold text-[#123b34]">
+              Chiedi una valutazione
+            </a>
+          ) : null}
           <Link href={appRoutes.rfqHub.home}
             className="app-secondary inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-semibold">Tutte le distinte</Link>
         </div>
@@ -135,6 +144,24 @@ export default async function SavedBuyerDistintaPage({
           </div>
         )}
       </section>
+      {expertEnabled && snapshot.owner_user_id === context.userId ? (
+        <Expert1DistintaWorkspace
+          distintaId={snapshot.id}
+          title={snapshot.title || "Distinta"}
+          lines={(lines ?? []).map((line) => ({
+            id: line.id,
+            description: line.description,
+            standard_code: line.standard_code,
+            grade_code: line.grade_code,
+            finish_code: line.finish_code,
+            quantity_mode: line.quantity_mode,
+            quantity: line.quantity,
+            bar_length_m: line.bar_length_m,
+            weight_kg_m: line.weight_kg_m,
+          }))}
+          requests={expertRequests as never}
+        />
+      ) : null}
       {serviceWorkspace&&lines?.length?<IndustrialServiceBuyerWorkspace snapshotId={snapshot.id} initial={serviceWorkspace}
         canWrite={canWriteOffice(context.role,context.businessRole,"purchasing")}
         materials={lines.map(line=>({id:line.id,description:line.description,standard:line.standard_code,grade:line.grade_code,

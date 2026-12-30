@@ -9,7 +9,7 @@ import { appRoutes } from "@/lib/routes";
 import { privateNoIndexRobots } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Intelligence prezzi", robots: privateNoIndexRobots };
+export const metadata = { title: "Coda valutazioni", robots: privateNoIndexRobots };
 
 export default async function Expert1PlatformQueuePage({
   searchParams,
@@ -29,7 +29,7 @@ export default async function Expert1PlatformQueuePage({
   if (!enabled) {
     return (
       <div className="space-y-3">
-        <h1 className="text-xl font-extrabold">Intelligence prezzi</h1>
+        <h1 className="text-xl font-extrabold">Coda valutazioni</h1>
         <p>Modulo disattivato. I dati restano conservati.</p>
         {context.is_platform_owner ? (
           <form action={async () => { "use server"; await setExpert1ModuleEnabled(true, "Attivazione locale EXPERT1"); }}>
@@ -56,8 +56,8 @@ export default async function Expert1PlatformQueuePage({
     <div className="space-y-4 pb-10">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-[var(--brand-deep)]">Intelligence prezzi</h1>
-          <p className="text-sm">Coda privata delle richieste all'esperto.</p>
+          <h1 className="text-xl font-extrabold text-[var(--brand-deep)]">Coda valutazioni</h1>
+          <p className="text-sm">Postazione privata: Distinta ricevuta, priorità per stato e assegnazione.</p>
         </div>
         {context.is_platform_owner ? (
           <form action={async () => { "use server"; await setExpert1ModuleEnabled(false, "Disattivazione locale EXPERT1"); }}>

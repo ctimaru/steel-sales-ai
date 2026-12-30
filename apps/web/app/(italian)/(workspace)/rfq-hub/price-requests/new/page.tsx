@@ -1,31 +1,17 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Expert1RequestForm } from "@/components/expert1-request-form";
 import { loadDistintaLinesForExpert } from "@/app/(workspace)/rfq-hub/price-requests/actions";
 import { expert1ModuleEnabled } from "@/lib/expert1-server";
+import { mapSavedDistintaLineToExpert } from "@/lib/expert1-distinta-bridge";
 import type { Expert1LineInput } from "@/lib/expert1-price-request";
 import { privateNoIndexRobots } from "@/lib/seo";
 import { requireWorkspaceWriteRole } from "@/lib/workspace-context";
 import { appRoutes } from "@/lib/routes";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Chiedi il prezzo a un esperto", robots: privateNoIndexRobots };
-
-function mapDistintaLine(line: Record<string, unknown>): Expert1LineInput {
-  const mode = String(line.quantity_mode ?? "");
-  return {
-    product_description: String(line.description ?? ""),
-    standard_code: String(line.standard_code ?? ""),
-    grade_code: String(line.grade_code ?? ""),
-    finish_code: String(line.finish_code ?? ""),
-    quantity: String(line.quantity ?? ""),
-    quantity_unit: mode === "tonnes" ? "t" : mode === "meters" ? "m" : mode === "bars" ? "bars" : "",
-    length_m: line.bar_length_m == null ? "" : String(line.bar_length_m),
-    weight_kg_m: line.weight_kg_m == null ? "" : String(line.weight_kg_m),
-    source_line_id: String(line.id ?? ""),
-    notes: "",
-  };
-}
+export const metadata = { title: "Chiedi una valutazione", robots: privateNoIndexRobots };
 
 export default async function Expert1NewRequestPage({
   searchParams,
@@ -41,7 +27,7 @@ export default async function Expert1NewRequestPage({
   if (params.distintaId) {
     const loaded = await loadDistintaLinesForExpert(params.distintaId);
     if (loaded) {
-      initialLines = loaded.lines.map((line) => mapDistintaLine(line as Record<string, unknown>));
+      initialLines = loaded.lines.map((line) => mapSavedDistintaLineToExpert(line as { id: string } & Record<string, unknown>));
       sourceKind = "distinta";
     }
   } else if (params.product) {
@@ -62,8 +48,14 @@ export default async function Expert1NewRequestPage({
 
   return (
     <div className="space-y-4 pb-10">
+      <p className="text-xs font-semibold text-[var(--text-secondary)]">
+        <Link href={params.distintaId ? appRoutes.rfqHub.savedDistinta(params.distintaId) : appRoutes.rfqHub.createDistinta} className="underline">
+          {locale === "it" ? "Apri la Distinta" : "Open the bill"}
+        </Link>
+        {locale === "it" ? " — la valutazione resta sul documento originale." : " — the valuation stays on the original bill."}
+      </p>
       <h1 className="text-xl font-extrabold text-[var(--brand-deep)]">
-        {locale === "it" ? "Chiedi il prezzo a un esperto" : "Ask an expert for a price"}
+        {locale === "it" ? "Chiedi una valutazione" : "Ask for a valuation"}
       </h1>
       <Expert1RequestForm
         locale={locale}
@@ -71,6 +63,7 @@ export default async function Expert1NewRequestPage({
         sourceKind={sourceKind}
         sourceDistintaId={params.distintaId}
         sourceLabel={params.distintaId ? "Distinta" : undefined}
+        lockedFromDistinta={Boolean(params.distintaId && initialLines?.length)}
       />
     </div>
   );
