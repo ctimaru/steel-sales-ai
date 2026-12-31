@@ -291,6 +291,7 @@ def state(env,history,cmd,read_json):
 
 def rehearse(env,history,files,pending,before,cmd,query,read_json,ledger):
     expected_pending(cmd,history,pending)
+    print("EU rehearsal checkpoint: before_rehearsal",flush=True)
     require(set(files)==set(FILES) and ledger(env)==history
             and state(env,history,cmd,read_json)==before,"EU production changed before rehearsal")
     sql="BEGIN;\nSET LOCAL search_path=public,pg_catalog;\nSET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='90s';\n"
@@ -303,7 +304,11 @@ def rehearse(env,history,files,pending,before,cmd,query,read_json,ledger):
     out=query(env,sql,label="EU fourteen-file production rollback rehearsal")
     rows=[json.loads(line) for line in out.splitlines() if line.strip()]
     require(len(rows)==2,"EU rehearsal evidence incomplete")
+    # query returned only after the enclosing ROLLBACK. The first
+    # fingerprint describes the temporary installed schema, not a live APPLY.
+    print("EU rehearsal checkpoint: temporary_catalog",flush=True)
     c=validate_catalog(rows[0],"production",True)
+    print("EU rehearsal checkpoint: post_rollback",flush=True)
     require(rows[1]==before["data"] and ledger(env)==history
             and state(env,history,cmd,read_json)==before,"EU existing rows or rollback state changed")
     return dict(installed=True,catalog=c,data=rows[1])
