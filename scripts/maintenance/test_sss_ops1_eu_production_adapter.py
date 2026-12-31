@@ -1,6 +1,7 @@
 import copy
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import sss_ops1_eu_production_adapter as a
 import sss_ops1_runner as runner
@@ -112,6 +113,45 @@ class EUProduction(unittest.TestCase):
             self.assertIn("net_de_overture1_reconcile(ARRAY",a.installed_sql(target))
         self.assertIn(probe,a.installed_sql("production",readonly=False))
         self.assertIn("Integrated default-closed violation",a.installed_sql("production"))
+
+    def test_plan_and_apply_bind_same_exact_rollback_rehearsal(self):
+        history=production_history()
+        files={name:b"synthetic" for name in a.FILES}
+        pending=list(files)
+        before=dict(installed=False,catalog=a.PROD_BEFORE,data={"fixture":"same"})
+        after=dict(installed=True,catalog=a.PROD_AFTER,data=before["data"])
+        staging_digest="b"*64
+        plan_cmd=command()
+        apply_cmd=command(mode="apply",plan_run=456,manifest="c"*64)
+        with patch.object(a,"rehearse",return_value=after) as rehearsal, \
+             patch.object(runner,"command_live",return_value=plan_cmd) as live, \
+             patch.object(runner,"candidate",return_value=files), \
+             patch.object(runner,"ledger",return_value=history), \
+             patch.object(runner,"batch_state",return_value=before) as state:
+            expected,bound=runner.eu_production_plan_rehearsal(
+                plan_cmd,{},history,files,pending,before,staging_digest)
+            self.assertEqual(expected,after)
+            self.assertEqual(bound,runner.digest(dict(qualified_source=staging_digest,rehearsed_install=after)))
+            self.assertNotEqual(bound,staging_digest)
+            rehearsal.assert_called_once()
+            live.return_value=apply_cmd
+            plan=dict(eu_rehearsal_sha256=runner.digest(after),apply_authorized=False)
+            self.assertEqual(runner.eu_production_plan_rehearsal(
+                apply_cmd,{},history,files,pending,before,staging_digest,plan),(after,bound))
+            self.assertEqual(rehearsal.call_count,2)
+            for bad in (None,{},dict(plan,apply_authorized=True),dict(plan,eu_rehearsal_sha256="bad")):
+                with self.assertRaises(RuntimeError):
+                    runner.eu_production_plan_rehearsal(
+                        apply_cmd,{},history,files,pending,before,staging_digest,bad)
+            self.assertEqual(rehearsal.call_count,2)
+            with self.assertRaisesRegex(RuntimeError,"differs from PLAN"):
+                runner.eu_production_plan_rehearsal(
+                    apply_cmd,{},history,files,pending,before,staging_digest,
+                    dict(plan,eu_rehearsal_sha256="d"*64))
+            state.return_value=dict(before,data={"fixture":"drift"})
+            with self.assertRaisesRegex(RuntimeError,"state changed"):
+                runner.eu_production_plan_rehearsal(
+                    apply_cmd,{},history,files,pending,before,staging_digest,plan)
 
     def test_receipt_requires_fresh_readback_not_apply(self):
         p=dict(schema=1,run_id=123,tooling="a"*40,mode="readback",target="staging",
