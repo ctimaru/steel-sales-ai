@@ -68,6 +68,28 @@ class EUProduction(unittest.TestCase):
         self.assertEqual(a.PROD_AFTER["base_signature"],a.PROD_BEFORE["base_signature"])
         self.assertEqual(a.PROD_AFTER["new_signature"],a.STAGE_CATALOG["new_signature"])
 
+    def test_catalog_mismatch_diagnostics_are_aggregate_and_fail_closed(self):
+        actual=a.PROD_AFTER|{"new_signature":"a"*64,"new_functions":51,
+                             "base_signature":"private schema data","secret_key":"sensitive"}
+        with self.assertRaises(RuntimeError) as ctx:
+            a.validate_catalog(actual,"production",True)
+        msg=str(ctx.exception)
+        self.assertIn("production/installed",msg)
+        self.assertIn("new_functions:expected=52,observed=51",msg)
+        self.assertIn("new_signature:expected="+a.PROD_AFTER["new_signature"]+",observed="+"a"*64,msg)
+        self.assertIn("base_signature:expected="+a.PROD_AFTER["base_signature"]+",observed=invalid",msg)
+        self.assertIn("unexpected_fields",msg)
+        for private in ("private schema data","secret_key","sensitive"):
+            self.assertNotIn(private,msg)
+        with self.assertRaisesRegex(RuntimeError,"phase_mismatch"):
+            a.validate_catalog(a.STAGE_CATALOG,"staging",False)
+        with self.assertRaisesRegex(RuntimeError,"invalid_catalog"):
+            a.validate_catalog("sensitive","production",False)
+        actual=dict(a.PROD_BEFORE)
+        del actual["trigger_count"]
+        with self.assertRaisesRegex(RuntimeError,"trigger_count:expected=0,observed=missing"):
+            a.validate_catalog(actual,"production",False)
+
     def test_only_historical_rows_excluded_from_empty_guard(self):
         orig=a.eu.verify_sql()
         sql=a.installed_sql("production")
