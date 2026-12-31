@@ -270,10 +270,10 @@ export async function NetworkCompactExperience({
   const fullMapHref=accessMode==="pro"?"/network?advanced=1#network-regional-map":"/network?map=1#network-regional-map";
   const pager=(position:"top"|"bottom")=><nav aria-label={position==="top"?"Pagine del Network":"Pagine del Network (fondo elenco)"}
     className="inline-flex items-center gap-2 text-xs text-[#52615b]" data-testid={"network-pagination-"+position}>
-    <span className="tabular-nums">{directory.total?directory.first+"–"+directory.last+" di "+directory.total:"Nessun risultato"}</span>
+    <span className="tabular-nums">{!knownTotals?"Risultati parziali":directory.total?directory.first+"–"+directory.last+" di "+directory.total:"Nessun risultato"}</span>
     <span className="inline-flex overflow-hidden rounded-lg border border-[#d7e3dc]">
       {directory.page>1?<Link rel="prev" href={filterUrl(filters,{np:String(directory.page-1)},"#network-results")} className="ui-action ui-action-secondary inline-flex min-h-10 min-w-10 items-center justify-center rounded-none border-0 px-3 font-semibold" aria-label="Pagina precedente">←</Link>:<span className="inline-flex min-h-10 min-w-10 items-center justify-center px-3 text-[#b0bdb4]" aria-hidden="true">←</span>}
-      <span className="inline-flex min-h-10 items-center border-x border-[#d7e3dc] px-3 tabular-nums">{directory.page} / {directory.pages}</span>
+      <span aria-current="page" className="inline-flex min-h-10 items-center border-x border-[#d7e3dc] px-3 tabular-nums">{knownTotals?`${directory.page} / ${directory.pages}`:`Pagina ${directory.page}`}</span>
       {directory.page<directory.pages?<Link rel="next" href={filterUrl(filters,{np:String(directory.page+1)},"#network-results")} className="ui-action ui-action-secondary inline-flex min-h-10 min-w-10 items-center justify-center rounded-none border-0 px-3 font-semibold" aria-label="Pagina successiva">→</Link>:<span className="inline-flex min-h-10 min-w-10 items-center justify-center px-3 text-[#b0bdb4]" aria-hidden="true">→</span>}
     </span>
   </nav>;
@@ -487,7 +487,8 @@ export async function NetworkCompactExperience({
             selectable={canSelectRfq&&!company.discovery_status&&isRfqReachable(directory.recipientStatus?.[company.id],directory.rfqChannel?.[company.id])}/>
         </Fragment>):
         <div className="px-4 py-9 text-center text-sm text-[#52615b]">{specMode?"Nessuna azienda con scope tecnico compatibile o non dichiarato per "+specSummary+". Prova a togliere un criterio, ad esempio il grado o una misura.":
-          directory.regionPublishedOnly?"Nessuna sede pubblicata mappata per questa selezione; la copertura geografica del Network è ancora parziale.":"Nessuna azienda trovata. Prova un altro nome o azzera i filtri."}</div>}
+          directory.regionPublishedOnly?"Nessuna sede pubblicata mappata per questa selezione; la copertura geografica del Network è ancora parziale.":
+          !knownTotals?"Non ci sono risultati disponibili in questa pagina. Alcune fonti sono temporaneamente indisponibili: riprova più tardi.":"Nessuna azienda trovata. Prova un altro nome o azzera i filtri."}</div>}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e8eeeb] bg-[#f9fbfa] px-3 py-2 sm:px-4">
             <p className="max-w-2xl text-[11px] leading-5 text-[#52615b]">
               Profili da aziende registrate e da fonti pubbliche. Apri il profilo per fonti, verifiche e rivendicazione. Puoi connetterti con le aziende già attive sulla piattaforma.
