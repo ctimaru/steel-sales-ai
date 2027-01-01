@@ -328,6 +328,18 @@ try {
       if (!realCompact) console.log("NET-UX-FILTERS1 REAL ROUTE FALLBACK: using local component fixture");
       await navigate(page,"/network-visual-qa");
       await page.getByTestId("network-refined-filters").waitFor({state:"attached",timeout:90000});
+      // Trust qualifiers must remain visible at every breakpoint, without
+      // showing indicative labels on a row with no such flags.
+      const indicativeRow=page.getByTestId("network-compact-company-row").filter({has:page.getByRole("link",{name:"Apri profilo di DEMO Carpenteria Tecnica",exact:true})});
+      const ordinaryRow=page.getByTestId("network-compact-company-row").filter({has:page.getByRole("link",{name:"Apri profilo di DEMO Tubi Strutturali",exact:true})});
+      await indicativeRow.waitFor({state:"visible",timeout:45000});
+      assert.equal(await indicativeRow.getByText("Ruolo indicativo",{exact:true}).filter({visible:true}).count(),1,"Role qualifier missing or duplicated at "+width);
+      assert.equal(await indicativeRow.getByText("Località indicativa",{exact:true}).filter({visible:true}).count(),1,"Locality qualifier missing or duplicated at "+width);
+      const geoSource=indicativeRow.getByRole("link",{name:"Fonte della località indicativa di DEMO Carpenteria Tecnica",exact:true});
+      assert.equal(await geoSource.count(),1,"Locality source missing or duplicated at "+width);
+      assert.equal(await geoSource.getAttribute("href"),"https://example.org/fonte-localita");
+      assert.equal(await ordinaryRow.getByText(/^(Ruolo|Località) indicativ[oa]$/).count(),0,"Unflagged row received an indicative label");
+      assertions+=5;
       // NET-UX-FILTERS1: real Chrome visual acceptance of the new filter card
       // at 1440 / 390 / 320, with the map still visible outside the mobile drawer.
       const europeMap = page.getByTestId("network-europe-persistent-map");

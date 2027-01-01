@@ -196,6 +196,15 @@ function CompactCompanyRow({company,capabilities=[],specMatch,status,selectable,
         <p className="mt-0.5 truncate text-[11px] text-[#52615b] lg:hidden">
           {role?(keys[role.key]||role.name):"Ruolo non indicato"}{" · "}<NetworkCountryFlag code={countryCode}/> {location||countryLabel}
         </p>
+        {(company.discovery_status==="unconfirmed"||(locationIndicative&&location))?<div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] leading-4 text-[#52615b] lg:hidden">
+          {company.discovery_status==="unconfirmed"?<span>Ruolo indicativo</span>:null}
+          {locationIndicative&&location?<span className="flex flex-wrap items-center gap-x-1.5">
+            <span>Località indicativa</span>
+            {locationSource?<a href={locationSource} target="_blank" rel="noopener noreferrer"
+              aria-label={"Fonte della località indicativa di "+name}
+              className="relative z-10 font-semibold text-[#175640] underline underline-offset-2">Fonte ↗</a>:null}
+          </span>:null}
+        </div>:null}
       </div>
     </div>
     <div className="hidden min-w-0 lg:block">
