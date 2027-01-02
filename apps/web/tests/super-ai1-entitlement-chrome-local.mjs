@@ -203,9 +203,13 @@ try{
   phase="no commercial persistence";
   assert.deepEqual(businessSnapshot(),before);
   console.log("SUPER_AI1_DISPOSABLE_ENTITLEMENT_CHROME_PASS: IT desktop and EU mobile, candidate-only source links, Free/expired/viewer/geography/revocation denial, zero commercial persistence");
-}catch{
-  // Fixed phase names only, never raw page content, auth state or credentials.
-  throw new Error("SUPER-AI1 disposable Chrome failed: "+phase);
+}catch(e){
+  // Safe diagnostics only: error kind, assert operator and source location.
+  // Never the message, actual/expected values, page content, auth state or
+  // credentials, which assertion errors can carry.
+  const loc=/([\w.-]+\.mjs:\d+:\d+)/.exec(String(e?.stack??""))?.[1]??"unknown";
+  const kind=[e?.name,e?.code,e?.operator].filter(Boolean).join("/")||"Error";
+  throw new Error("SUPER-AI1 disposable Chrome failed: "+phase+" ["+kind+" at "+loc+"]");
 }finally{
   await browser.close();
 }
