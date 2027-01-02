@@ -62,6 +62,8 @@ async function bill(page){
   const sheet=page.getByTestId("distinta-sheet");
   assert.equal(await sheet.count(),1);
   const text=await sheet.innerText();
+  // Numbers-only diagnostic: synthetic sheet lengths, never raw page content.
+  console.log("A1B_SHEET_LENGTHS",[...text.matchAll(/([\d.,]+)\s*m\b/g)].map(m=>m[1]).join(","));
   assert.match(text,/600(?:[,.]0+)? m/);
   assert.match(text,/100\s*[×x]\s*100\s*[×x]\s*5/);
   assert.match(text,/200\s*[×x]\s*100\s*[×x]\s*6/);
