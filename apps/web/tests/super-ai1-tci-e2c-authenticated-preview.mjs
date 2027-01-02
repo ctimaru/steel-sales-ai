@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import * as crypto from "node:crypto";
-import {readFileSync} from "node:fs";
+import {appendFileSync,readFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import vm from "node:vm";
 import {chromium} from "playwright";
@@ -19,7 +19,8 @@ assert.notEqual(secret,process.env.RFQ_INVITE_SECRET);
 const q=v=>"'"+String(v).replaceAll("'","''")+"'";
 const id=v=>{assert.match(v,uuid);return q(v)+"::uuid";};
 const sha=v=>createHash("sha256").update(v).digest("hex");
-const rfq="00000000-0000-0000-0000-000000023321";
+const second="00000000-0000-4000-8000-000000023325";
+let rfq="00000000-0000-0000-0000-000000023321";
 const company="00000000-0000-4000-8000-0000000963c2";
 const domain="tci-preview-official.invalid",email="sales@"+domain;
 const db=s=>JSON.parse(sql("BEGIN READ ONLY; "+s+" ROLLBACK;"));
@@ -116,7 +117,160 @@ async function prepare(){
   console.log("TCI_E2C_AUTH_PASS: real GoTrue, official system-reviewed non-example.test contact, exact selection, absent/wrong pin, other tenant, viewer, Free, expired, anon, suppression and old C1 denial; no writes");
  }finally{for(const c of [b,f,v,free,expired])await c.auth.signOut({scope:"local"});}
 }
-async function browser(){
+
+// Separate campaign, owner, bill and line. Keep the original viewer
+// denial tests above before activating this disposable purchasing member.
+async function twoBuyers(){
+ const admin=people.buyer, member=people.buyerViewer, first=rfq;
+ const org=id(admin.org), uid=id(member.userId);
+ assert.equal(admin.org,member.org);assert.notEqual(admin.userId,member.userId);
+ const bill=id("00000000-0000-4000-8000-000000023315");
+ sql(`BEGIN;
+ ${guarded}
+ UPDATE public.organization_memberships SET business_role='purchasing'
+ WHERE organization_id=${org} AND user_id=${id(admin.userId)} AND role='admin' AND status='active';
+ UPDATE public.organization_memberships SET role='member',business_role='purchasing'
+ WHERE organization_id=${org} AND user_id=${uid} AND role='viewer' AND status='active';
+ INSERT INTO public.buyer_distintas(id,owner_user_id,organization_id,title,line_count,total_meters,total_tonnes)
+ VALUES (${bill},${uid},${org},'QA member purchasing',1,120,3);
+ INSERT INTO public.buyer_distinta_lines(id,distinta_id,line_position,description,standard_code,grade_code,quantity_mode,quantity,bar_length_m,weight_kg_m,line_meters,line_tonnes)
+ VALUES (gen_random_uuid(),${bill},1,'QA-B RHS 200x100x6','EN 10219','S235JRH','bars',40,3,25,120,3);
+ INSERT INTO public.buyer_rfq_campaigns(id,owner_user_id,organization_id,source_distinta_id,title,status,due_at)
+ VALUES (${id(second)},${uid},${org},${bill},'QA member purchasing','draft',now()+interval '14 days');
+ COMMIT;`);
+ const a=await login(admin),m=await login(member);
+ try{
+  for(const [client,person,role] of [[a,admin,"admin"],[m,member,"member"]]){
+   const {data,error}=await client.from("organization_memberships").select("role,business_role").eq("user_id",person.userId).eq("organization_id",admin.org).single();
+   assert.ok(!error&&data.role===role&&data.business_role==="purchasing","purchasing membership mismatch");
+  }
+  rfq=second;
+  const cid=db("SELECT to_jsonb(id) FROM public.network_contacts WHERE company_id="+id(company)+" AND email="+q(email)+";");
+  const added=await m.rpc("rfqh2_add_supplier",{p_rfq_id:second,p_identity_source:"network_contact",p_supplier_network_company_id:company,p_supplier_network_contact_id:cid,p_supplier_email:email});
+  assert.ok(!added.error,"member supplier rejected "+added.error?.code);
+  await deny(raw(m));
+  sql(`BEGIN; ${guarded}
+  INSERT INTO private.super_ai1_c1_admissions(rfq_id,organization_id,actor_id,secret_sha256,expires_at)
+  VALUES (${id(second)},${org},${uid},${q(sha(secret))},clock_timestamp()+interval '40 minutes'); COMMIT;`);
+  for(const [key,owner,other] of [[first,a,m],[second,m,a]]){
+   rfq=key;
+   const before=counts(), result=await raw(owner);
+   assert.ok(!result.error&&result.data.rfqId===key,"owner preview refused "+result.error?.code);
+   assert.equal(result.data.sendAllowed,false);
+   assert.equal(result.data.confirmationAllowed,false);
+   await deny(raw(other));assert.deepEqual(counts(),before);
+  }
+  console.log("DUAL_RPC_PASS: two purchasing owners, both cross-reads rejected");
+ }finally{rfq=first;await Promise.all([a,m].map(c=>c.auth.signOut({scope:"local"})));}
+}
+
+// Real UI creates new private bills and campaigns after the original checks.
+// No shared fixture, delegation or external provider.
+async function bill(page){
+  await page.locator('[data-private-calculator-page][data-buyer-draft-ready="true"]').waitFor({state:"visible",timeout:90000});
+  const cookie=page.getByTestId("mobile-cookie-consent");
+  if(await cookie.isVisible())await cookie.getByRole("button",{name:"Accetta necessari"}).click();
+  assert.equal(await page.getByTestId("distinta-one-screen").getAttribute("data-industrial-chat-layout"),"pilot");
+  const box=page.getByTestId("distinta-smart-box"),search=box.locator("textarea");
+  await box.waitFor({state:"visible",timeout:90000});
+  assert.equal(await page.getByTestId("industrial-coverage-panel").count(),1);
+  // Reuse the canonical quick-add interaction from BD15, not test injection.
+  for(const [measure,n] of [["quadro 100x100x5","40"],["rettangolare 200x100x6","10"]]){
+    await search.fill(measure);
+    await box.getByRole("option").first().waitFor({state:"visible",timeout:30000});
+    await search.press("Enter");
+    await page.waitForFunction(()=>document.activeElement?.getAttribute("placeholder")==="Quantità");
+    const options=box.getByTestId("distinta-smart-options-toggle");
+    if(await options.getAttribute("aria-expanded")!=="true")await options.click();
+    await box.getByLabel("Norma",{exact:true}).selectOption("EN 10219");
+    await box.getByLabel("Grado",{exact:true}).fill("S355J2H");
+    const qty=box.getByLabel("Quantità",{exact:true});
+    await qty.fill(n);await qty.press("Enter");
+    await page.waitForFunction(()=>document.activeElement?.id==="distinta-smart-box");
+  }
+  await page.waitForFunction(()=>document.querySelectorAll('[data-testid="distinta-sheet-lines"] > li').length===2);
+  assert.equal(await page.getByTestId("distinta-smart-box").count(),1);
+  const sheet=page.getByTestId("distinta-sheet");
+  assert.equal(await sheet.count(),1);
+  const text=await sheet.innerText();
+  assert.match(text,/600(?:[,.]0+)? m/);
+  assert.match(text,/100\s*[×x]\s*100\s*[×x]\s*5/);
+  assert.match(text,/200\s*[×x]\s*100\s*[×x]\s*6/);
+  return text;
+}
+async function turn(page,message,expected){
+  const composer=page.getByTestId("distinta-smart-box").locator("textarea");
+  await composer.fill(message);await composer.press("Enter");
+  await page.getByTestId("commercial-rfq-assistant-message").last().filter({hasText:expected}).waitFor({state:"visible",timeout:60000});
+}
+
+const matchedEmail="sales@"+IT.domain;
+async function journey(page,person){
+ await page.goto(app+"/rfq-hub/distinta",{waitUntil:"domcontentloaded"});
+ await bill(page);
+ await turn(page,"cerca produttori in Italia",/Consulta il pannello/);
+ const result=page.getByTestId("industrial-coverage-result");
+ await result.waitFor({state:"visible",timeout:60000});
+ const cards=result.getByRole("list",{name:"Evidenze industriali"});
+ assert.equal(await cards.getByText(IT.name,{exact:true}).count(),1);
+ console.log("BILL_COVERAGE_PASS: two lines, 600m, IT evidence");
+ await turn(page,"prepara RFQ",/Nessuna RFQ/);
+ const choose=page.getByTestId("distinta-choose-suppliers");
+ assert.ok(await choose.evaluate(el=>document.activeElement===el));
+ await choose.click();
+ await page.waitForURL(u=>/^\/rfq-hub\/[0-9a-f-]{36}$/.test(u.pathname),{timeout:60000,waitUntil:"domcontentloaded"});
+ const key=new URL(page.url()).pathname.split("/").at(-1);
+ assert.match(key,uuid);
+ assert.equal(db(`SELECT to_jsonb(count(*)) FROM public.buyer_rfq_campaigns c JOIN public.buyer_distintas d ON d.id=c.source_distinta_id
+ WHERE c.id=${id(key)} AND c.organization_id=${id(person.org)} AND c.owner_user_id=${id(person.userId)}
+ AND d.owner_user_id=c.owner_user_id AND c.status='draft' AND d.total_meters=600 AND d.line_count=2;`),1);
+ console.log("BILL_CAMPAIGN_PASS: saved private bill and same-owner campaign");
+ const client=await login(person);
+ try{
+  const picker=page.getByTestId("rfq-supplier-picker");
+  await picker.waitFor({timeout:45000});
+  await picker.getByRole("searchbox").fill(IT.name);
+  const choice=picker.getByRole("checkbox",{name:"Seleziona "+IT.name,exact:true});
+  try {
+   await choice.check({timeout:20000});
+   await picker.getByRole("button",{name:"Aggiungi 1 alla RFQ",exact:true}).click();
+   await picker.getByRole("button",{name:"Togli "+IT.name,exact:true}).waitFor({timeout:25000});
+  } catch(e) {
+   console.log("PICKER_DIAGNOSTIC", (await picker.innerText()).slice(0,1200));
+   throw e;
+  }
+  console.log("PICKER_UI_PASS: producer selected and added by browser");
+  const target=db("SELECT to_jsonb(id) FROM public.buyer_rfq_suppliers WHERE rfq_id="+id(key)+" AND supplier_network_company_id="+id(IT.id)+";");
+  assert.match(target,uuid);
+  sql(`BEGIN; ${guarded}
+  INSERT INTO private.super_ai1_c1_admissions(rfq_id,organization_id,actor_id,secret_sha256,expires_at)
+  VALUES (${id(key)},${id(person.org)},${id(person.userId)},${q(sha(secret))},clock_timestamp()+interval '10 minutes'); COMMIT;`);
+  const previous=rfq;rfq=key;
+  try{
+   const before=counts();
+   const preview=await raw(client,[target]);
+   assert.ok(!preview.error&&preview.data.rfqId===key,"bill preview rejected "+preview.error?.code);
+   assert.equal(preview.data.lines.length,2);
+   assert.equal(preview.data.recipients[0].email,matchedEmail);
+   assert.equal(preview.data.sendAllowed,false);
+   assert.equal(preview.data.confirmationAllowed,false);
+   await picker.getByTestId("rfq-step2-continue").click();
+   const step=page.getByTestId("rfq-step3");
+   await step.getByRole("button",{name:"Apri anteprima commerciale",exact:true}).click({timeout:45000});
+   const view=step.getByTestId("rfq-commercial-preview");
+   await view.waitFor({state:"visible",timeout:45000});
+   assert.ok((await view.innerText()).includes(matchedEmail));
+   assert.equal(await view.locator("a").count(),0);
+   assert.deepEqual(counts(),before);
+   console.log("BILL_TO_PREVIEW_PASS",person.id);
+  }finally{
+   sql("BEGIN; "+guarded+" UPDATE private.super_ai1_c1_admissions SET revoked_at=clock_timestamp() WHERE rfq_id="+id(key)+"; COMMIT;");
+   rfq=previous;
+  }
+ }finally{await client.auth.signOut({scope:"local"});}
+}
+
+async function browser(person){
  const before=counts(),b=await chromium.launch({channel:"chrome",headless:true});
  const ctx=await b.newContext({locale:"it-IT",viewport:{width:1440,height:900},reducedMotion:"reduce"});
  await ctx.route("**/*",route=>{const u=new URL(route.request().url());return u.origin===app||u.origin===origin?route.continue():route.abort();});
@@ -126,8 +280,8 @@ async function browser(){
  page.on("response",response=>{if(response.request().method()==="POST"&&new URL(response.url()).origin===app&&new URL(response.url()).pathname.includes("/rfq-hub/"))actionStatuses.push(response.status());});
  try{
   await page.goto(app+"/login",{waitUntil:"domcontentloaded"});
-  await page.locator('input[name="email"]').fill(people.buyer.email);
-  await page.locator('input[name="password"]').fill(people.buyer.password);
+  await page.locator('input[name="email"]').fill(person.email);
+  await page.locator('input[name="password"]').fill(person.password);
   await page.getByRole("button",{name:"Accedi",exact:true}).click();
   await page.waitForURL(u=>u.pathname==="/dashboard",{timeout:90000});
   await page.goto(app+"/rfq-hub/"+rfq+"?passo=invia",{waitUntil:"domcontentloaded"});
@@ -151,7 +305,7 @@ async function browser(){
     assert.ok(await view.isVisible(),"Preview not visible");
   };
   await waitPreview();
-  const text=await view.innerText();assert.ok(text.includes(email));assert.match(text,/RHS 200x100x6/);
+  const text=await view.innerText();assert.ok(text.includes(email));assert.match(text,/RHS 200x100x6/);assert.equal(text.includes("QA-B RHS"),rfq===second);
   assert.match(text,/Richiesta sintetica C2/);assert.match(text,/link personale non generato/);
   assert.equal(await step.getByRole("button",{name:/Conferma e (accoda|invia)/}).count(),0);
   assert.equal(await view.locator("a").count(),0);
@@ -168,15 +322,25 @@ async function browser(){
   assert.deepEqual(counts(),before);
   // Revocation and expiry are not renewal. The immutable pin remains.
   sql("BEGIN;\n"+guarded+"\nUPDATE private.super_ai1_c1_admissions SET revoked_at=clock_timestamp() WHERE rfq_id="+id(rfq)+"; COMMIT;");
-  const buyer=await login(people.buyer);
+  const buyer=await login(person);
   try{await deny(raw(buyer));}finally{await buyer.auth.signOut({scope:"local"});}
   await page.reload({waitUntil:"domcontentloaded"});
   await step.getByRole("button",{name:"Apri anteprima commerciale",exact:true}).click();
   await step.getByText(/Anteprima non disponibile/).waitFor({timeout:60000});
   assert.equal(await view.count(),0);assert.deepEqual(counts(),before);
+  await journey(page,person);
   console.log("TCI_E2C_BROWSER_PASS: four widths, rendered message, no confirm or links, edit/close invalidation, revoked admission denial, zero commercial delta");
  }finally{await ctx.close();await b.close();}
 }
-if(process.argv[2]==="prepare")await prepare();
-else if(process.argv[2]==="browser")await browser();
+if(process.argv[2]==="prepare"){await prepare();await twoBuyers();
+ appendFileSync(process.env.GITHUB_ENV,"SUPER_AI1_INDUSTRIAL_CHAT_ACTORS="+[people.buyer,people.buyerViewer].map(p=>p.org+":"+p.userId).join(",")+"\n");
+ sql("BEGIN; "+guarded+" "+
+ "DO $f$ DECLARE v jsonb;s jsonb;a jsonb;cid uuid; BEGIN v:=private.netcontact1_verify_company_mailbox("+id(IT.id)+","+q(matchedEmail)+","+q("https://"+IT.domain+"/contact")+"); s:=private.netcontact1_stage_verified_company_mailbox("+id(IT.id)+","+q(matchedEmail)+"); IF v->>'status' IS DISTINCT FROM 'verified' OR s->>'status' IS DISTINCT FROM 'staged' THEN RAISE EXCEPTION 'contact fixture mismatch'; END IF; cid:=(s->>'contact_id')::uuid; a:=private.super_ai1_tci_review_company_contacts(ARRAY[cid],true); IF a->>'published' IS DISTINCT FROM '1' OR NOT private.super_ai1_tci_auto_company_contact("+id(IT.id)+",cid,"+q(matchedEmail)+") THEN RAISE EXCEPTION 'TCI official fixture not qualified'; END IF; END $f$; COMMIT;");
+}
+else if(process.argv[2]==="browser"){
+ await browser(people.buyer);
+ rfq=second;await browser(people.buyerViewer);
+ assert.equal(db("SELECT to_jsonb(count(*)) FROM private.super_ai1_c1_admissions WHERE revoked_at IS NOT NULL;"),4);
+ console.log("DUAL_CHROME_PASS: two accounts, distinct campaigns, all four local pins revoked");
+}
 else throw Error("Explicit disposable test phase required");
