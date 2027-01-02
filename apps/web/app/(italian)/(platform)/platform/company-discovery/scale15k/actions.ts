@@ -212,6 +212,57 @@ export async function setSeed1Policy(formData: FormData) {
     : "Cercatore di siti revocato: nessuna nuova pagina indice verrà letta."));
 }
 
+/** Renews the active owner grant without changing the displayed daily cap. */
+export async function renewSeed1Policy(formData: FormData) {
+  await requirePlatformPermission("platform.settings.manage");
+  await requirePlatformPermission("discovery.run");
+  const supabase = await createClient();
+  const { data: access, error: accessError } = await supabase.rpc("platform_access_context");
+  if (accessError || (access as { is_platform_owner?: boolean } | null)?.is_platform_owner !== true) {
+    redirect(resultPath("error", "Solo il proprietario Platform può rinnovare il cercatore di siti."));
+  }
+
+  const attested = formData.get("attested") === "on";
+  const note = String(formData.get("policy_note") ?? "").trim();
+  if (!attested || note.length < 80 || note.length > 2000) {
+    redirect(resultPath("error", "Rinnovo non richiesto: conferma le condizioni e indica una motivazione di 80–2000 caratteri."));
+  }
+
+  // Compare the reviewed snapshot to the current grant and derive the cap
+  // exclusively from the database, never from browser form input.
+  const { data: status, error: statusError } = await supabase.rpc("net_it_seed1_status");
+  const policy = status as {
+    contract?: string; enabled?: boolean; active?: boolean; expires_at?: string; daily_crawl_cap?: number;
+  } | null;
+  const cap = policy?.daily_crawl_cap;
+  if (statusError || policy?.contract !== "net-it-seed1-status-v1" || policy.enabled !== true ||
+      policy.active !== true || typeof cap !== "number" || !Number.isInteger(cap) || cap < 1 || cap > 5000 ||
+      typeof policy.expires_at !== "string" || !Number.isFinite(Date.parse(policy.expires_at)) ||
+      formData.get("expected_expires_at") !== policy.expires_at || formData.get("expected_daily_crawl_cap") !== String(cap)) {
+    redirect(resultPath("error", "Rinnovo non richiesto: l'autorizzazione è cambiata o scaduta. Ricarica la pagina e ricontrolla i limiti."));
+  }
+
+  // The database compares this snapshot again while holding the policy-row lock.
+  const { data, error } = await supabase.rpc("net_it_seed1_renew_policy", {
+    p_expected_expires_at: policy.expires_at, p_expected_daily_crawl_cap: cap,
+    p_attested: true, p_note: note,
+  });
+  if (error?.code === "P0001") {
+    redirect(resultPath("error", "Rinnovo non richiesto: l'autorizzazione è cambiata o scaduta. Ricarica la pagina e ricontrolla i limiti."));
+  }
+  const result = data as {
+    contract?: string; enabled?: boolean; daily_crawl_cap?: number; expires_at?: string; publication_authorized?: boolean;
+  } | null;
+  if (error || result?.contract !== "net-it-seed1-policy-v1" || result.enabled !== true ||
+      result.daily_crawl_cap !== cap || result.publication_authorized !== false ||
+      typeof result.expires_at !== "string" || !(Date.parse(result.expires_at) > Date.parse(policy.expires_at))) {
+    redirect(resultPath("error", "Rinnovo non confermato: ricontrolla lo stato e la scadenza prima di riprovare."));
+  }
+
+  revalidatePath(ROOT);
+  redirect(resultPath("message", `Cercatore rinnovato per 90 giorni da oggi, con lo stesso limite di ${cap} siti al giorno. Nessuna pubblicazione autorizzata.`));
+}
+
 /** Registers one index page (association member list, trade-fair exhibitor
  * list, certification list...) as a pointer source for NET-IT-SEED1. Only
  * the outbound company domains found on it are ever kept. */
