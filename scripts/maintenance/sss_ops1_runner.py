@@ -788,6 +788,28 @@ def eu_production_staging_readback(cmd,tooling,files,root):
     print("SSS_OPS1 "+json.dumps(receipt,sort_keys=True))
 
 
+def eu_production_plan_rehearsal(cmd,env,history,files,pending,before,stage_receipt,plan=None):
+    """Use the existing rollback rehearsal in both separately authorized phases."""
+    eu_production.authorize(cmd)
+    require(cmd["target"]=="production" and cmd["mode"] in ("plan","apply"),
+            "EU rehearsal requires a production PLAN or APPLY")
+    if cmd["mode"]=="apply":
+        require(isinstance(plan,dict) and isinstance(plan.get("eu_rehearsal_sha256"),str)
+                and re.fullmatch(DIGEST,plan["eu_rehearsal_sha256"])
+                and plan.get("apply_authorized") is False,
+                "EU APPLY requires a successful rollback rehearsal PLAN receipt")
+    else:
+        require(plan is None,"EU PLAN must not consume an APPLY receipt")
+    expected=eu_production.rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
+    require(command_live()==cmd and candidate(cmd)==files and ledger(env)==history
+            and batch_state(env,history,cmd)==before,"EU state changed after rollback rehearsal")
+    rehearsal_sha=digest(expected)
+    if cmd["mode"]=="apply":
+        require(plan["eu_rehearsal_sha256"]==rehearsal_sha,
+                "EU APPLY rollback rehearsal differs from PLAN")
+    return expected,digest(dict(qualified_source=stage_receipt,rehearsed_install=expected))
+
+
 def execute():
     cmd=command_live()
     tooling, _=trusted_tooling()
@@ -879,8 +901,14 @@ def execute():
             require(all(v in history for v in VERSIONS[:2]), "C3 staging prerequisite missing")
         work=root/"workspace";work.mkdir(mode=0o700)
         cli=selective_workspace(url,env,history,files,pending,work)
-        # GEO3 alone requires the exact activation AND forward recovery rehearsal
-        # on PLAN, rather than only a dry-run. No production changes persist.
+        # EU and GEO3 require exact rollback rehearsal on PLAN, not only
+        # the CLI dry-run. Recheck on APPLY; no rehearsal changes persist.
+        eu_expected=None
+        if cmd["batch"] == eu_production.BATCH:
+            eu_expected,stage_receipt=eu_production_plan_rehearsal(
+                cmd,env,history,files,pending,before,stage_receipt,
+                plan if cmd["mode"]=="apply" else None)
+        # GEO3 additionally rehearses forward recovery.
         geo3_expected=None
         if cmd["batch"] == geo3_situas.BATCH:
             geo3_expected=geo3_situas.rehearse(env,history,files,pending,before,cmd,query,read_json,ledger)
@@ -898,6 +926,8 @@ def execute():
             super_ai1_expected=None
             if cmd["batch"] == v1_batch.BATCH:
                 v1_batch.verify_workspace(work/"supabase"/"migrations", files)
+            elif cmd["batch"] == eu_production.BATCH:
+                super_ai1_expected=eu_expected # already rehearsed, exact manifest now verified
             elif cmd["batch"] == geo3_situas.BATCH:
                 super_ai1_expected=geo3_expected # already rehearsed, exact manifest now verified
             elif cmd["batch"] in CATALOG_ADAPTERS:
@@ -976,6 +1006,9 @@ def execute():
             receipt.update(apply_authorized=False, staging_run=cmd["staging_run"], staging_digest=stage_receipt)
             if cmd["mode"] == "apply":
                 receipt.update(plan_run=cmd["plan_run"], installed=after, pending=[])
+        if cmd["batch"]==eu_production.BATCH:
+            receipt.update(eu_rehearsal_sha256=digest(eu_expected),
+                           apply_authorized=False if cmd["mode"]=="plan" else True)
         if cmd["batch"]==geo3_situas.BATCH:
             receipt.update(geo3_rehearsal_sha256=digest(geo3_expected),
                            apply_authorized=False if cmd["mode"]=="plan" else True)

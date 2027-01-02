@@ -51,3 +51,12 @@ test("COMPACT5 leaves the core conversion and trust boundaries unchanged",()=>{
   assert.match(live,/window\.setTimeout\(\(\)=>navigate\(draft\),350\)/);
   assert.match(live,/router\.replace\(href,\{scroll:false\}\)/);
 });
+
+test("COMPACT5 pagination distinguishes unavailable discovery from a complete result set",()=>{
+  assert.match(page,/const knownTotals=!directory\.discoveryUnavailable;/);
+  const pager=page.slice(page.indexOf('const pager='),page.indexOf('// NET-FILTERBAR1.P0'));
+  assert.match(pager,/!knownTotals\?"Risultati parziali":directory\.total\?/);
+  assert.match(pager,/aria-current="page"/);
+  assert.match(pager,/knownTotals\?`\$\{directory\.page\} \/ \$\{directory\.pages\}`:`Pagina \$\{directory\.page\}`/);
+  assert.match(page,/!knownTotals\?"Non ci sono risultati disponibili in questa pagina\.[^"]*":"Nessuna azienda trovata\./);
+});

@@ -41,9 +41,12 @@ const directory:CompactNetworkPage={
       roles:[{key:"processor_service_provider",name:"Terzista",is_primary:true}],
       products:["Profilati cavi"],
       location:{city:"Bergamo",region:"Lombardia"},
+      discovery_status:"unconfirmed",
+      geography_status:"sourced_unverified",
+      geo_source_url:"https://example.org/fonte-localita",
     },
   ],
-  total:2,published:2,discovered:0,
+  total:2,published:1,discovered:1,
   page:1,pages:1,first:1,last:2,discoveryUnavailable:false,
 };
 

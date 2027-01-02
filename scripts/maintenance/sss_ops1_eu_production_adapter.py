@@ -217,8 +217,31 @@ def data_sql():
 
 def validate_catalog(c,target,present):
     require(target in ("production","staging"),"Unknown EU target")
-    require(c==(STAGE_CATALOG if target=="staging" else PROD_AFTER if present else PROD_BEFORE)
-            and (target!="staging" or present),"EU catalog fingerprint differs from accepted state")
+    expected=STAGE_CATALOG if target=="staging" else PROD_AFTER if present else PROD_BEFORE
+    if c!=expected or (target=="staging" and not present):
+        # Log only the fixed aggregate fingerprint fields and bounded values,
+        # never raw catalog definitions, unexpected keys, or database rows.
+        phase="installed" if present else "missing"
+        differences=[]
+        if isinstance(c,dict):
+            for key,value in expected.items():
+                if key not in c:
+                    observed="missing"
+                elif c[key]==value:
+                    continue
+                elif type(value) is int and type(c[key]) is int and 0<=c[key]<=1000000:
+                    observed=str(c[key])
+                elif isinstance(value,str) and isinstance(c[key],str) and re.fullmatch(r"[a-f0-9]{64}",c[key]):
+                    observed=c[key]
+                else:
+                    observed="invalid"
+                differences.append(f"{key}:expected={value},observed={observed}")
+            if c.keys()-expected.keys():
+                differences.append("unexpected_fields")
+        else:
+            differences.append("invalid_catalog")
+        require(False,"EU catalog fingerprint differs from accepted state "
+                f"({target}/{phase}): "+("; ".join(differences) or "phase_mismatch"))
     return c
 
 def installed_sql(target,*,readonly=True):
@@ -268,6 +291,7 @@ def state(env,history,cmd,read_json):
 
 def rehearse(env,history,files,pending,before,cmd,query,read_json,ledger):
     expected_pending(cmd,history,pending)
+    print("EU rehearsal checkpoint: before_rehearsal",flush=True)
     require(set(files)==set(FILES) and ledger(env)==history
             and state(env,history,cmd,read_json)==before,"EU production changed before rehearsal")
     sql="BEGIN;\nSET LOCAL search_path=public,pg_catalog;\nSET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='90s';\n"
@@ -280,7 +304,11 @@ def rehearse(env,history,files,pending,before,cmd,query,read_json,ledger):
     out=query(env,sql,label="EU fourteen-file production rollback rehearsal")
     rows=[json.loads(line) for line in out.splitlines() if line.strip()]
     require(len(rows)==2,"EU rehearsal evidence incomplete")
+    # query returned only after the enclosing ROLLBACK. The first
+    # fingerprint describes the temporary installed schema, not a live APPLY.
+    print("EU rehearsal checkpoint: temporary_catalog",flush=True)
     c=validate_catalog(rows[0],"production",True)
+    print("EU rehearsal checkpoint: post_rollback",flush=True)
     require(rows[1]==before["data"] and ledger(env)==history
             and state(env,history,cmd,read_json)==before,"EU existing rows or rollback state changed")
     return dict(installed=True,catalog=c,data=rows[1])
