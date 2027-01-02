@@ -91,11 +91,13 @@ test("UX2.B preserves explicit save and RFQ governance and never exposes email s
 
 test("A1B preview scroll keeps targets clear of the sticky previewNav", () => {
   const css = read("../components/super-ai1-workspace.module.css");
-  // The previewNav is sticky inside the scrolling preview pane: without
-  // scroll-padding, scrollIntoView (and Playwright clicks) land the target
-  // under the sticky nav, which then intercepts pointer events.
-  assert.match(css, /\.preview\s*\{[^}]*scroll-padding-top:/);
+  // The previewNav is sticky inside the scrolling preview pane: on desktop,
+  // scroll-padding keeps scrollIntoView (and Playwright clicks) from landing
+  // the target under the sticky nav; below desktop the pane is short, so the
+  // nav must not be sticky at all or it covers the pane's own controls.
   assert.match(css, /\.previewNav\s*\{[^}]*position: sticky/);
+  assert.match(css, /@media \(max-width: 1279px\)\s*\{\s*\.previewNav \{ position: static; \}/);
+  assert.match(css, /@media \(min-width: 1280px\)\s*\{\s*\/\*[^*]*\*\/\s*\.workspace \.preview \{ scroll-padding-top:/);
 });
 
 test("UX2.B new and changed TSX parses without JSX syntax errors", () => {

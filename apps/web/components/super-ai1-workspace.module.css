@@ -27,8 +27,6 @@
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  /* Keep scrolled-to controls below the sticky previewNav (A1B). */
-  scroll-padding-top: 16rem;
   overscroll-behavior: contain;
   border: 1px solid #d5e1d9;
   border-radius: 1rem;
@@ -112,7 +110,14 @@
   background: white;
   padding: clamp(0.625rem, 1.5vw, 1rem);
 }
+/* Below desktop the preview pane is short: a sticky nav would cover its
+   controls and intercept their clicks, so it scrolls away with the content. */
+@media (max-width: 1279px) {
+  .previewNav { position: static; }
+}
 @media (min-width: 1280px) {
+  /* Keep scrolled-to controls below the sticky previewNav (A1B). */
+  .workspace .preview { scroll-padding-top: 13rem; }
   .workspace, .workspace[data-preview-state="open"] {
     grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
     grid-template-areas: "toolbar toolbar" "chat preview";
