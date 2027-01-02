@@ -2,6 +2,7 @@
 import {createClient} from "@/lib/supabase/server";
 import {officeWriteDenied} from "@/lib/office-profile-guard";
 import {commercialPreviewMode,trustedReviewEnabled} from "@/lib/super-ai1-e1b2-staging-mode";
+import {purchasingPilotIdentity,readRfqPreviewPilot} from "@/lib/super-ai1-rfq-preview-pilot";
 import {buildRfqh3Email,type Rfqh3EmailLine} from "@/lib/rfqh3-dispatch";
 
 const UUID=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -31,8 +32,38 @@ export async function prepareStagingCommercialPreview(input:CommercialPreviewInp
   if(auth.error||!auth.data.user||auth.data.user.is_anonymous||await officeWriteDenied("purchasing"))
     throw Error("TCI_PREVIEW_AUTH");
   if(!commercialPreviewMode()||!trustedReviewEnabled())throw Error("TCI_PREVIEW_DISABLED");
+  return readCommercialPreview(supabase,process.env.SUPER_AI1_E1B2_REVIEW_SECRET!,input);
+}
+
+/** Dedicated read-only route, separate from the workspace and legacy dispatch actions. */
+export async function readProductionCommercialPreviewPilot():Promise<TrustedCommercialPreview|null>{
+  const pilot=readRfqPreviewPilot(process.env);
+  if(!pilot)return null;
+  const supabase=await createClient();
+  const auth=await supabase.auth.getUser();
+  if(auth.error||auth.data.user?.id!==pilot.actor||auth.data.user.is_anonymous!==false)return null;
+  const [member,authority]=await Promise.all([
+    supabase.from("organization_memberships").select("role,business_role,status")
+      .eq("user_id",pilot.actor).eq("organization_id",pilot.org).eq("status","active").maybeSingle(),
+    supabase.rpc("platform_access_context"),
+  ]);
+  if(member.error||authority.error||
+    !purchasingPilotIdentity(pilot.actor,auth.data.user,member.data,authority.data)||
+    Date.now()>=pilot.expiry)return null;
+  // The installed RPC independently checks the expiring admission, tenant,
+  // owner, member, licence, exact live qualified contact and suppressions.
+  const result=await readCommercialPreview(supabase,pilot.secret,{
+    rfqId:pilot.rfq,expectedSupplierIds:[pilot.supplier],dueAt:null,buyerMessage:null,
+  });
+  return Date.now()<pilot.expiry&&result.recipients.length===1&&
+    result.recipients[0].email===pilot.email?result:null;
+}
+
+async function readCommercialPreview(
+  supabase:Awaited<ReturnType<typeof createClient>>, secret:string,input:CommercialPreviewInput,
+):Promise<TrustedCommercialPreview>{
   const {data,error}=await supabase.rpc("super_ai1_tci_commercial_preview",{
-    p_secret:process.env.SUPER_AI1_E1B2_REVIEW_SECRET!,p_rfq:input.rfqId,
+    p_secret:secret,p_rfq:input.rfqId,
     p_expected_supplier_ids:input.expectedSupplierIds});
   const p:unknown=data;
   if(error)throw Error("TCI_PREVIEW_RPC_DENIED");
