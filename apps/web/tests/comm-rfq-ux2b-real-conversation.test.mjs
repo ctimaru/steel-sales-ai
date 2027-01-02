@@ -89,6 +89,15 @@ test("UX2.B preserves explicit save and RFQ governance and never exposes email s
   assert.match(box, /Invio: l’assistente prepara gli articoli, tu li controlli prima che entrino in distinta/);
 });
 
+test("A1B preview scroll keeps targets clear of the sticky previewNav", () => {
+  const css = read("../components/super-ai1-workspace.module.css");
+  // The previewNav is sticky inside the scrolling preview pane: without
+  // scroll-padding, scrollIntoView (and Playwright clicks) land the target
+  // under the sticky nav, which then intercepts pointer events.
+  assert.match(css, /\.preview\s*\{[^}]*scroll-padding-top:/);
+  assert.match(css, /\.previewNav\s*\{[^}]*position: sticky/);
+});
+
 test("UX2.B new and changed TSX parses without JSX syntax errors", () => {
   for (const [name, source] of [
     ["distinta-smart-box.tsx", box],
