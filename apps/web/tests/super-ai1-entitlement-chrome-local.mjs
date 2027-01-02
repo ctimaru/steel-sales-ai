@@ -61,9 +61,11 @@ async function bill(page){
   assert.equal(await page.getByTestId("distinta-smart-box").count(),1);
   const sheet=page.getByTestId("distinta-sheet");
   assert.equal(await sheet.count(),1);
+  // The compact chat sheet keeps its manual editor collapsed: open it before
+  // reading rows and totals, as a user would.
+  const editorToggle=sheet.getByRole("button",{name:"Strumenti manuali della Distinta",exact:true});
+  if(await editorToggle.getAttribute("aria-expanded")!=="true")await editorToggle.click();
   const text=await sheet.innerText();
-  // Numbers-only diagnostic: synthetic sheet lengths, never raw page content.
-  console.log("A1B_SHEET_LENGTHS","len="+text.length,[...text.matchAll(/\d[\d.,]*/g)].map(m=>m[0]).join(","));
   assert.match(text,/600(?:[,.]0+)? m/);
   assert.match(text,/100\s*[×x]\s*100\s*[×x]\s*5/);
   assert.match(text,/200\s*[×x]\s*100\s*[×x]\s*6/);
