@@ -25,9 +25,10 @@ Fonti di verità: GitHub per codice/PR/CI, Notion per strategia e roadmap. Disti
 ## Comandi
 
 ```bash
-# Frontend (apps/web, Node 22.x)
+# Frontend (apps/web, Node 22.x — engines in apps/web/package.json)
 npm run dev        # next dev
 npm run build      # next build
+npm start          # next start
 npm run typecheck  # tsc --noEmit
 npm test           # node --test tests/*.test.mjs
 
@@ -41,8 +42,11 @@ Attenzione: `apps/web` usa Next.js 16 con breaking changes — prima di scrivere
 
 - Prima di sviluppare: `git status`, branch corrente, PR aperte pertinenti; non duplicare lavoro di altri agenti.
 - Mai push diretto su `main`, mai force push; commit e PR solo su richiesta esplicita.
+- Le PR si aprono in **draft** e non si mergiano automaticamente: il merge richiede sempre autorizzazione esplicita del founder.
 - Senza autorizzazione esplicita del founder: niente migrazioni/apply su DB di produzione, merge, deploy, modifiche a RLS/permessi/automazioni, invii commerciali reali o pagamenti live.
 - Mai esporre segreti (`.env`, chiavi, token) in codice, commit, log o chat; non disabilitare controlli di sicurezza o gate CI.
+- Mai committare `.env` reali, chiavi, credenziali, keystore o `google-services.json`: solo `.env.example` con valori vuoti o placeholder evidenti.
+- `tsconfig.tsbuildinfo` è output di build: è ignorato da git, non va committato.
 - Metodo LEAN1: leggi solo i file pertinenti, riusa motori e componenti esistenti, esegui i test minimi pertinenti, niente dipendenze o servizi a pagamento senza necessità e autorizzazione.
 - Non avviare crawler paralleli non governati; rispetta source rights e cap documentati in `docs/` e `supabase/ops/`.
 

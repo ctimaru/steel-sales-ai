@@ -3,6 +3,7 @@ node_modules/
 .next/
 out/
 .vercel/
+*.tsbuildinfo
 
 # Next.js 16 — file agent generati localmente da `next dev` (non versionare)
 apps/web/AGENTS.md
