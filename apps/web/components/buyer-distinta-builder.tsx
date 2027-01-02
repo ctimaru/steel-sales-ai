@@ -20,6 +20,7 @@ import { DistintaSmartBox, DISTINTA_SMART_BOX_ID, type DistintaSmartArticle } fr
 import { DistintaSheet } from "@/components/distinta-sheet";
 import { IndustrialCoveragePanel } from "@/components/super-ai1-industrial-coverage-panel";
 import { useIndustrialConversation } from "@/components/use-super-ai1-industrial-conversation";
+import { DistintaPrezzoPanel } from "@/components/distinta-prezzo-panel";
 import type { GenerativeChatActions } from "@/lib/super-ai1-generative-review-contract";
 import type { RfqAiTextDraftResult } from "@/lib/rfq-ai-free-text";
 import {SuperAi1BillPreview} from "@/components/super-ai1-bill-preview";
@@ -276,7 +277,7 @@ export function BuyerDistintaBuilder({
   }, [activeLineCount, industrialCoverageEnabled]);
   const allComplete =
     calculated.length > 0 && calculated.every((line) => line.complete);
-  const {coverageRef,industrialDialog,billEditReview}=useIndustrialConversation({
+  const {coverageRef,industrialDialog,billEditReview,priceQuotes}=useIndustrialConversation({
     enabled:industrialCoverageEnabled,lines:activeLineCount>0?lines:[],locale:uiLocale==="en"?"en":"it",
     ready:draftReady&&!savePending&&!rfqPending&&!restoreCandidate,allComplete,allowExploratory:true,
     generative:industrialCoverageEnabled?generativeActions:undefined,
@@ -1257,10 +1258,12 @@ export function BuyerDistintaBuilder({
                 <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
                   <div className="rounded-lg bg-[#f5f8f6] p-2"><p className="font-semibold">{uiLocale==="en"?"Before":"Prima"}</p>
                     <p>{!billEditReview.before.complete?(uiLocale==="en"?"Partial · ":"Parziali · "):""}{formatNumber(billEditReview.before.totalMeters,2)} m</p>
-                    <p>{formatNumber(billEditReview.before.totalTonnes,3)} t</p></div>
+                    <p>{formatNumber(billEditReview.before.totalTonnes,3)} t</p>
+                    {billEditReview.before.targetTotalEur!==null?<p>{formatNumber(billEditReview.before.targetTotalEur,2)} €</p>:null}</div>
                   <div className="rounded-lg bg-[#e6f3eb] p-2 text-[#173f35]"><p className="font-semibold">{uiLocale==="en"?"After":"Dopo"}</p>
                     <p>{!billEditReview.after.complete?(uiLocale==="en"?"Partial · ":"Parziali · "):""}{formatNumber(billEditReview.after.totalMeters,2)} m</p>
-                    <p>{formatNumber(billEditReview.after.totalTonnes,3)} t</p></div>
+                    <p>{formatNumber(billEditReview.after.totalTonnes,3)} t</p>
+                    {billEditReview.after.targetTotalEur!==null?<p>{formatNumber(billEditReview.after.targetTotalEur,2)} €</p>:null}</div>
                 </div>
                 <div className="mt-2 space-y-2 break-words text-xs text-[#315345]">
                   {billEditReview.changes.slice(0,8).map(change=>(
@@ -1276,6 +1279,13 @@ export function BuyerDistintaBuilder({
                 </div>
                 <p className="mt-2 text-xs text-[#52685b]">{uiLocale==="en"?"Review the proposed changes, then confirm in chat.":"Controlla i valori proposti e conferma dalla chat."}</p>
               </section>
+            ) : null}
+            {industrialCoverageEnabled ? (
+              <DistintaPrezzoPanel
+                lines={activeLineCount>0?lines:[]}
+                quotes={priceQuotes}
+                locale={uiLocale==="en"?"en":"it"}
+              />
             ) : null}
             {industrialCoverageEnabled ? <SuperAi1BillPreview title={title} lines={activeLineCount>0?lines:[]} proposals={liveProposals} locale={uiLocale==="en"?"en":"it"} saved={Boolean(savedId)&&proposalCount===null}/> : (confirmedSheet ?? (<p data-testid="distinta-empty-hint" className="px-1 text-center text-xs text-[#5c7063]">
               Gli articoli che aggiungi compaiono qui. Poi scegli i fornitori: nessun invio parte senza la tua conferma.

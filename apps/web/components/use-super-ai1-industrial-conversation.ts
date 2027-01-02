@@ -3,11 +3,46 @@
 import {useEffect,useRef,useState} from "react";
 import {parseBillEditCommand,parseBillEditRowReply,proposeBillEdit,billEditTotals,billEditRevision,type BillEditReview,type BillEditCommand} from "@/lib/super-ai1-bill-edit";
 import type {BuyerDistintaDraftLine} from "@/lib/buyer-distinta";
+import {
+  interpretDistintaPrezzoTurn,
+  isDistintaPrezzoTurn,
+  priceAfterBillChange,
+  type PrezzoPending,
+} from "@/lib/distinta-prezzo-conversation";
+import type {DistintaPriceQuote} from "@/lib/distinta-prezzo-workspace";
 import {projectCoverageDraft,type CoverageLocale} from "@/lib/super-ai1-chat-coverage-input";
+import {calculateGenerativePlan,decodeGenerativePlan,GENERATIVE_PLAN_VERSION,normalizeGenerativeInput} from "@/lib/super-ai1-generative-plan";
 import type {GenerativeChatActions,GenerativeReviewInput,ReviewedPlan} from "@/lib/super-ai1-generative-review-contract";
 import {isIndustrialDialogTurn,isIndustrialProducerSearchTurn,planIndustrialTurn,industrialRevision,type IndustrialPending} from "@/lib/super-ai1-industrial-dialog";
 import type {IndustrialCoverageHandle} from "./super-ai1-industrial-coverage-panel";
 import type {ProducerDecisionList} from "@/lib/super-ai1-campaign-document";
+
+const simulation = /^(?:simula|simulate)\s+gpt\b/i;
+const planning = /^(?:pianifica|plan)\s*:/i;
+
+// Both the offline scenario and an authenticated plan use the same local math.
+// No model-provided masses, lookup, review token or bill mutation here.
+function previewMass(input:GenerativeReviewInput, rawPlan:unknown):string|null {
+  const parsed=normalizeGenerativeInput(input);
+  if(!parsed.ok)return null;
+  const tools=input.country ? ["propose_distinta","find_industrial_evidence","suggest_suppliers"] : ["propose_distinta"];
+  const plan=decodeGenerativePlan(JSON.stringify(rawPlan),input.rows.length,input.country,tools);
+  if(plan?.kind!=="plan")return null;
+  const first=plan.steps[0];
+  if(first?.tool!=="propose_distinta")return null;
+  const result=calculateGenerativePlan(parsed.input.batch,first);
+  if(!result)return null;
+  const it=input.locale==="it";
+  const fmt=new Intl.NumberFormat(it?"it-IT":"en-GB",{maximumFractionDigits:3});
+  const total=(it?"Peso teorico originale ":"Original theoretical mass ")+fmt.format(result.totals.tonnes)+" t.";
+  const c=result.comparison;
+  if(!c||!first.comparison)return total;
+  const difference=c.alternative.tonnes-c.original.tonnes;
+  return total+(it?" Riga ":" Row ")+first.comparison.row+" · "+fmt.format(c.originalWallMm)+" → "+fmt.format(c.alternativeWallMm)+" mm · "+
+    fmt.format(c.original.tonnes)+" → "+fmt.format(c.alternative.tonnes)+" t. "+
+    (it?"Totale ipotetico ":"Hypothetical total ")+fmt.format(result.totals.tonnes+difference)+" t. "+
+    (it?"Serve una verifica tecnica. Distinta invariata.":"Engineering review required. Bill unchanged.");
+}
 
 export type IndustrialDialogControls = {
   locale:CoverageLocale;
@@ -37,15 +72,19 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
   const billReviewRef=useRef<BillEditReview|null>(null);
   const pendingBillRow=useRef<{command:Extract<BillEditCommand,{kind:"grade"}>;revision:string}|null>(null);
   const billUndo=useRef<BillEditReview|null>(null);
+  const priceQuotesRef=useRef<DistintaPriceQuote[]>([]);
+  const [priceQuotes,setPriceQuotes]=useState<DistintaPriceQuote[]>([]);
+  const prezzoPending=useRef<PrezzoPending|null>(null);
+  const publishQuotes=(quotes:DistintaPriceQuote[])=>{priceQuotesRef.current=quotes;setPriceQuotes(quotes);};
   const publishBillReview=(review:BillEditReview|null)=>{
     billReviewRef.current=review;
     setBillReview(review);
   };
-  const clear=()=>{pendingBillRow.current=null;pendingRef.current=null;reviewRef.current=null;generation.current++;publishBillReview(null);};
+  const clear=()=>{pendingBillRow.current=null;pendingRef.current=null;reviewRef.current=null;prezzoPending.current=null;generation.current++;publishBillReview(null);};
   const revision=industrialRevision(lines,locale);
   const currentRevision=useRef(revision);
   currentRevision.current=revision;
-  useEffect(()=>{if(!enabled){billUndo.current=null;pendingBillRow.current=null;pendingRef.current=null;reviewRef.current=null;generation.current++;billReviewRef.current=null;setBillReview(null);}},[enabled]);
+  useEffect(()=>{if(!enabled){billUndo.current=null;pendingBillRow.current=null;pendingRef.current=null;reviewRef.current=null;prezzoPending.current=null;priceQuotesRef.current=[];generation.current++;billReviewRef.current=null;setBillReview(null);setPriceQuotes([]);}},[enabled]);
   useEffect(()=>()=>{generation.current++;reviewRef.current=null;},[]);
   const it=locale==="it";
   const text=(a:string,b:string)=>it?a:b;
@@ -62,7 +101,7 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
   };
   const industrialDialog:IndustrialDialogControls|undefined=enabled?{
     locale,
-    matches:message=>producerSearchOnly?isIndustrialProducerSearchTurn(message,pendingRef.current):Boolean(editTurn(message))||isIndustrialDialogTurn(message,pendingRef.current)||Boolean(generative&&(/^(?:pianifica|plan)\s*:/i.test(message.trim())||/^(?:conferma piano|annulla piano|confirm plan|cancel plan)$/i.test(message.trim()))),
+    matches:message=>producerSearchOnly?isIndustrialProducerSearchTurn(message,pendingRef.current):simulation.test(message.trim())||planning.test(message.trim())||Boolean(editTurn(message))||isDistintaPrezzoTurn(message,prezzoPending.current)||isIndustrialDialogTurn(message,pendingRef.current)||Boolean(generative&&/^(?:conferma piano|annulla piano|confirm plan|cancel plan)$/i.test(message.trim())),
     reset:(keepDraftHistory=false)=>{if(!keepDraftHistory)billUndo.current=null;clear();},
     hasBroaderOffer:()=>producerSearchOnly&&pendingRef.current?.kind==="broader_offer"&&pendingRef.current.revision===revision&&coverageRef.current?.country()===pendingRef.current.country,
     billEditPending:Boolean(currentBillReview),
@@ -70,7 +109,26 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       if(producerSearchOnly&&!isIndustrialProducerSearchTurn(message,pendingRef.current))return text("Questa ricerca consulta solo evidenze tecniche dei produttori.","This search only consults technical producer evidence.");
       if(!ready){clear();return text("La Distinta non è pronta. Completa o ripristina la bozza prima di procedere.","The bill is not ready. Complete or restore your draft first.");}
       if(hasProposals){clear();return text("Prima verifica e aggiungi oppure scarta gli articoli proposti. Non eseguo analisi sulla Distinta in attesa di conferma.","Review and add or discard the proposed items first. I do not analyse an unconfirmed bill.");}
-      const edit=editTurn(message);
+      if(!producerSearchOnly&&simulation.test(message.trim())){
+        clear();
+        const match=/^(?:simula|simulate)\s+gpt(?:\s*:\s*(?:riga|row)\s+(\d{1,2})\s+(?:spessore|wall|thickness)\s+(\d{1,3}(?:[.,]\d{1,3})?)\s*mm)?$/i.exec(message.trim());
+        if(!match)return text("Esempio di simulazione locale · Simula GPT: riga 1 spessore 8 mm","Local example · Simulate GPT: row 1 wall 8 mm");
+        const comparison=match[1]?{row:Number(match[1]),wallMm:Number(match[2].replace(",","."))}:null;
+        const summary=allComplete&&previewMass({
+          objective:message.trim(),locale,country:null,rows:projectCoverageDraft(lines,"IT",locale).rows
+        },{version:GENERATIVE_PLAN_VERSION,kind:"plan",steps:[{tool:"propose_distinta",comparison}]});
+        return text("Simulazione locale senza API. ","Local simulation without API calls. ")+
+          (summary||text("Verifica le righe della Distinta e indica uno spessore alternativo valido.","Check the bill rows and choose a valid alternative thickness."));
+      }
+      const requestedPlan=planning.test(message.trim());
+      if(requestedPlan&&!generative){
+        clear();
+        return text("GPT non disponibile. Prova «Simula GPT» per il peso teorico della Distinta.","GPT unavailable. Try “Simulate GPT” for the theoretical mass of the bill.");
+      }
+      const prezzo=requestedPlan?null:interpretDistintaPrezzoTurn(message,{
+        lines,locale:locale==="en"?"en":"it",pending:prezzoPending.current,quotes:priceQuotesRef.current,revision:draftRevision,
+      });
+      const edit=requestedPlan?null:editTurn(message)??(prezzo?.kind==="bill_edit"?prezzo.command:null);
       const fmtBill=(n:number)=>new Intl.NumberFormat(it?"it-IT":"en-GB",{maximumFractionDigits:3}).format(n);
       const totalText=(totals:ReturnType<typeof billEditTotals>)=>
         fmtBill(totals.totalMeters)+" m · "+fmtBill(totals.totalTonnes)+" t";
@@ -93,7 +151,8 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
             changes:review.changes.map(change=>({...change,before:change.after??change.before,after:change.before})),
             before:review.after,after:review.before,
           };
-          return text("Distinta aggiornata.","Bill updated.");
+          const priceNote=priceAfterBillChange(lines,review.rows,priceQuotesRef.current,it?"it":"en");
+          return text("Distinta aggiornata. ","Bill updated. ")+priceNote;
         }
         if(edit.kind==="undo"){
           const undo=billUndo.current;
@@ -133,6 +192,32 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       // A different request abandons the unconfirmed local edit.
       pendingBillRow.current=null;
       publishBillReview(null);
+      if(prezzo?.kind==="reply"){
+        prezzoPending.current=prezzo.pending;
+        if(prezzo.quotes)publishQuotes(prezzo.quotes);
+        return prezzo.message;
+      }
+      if(prezzo?.kind==="rfq"){
+        prezzoPending.current=null;
+        const focusBill=()=>document.querySelector<HTMLElement>('[data-testid="distinta-choose-suppliers"]')?.focus();
+        if(revealBill){revealBill();window.requestAnimationFrame(focusBill);}else focusBill();
+        return prezzo.message;
+      }
+      if(prezzo?.kind==="search"){
+        prezzoPending.current=null;
+        const focusBill=()=>document.querySelector<HTMLElement>('[data-testid="distinta-choose-suppliers"]')?.focus();
+        const rfqNote=prezzo.thenRfq
+          ? text(" Usa «Scegli i fornitori» per la bozza sulla revisione corrente. Destinatari e contenuto restano da confermare. Nessun invio."," Use “Choose suppliers” for a draft on the current revision. Recipients and content still need confirmation. Nothing is sent.")
+          : "";
+        if(!allComplete||!lines.length)return text("Completa prima tutte le righe della Distinta, poi cerca i produttori. Non ho creato alcuna RFQ.","Complete all bill rows before searching producers. No RFQ has been created.");
+        const outcome=await coverageRef.current?.search(prezzo.country);
+        if(currentRevision.current!==revision||outcome==="stale")return text("La Distinta è cambiata durante l'analisi. Ripeti la ricerca.","The bill changed during analysis. Search again.");
+        if(prezzo.thenRfq){if(revealBill){revealBill();window.requestAnimationFrame(focusBill);}else focusBill();}
+        if(typeof outcome==="object"&&outcome.status==="ready")return outcome.reply+rfqNote;
+        if(outcome==="locked"||outcome==="disabled")return text("Non posso cercare produttori in questo Paese con il tuo accesso attuale.","I can’t search for producers in this country with your current access.")+rfqNote;
+        if(outcome==="busy")return text("Una ricerca è in corso o è appena terminata. Riprova tra qualche secondo.","A search is running or has just finished. Try again shortly.");
+        return prezzo.message+rfqNote;
+      }
       const selectedCountry=coverageRef.current?.country()||null;
       const cleanMessage=message.trim();
       if(generative&&/^(?:annulla piano|cancel plan)$/i.test(cleanMessage)){
@@ -171,10 +256,11 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
             return text("Serve un chiarimento: ","Clarification required: ")+fields[r.field]+text(". Nessuna ricerca avviata.",". No search started.");
           }
           if(r.status!=="waiting_review")return text("Pianificatore non disponibile per questo caso pilota o budget. Puoi usare la ricerca e i confronti esistenti. Nessun nuovo tentativo automatico.","Planner unavailable for this pilot case or budget. Use existing search and comparison tools. No automatic retry.");
+          const summary=previewMass(input,r.review.plan);
+          if(!summary||r.review.rowCount!==input.rows.length||r.review.country!==selectedCountry)
+            return text("Piano non verificabile sulla Distinta. Nessuna ricerca avviata.","Plan cannot be verified against this bill. No search started.");
           reviewRef.current={input,review:r.review,revision};
-          const step=r.review.plan.steps[0];
-          const comparison=step.tool==="propose_distinta"?step.comparison:null;
-          return text("Piano proposto, non eseguito: ","Proposed plan, not executed: ")+r.review.rowCount+text(" righe; calcoli teorici; "," rows; theoretical calculation; ")+(r.review.country??text("nessun Paese","no country"))+"; "+r.review.maxEvidencePages+text(" ricerche distinte al massimo."," distinct searches at most.")+(comparison?text(" Confronto ipotetico riga "," Hypothetical comparison row ")+comparison.row+": "+comparison.wallMm+" mm.":"")+(r.review.plan.steps.some(s=>s.tool==="suggest_suppliers")?text(" Strategia fornitori da verificare."," Supplier verification strategy."):"")+text(" Controlla la Distinta e scrivi «conferma piano» oppure «annulla piano». Nessuna disponibilità o equivalenza è confermata."," Review the bill and type “confirm plan” or “cancel plan”. Availability and equivalence are not confirmed.");
+          return text("Piano proposto, non eseguito: ","Proposed plan, not executed: ")+r.review.rowCount+text(" righe; calcoli teorici; "," rows; theoretical calculation; ")+(r.review.country??text("nessun Paese","no country"))+"; "+r.review.maxEvidencePages+text(" ricerche distinte al massimo."," distinct searches at most.")+" "+summary+(r.review.plan.steps.some(s=>s.tool==="suggest_suppliers")?text(" Strategia fornitori da verificare."," Supplier verification strategy."):"")+text(" Controlla la Distinta e scrivi «conferma piano» oppure «annulla piano». Nessuna disponibilità o equivalenza è confermata."," Review the bill and type “confirm plan” or “cancel plan”. Availability and equivalence are not confirmed.");
         }catch{return text("Pianificazione non disponibile. Nessun nuovo tentativo automatico.","Planning unavailable. No automatic retry.");}
       }
       // A new ordinary turn abandons any pending generative review, but
@@ -216,5 +302,5 @@ export function useIndustrialConversation({enabled,lines,locale,ready,allComplet
       return text("Non sono riuscito a completare la ricerca. Possiamo riprovare, ma per ora non posso dirti se ci siano produttori adatti.","I couldn’t complete the search. We can try again, but for now I can’t tell you whether there are suitable producers.");
     }
   }:undefined;
-  return {coverageRef,industrialDialog,billEditReview:currentBillReview};
+  return {coverageRef,industrialDialog,billEditReview:currentBillReview,priceQuotes};
 }

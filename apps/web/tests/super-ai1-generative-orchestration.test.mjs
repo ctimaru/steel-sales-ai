@@ -199,3 +199,41 @@ test("strict plan decoder and fixture-only server boundary do not expose live pr
  assert.match(s,/import "server-only"/);assert.match(s,/runtime\?\.mode!=="offline_fixture"/);assert.match(s,/integrateSupplierCoverage\(input\.batch/);
  assert.doesNotMatch(s,/"use server"|fetch\(|service_role|AI_GATEWAY_API_KEY|\.insert\(|\.upsert\(|\.delete\(/);
 });
+
+test("reviewed private document flows through planner, supplier evidence and canonical RFQ export",async()=>{
+ const guidance=compile("buyer-tube-guidance",{"@/lib/international-tube-mass":mass});
+ const intake=compile("rfq-ai-intake-contract",{"@/lib/buyer-distinta":buyer,"@/lib/buyer-tube-guidance":guidance});
+ const adapter=compile("rfq-ai-parser-v4-adapter",{"@/lib/rfq-ai-intake-contract":intake});
+ const {preparePrivateDocumentIntake}=await import(compile("super-ai1-private-document",{"@/lib/rfq-ai-parser-v4-adapter":adapter}));
+ const {projectCoverageDraft}=await import(contract);
+ const {calculateBuyerDistintaLine,buildBuyerDistintaPlainText}=await import(buyer);
+ const now=Date.now(),sourceId=uid(90);
+ const receipt={...scope,contract:"super-ai1-private-document-v1",sourceId,documentSha256:"a".repeat(64),parserSha256:"a".repeat(64),state:"ready",purpose:"distinta",intent:"buyer_request",observedAt:new Date(now-1000).toISOString(),expiresAt:new Date(now+60000).toISOString(),locators:[{kind:"pdf_page",page:2}],observations:[{source_text:"40 pz tubo 200x100x6, 12m, EN 10219 S355J2H",width_mm:200,height_mm:100,thickness_mm:6,standard:"EN 10219",grade:"S355J2H",quantity:40,quantity_unit:"PZ",length_mm:12000,item_role:"requested",confidence:0.98,metadata:{parser_contract_version:"v4",validation:{status:"valid"}}}]};
+ const imported=preparePrivateDocumentIntake(scope,sourceId,receipt,now);
+ assert.equal(imported.status,"ready_for_review");
+ const candidate=imported.batch.candidates[0];
+ assert.equal(candidate.approvalState,"pending_human_review");
+ // The operator's reviewed candidate is passed through the same projection as the UI.
+ const reviewed={...candidate.proposedLine,id:"reviewed-private-line",note:"Internal document note",targetEurT:"900"};
+ const projected=projectCoverageDraft([reviewed],"IT","it");
+ const original=JSON.stringify(reviewed);
+ const f=fixture();
+ const request={objective:"Confronta spessore 8 mm e cerca produttori",rows:projected.rows,country:"IT",locale:"it"};
+ const result=await run(request,f.runtime);
+ assert.equal(result.status,"ready_for_review");
+ assert.equal(result.calculation.rows[0].id,reviewed.id);
+ assert.equal(result.calculation.totals.meters,480);
+ assert.equal(result.calculation.comparison.applied,false);
+ assert.equal(result.strategy.singleCompanyCandidates[0].companyId,uid(10));
+ assert.equal(result.strategy.availabilityConfirmed,false);
+ assert.equal(result.dispatchAuthorized,false);
+ assert.equal(result.paidInferenceAuthorized,false);
+ assert.equal(JSON.stringify(reviewed),original);
+ assert.doesNotMatch(JSON.stringify(projected),/Internal document note|targetEurT/);
+ const exported=buildBuyerDistintaPlainText("Synthetic RFQ",[calculateBuyerDistintaLine({...reviewed,note:""})],undefined,false);
+ assert.match(exported,/EN 10219/);assert.match(exported,/S355J2H/);
+ assert.match(exported,/40/);assert.match(exported,/480/);
+ assert.doesNotMatch(exported,/Target|900|Internal document note/);
+ assert.equal(preparePrivateDocumentIntake({...scope,userId:uid(99)},sourceId,receipt,now).batch,null);
+ assert.equal(preparePrivateDocumentIntake(scope,sourceId,{...receipt,intent:"supplier_quote"},now).batch,null);
+});

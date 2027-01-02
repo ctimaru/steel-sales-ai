@@ -248,10 +248,17 @@ test("broader discovery is an explicit campaign intent, bound to the current cou
 async function loadIndustrialHook(react){
  const hook=read("../components/use-super-ai1-industrial-conversation.ts");
  const js=ts.transpileModule(hook,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+ const billEdit=compile("super-ai1-bill-edit",{"./buyer-distinta":buyer,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1});
+ const workspace=compile("distinta-prezzo-workspace",{"./buyer-distinta":buyer});
+ const prezzo=compile("distinta-prezzo-conversation",{"./super-ai1-bill-edit":billEdit,"./buyer-distinta":buyer,"./distinta-prezzo-workspace":workspace});
  const modules={
    react,
-   "@/lib/super-ai1-bill-edit":compile("super-ai1-bill-edit",{"./buyer-distinta":buyer,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1}),
+   "@/lib/super-ai1-bill-edit":billEdit,
+   "@/lib/buyer-distinta":buyer,
+   "@/lib/distinta-prezzo-conversation":prezzo,
+   "@/lib/distinta-prezzo-workspace":workspace,
    "@/lib/super-ai1-chat-coverage-input":input,
+   "@/lib/super-ai1-generative-plan":compile("super-ai1-generative-plan",{"./super-ai1-agent-core":agent,"./super-ai1-chat-coverage-input":input,"./network-eu-countries":countries,"./super-ai1-industrial-reasoning":d1}),
    "@/lib/super-ai1-industrial-dialog":compile("super-ai1-industrial-dialog",{"./network-eu-countries":countries,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1,"./super-ai1-multi-item-reasoning":d2})
  };
  return await import(url(Object.entries(modules).reduce((s,[key,value])=>s.replace(JSON.stringify(key),JSON.stringify(value)),js)));
@@ -401,4 +408,85 @@ test("A.6.17.B.1 consecutive edits use the same local bill, require scoped confi
  assert.equal(render().industrialDialog.matches("Annulla l'ultima modifica e manda l'offerta"),false);
  assert.equal(applied,8);
  assert.equal(revealed,8);
+});
+
+test("Distinta price turns share bill state, keep offers on the original spec and never send RFQ",async()=>{
+ globalThis.window={requestAnimationFrame:fn=>fn()};
+ globalThis.document={querySelector:()=>null};
+ const react=url(`let cells=[],i=0;
+ export const begin=()=>{i=0};
+ export const useRef=v=>{const n=i++;return cells[n]??(cells[n]={current:v})};
+ export const useState=v=>{const n=i++; if(!(n in cells))cells[n]=v;return [cells[n],value=>{cells[n]=value}]};
+ export const useEffect=()=>{};`);
+ const {begin}=await import(react);
+ const {useIndustrialConversation}=await loadIndustrialHook(react);
+ const {billEditRevision}=await import(compile("super-ai1-bill-edit",{"./buyer-distinta":buyer,"./super-ai1-chat-coverage-input":input,"./super-ai1-industrial-reasoning":d1}));
+ let lines=[row("A",{targetEurT:""})],searches=0,writes=0;
+ const render=()=>{
+   begin();
+   const h=useIndustrialConversation({...ctx({lines}),ready:true,enabled:true,allComplete:true,
+     revealBill:()=>{},
+     applyBillEdit:r=>{
+       if(r.revision!==billEditRevision(lines,"it"))return false;
+       lines=r.rows;return true;
+     }});
+   h.coverageRef.current={
+     country:()=>"IT",
+     search:async()=>{searches++;return {status:"ready",reply:"Trovati 2 produttori sintetici."};},
+   };
+   return h;
+ };
+ const say=async(message,match)=>{
+   const {industrialDialog:chat}=render();
+   assert.equal(chat.matches(message),true,message);
+   const answer=await chat.turn(message,false);
+   assert.match(answer,match,message);
+   return answer;
+ };
+ await say("Il fornitore chiede 900 euro a tonnellata, quanto spendo?",/Prezzo indicato dall’utente/);
+ assert.equal(render().priceQuotes.length,1);
+ await say("Il fornitore chiede 900 euro a tonnellata, quanto spendo?",/Prezzo indicato dall’utente/);
+ assert.equal(render().priceQuotes.length,1);
+ await say("Porta lo spessore a 8 mm.",/anteprima/);
+ await say("Sì",/Distinta aggiornata/);
+ assert.match(lines[0].description,/8 mm/);
+ await say("Cerca produttori italiani e prepara la richiesta.",/Trovati 2 produttori sintetici/);
+ assert.equal(searches,1);
+ assert.equal(writes,0);
+});
+
+test("Distinta GPT simulation stays local and invalidates pending plans",async()=>{
+ const {useIndustrialConversation}=await loadIndustrialHook(url("export const useRef=current=>({current}),useState=v=>[v,()=>{}],useEffect=()=>{};"));
+ let calls=0,wallMm=8,confirmations=0,edits=0;
+ const generative={
+  preview:async input=>{
+   calls++;
+   assert.doesNotMatch(JSON.stringify(input),/private note|targetEurT/);
+   return {status:"waiting_review",review:{rowCount:2,country:null,maxEvidencePages:0,plan:{
+    version:"super-ai1-generative-plan/v1",kind:"plan",steps:[{tool:"propose_distinta",comparison:{row:1,wallMm}}]
+   }}};
+  },
+  confirm:async()=>{confirmations++;return {status:"unavailable"};}
+ };
+ const original=ctx(),snapshot=JSON.stringify(original);
+ const make=patch=>useIndustrialConversation({...original,enabled:true,ready:true,generative,applyBillEdit:()=>{edits++;return true;},...patch}).industrialDialog;
+ const chat=make({});
+ const command="Simula GPT: riga 1 spessore 8 mm";
+ assert.ok(chat.matches(command));
+ const local=await chat.turn(command,false);
+ assert.match(local,/Simulazione locale senza API.*6 → 8 mm.*Totale ipotetico/);
+ assert.match(await chat.turn(command+" invia RFQ",false),/Esempio/);
+ assert.match(await chat.turn(command,true),/Prima verifica/);
+ assert.match(await make({locale:"en"}).turn("Simulate GPT: row 1 wall 8.5 mm",false),/Hypothetical total/);
+ assert.match(await make({generative:undefined}).turn("Pianifica: riga 1 spessore 8 mm",false),/GPT non disponibile/);
+ assert.equal(calls,0);
+ const preview=await chat.turn("Pianifica: riga 1 spessore 8 mm",false);
+ assert.ok(preview.includes(local.slice(local.indexOf("Peso teorico"))),preview);
+ await chat.turn("Simula GPT",false);
+ assert.match(await chat.turn("conferma piano",false),/valido/);
+ wallMm=6;
+ assert.match(await chat.turn("Pianifica: confronto",false),/non verificabile/);
+ assert.match(await chat.turn("conferma piano",false),/valido/);
+ assert.deepEqual([calls,confirmations,edits],[2,0,0]);
+ assert.equal(JSON.stringify(original),snapshot);
 });

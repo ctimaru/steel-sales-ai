@@ -31,7 +31,7 @@ test("UX2.B the focused view shows the recent turns under the box, not the legac
   assert.match(css, /\.workspace\[data-preview-state="closed"\] \.preview \{ display: none; \}/);
   assert.match(intake, /isIndustrialTurn: industrialDialog\?\.matches,/);
   assert.match(industrialHook, /const industrialDialog:IndustrialDialogControls\|undefined=enabled\?\{/);
-  assert.match(industrialHook, /\}:undefined;\s+return \{coverageRef,industrialDialog,billEditReview:currentBillReview\};/);
+  assert.match(industrialHook, /\}:undefined;\s+return \{coverageRef,industrialDialog,billEditReview:currentBillReview,priceQuotes\};/);
   assert.match(industrialHook, /const currentBillReview=enabled&&billReview\?\.revision===billEditRevision\(lines,locale\)\?billReview:null;/);
   assert.match(builder, /enabled:industrialCoverageEnabled/);
   assert.match(box, /role="combobox"/);
@@ -87,6 +87,17 @@ test("UX2.B preserves explicit save and RFQ governance and never exposes email s
   assert.doesNotMatch(builder, /sendBuyerDistinta|Invia direttamente a più fornitori/); // DISTINTA-ONE1
   assert.match(intake, /The focused \/rfq-hub\/distinta route renders the single DISTINTA-SMART1 box/);
   assert.match(box, /Invio: l’assistente prepara gli articoli, tu li controlli prima che entrino in distinta/);
+});
+
+test("A1B preview scroll keeps targets clear of the sticky previewNav", () => {
+  const css = read("../components/super-ai1-workspace.module.css");
+  // The previewNav is sticky inside the scrolling preview pane: on desktop,
+  // scroll-padding keeps scrollIntoView (and Playwright clicks) from landing
+  // the target under the sticky nav; below desktop the pane is short, so the
+  // nav must not be sticky at all or it covers the pane's own controls.
+  assert.match(css, /\.previewNav\s*\{[^}]*position: sticky/);
+  assert.match(css, /@media \(max-width: 1279px\)\s*\{\s*\.previewNav \{ position: static; \}/);
+  assert.match(css, /@media \(min-width: 1280px\)\s*\{\s*\/\*[^*]*\*\/\s*\.workspace \.preview \{ scroll-padding-top:/);
 });
 
 test("UX2.B new and changed TSX parses without JSX syntax errors", () => {

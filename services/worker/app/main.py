@@ -32,6 +32,7 @@ from .repository import (
 )
 from .storage import StorageConfigurationError, upload_private_object
 from .shared_reference import validate_parser_observations_with_shared_reference
+from .super_ai1_private_pdf_route import router as private_pdf_router
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 ALLOWED_EXTENSIONS = {".zip", ".eml", ".pdf", ".xls", ".xlsx"}
@@ -132,6 +133,8 @@ app = FastAPI(
     description="Upload and asynchronous processing boundary for commercial documents.",
 )
 
+
+app.include_router(private_pdf_router)
 
 def durable_mode() -> bool:
     return os.getenv("WORKER_STORAGE_MODE", "supabase") != "memory"

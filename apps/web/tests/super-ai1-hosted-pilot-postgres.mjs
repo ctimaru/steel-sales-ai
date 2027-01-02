@@ -59,6 +59,19 @@ try{
  // Owner/maintenance credentials must never pass the runtime identity guard.
  const ownerQuery=committedPlannerPostgresQuery(()=>postgres({...common,username:"postgres",password:"synthetic-local-only"}));
  await assert.rejects(ownerQuery(PLANNER_SQL.consume,[permit.id,scope.organizationId,scope.userId,planDigest,binding]),/planner_database_unavailable/);
+ // Reconciliation is an owner operation. These amounts are synthetic fixtures.
+ const reconcile=async(bindingValue,generation,cost)=>owner.unsafe("select sss_super_ai1_pilot.reconcile($1,$2,$3,$4,$5) as value",[permit.id,bindingValue,generation,cost,"2".repeat(64)]);
+ assert.equal((await reconcile("0".repeat(64),"synthetic-transport-receipt",0.03))[0].value,false);
+ assert.equal((await reconcile(binding,"foreign-receipt",0.03))[0].value,false);
+ assert.equal((await reconcile(binding,"synthetic-transport-receipt",0.03))[0].value,true);
+ assert.equal((await reconcile(binding,"synthetic-transport-receipt",0.03))[0].value,false);
+ const summary=await owner.unsafe("select organization_id,user_id,count(*)::int as attempts,sum(input_tokens)::int as input,sum(output_tokens)::int as output,sum(actual_microusd)::int as cost from sss_super_ai1_pilot.attempts group by organization_id,user_id");
+ assert.equal(summary.length,1);
+ assert.deepEqual(summary[0],{organization_id:scope.organizationId,user_id:scope.userId,attempts:1,input:900,output:180,cost:30000});
+ const policy=await owner.unsafe("select enabled,overrun from sss_super_ai1_pilot.policy");
+ assert.deepEqual(policy[0],{enabled:false,overrun:true});
+ assert.equal(await ledger.reserve(request(uid(30),"3".repeat(64))),null);
+ console.log("SUPER_AI1_SYNTHETIC_COST_RECONCILIATION_PASS: attributed usage, duplicate receipt denied, overrun pauses admission");
  console.log("SUPER_AI1_D4C2B_REAL_COMMITTED_PG_PASS");
 }finally{
  // Never leave the fixture role enabled, even on assertion failure.

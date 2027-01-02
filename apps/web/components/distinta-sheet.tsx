@@ -253,6 +253,9 @@ export function DistintaSheet({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p hidden={compactChat&&allComplete} className="text-sm text-[#36584a]">
             {fmt(totalMeters, 0)} m · <span className="font-bold tabular-nums text-[#143f30]">{fmt(totalTonnes, 2)} t</span>
+            {calculated.length > 0 && calculated.every((line) => line.targetTotalEur !== null)
+              ? <span className="ml-2 tabular-nums"> · {fmt(calculated.reduce((sum, line) => sum + (line.targetTotalEur ?? 0), 0), 2)} €</span>
+              : null}
             {incomplete ? <span className="ml-2 text-xs font-semibold text-[#8c511c]">{incomplete === 1 ? "1 riga da completare" : incomplete + " righe da completare"}</span> : null}
           </p>
           <div className="flex flex-wrap items-center gap-3">
