@@ -41,7 +41,9 @@ async function bill(page){
   const box=page.getByTestId("distinta-smart-box"),search=box.locator("textarea");
   await box.waitFor({state:"visible",timeout:90000});
   assert.equal(await page.getByTestId("industrial-coverage-panel").count(),1);
-  // Reuse the canonical quick-add interaction from BD15, not test injection.
+  // Canonical quick-add (BD15 via comm-ux6a): in the chat-first workspace the
+  // catalogue list only opens in manual search mode, then back to chat.
+  await box.getByRole("button",{name:"Cerca misura a catalogo",exact:true}).click();
   for(const [measure,n] of [["quadro 100x100x5","40"],["rettangolare 200x100x6","10"]]){
     await search.fill(measure);
     await box.getByRole("option").first().waitFor({state:"visible",timeout:30000});
@@ -63,6 +65,7 @@ async function bill(page){
   assert.match(text,/600(?:[,.]0+)? m/);
   assert.match(text,/100\s*[×x]\s*100\s*[×x]\s*5/);
   assert.match(text,/200\s*[×x]\s*100\s*[×x]\s*6/);
+  await box.getByRole("button",{name:"Torna alla chat",exact:true}).click();
   return text;
 }
 async function turn(page,message,expected){
